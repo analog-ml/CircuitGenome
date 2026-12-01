@@ -55,6 +55,35 @@ def test_off_grid_length_interpolates(lut):
     assert min(lo, hi) <= mid <= max(lo, hi)
 
 
+def test_docs_gmid_lut_module_docstring():
+    """The grid shape and the GF180 numbers quoted in the ``gmid_lut`` module
+    docstring match the committed tables."""
+    models = _LUT_PATH.parent
+    for name in ("ptm45", "gf180mcu", "sky130"):
+        table = GmIdLut(models / f"{name}_gmid.npz")
+        assert (len(table.l_axis), len(table.gm_id_axis)) == (10, 37)
+
+    gf180 = GmIdLut(models / "gf180mcu_gmid.npz")
+    assert gf180.l_axis[[0, 1, -1]].tolist() == pytest.approx([0.28, 0.38, 4.0])
+    # Low gm/Id (strong inversion) first, in uniform 0.5 /V steps.
+    assert gf180.gm_id_axis[[0, 1, 2, -2, -1]].tolist() == pytest.approx(
+        [6.0, 6.5, 7.0, 23.5, 24.0])
+
+    # gm/Id: id_w (µA/µm), gm_gds, ft (GHz), vdsat (V), vgs (V) at L = 0.56 µm
+    docstring_rows = {
+        6: (11.7, 183, 7.19, 0.268, 0.978),
+        10: (4.01, 212, 4.62, 0.168, 0.841),
+        15: (1.21, 217, 2.57, 0.105, 0.744),
+        20: (0.277, 204, 1.01, 0.068, 0.660),
+        24: (0.036, 197, 0.19, 0.052, 0.567),
+    }
+    for gm_id, quoted in docstring_rows.items():
+        point = ("nmos", gm_id, 0.56)
+        read = (gf180.id_per_w(*point) * 1e6, gf180.gm_gds(*point),
+                gf180.ft(*point) * 1e-9, gf180.vdsat(*point), gf180.vgs(*point))
+        assert read == pytest.approx(quoted, rel=0.02)
+
+
 # --------------------------------------------------------------------------- #
 # SquareLawModel must reproduce equations.* exactly (generic-path regression guard)
 # --------------------------------------------------------------------------- #
