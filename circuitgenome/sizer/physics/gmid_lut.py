@@ -1,23 +1,48 @@
-"""gm/Id lookup table for the procedural PTM sizer.
+"""gm/Id lookup table.  It answers: at this operating point and this channel
+length, what did the simulator measure for this transistor?
 
-Loads a committed ``*_gmid.npz`` (produced by ``tools/extract_tech.py --gm-id``)
-and provides bilinear interpolation of the canonical gm/Id quantities over a
-``(gm/Id, L)`` grid, plus the inverse used at metric-evaluation time.
+A technology sized on the gm/Id path ships one ``*_gmid.npz``, written by
+``tools/extract_tech.py --gm-id`` from the PDK's own SPICE models.
+:class:`GmIdLut` loads it and reads between its grid points.  On that path it
+is the source of truth for device physics: it replaces the square-law
+``gm``/``gds``/``vds_sat`` and the ``25·Id`` weak-inversion ceiling.
 
-The table is the source of truth for device physics in the gm/Id path: it
-replaces the square-law ``gm``/``gds``/``vds_sat`` and the ``25·Id``
-weak-inversion ceiling heuristic with measured BSIM4 behaviour.
+**The grid.**  One row per channel length and one column per gm/Id, once per
+polarity.  The committed tables are 10 lengths by 37 operating points; for
+GF180::
 
-Axes (both per polarity, fields shaped ``(n_L, n_gmid)``):
-    ``gm_id_axis``  uniform gm/Id grid in 1/V (weak → strong inversion)
-    ``l_axis``      channel lengths in µm
+                    gm/Id →   6.0   6.5   7.0  ...  23.5  24.0    (37 columns)
+    L = 0.28 µm            [   .     .     .          .     .  ]
+    L = 0.38 µm            [   .     .     .          .     .  ]
+       ...                                                        (10 rows)
+    L = 4.00 µm            [   .     .     .          .     .  ]
 
-Fields: ``id_w`` (A/µm), ``gm_gds`` (V/V), ``ft`` (Hz), ``vdsat`` (V),
-``vgs`` (V, magnitude).  All are characterised at one bias point, ``Vds =
-Vdd/2`` and ``Vsb = 0``.
+``gm_id_axis`` is uniform, in 1/V, and runs from strong inversion (low gm/Id)
+to weak inversion (high gm/Id).  ``l_axis`` is in µm.
 
-Two optional correction tables cover devices far from that point (issue
-#273), each a stack of ``(n_L, n_gmid)`` grids over a bias axis:
+**The fields.**  Five such grids per polarity, each shaped ``(n_L, n_gmid)``:
+``id_w`` (A/µm), ``gm_gds`` (V/V), ``ft`` (Hz), ``vdsat`` (V) and ``vgs`` (V,
+magnitude).  The GF180 NMOS ones, read at L = 0.56 µm:
+
+=====  ============  ======  ========  =========  =======
+gm/Id  id_w (µA/µm)  gm_gds  ft (GHz)  vdsat (V)  vgs (V)
+=====  ============  ======  ========  =========  =======
+6      11.7          183     7.19      0.268      0.978
+10     4.01          212     4.62      0.168      0.841
+15     1.21          217     2.57      0.105      0.744
+20     0.277         204     1.01      0.068      0.660
+24     0.036         197     0.19      0.052      0.567
+=====  ============  ======  ========  =========  =======
+
+Low gm/Id is a device driven hard: a lot of current per micron and a high fT,
+but a large Vdsat.  High gm/Id is the opposite.
+
+Every field is a ratio or a per-micron value.  The table holds no width and no
+absolute current, which is why one small table covers every device size.
+
+**The bias point.**  All five fields are measured at ``Vds = Vdd/2`` and
+``Vsb = 0``.  Two optional correction tables cover devices far from that point
+(issue #273), each a stack of ``(n_L, n_gmid)`` grids over a bias axis:
 
 ``gds_scale`` over ``vds_axis``
     gds at that Vds over gds at Vdd/2, at equal current density (1 at the
@@ -145,7 +170,11 @@ class GmIdLut:
         return self._lookup(dtype, "vgs", gm_id, l_um)
 
     def max_gm_id(self, dtype: str, l_um: float) -> float:
-        """Largest gm/Id the table represents (weak-inversion ceiling), 1/V."""
+        """Largest gm/Id the table represents (weak-inversion ceiling), 1/V.
+
+        The last point of the gm/Id axis, so the same for every polarity and
+        length; both arguments are unused.
+        """
         return float(self.gm_id_axis[-1])
 
     def gm_id_from_idw(self, dtype: str, id_w: float, l_um: float) -> float:

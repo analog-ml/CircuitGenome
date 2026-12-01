@@ -3,23 +3,27 @@
 The op-amp *topology* relationships (gain = ∏ gmᵢ·routᵢ, GBW = gm1/2πCc, phase
 margin, CMRR, …) are model-independent — only the device *primitives* differ:
 
-* the **square law** (``equations.gm``/``gd``/``vds_sat``), used for the
-  card-less generic tech, and
-* the **gm/Id** lookup table (:class:`~.gmid_lut.GmIdLut`), used for PTM nodes.
+* the **square law** (``equations.gm``/``gd``/``vds_sat``), used for a
+  technology with no gm/Id table (the built-in generic one), and
+* the **gm/Id** lookup table (:class:`~.gmid_lut.GmIdLut`), used for every
+  technology that ships one (PTM45, GF180MCU, SKY130).
 
-Both implement :class:`DeviceModel` so ``compute_requirements`` and
-``evaluate_metrics`` in :mod:`~circuitgenome.sizer.sizer` can stay single-source.
-``SquareLawModel`` reproduces the existing numbers exactly (regression-safe);
-``GmIdModel`` adds the LUT-backed primitives plus the geometry inversion and
-L-selection policy used by the procedural geometry pass.
+Both implement :class:`DeviceModel`, so the code that takes a model
+(:func:`~.preprocess.compute_requirements`,
+:func:`~.stage_chain.build_stage_chain`) is written once for both paths.
+``SquareLawModel`` wraps the formulas in :mod:`.equations`.  ``GmIdModel`` reads
+the table, and adds the geometry inversion and L-selection policy used by the
+procedural geometry pass.
 
-Two roles drive the gm/Id policy:
+Three roles drive the gm/Id policy:
 
 * ``"signal"`` — a gain/transconductance device (input pair, gain-stage signal
   transistor): its gm/Id is set by the required gm; L favours a balance of gain
   and ft.
 * ``"current_source"`` — a bias/load device (tail, active load, bias gen): no gm
   target; sized at a nominal gm/Id and a longer L for high output resistance.
+* ``"cascode"`` — a cascode device: no gm target; sized at its own nominal
+  gm/Id and a length between the other two.
 """
 from __future__ import annotations
 
@@ -42,7 +46,7 @@ class DeviceModel(Protocol):
     All geometry arguments are in µm and currents in A; ``dtype`` is ``"nmos"``
     or ``"pmos"``.  :class:`SquareLawModel` implements these from the square law and
     :class:`GmIdModel` from the LUT, so the topology math in
-    :mod:`~circuitgenome.sizer.sizer` can call through one interface.
+    :mod:`.preprocess` and :mod:`.stage_chain` can call through one interface.
     """
 
     def gm(self, dtype: str, w_um: float, l_um: float, ids: float) -> float:
@@ -115,7 +119,7 @@ class DeviceModel(Protocol):
 
         Used during requirement derivation, before geometry is chosen, where
         the square law returns ``λ·Id`` and gm/Id uses the role's nominal operating
-        point (see :data:`SIGNAL` / :data:`CURRENT_SOURCE`).
+        point (see :data:`SIGNAL` / :data:`CURRENT_SOURCE` / :data:`CASCODE`).
         """
         ...
 
@@ -140,7 +144,7 @@ def _params(tech: TechParams, dtype: str) -> MosfetParams:
 # Square law — wraps equations.* with identical numerics
 # --------------------------------------------------------------------------- #
 class SquareLawModel:
-    """Shichman-Hodges primitives — byte-for-byte the current generic behaviour."""
+    """Shichman-Hodges (square-law) primitives, each a call into :mod:`.equations`."""
 
     def __init__(self, tech: TechParams):
         """Bind the technology whose ``µCox``/``vth``/``λ`` drive the square law."""
