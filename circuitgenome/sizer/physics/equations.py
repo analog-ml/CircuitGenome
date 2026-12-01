@@ -388,8 +388,23 @@ def psrr_db_approx(gm2: float, gd_bias: float) -> float:
 
     PSRR+ ≈ gm2 / gd_bias
 
-    A rough estimate for a simple two-stage op-amp; SPICE gives the real
-    value.
+    PSRR+ is the signal gain over the supply gain, ``A_sig / A_dd``.  The
+    signal ``v_in`` on the second stage's gate and the ripple ``v_dd`` on VDD
+    each push a current into the output node, whose resistance is
+    ``R_out``::
+
+        A_sig = v_out / v_in = i_sig·R_out / v_in
+              = (gm2·v_in)·R_out / v_in     = gm2·R_out
+        A_dd  = v_out / v_dd = i_leak·R_out / v_dd
+              = (gd_bias·v_dd)·R_out / v_dd = gd_bias·R_out
+
+        PSRR+ = A_sig / A_dd = gm2 / gd_bias
+
+    Both currents meet the same ``R_out``, so it cancels.
+
+    A rough estimate for a simple two-stage op-amp: it counts one leak path,
+    through the bias device, and leaves out the first stage's gain.  SPICE
+    gives the real value.
 
     :param gm2: Second-stage transconductance in A/V.
     :param gd_bias: Output conductance of the second stage's bias device in
