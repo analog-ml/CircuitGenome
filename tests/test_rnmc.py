@@ -116,6 +116,95 @@ def test_docs_compensation_design_rules():
                      r) == (pytest.approx(zeta, abs=0.005), pytest.approx(pm, abs=0.06))
 
 
+def test_docs_open_loop_model():
+    """The numbers in ``docs/theory/open_loop_model.rst``."""
+    mhz = 1e6
+
+    def readings(response_):
+        return response_.gbw_hz, response_.phase_margin_deg, response_.damping
+
+    def approx(gbw_mhz, pm, zeta):
+        return (pytest.approx(gbw_mhz * mhz, rel=2e-4), pytest.approx(pm, abs=0.06),
+                pytest.approx(zeta, abs=0.005))
+
+    # Step 1: the scheme rows.
+    assert (olr.TWO_STAGE_MILLER.inverting, olr.TWO_STAGE_MILLER.cap_nodes) == \
+        ((True,), ((0, 1),))
+    assert (olr.NESTED_MILLER.inverting, olr.NESTED_MILLER.cap_nodes) == \
+        ((False, True), ((0, 2), (1, 2)))
+    assert (olr.REVERSED_NESTED_MILLER.inverting,
+            olr.REVERSED_NESTED_MILLER.cap_nodes) == ((True, False), ((0, 2), (0, 1)))
+
+    # Steps 2 and 3: the two-stage example.
+    gm1, gm2, cc, cl = 51.96e-6, 630e-6, 2.857e-12, 20e-12
+    two_stage = (olr.SmallSignalStage(gm1, 0.5e-6), olr.SmallSignalStage(gm2, 10e-6))
+
+    def miller(comp_r=None, cmfb=None):
+        return olr.OpenLoopResponse(olr.TWO_STAGE_MILLER, two_stage, (cc,), cl,
+                                    comp_r=comp_r, cmfb=cmfb)
+
+    bare = miller()
+    assert (bare._G * 1e6).ravel().tolist() == pytest.approx([0.5, 0.0, 630.0, 10.0])
+    assert (bare._C * 1e12).ravel().tolist() == \
+        pytest.approx([2.857, -2.857, -2.857, 22.857])
+    assert (bare._b * 1e6).tolist() == pytest.approx([-51.96, 0.0])
+    assert sorted(-bare._poles.real / (2 * math.pi)) == \
+        pytest.approx([432.5, 5.124e6], rel=1e-3)
+    assert readings(bare) == approx(2.543, 59.5, 1.0)
+    assert gm1 / (2 * math.pi * cc) == pytest.approx(2.895e6, rel=1e-3)
+    assert eq.phase_margin_two_stage_deg(gm1, gm2, cc, cl) == pytest.approx(60.0, abs=0.06)
+    assert bare.gbw_hz / (gm1 / (2 * math.pi * cc)) == pytest.approx(0.88, abs=0.005)
+    zero_hz = gm2 / (2 * math.pi * cc)
+    assert zero_hz == pytest.approx(35.1e6, rel=1e-3)
+    assert [math.degrees(math.atan(bare.gbw_hz / f)) for f in (5.124e6, zero_hz)] == \
+        pytest.approx([26.4, 4.1], abs=0.06)
+    null = eq.nulling_resistor_ohm(cc, cl, gm2)
+    assert null == pytest.approx(12.7e3, rel=1e-3)
+    assert len(miller(((null,),))._G) == 3
+    assert readings(miller(((null,),))) == approx(2.842, 90.4, 1.0)
+
+    # What the optional parts add: 3 + 2 + 1 + 1 unknowns.
+    full = response(loop(GM1, 1.5e-3, GM3, C_NODES, G), *CAPS, comp_r=(578.0, 578.0),
+                    buffer=olr.Buffer(2e-3, 50e-15, 1e-4), **MIRROR)
+    assert len(full._G) == 7
+
+    # Worked examples: one RNMC amplifier, gm2 varied.
+    def rnmc_example(gm2_, g=G):
+        return response(loop(GM1, gm2_, GM3, C_NODES, g), *CAPS)
+
+    def crossings(response_):
+        return [(w / (2 * math.pi), pm) for w, pm in response_._zero_db_crossings]
+
+    assert readings(rnmc_example(1.5e-3)) == approx(55.29, 82.2, 0.29)
+    ringing = rnmc_example(0.6e-3)
+    assert readings(ringing) == approx(59.97, -44.7, 0.13)
+    assert crossings(ringing) == [
+        (pytest.approx(f * mhz, rel=1e-3), pytest.approx(pm, abs=0.06))
+        for f, pm in ((60.0, 80.7), (163.8, 46.0), (214.5, -44.7))]
+    unstable = rnmc_example(0.25e-3)
+    assert (unstable.gbw_hz, unstable.phase_margin_deg) == \
+        (pytest.approx(156.1 * mhz, rel=1e-3), 0.0)
+    assert unstable.damping == pytest.approx(-0.007, abs=0.0005)
+    for gm2_, pair_mhz in ((1.5e-3, (-91.7, 300.0)), (0.6e-3, (-25.0, 197.0)),
+                           (0.25e-3, (0.92, 128.0))):
+        pole = max(rnmc_example(gm2_)._poles, key=lambda p: p.imag) / (2 * math.pi * mhz)
+        assert (pole.real, pole.imag) == pytest.approx(pair_mhz, rel=5e-3)
+    weak = rnmc_example(1.5e-3, g=(1e-3,) * 3)
+    assert 20 * math.log10(GM1 * 1.5e-3 * GM3 / 1e-9) == pytest.approx(-7.2, abs=0.05)
+    assert readings(weak) == (None, None, 1.0)
+
+    # Fully-differential amplifiers.
+    cmfb = (50e-6, 20e6)
+    matched, mismatched = ((0.0,), (0.0,)), ((0.0,), (null,))
+    assert readings(miller(matched)) == readings(bare)
+    assert readings(miller(matched, cmfb)) == approx(2.543, 59.5, 0.53)
+    assert readings(miller(mismatched)) == approx(2.588, 75.6, 1.0)
+    assert readings(miller(mismatched, cmfb)) == approx(2.612, 71.4, 0.76)
+    cmfb_unstable = miller(matched, (500e-6, 0.5e6))
+    assert (cmfb_unstable.gbw_hz, cmfb_unstable.phase_margin_deg) == \
+        (pytest.approx(2.543 * mhz, rel=2e-4), 0.0)
+
+
 # --------------------------------------------------------------------------- #
 # Open-loop-model phase margin
 # --------------------------------------------------------------------------- #
