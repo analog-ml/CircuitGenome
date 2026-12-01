@@ -11,6 +11,7 @@ coming back above 0 dB after the phase passed −180°.
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from circuitgenome.sizer import SizingSpec
@@ -34,12 +35,19 @@ def loop(gm1, gm2, gm3, c=(0.0, 0.0, 0.0), g=(0.0, 0.0, 0.0)):
     return tuple(olr.SmallSignalStage(*x) for x in zip((gm1, gm2, gm3), g, c))
 
 
+def response(stages, cc1_f, cc2_f, cl_f, *, comp_r=(0.0, 0.0), **kw):
+    """The RNMC open-loop response of one half; ``comp_r`` is its ``(R1, R2)``
+    in series with ``Cc1`` and ``Cc2``."""
+    return olr.OpenLoopResponse(olr.REVERSED_NESTED_MILLER, stages, (cc1_f, cc2_f),
+                                cl_f, comp_r=(comp_r,), **kw)
+
+
 # --------------------------------------------------------------------------- #
 # Stability condition gm3 < gm2·(1 + CL/Cc1)
 # --------------------------------------------------------------------------- #
 def damping(gm2, gm3, c2_f=0.0):
     """Open-loop-model damping of the bare loop: no mirror, buffer or conductances."""
-    return olr.rnmc_pole_damping(loop(GM1, gm2, gm3, c=(0.0, c2_f, 0.0)), *CAPS)
+    return response(loop(GM1, gm2, gm3, c=(0.0, c2_f, 0.0)), *CAPS).damping
 
 
 def test_fixture_sizing_violates_the_stability_condition():
@@ -75,8 +83,8 @@ def test_docs_compensation_design_rules():
 
     def score(gm1, gm2, c=(0.0, 0.0, 0.0), g=(0.0, 0.0, 0.0), r1=0.0):
         stages = loop(gm1, gm2, gm3, c, g)
-        return (olr.rnmc_pole_damping(stages, *caps, comp_r=(r1, 0.0)),
-                olr.phase_margin_rnmc_deg(stages, *caps, comp_r=(r1, 0.0)))
+        return (response(stages, *caps, comp_r=(r1, 0.0)).damping,
+                response(stages, *caps, comp_r=(r1, 0.0)).phase_margin_deg)
 
     # Section 2: the gm2 floor.
     floor = eq.rnmc_min_gm2_for_damping(gm3, *caps)
@@ -95,7 +103,8 @@ def test_docs_compensation_design_rules():
     two_stage = (olr.SmallSignalStage(0.1e-3, 0.0, 0.1e-12),
                  olr.SmallSignalStage(gm3, 0.0, 0.0))
     for r, pm in ((0.0, 63.0), (null, 68.4), (cancel, 88.6)):
-        assert olr.two_stage_loop(two_stage, cc1, cl, r_ohm=(r,))[1] == \
+        assert olr.OpenLoopResponse(olr.TWO_STAGE_MILLER, two_stage, (cc1,), cl,
+                                    comp_r=((r,),)).phase_margin_deg == \
             pytest.approx(pm, abs=0.06)
     left_over_hz = 1 / (2 * math.pi * cancel * 0.1e-12)
     crossing_hz = 0.1e-3 / (2 * math.pi * cc1)
@@ -108,14 +117,178 @@ def test_docs_compensation_design_rules():
                      r) == (pytest.approx(zeta, abs=0.005), pytest.approx(pm, abs=0.06))
 
 
+def test_docs_open_loop_model():
+    """The numbers in ``docs/theory/open_loop_model.rst``."""
+    mhz = 1e6
+
+    def readings(response_):
+        return response_.gbw_hz, response_.phase_margin_deg, response_.damping
+
+    def approx(gbw_mhz, pm, zeta):
+        return (pytest.approx(gbw_mhz * mhz, rel=2e-4), pytest.approx(pm, abs=0.06),
+                pytest.approx(zeta, abs=0.005))
+
+    # Step 1: the scheme rows.
+    assert (olr.TWO_STAGE_MILLER.inverting, olr.TWO_STAGE_MILLER.cap_nodes) == \
+        ((True,), ((0, 1),))
+    assert (olr.NESTED_MILLER.inverting, olr.NESTED_MILLER.cap_nodes) == \
+        ((False, True), ((0, 2), (1, 2)))
+    assert (olr.REVERSED_NESTED_MILLER.inverting,
+            olr.REVERSED_NESTED_MILLER.cap_nodes) == ((True, False), ((0, 2), (0, 1)))
+
+    # Step 2: Kirchhoff's current law by hand, two conductances and 1 mA.
+    net = olr._Network()
+    node0, node1 = net.node(), net.node()
+    net.conductance(node0, node1, 1e-3)
+    net.conductance(node1, None, 1e-3)
+    net._b[node0] = 1e-3
+    assert net._g == [(0, 0, 1e-3), (1, 1, 1e-3), (0, 1, -1e-3), (1, 0, -1e-3),
+                      (1, 1, 1e-3)]
+    g_hand, _, b_hand = net.matrices()
+    assert (g_hand * 1e3).ravel().tolist() == pytest.approx([1, -1, -1, 2])
+    assert (b_hand * 1e3).tolist() == pytest.approx([1, 0])
+    v0, v1 = np.linalg.solve(g_hand, b_hand)
+    assert (v0, v1) == pytest.approx((2.0, 1.0))
+    assert (1e-3 * (v1 - v0), 1e-3 * (v1 - 0.0)) == pytest.approx((-1e-3, 1e-3))
+    without_cross_cells = np.diag(np.diag(g_hand))
+    assert np.linalg.solve(without_cross_cells, b_hand).tolist() == pytest.approx([1, 0])
+
+    # Steps 1 to 3: the two-stage example.
+    gm1, gm2, cc, cl = 51.96e-6, 630e-6, 2.857e-12, 20e-12
+    two_stage = (olr.SmallSignalStage(gm1, 0.5e-6), olr.SmallSignalStage(gm2, 10e-6))
+
+    def miller(comp_r=None, cmfb=None, stages=two_stage):
+        return olr.OpenLoopResponse(olr.TWO_STAGE_MILLER, stages, (cc,), cl,
+                                    comp_r=comp_r, cmfb=cmfb)
+
+    stage_gains = (gm1 / 0.5e-6, gm2 / 10e-6)
+    assert stage_gains == pytest.approx((103.9, 63.0), rel=1e-3)
+    dc_gain = stage_gains[0] * stage_gains[1]
+    assert dc_gain == pytest.approx(6547, rel=1e-4)
+    assert [20 * math.log10(x) for x in (1, 10, dc_gain)] == \
+        pytest.approx([0.0, 20.0, 76.3], abs=0.05)
+
+    bare = miller()
+    assert np.linalg.solve(bare._G, bare._b).tolist() == \
+        pytest.approx([-103.9, 6547], rel=1e-3)
+    assert (bare._G * 1e6).ravel().tolist() == pytest.approx([0.5, 0.0, 630.0, 10.0])
+    assert (bare._C * 1e12).ravel().tolist() == \
+        pytest.approx([2.857, -2.857, -2.857, 22.857])
+    assert (bare._b * 1e6).tolist() == pytest.approx([-51.96, 0.0])
+    assert sorted(-bare._poles.real / (2 * math.pi)) == \
+        pytest.approx([432.5, 5.124e6], rel=1e-3)
+    assert readings(bare) == approx(2.543, 59.5, 1.0)
+    assert gm1 / (2 * math.pi * cc) == pytest.approx(2.895e6, rel=1e-3)
+    assert eq.phase_margin_two_stage_deg(gm1, gm2, cc, cl) == pytest.approx(60.0, abs=0.06)
+    assert bare.gbw_hz / (gm1 / (2 * math.pi * cc)) == pytest.approx(0.88, abs=0.005)
+    zero_hz = gm2 / (2 * math.pi * cc)
+    assert zero_hz == pytest.approx(35.1e6, rel=1e-3)
+    assert [math.degrees(math.atan(bare.gbw_hz / f)) for f in (5.124e6, zero_hz)] == \
+        pytest.approx([26.4, 4.1], abs=0.06)
+    null = eq.nulling_resistor_ohm(cc, cl, gm2)
+    assert null == pytest.approx(12.7e3, rel=1e-3)
+    assert len(miller(((null,),))._G) == 3
+    assert readings(miller(((null,),))) == approx(2.842, 90.4, 1.0)
+
+    # Step 3: a pole's time constant, one solve, and the sweep's range.
+    def hz(rad_per_s):
+        return rad_per_s / (2 * math.pi)
+
+    assert 1 / (2 * math.pi * 432.5) == pytest.approx(0.37e-3, rel=1e-2)
+    gain_1k, gain_100k = olr._open_loop_gain(
+        bare._G, bare._C, bare._b, bare._out, 2 * math.pi * np.array([1e3, 1e5]))
+    assert (gain_1k.real, gain_1k.imag, abs(gain_1k)) == \
+        pytest.approx((1031, -2386, 2599), rel=1e-3)
+    assert [(20 * math.log10(abs(a)), math.degrees(math.atan2(a.imag, a.real)))
+            for a in (gain_1k, gain_100k)] == \
+        [pytest.approx(x, abs=0.06) for x in ((68.3, -66.6), (29.0, -91.0))]
+    sweep_w = bare._sweep_points[0]
+    assert (len(sweep_w), hz(sweep_w[0]), hz(sweep_w[-1])) == \
+        (4000, pytest.approx(4.3, rel=1e-2), pytest.approx(512e6, rel=1e-3))
+    assert sweep_w[1] / sweep_w[0] == pytest.approx(1.0047, abs=1e-4)
+
+    # Near crossings: the ten-point example.
+    ten_points = (np.array([5, 8, 10, 12, 15, 20, 28, 31, 34, 40.0]),
+                  np.array([4.0, 1.0, -0.2, -1.5, -2.5, -1.2, -0.45, -0.40, -0.48, -3.0]),
+                  np.array([-95, -100, -104, -110, -125, -150, -168, -171, -176, -185.0]))
+    assert olr._near_crossing_margins(ten_points, 9.0) == [12.0, 9.0, 4.0]
+
+    # Numerical guards: the floored dominant pole is below test B's cut-off.
+    lossless = miller(stages=(olr.SmallSignalStage(gm1), olr.SmallSignalStage(gm2)))
+    fastest = hz(max(abs(p) for p in lossless._poles))
+    slowest = hz(min(abs(p) for p in lossless._poles))
+    assert fastest == pytest.approx(5.01e6, rel=1e-3)
+    assert hz(1e-9 * gm1 * 1e-9 * gm2 / (gm2 * cc)) == pytest.approx(2.9e-12, rel=1e-2)
+    assert np.finfo(float).eps * fastest == pytest.approx(1e-9, rel=0.15)
+    assert 1e-12 * fastest == pytest.approx(5e-6, rel=1e-2)
+    assert slowest < 1e-12 * fastest
+    assert not olr._has_rhp_pole(lossless._poles)
+    assert readings(lossless) == approx(2.581, 58.6, 1.0)
+
+    # The singular-C fallback's pole, and the same circuit with 5 fF on n1.
+    with_resistor = miller(((null,),))
+    with pytest.raises(np.linalg.LinAlgError):
+        np.linalg.solve(with_resistor._C, with_resistor._G)
+    for r_ohm, fallback_pole_hz, cut_off_hz in ((null, 3.2e14, 315), (100.0, 4.0e16, 40e3)):
+        fastest = hz(max(abs(p) for p in miller(((r_ohm,),))._poles))
+        assert fastest == pytest.approx(fallback_pole_hz, rel=2e-2)
+        assert 1e-12 * fastest == pytest.approx(cut_off_hz, rel=1e-2)
+    with_c1 = miller(((null,),), stages=(olr.SmallSignalStage(gm1, 0.5e-6, 5e-15),
+                                         two_stage[1]))
+    assert sorted(-hz(with_c1._poles.real)) == \
+        pytest.approx([432.5, 5.09e6, 2.52e9], rel=1e-3)
+    assert readings(with_c1) == approx(2.842, 90.3, 1.0)
+
+    # What the optional parts add: 3 + 2 + 1 + 1 unknowns.
+    full = response(loop(GM1, 1.5e-3, GM3, C_NODES, G), *CAPS, comp_r=(578.0, 578.0),
+                    buffer=olr.Buffer(2e-3, 50e-15, 1e-4), **MIRROR)
+    assert len(full._G) == 7
+
+    # Worked examples: one RNMC amplifier, gm2 varied.
+    def rnmc_example(gm2_, g=G):
+        return response(loop(GM1, gm2_, GM3, C_NODES, g), *CAPS)
+
+    def crossings(response_):
+        return [(w / (2 * math.pi), pm) for w, pm in response_._zero_db_crossings]
+
+    assert readings(rnmc_example(1.5e-3)) == approx(55.29, 82.2, 0.29)
+    ringing = rnmc_example(0.6e-3)
+    assert readings(ringing) == approx(59.97, -44.7, 0.13)
+    assert crossings(ringing) == [
+        (pytest.approx(f * mhz, rel=1e-3), pytest.approx(pm, abs=0.06))
+        for f, pm in ((60.0, 80.7), (163.8, 46.0), (214.5, -44.7))]
+    unstable = rnmc_example(0.25e-3)
+    assert (unstable.gbw_hz, unstable.phase_margin_deg) == \
+        (pytest.approx(156.1 * mhz, rel=1e-3), 0.0)
+    assert unstable.damping == pytest.approx(-0.007, abs=0.0005)
+    for gm2_, pair_mhz in ((1.5e-3, (-91.7, 300.0)), (0.6e-3, (-25.0, 197.0)),
+                           (0.25e-3, (0.92, 128.0))):
+        pole = max(rnmc_example(gm2_)._poles, key=lambda p: p.imag) / (2 * math.pi * mhz)
+        assert (pole.real, pole.imag) == pytest.approx(pair_mhz, rel=5e-3)
+    weak = rnmc_example(1.5e-3, g=(1e-3,) * 3)
+    assert 20 * math.log10(GM1 * 1.5e-3 * GM3 / 1e-9) == pytest.approx(-7.2, abs=0.05)
+    assert readings(weak) == (None, None, 1.0)
+
+    # Fully-differential amplifiers.
+    cmfb = (50e-6, 20e6)
+    matched, mismatched = ((0.0,), (0.0,)), ((0.0,), (null,))
+    assert readings(miller(matched)) == readings(bare)
+    assert readings(miller(matched, cmfb)) == approx(2.543, 59.5, 0.53)
+    assert readings(miller(mismatched)) == approx(2.588, 75.6, 1.0)
+    assert readings(miller(mismatched, cmfb)) == approx(2.612, 71.4, 0.76)
+    cmfb_unstable = miller(matched, (500e-6, 0.5e6))
+    assert (cmfb_unstable.gbw_hz, cmfb_unstable.phase_margin_deg) == \
+        (pytest.approx(2.543 * mhz, rel=2e-4), 0.0)
+
+
 # --------------------------------------------------------------------------- #
 # Open-loop-model phase margin
 # --------------------------------------------------------------------------- #
 def test_rhp_inner_pair_reports_zero_margin():
     """The fixture's as-built sizing: the old formula said ~59°, SPICE said RHP."""
     assert eq.phase_margin_three_stage_deg(GM1, 0.23e-3, GM3, CC1, CC2, CL) > 55
-    assert olr.phase_margin_rnmc_deg(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS,
-                                    **MIRROR) == 0.0
+    assert response(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS,
+                   **MIRROR).phase_margin_deg == 0.0
 
 
 def test_round_off_on_the_dominant_pole_is_not_a_rhp_pole():
@@ -131,34 +304,49 @@ def test_round_off_on_the_dominant_pole_is_not_a_rhp_pole():
     assert olr._has_rhp_pole([complex(-1e3, 0), complex(2e8, 9e8),
                              complex(2e8, -9e8)])
     for gm2 in (10e-3, 11.5e-3, 13.225e-3):
-        assert olr.phase_margin_rnmc_deg(loop(20e-6, gm2, 1e-3), *CAPS) > 85
+        assert response(loop(20e-6, gm2, 1e-3), *CAPS).phase_margin_deg > 85
 
 
 def test_second_zero_db_crossing_is_a_negative_margin():
     """A lightly damped pair lifts the gain back above 0 dB past −180°."""
     stages = loop(GM1, 0.72e-3, GM3, C_NODES, G)
-    assert olr.rnmc_pole_damping(stages, *CAPS, **MIRROR) > 0
-    pm = olr.phase_margin_rnmc_deg(stages, *CAPS, **MIRROR)
+    assert response(stages, *CAPS, **MIRROR).damping > 0
+    pm = response(stages, *CAPS, **MIRROR).phase_margin_deg
     assert pm < 0
 
 
 def test_damped_design_has_a_sane_margin():
     """gm2 at its ceiling, gm3 capped: SPICE measured ~59° on this sizing."""
-    pm = olr.phase_margin_rnmc_deg(loop(GM1, 0.9e-3, 0.45e-3, (160e-15, 1.4e-15, 0.0), G),
-                                  *CAPS, **MIRROR)
+    pm = response(loop(GM1, 0.9e-3, 0.45e-3, (160e-15, 1.4e-15, 0.0), G),
+                 *CAPS, **MIRROR).phase_margin_deg
     assert 50 < pm < 70
 
 
 def test_far_nondominant_poles_approach_ninety_degrees():
     """With gm2, gm3 huge the loop is a pure integrator at crossover."""
-    pm = olr.phase_margin_rnmc_deg(loop(1e-5, 1.0, 1.0), *CAPS)
+    pm = response(loop(1e-5, 1.0, 1.0), *CAPS).phase_margin_deg
     assert pm == pytest.approx(90.0, abs=1.0)
 
 
 def test_no_crossing_returns_none():
     """A loop whose DC gain is below 0 dB has no margin to report."""
-    assert olr.phase_margin_rnmc_deg(loop(1e-6, 1e-6, 1e-6, g=(1e-3,) * 3),
-                                    *CAPS) is None
+    assert response(loop(1e-6, 1e-6, 1e-6, g=(1e-3,) * 3),
+                    *CAPS).phase_margin_deg is None
+
+
+def test_an_unstable_loop_under_zero_db_reads_by_its_scheme():
+    """A right-half-plane pair on a loop whose gain never reaches 0 dB: RNMC
+    reads 0°, like any unstable loop; a scheme whose ``unstable_needs_crossing``
+    is set (the Miller ones) reads no margin."""
+    stages = loop(1.1e-6, 9e-6, 2.8e-4, c=(2e-15, 14e-15, 97e-15),
+                  g=(2.8e-5, 3.7e-6, 1.3e-4))
+    caps = ((4.5e-12, 0.84e-12), 2.3e-12)
+    rnmc_row = olr.REVERSED_NESTED_MILLER
+    unstable = olr.OpenLoopResponse(rnmc_row, stages, *caps)
+    assert unstable.gbw_hz is None and unstable.damping < 0
+    assert unstable.phase_margin_deg == 0.0
+    needs_crossing = rnmc_row._replace(unstable_needs_crossing=True)
+    assert olr.OpenLoopResponse(needs_crossing, stages, *caps).phase_margin_deg is None
 
 
 _GF180 = loop(60e-6, 0.913e-3, 1.15e-3, (161e-15, 57.5e-15, 0.0),
@@ -184,8 +372,8 @@ _GF180_FOLLOWER = olr.Buffer(0.3e-3, 19.9e-15, 1e-5)
 def test_open_loop_model_values_are_pinned(stages, caps, kw, zeta, pm):
     """Damping and PM of the open-loop model on the fixtures, frozen so a change
     to how the model is solved cannot move them unnoticed."""
-    assert olr.rnmc_pole_damping(stages, *caps, **kw) == pytest.approx(zeta, abs=1e-6)
-    assert olr.phase_margin_rnmc_deg(stages, *caps, **kw) == pytest.approx(pm, abs=1e-3)
+    assert response(stages, *caps, **kw).damping == pytest.approx(zeta, abs=1e-6)
+    assert response(stages, *caps, **kw).phase_margin_deg == pytest.approx(pm, abs=1e-3)
 
 
 def test_metrics_use_the_rnmc_model_for_rnmc_chains():
@@ -240,9 +428,9 @@ def test_design_scores_parasitics_at_the_chosen_gm():
                           **MIRROR, c1_of_gm2=c1)
     d = rnmc.find_stable_rnmc_design(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
                                      pm_min_deg=60)
-    expected = olr.phase_margin_rnmc_deg(
+    expected = response(
         loop(GM1, d.gm2, d.gm3, (c1(d.gm2), C2 * d.gm3 / GM3, 0.0), G),
-        CC1, d.cc2_f, CL, mirror_pole_hz=840e6)
+        CC1, d.cc2_f, CL, mirror_pole_hz=840e6).phase_margin_deg
     assert d.pm_deg == pytest.approx(expected)
 
 
@@ -253,11 +441,11 @@ def test_output_follower_inside_the_cc1_loop_is_seen():
     stable; with the source follower in place the third stage drives only the
     follower's gate, whose input turns negative-resistive above gm_f/CL, and
     the inner pair lands in the right half plane."""
-    assert olr.rnmc_pole_damping(_GF180, *_GF180_CAPS, **_GF180_KW) > 0
-    assert olr.phase_margin_rnmc_deg(_GF180, *_GF180_CAPS, **_GF180_KW) > 45
+    assert response(_GF180, *_GF180_CAPS, **_GF180_KW).damping > 0
+    assert response(_GF180, *_GF180_CAPS, **_GF180_KW).phase_margin_deg > 45
     buffered = dict(_GF180_KW, buffer=_GF180_FOLLOWER)
-    assert olr.rnmc_pole_damping(_GF180, *_GF180_CAPS, **buffered) < 0
-    assert olr.phase_margin_rnmc_deg(_GF180, *_GF180_CAPS, **buffered) == 0.0
+    assert response(_GF180, *_GF180_CAPS, **buffered).damping < 0
+    assert response(_GF180, *_GF180_CAPS, **buffered).phase_margin_deg == 0.0
 
 
 # --------------------------------------------------------------------------- #
@@ -279,12 +467,12 @@ def test_cc2_series_resistor_damps_the_buffered_pair():
     sits in series with Cc2, but not with Cc1.  A bare Cc2 feeds the
     first-stage output forward into the second's (a right-half-plane zero
     near gm2/Cc2 ≈ 73 MHz); the resistor cancels it."""
-    assert olr.rnmc_pole_damping(_BUF, *_BUF_CAPS, **_BUF_KW) < 0
-    assert olr.phase_margin_rnmc_deg(_BUF, *_BUF_CAPS, **_BUF_KW) == 0.0
-    assert olr.rnmc_pole_damping(_BUF, *_BUF_CAPS, **_BUF_KW, comp_r=(1700.0, 0.0)) < 0
-    assert olr.rnmc_pole_damping(_BUF, *_BUF_CAPS, **_BUF_KW, comp_r=(0.0, 1700.0)) > 0.7
-    assert olr.phase_margin_rnmc_deg(_BUF, *_BUF_CAPS, **_BUF_KW,
-                                    comp_r=(0.0, 1700.0)) > 30
+    assert response(_BUF, *_BUF_CAPS, **_BUF_KW).damping < 0
+    assert response(_BUF, *_BUF_CAPS, **_BUF_KW).phase_margin_deg == 0.0
+    assert response(_BUF, *_BUF_CAPS, **_BUF_KW, comp_r=(1700.0, 0.0)).damping < 0
+    assert response(_BUF, *_BUF_CAPS, **_BUF_KW, comp_r=(0.0, 1700.0)).damping > 0.7
+    assert response(_BUF, *_BUF_CAPS, **_BUF_KW,
+                   comp_r=(0.0, 1700.0)).phase_margin_deg > 30
 
 
 def test_third_stage_output_capacitance_damps_the_buffered_pair():
@@ -292,8 +480,8 @@ def test_third_stage_output_capacitance_damps_the_buffered_pair():
     +100 fF still rings.  The model's pair moves left with every femtofarad
     and crosses into the left half plane near +100 fF -- a little early."""
     def zeta(c3):
-        return olr.rnmc_pole_damping((*_BUF[:2], _BUF[2]._replace(c=c3)),
-                                    *_BUF_CAPS, **_BUF_KW)
+        return response((*_BUF[:2], _BUF[2]._replace(c=c3)),
+                       *_BUF_CAPS, **_BUF_KW).damping
     assert zeta(32e-15) < 0 < zeta(332e-15)
     assert zeta(32e-15) < zeta(132e-15) < zeta(232e-15) < zeta(332e-15)
 
@@ -319,12 +507,12 @@ def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
     than the crossover leave it there."""
     gm1, gm2, gm3 = (s.gm for s in _BUF)
     cc1 = _BUF_CAPS[0]
-    gbw = olr.unity_gain_bw_rnmc_hz(_BUF, *_BUF_CAPS, **_BUF_KW, comp_r=(0.0, 1700.0))
+    gbw = response(_BUF, *_BUF_CAPS, **_BUF_KW, comp_r=(0.0, 1700.0)).gbw_hz
     nominal = eq.unity_gain_bw(gm1, cc1)
     gm_f, _cgs, g_f = _BUF_KW["buffer"]
     assert gbw < eq.unity_gain_bw(gm1, cc1, gain=gm_f / (gm_f + g_f)) < nominal
     assert 0.6 * nominal < gbw
-    fast = olr.unity_gain_bw_rnmc_hz(loop(gm1, 100 * gm2, 100 * gm3), *_BUF_CAPS)
+    fast = response(loop(gm1, 100 * gm2, 100 * gm3), *_BUF_CAPS).gbw_hz
     assert fast == pytest.approx(nominal, rel=0.01)
 
 
@@ -362,7 +550,7 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
 
     pm = evaluate_metrics(replace(chain, comp_resistors=((True, False),)),
                           spec)[0]["phase_margin_deg"]
-    expected = olr.phase_margin_rnmc_deg(
+    expected = response(
         loop(GM1, 1.5e-3, gm3, C_NODES, (1 / 2e6, 1 / 7e4, 1 / 3e4)),
-        *CAPS, comp_r=(1 / gm3, 0.0))
+        *CAPS, comp_r=(1 / gm3, 0.0)).phase_margin_deg
     assert pm == pytest.approx(expected)
