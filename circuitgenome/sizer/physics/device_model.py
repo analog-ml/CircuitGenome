@@ -223,9 +223,9 @@ class GmIdPolicy:
     """
     signal_l_mult: float = 2.0       # signal-device L as a multiple of L_min
     cs_l_mult: float = 4.0           # current-source L as a multiple of L_min
-    cs_gmid: float = 10.0            # nominal current-source gm/Id (1/V)
-    signal_nominal_gmid: float = 14.0  # gm/Id used for pre-geometry gds estimate
     cascode_l_mult: float = 3.0      # cascode-device L as a multiple of L_min
+    signal_nominal_gmid: float = 14.0  # gm/Id used for pre-geometry gds estimate
+    cs_gmid: float = 10.0            # nominal current-source gm/Id (1/V)
     cascode_gmid: float = 8.0        # cascode gm/Id (strong inversion → small Vdsat)
 
 
@@ -370,21 +370,33 @@ class GmIdModel:
         *, gm_id: float | None = None, l_um: float | None = None,
         gm_id_min: float | None = None,
     ) -> GeomResult:
-        """Compute (W, L) for a device from its role and (optional) gm target.
+        """Choose the width and length of one device from its current, its
+        role and an optional gm target.
 
-        ``current_source``/``cascode`` devices use the policy gm/Id (cascodes at a
-        smaller-Vdsat region); ``signal`` devices set gm/Id = gm_target/Id, clamped
-        to the table's weak-inversion ceiling.
+        The inverse of the primitives above, which read a known geometry.  The
+        length comes from the role, the gm/Id from the gm target or the role,
+        and the width from the table: ``W = |ids| / (Id/W)`` at that gm/Id and
+        length.
 
-        ``gm_id`` and ``l_um`` are per-device design-intent overrides (from the
-        block registry): an explicit gm/Id region for a non-signal device and an
-        explicit channel length.  When ``None`` they fall back to the role policy,
-        so the default behaviour is unchanged.  ``gm_id`` is ignored for a signal
-        device with a gm target — its gm/Id is always solved from the spec.
-
-        ``gm_id_min`` floors the operating gm/Id regardless of role — used to
-        cap VDS_sat for output-swing (weaker inversion = lower Vdsat).  Raising
-        a solved signal gm/Id is spec-safe: gm = (gm/Id)·Id only grows.
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param ids: Drain current in A.
+        :param role: :data:`SIGNAL`, :data:`CURRENT_SOURCE` or :data:`CASCODE`.
+        :param gm_target: Transconductance in A/V a signal device must reach.
+            Its gm/Id is then ``gm_target / |ids|``, kept inside the table's
+            range.  Ignored for the other roles and when ``ids`` is not
+            positive.
+        :param gm_id: gm/Id in 1/V for a device with no gm target.  ``None``
+            uses the policy's cascode value for a cascode and its
+            current-source value otherwise.
+        :param l_um: Channel length in µm.  ``None`` uses the role's policy
+            length.
+        :param gm_id_min: Lower limit on the gm/Id in 1/V, for any role.  A
+            higher gm/Id means a lower Vdsat, so this protects output swing;
+            on a signal device it can only raise gm.
+        :returns: The geometry and the gm/Id it was sized at.  ``gm_id_capped``
+            is ``True`` when the target needed more gm/Id than the table has,
+            so the device will fall short of ``gm_target``.  The width is not
+            snapped to the grid.
         """
         l_um = l_um if l_um is not None else self.role_length(role)
         capped = False
