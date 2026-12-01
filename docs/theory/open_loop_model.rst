@@ -911,8 +911,8 @@ A weaker second stage damps the pair less: :math:`\zeta` falls from 0.29
 through 0.13 to below zero.  The phase margin does not fall smoothly with
 it.  It stays near 80° until the peak reaches 0 dB, and then drops to a
 negative value at once.  That is why the sizer's RNMC search
-(:func:`~circuitgenome.sizer.physics.rnmc.design_rnmc`) asks for a damping
-target as well as a phase margin.
+(:func:`~circuitgenome.sizer.physics.rnmc.find_stable_rnmc_design`) asks for
+a damping target as well as a phase margin.
 
 These numbers, and the two-stage ones above, are not from a sizing run.  They
 are what ``OpenLoopResponse`` returns for the inputs stated, and
@@ -1013,7 +1013,7 @@ Where the sizer uses it
        :func:`~circuitgenome.sizer.physics.rnmc.worst_half`
      - ``REVERSED_NESTED_MILLER``
      - Solve each half on its own and keep the worse one.
-   * - :func:`~circuitgenome.sizer.physics.rnmc.design_rnmc`
+   * - :func:`~circuitgenome.sizer.physics.rnmc.find_stable_rnmc_design`
      - ``REVERSED_NESTED_MILLER``
      - Raises :math:`g_{m2}` until ``damping`` reaches its target and the
        phase margin meets the spec.
