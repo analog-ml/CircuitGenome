@@ -82,44 +82,23 @@ def _adopt_orphan_mosfets(
             adopted.append((dev.ref, slot))
     return adopted
 
-def _extract_slot_transistors(
-    fbr_result: FunctionalBlockRecognitionResult,
+
+def _extract_slot_devices(
+    fbr_result: FunctionalBlockRecognitionResult, device_types: tuple[str, ...],
 ) -> dict[str, list[Device]]:
-    """Return {slot_name: [mosfet_Device, ...]} from the FBR assignments."""
+    """Group the devices of the wanted types by the slot the FBR put them in.
+
+    :param fbr_result: The functional-block recognition result.
+    :param device_types: Device types to keep, e.g. ``("nmos", "pmos")``.
+    :returns: Slot name -> the slot's devices of those types.  A slot with
+        none is left out, so no slot maps to an empty list.
+    """
     result: dict[str, list[Device]] = {}
     for slot_name, sa in fbr_result.slot_assignments.items():
-        mosfets = [d for d in sa.structure.devices if d.type in ("nmos", "pmos")]
-        if mosfets:
-            result[slot_name] = mosfets
+        devices = [d for d in sa.structure.devices if d.type in device_types]
+        if devices:
+            result[slot_name] = devices
     return result
-
-
-def _extract_slot_resistors(
-    fbr_result: FunctionalBlockRecognitionResult,
-) -> dict[str, list[Device]]:
-    """Return {slot_name: [resistor_Device, ...]} from the FBR assignments."""
-    result: dict[str, list[Device]] = {}
-    for slot_name, sa in fbr_result.slot_assignments.items():
-        rs = [d for d in sa.structure.devices if d.type == "resistor"]
-        if rs:
-            result[slot_name] = rs
-    return result
-
-
-def _extract_slot_capacitors(
-    fbr_result: FunctionalBlockRecognitionResult,
-) -> dict[str, list[Device]]:
-    """Return {slot_name: [capacitor_Device, ...]} from the FBR assignments."""
-    result: dict[str, list[Device]] = {}
-    for slot_name, sa in fbr_result.slot_assignments.items():
-        cs = [d for d in sa.structure.devices if d.type == "capacitor"]
-        if cs:
-            result[slot_name] = cs
-    return result
-
-
-# Overdrive (V) used when sizing a load resistor so its DC drop biases the
-# driven device into conduction: V_node ≈ Vth + this.
 
 
 def _check_topology_match(
@@ -153,7 +132,9 @@ def _deduplicate_devices(
     When a transistor appears in multiple slots (e.g. the tail mirror
     reference appears in both ``tail_current`` and ``bias_gen``), the
     *first* slot encountered wins for the purpose of iDS assignment.
-    Priority order: input_pair > load > tail_current > second_stage > bias_gen.
+    Slots are visited in the order of the ``priority`` list below: the
+    first-stage slots, then the later stages, and ``bias_gen`` last.  A slot
+    the list does not name comes after all of them.
     """
     priority = ["input_pair", "load", "tail_current",
                 "second_stage", "second_stage_p", "second_stage_n",
@@ -203,12 +184,12 @@ def analyze_circuit(
     Orphan adoption runs before deduplication, so a device the FBR could not
     place still reaches the sizer that will size it.
     """
-    slot_transistors = _extract_slot_transistors(fbr_result)
+    slot_transistors = _extract_slot_devices(fbr_result, ("nmos", "pmos"))
     adopted = _adopt_orphan_mosfets(slot_transistors, fbr_result, topology)
     return CircuitView(
         slot_transistors=slot_transistors,
-        slot_resistors=_extract_slot_resistors(fbr_result),
-        slot_capacitors=_extract_slot_capacitors(fbr_result),
+        slot_resistors=_extract_slot_devices(fbr_result, ("resistor",)),
+        slot_capacitors=_extract_slot_devices(fbr_result, ("capacitor",)),
         all_transistors=_deduplicate_devices(slot_transistors),
         warnings=_check_topology_match(slot_transistors, topology.name),
         adopted=adopted,

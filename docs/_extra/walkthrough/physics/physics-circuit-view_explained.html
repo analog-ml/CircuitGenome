@@ -133,17 +133,17 @@ view.warnings           <span class="tok-com"># topology-mismatch advisories</sp
 <section class="part" id="part-2">
   <h2>Part 2 · Slot extraction — the humble first step</h2>
 
-  <blockquote><p><strong>Main task:</strong> the recognizer already grouped devices into named <em>slots</em> (<code>input_pair</code>, <code>load</code>, <code>tail_current</code>…); these two functions just fish the MOSFETs (or the resistors) out of each slot into a tidy <code>{slot: [devices]}</code> dictionary.</p></blockquote>
+  <blockquote><p><strong>Main task:</strong> the recognizer already grouped devices into named <em>slots</em> (<code>input_pair</code>, <code>load</code>, <code>tail_current</code>…); one function fishes the devices of one kind &mdash; the MOSFETs, the resistors or the capacitors &mdash; out of each slot into a tidy <code>{slot: [devices]}</code> dictionary.</p></blockquote>
 
-  <pre class="code"><code><span class="tok-kw">def</span> <span class="tok-fn">extract_slot_transistors</span>(fbr_result) -> <span class="tok-kw">dict</span>[<span class="tok-kw">str</span>, <span class="tok-kw">list</span>[Device]]:
+  <pre class="code"><code><span class="tok-kw">def</span> <span class="tok-fn">_extract_slot_devices</span>(fbr_result, device_types) -> <span class="tok-kw">dict</span>[<span class="tok-kw">str</span>, <span class="tok-kw">list</span>[Device]]:
     result = {}
     <span class="tok-kw">for</span> slot_name, sa <span class="tok-kw">in</span> fbr_result.slot_assignments.items():
-        mosfets = [d <span class="tok-kw">for</span> d <span class="tok-kw">in</span> sa.structure.devices <span class="tok-kw">if</span> d.type <span class="tok-kw">in</span> (<span class="tok-str">"nmos"</span>, <span class="tok-str">"pmos"</span>)]
-        <span class="tok-kw">if</span> mosfets:
-            result[slot_name] = mosfets
+        devices = [d <span class="tok-kw">for</span> d <span class="tok-kw">in</span> sa.structure.devices <span class="tok-kw">if</span> d.type <span class="tok-kw">in</span> device_types]
+        <span class="tok-kw">if</span> devices:
+            result[slot_name] = devices
     <span class="tok-kw">return</span> result</code></pre>
 
-  <p> This function walks every FBR results and keeps only the transistors, skipping caps, resistors, and anything else. <code>extract_slot_resistors</code> is the identical walk, but it keeps <code>type == "resistor"</code> instead.</p>
+  <p>This function walks every slot assignment and keeps only the device types it was asked for, skipping anything else. <code>analyze_circuit</code> calls it three times: with <code>("nmos", "pmos")</code> for the transistors, <code>("resistor",)</code> for the resistors and <code>("capacitor",)</code> for the capacitors.</p>
 
   <p>The one subtlety: <strong>a slot with no matching device is dropped, not stored as an empty list. That empty-drop rule is the whole cleverness. Everything that follows leans on it.</strong></p>
 
@@ -173,7 +173,7 @@ view.warnings           <span class="tok-com"># topology-mismatch advisories</sp
       <text x="205" y="176" text-anchor="middle" font-size="10" fill="var(--fig-muted)">empty → dropped</text>
       <!-- output transistor dict -->
       <g font-size="10.5" text-anchor="middle">
-        <text x="360" y="24" font-weight="600">extract_slot_transistors →</text>
+        <text x="360" y="24" font-weight="600">("nmos", "pmos") →</text>
         <rect x="250" y="40" width="230" height="30" rx="5" fill="var(--fig-fill2)" stroke="var(--fig-accent2)" stroke-width="2"/>
         <text x="365" y="59">input_pair: [M1, M2]</text>
         <rect x="250" y="78" width="230" height="30" rx="5" fill="var(--fig-fill2)" stroke="var(--fig-accent2)" stroke-width="2"/>
@@ -182,7 +182,7 @@ view.warnings           <span class="tok-com"># topology-mismatch advisories</sp
       </g>
       <!-- resistor dict -->
       <g font-size="10.5" text-anchor="middle">
-        <text x="360" y="168" font-weight="600">extract_slot_resistors →</text>
+        <text x="360" y="168" font-weight="600">("resistor",) →</text>
         <rect x="250" y="182" width="230" height="30" rx="5" fill="var(--fig-fill)" stroke="var(--fig-stroke)" stroke-width="2"/>
         <text x="365" y="201">load: [R1]</text>
       </g>
@@ -311,14 +311,16 @@ view.warnings           <span class="tok-com"># topology-mismatch advisories</sp
   <blockquote><p><strong>The one job:</strong> run the four steps in the one correct order and hand back a single value. It holds no logic of its own.</p></blockquote>
 
   <pre class="code"><code><span class="tok-kw">def</span> <span class="tok-fn">analyze_circuit</span>(fbr_result, topology) -&gt; CircuitView:
-    slot_transistors = <span class="tok-fn">_extract_slot_transistors</span>(fbr_result)
+    slot_transistors = <span class="tok-fn">_extract_slot_devices</span>(fbr_result, (<span class="tok-str">"nmos"</span>, <span class="tok-str">"pmos"</span>))
     adopted = <span class="tok-fn">_adopt_orphan_mosfets</span>(slot_transistors, fbr_result, topology)
     <span class="tok-kw">return</span> <span class="tok-fn">CircuitView</span>(
         slot_transistors=slot_transistors,
-        slot_resistors=<span class="tok-fn">_extract_slot_resistors</span>(fbr_result),
+        slot_resistors=<span class="tok-fn">_extract_slot_devices</span>(fbr_result, (<span class="tok-str">"resistor"</span>,)),
+        slot_capacitors=<span class="tok-fn">_extract_slot_devices</span>(fbr_result, (<span class="tok-str">"capacitor"</span>,)),
         all_transistors=<span class="tok-fn">_deduplicate_devices</span>(slot_transistors),
         warnings=<span class="tok-fn">_check_topology_match</span>(slot_transistors, topology.name),
         adopted=adopted,
+        compensation_scheme=topology.config.get(<span class="tok-str">"compensation_scheme"</span>),
     )</code></pre>
 
   <p>Every helper it calls is underscore-private. Everything downstream &mdash; requirement derivation, the stage chain, the gm/Id block view &mdash; takes the finished <code>CircuitView</code>.</p>
