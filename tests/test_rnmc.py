@@ -389,49 +389,52 @@ def test_metrics_use_the_rnmc_model_for_rnmc_chains():
 
 
 # --------------------------------------------------------------------------- #
-# find_stable_rnmc_design: raise gm2, then Cc2, cap gm3 last
+# stabilize_rnmc: raise gm2, then Cc2, cap gm3 last
 # --------------------------------------------------------------------------- #
-def test_design_raises_gm2_first():
+def test_stabilize_raises_gm2_first():
     """With headroom on gm2, only gm2 moves — Cc2 and gm3 are untouched."""
-    start = rnmc.RnmcLoop(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)), *CAPS)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=20e-3, pm_min_deg=60)
-    assert d.met
-    assert d.gm2 > 0.23e-3
-    assert d.cc2_f == CC2 and d.gm3 == GM3
-    assert d.zeta >= rnmc.ZETA_TARGET - 1e-9 and d.pm_deg >= 60
+    start = rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)), *CAPS)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)
+    assert candidate.meets_targets
+    assert candidate.gm2 > 0.23e-3
+    assert candidate.cc2_f == CC2 and candidate.gm3 == GM3
+    assert candidate.damping >= rnmc.DAMPING_TARGET - 1e-9
+    assert candidate.phase_margin_deg >= 60
 
 
-def test_design_leaves_a_sound_design_alone():
-    start = rnmc.RnmcLoop(loop(20e-6, 10e-3, 1e-3), *CAPS)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=20e-3, pm_min_deg=60)
-    assert d.met and (d.gm2, d.cc2_f, d.gm3) == (10e-3, CC2, 1e-3)
+def test_stabilize_leaves_a_stable_amplifier_alone():
+    start = rnmc.RnmcAmplifier(loop(20e-6, 10e-3, 1e-3), *CAPS)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)
+    assert candidate.meets_targets
+    assert (candidate.gm2, candidate.cc2_f, candidate.gm3) == (10e-3, CC2, 1e-3)
 
 
-def test_design_caps_gm3_only_when_gm2_and_cc2_run_out():
+def test_stabilize_caps_gm3_only_when_gm2_and_cc2_run_out():
     """The fixture: gm2 ceiling 0.9 mS cannot damp gm3 = 1.73 mS at any Cc2."""
-    start = rnmc.RnmcLoop(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS, **MIRROR)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
-                                     pm_min_deg=60)
-    assert d.gm2 == pytest.approx(0.9e-3)
-    assert d.gm3 < GM3
-    assert d.zeta > 0
-    assert d.pm_deg is not None and d.pm_deg > 45
+    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS, **MIRROR)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
+                                    phase_margin_min_deg=60)
+    assert candidate.gm2 == pytest.approx(0.9e-3)
+    assert candidate.gm3 < GM3
+    assert candidate.damping > 0
+    assert candidate.phase_margin_deg is not None and candidate.phase_margin_deg > 45
 
 
-def test_design_scores_parasitics_at_the_chosen_gm():
-    """Raising gm2 widens the second stage's gate on the Cc node: the design
+def test_stabilize_scores_parasitics_at_the_chosen_gm():
+    """Raising gm2 widens the second stage's gate on the Cc node: the search
     must score its PM with that wider gate, not the one it started with."""
     def c1(gm2):
         return 200e-15 * gm2 / 0.9e-3        # ~200 fF at the gm2 ceiling
 
-    start = rnmc.RnmcLoop(loop(GM1, 0.23e-3, GM3, (0.0, C2, 0.0), G), *CAPS,
-                          **MIRROR, c1_of_gm2=c1)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
-                                     pm_min_deg=60)
+    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, (0.0, C2, 0.0), G), *CAPS,
+                               **MIRROR, c1_of_gm2=c1)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
+                                    phase_margin_min_deg=60)
+    gm2, gm3 = candidate.gm2, candidate.gm3
     expected = response(
-        loop(GM1, d.gm2, d.gm3, (c1(d.gm2), C2 * d.gm3 / GM3, 0.0), G),
-        CC1, d.cc2_f, CL, mirror_pole_hz=840e6).phase_margin_deg
-    assert d.pm_deg == pytest.approx(expected)
+        loop(GM1, gm2, gm3, (c1(gm2), C2 * gm3 / GM3, 0.0), G),
+        CC1, candidate.cc2_f, CL, mirror_pole_hz=840e6).phase_margin_deg
+    assert candidate.phase_margin_deg == pytest.approx(expected)
 
 
 def test_output_follower_inside_the_cc1_loop_is_seen():

@@ -10,7 +10,7 @@ table puts a floor under every gm.  The inner pole pair sized on the estimates
 can then sit in the right half plane.
 
 :func:`refine_rnmc_plan` re-runs
-:func:`~..physics.rnmc.find_stable_rnmc_design` on the sized circuit's real
+:func:`~..physics.rnmc.stabilize_rnmc` on the sized circuit's real
 small-signal values and, when it asks for a different gm2/Cc2/gm3, returns a
 plan with the new requirements for the caller to re-size against.
 """
@@ -116,7 +116,7 @@ def refine_rnmc_plan(
     # needs it -- and allowing it there moved designs SPICE then rated worse
     # (#268).
     buffered = chain.output_buffer is not None
-    loop = rnmc.RnmcLoop(
+    amplifier = rnmc.RnmcAmplifier(
         stages=tuple(
             SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0,
                              c_node)
@@ -127,16 +127,16 @@ def refine_rnmc_plan(
         c1_of_gm2=_node_cap_at(plan.model, *ss, chain.node_caps_f[0],
                                capped=not buffered),
         c2_of_gm3=_node_cap_at(plan.model, *ts, chain.node_caps_f[1]))
-    design = rnmc.find_stable_rnmc_design(
-        loop, gm2_max=gm2_max, gm3_min=min(gm3_min, gm3),
-        pm_min_deg=spec.phase_margin_min_deg)
+    candidate = rnmc.stabilize_rnmc(
+        amplifier, gm2_max=gm2_max, gm3_min=min(gm3_min, gm3),
+        phase_margin_min_deg=spec.phase_margin_min_deg)
 
-    raise_gm2 = design.gm2 > gm2
-    cap_gm3 = design.gm3 < gm3
-    changed = raise_gm2 or cap_gm3 or design.cc2_f > cc2_f
+    raise_gm2 = candidate.gm2 > gm2
+    cap_gm3 = candidate.gm3 < gm3
+    changed = raise_gm2 or cap_gm3 or candidate.cc2_f > cc2_f
     # The unmet-target advisory always reflects this pass; a gm3-cap advisory
     # from an earlier pass survives until a later pass caps gm3 again.
-    new = rnmc.design_warnings(design, gm3, spec.phase_margin_min_deg)
+    new = rnmc.candidate_warnings(candidate, gm3, spec.phase_margin_min_deg)
     caps = ([w for w in new if w.startswith(_CAP_PREFIX)]
             or [w for w in plan.warnings if w.startswith(_CAP_PREFIX)])
     warnings = [w for w in plan.warnings if not w.startswith(_ADVISORY_PREFIX)]
@@ -150,11 +150,11 @@ def refine_rnmc_plan(
         if not gm_req.get(ref):
             continue
         if raise_gm2 and slot in SECOND_STAGE_SLOTS:
-            gm_req[ref] = max(gm_req[ref], design.gm2)
+            gm_req[ref] = max(gm_req[ref], candidate.gm2)
             if buffered:   # one PDK-width device may not reach the raised gm2
                 wide.add(ref)
         elif (cap_gm3 and slot in THIRD_STAGE_SLOTS
               and dev.terminals.get("g") in stage2_out):
-            gm_req[ref] = design.gm3
-    return replace(plan, gm_req_map=gm_req, cc2_pf=design.cc2_f * 1e12,
+            gm_req[ref] = candidate.gm3
+    return replace(plan, gm_req_map=gm_req, cc2_pf=candidate.cc2_f * 1e12,
                    warnings=warnings, wide_refs=frozenset(wide)), changed
