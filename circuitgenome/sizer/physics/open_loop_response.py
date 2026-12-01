@@ -6,7 +6,9 @@ real.  They miss what decides a multi-stage amplifier's stability: poles that
 pair up and ring, zeros from the compensation caps, an output buffer's gain
 and pole.  This module writes the amplifier's small-signal half circuit as
 matrices, ``(G + s·C)·v = b``, and reads GBW, phase margin and pole damping
-off the solution numerically.  :doc:`/theory/rnmc_stability` walks through it.
+off the solution numerically.  :doc:`/theory/open_loop_model` explains it
+step by step; :doc:`/theory/rnmc_stability` walks one RNMC amplifier through
+it.
 
 :class:`OpenLoopResponse` solves any amplifier a :class:`CompensationScheme`
 row describes.  Three rows are defined: two-stage Miller

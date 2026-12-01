@@ -13,7 +13,10 @@ from one RC pole: :doc:`../../theory/single_stage_phase_margin`,
 :doc:`../../theory/two_stage_phase_margin` (Miller) and
 :doc:`../../theory/three_stage_phase_margin` (nested Miller).
 :doc:`../../theory/compensation_design_rules` derives the RNMC second-stage
-floor and the nulling resistor.  :doc:`../../theory/rnmc_stability` explains how a
+floor and the nulling resistor.  :doc:`../../theory/open_loop_model` explains
+the numerical model that replaces those closed forms for the reported GBW and
+phase margin — how any compensation scheme becomes one matrix equation and
+how each number is read off it.  :doc:`../../theory/rnmc_stability` explains how a
 reversed-nested-Miller loop is judged — poles, damping ζ and phase margin from
 a small nodal model, and :doc:`../../theory/rnmc_buffered_oscillation` gives
 the analog background for one case of it: why buffered RNMC op-amps
@@ -29,5 +32,6 @@ oscillated (issue #266) and how the sizer now avoids it.  Which path runs for a 
    ../../theory/two_stage_phase_margin
    ../../theory/three_stage_phase_margin
    ../../theory/compensation_design_rules
+   ../../theory/open_loop_model
    ../../theory/rnmc_stability
    ../../theory/rnmc_buffered_oscillation
