@@ -486,18 +486,29 @@ def test_third_stage_output_capacitance_damps_the_buffered_pair():
     assert zeta(32e-15) < zeta(132e-15) < zeta(232e-15) < zeta(332e-15)
 
 
-def test_comp_resistances_follow_the_sizing_rule_per_half():
+def test_half_responses_follow_the_sizing_rule_per_half():
     """Each half gets the resistor size_resistors would give its branch
-    (≈ 1/gm3 behind a buffer), a bare cap 0; identical halves collapse."""
-    cc1, cc2, cbuf, gm3 = 1.25e-12, 0.6e-12, 8e-15, 0.6e-3
+    (≈ 1/gm3 behind a buffer), a bare cap none; identical halves are solved
+    once."""
+    caps = (1.25e-12, 0.6e-12, 5e-12)
+    cc1, cc2, _cl = caps
+    gm3, cbuf = _BUF[2].gm, _BUF_KW["buffer"].cgs
     r1 = eq.nulling_resistor_ohm(cc1, cbuf, gm3)
     r2 = eq.nulling_resistor_ohm(cc2, cbuf, gm3)
     assert r1 == pytest.approx((cc1 + cbuf) / (gm3 * cc1))
-    assert rnmc.comp_resistances(((False, True), (True, False)), gm3, cc1, cc2,
-                                 cbuf) == [(0.0, r2), (r1, 0.0)]
-    assert rnmc.comp_resistances(((True, True), (True, True)), gm3, cc1, cc2,
-                                 cbuf) == [(r1, r2)]
-    assert rnmc.comp_resistances((), gm3, cc1, cc2, cbuf) == [(0.0, 0.0)]
+
+    def readings(halves):
+        return [(h.damping, h.phase_margin_deg) for h in halves]
+
+    def solved(comp_resistors):
+        return readings(rnmc.half_responses(_BUF, *caps, comp_resistors, **_BUF_KW))
+
+    def expected(*pairs):
+        return readings(response(_BUF, *caps, **_BUF_KW, comp_r=r) for r in pairs)
+
+    assert solved(((False, True), (True, False))) == expected((0.0, r2), (r1, 0.0))
+    assert solved(((True, True), (True, True))) == expected((r1, r2))
+    assert solved(()) == expected((0.0, 0.0))
 
 
 def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
@@ -540,8 +551,10 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
     resistors at 1/gm3 (no load term), and the model applies the same value
     -- it no longer leaves them out."""
     gm3 = 0.6e-3
-    assert rnmc.comp_resistances(((True, True),), gm3, CC1, CC2, 0.0) == \
-        [(pytest.approx(1 / gm3), pytest.approx(1 / gm3))]
+    bare = loop(GM1, 1.5e-3, gm3)
+    [half] = rnmc.half_responses(bare, *CAPS, ((True, True),))
+    assert half.phase_margin_deg == pytest.approx(
+        response(bare, *CAPS, comp_r=(1 / gm3, 1 / gm3)).phase_margin_deg)
     stages = (Stage(GM1, 2e6), Stage(1.5e-3, 7e4), Stage(gm3, 3e4))
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=CL)
     chain = StageChain(stages=stages, cc_pf=CC1 * 1e12, cc2_pf=CC2 * 1e12,

@@ -1009,8 +1009,7 @@ Where the sizer uses it
      - ``TWO_STAGE_MILLER``
      - Raises :math:`g_{m1}`, then :math:`g_{m2}`, until the model meets the
        GBW and phase-margin specs the closed forms were sized for.
-   * - :func:`~circuitgenome.sizer.physics.rnmc.half_responses` and
-       :func:`~circuitgenome.sizer.physics.rnmc.worst_half`
+   * - :func:`~circuitgenome.sizer.physics.rnmc.half_responses`
      - ``REVERSED_NESTED_MILLER``
      - Solve each half on its own and keep the worse one.
    * - :func:`~circuitgenome.sizer.physics.rnmc.find_stable_rnmc_design`

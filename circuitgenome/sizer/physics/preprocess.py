@@ -303,6 +303,36 @@ def _first_stage_gain_factor(slot_transistors: dict[str, list[Device]]) -> float
     return 1.0 if is_mirror else 0.5
 
 
+def _signal_cgs_estimate(model: DeviceModel, dtype: str, gm: float, ids: float,
+                         tech: TechParams) -> float:
+    """Gate capacitance in F of a signal device sized for ``gm`` at ``ids``.
+
+    Used before geometry exists: the gm/Id model inverts its LUT for the
+    width (:meth:`~.device_model.GmIdModel.geometry_for`); the square-law model
+    solves the square law ``W = gm²·L / (2·µCox·Id)`` at minimum length.
+    Either width is clamped to the technology's range.
+
+    :param model: the device model the sizer runs on.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param gm: the transconductance to size for, in A/V.
+    :param ids: the device's drain current in A.
+    :param tech: the technology, for its length and width limits.
+    :returns: the gate capacitance in F; ``0.0`` when ``gm`` or ``ids`` is
+        not positive.
+    """
+    if gm <= 0 or ids <= 0:
+        return 0.0
+    if hasattr(model, "geometry_for"):
+        geo = model.geometry_for(dtype, ids, SIGNAL, gm)
+        w_um, l_um = geo.w_um, geo.l_um
+    else:
+        p = tech.nmos if dtype == "nmos" else tech.pmos
+        l_um = tech.length.min
+        w_um = gm * gm * l_um / (2.0 * p.mu_cox * ids)
+    w_um = min(max(w_um, tech.width.min), tech.width.max)
+    return model.cgs(dtype, w_um, l_um)
+
+
 def compute_requirements(
     slot_transistors: dict[str, list[Device]],
     all_transistors: dict[str, tuple[Device, str]],
@@ -566,7 +596,7 @@ def compute_requirements(
         ip_dev = ip_devices[0]
         gm1_loop = k_fs * model.realized_gm(ip_dev.type, gm1_req, spec.ibias / 2.0)
         ts_sig = next((d for d in ts_devices if is_signal_device(d)), None)
-        c2_f = (rnmc.signal_cgs_estimate(model, ts_sig.type, gm3_req, ids_3, tech)
+        c2_f = (_signal_cgs_estimate(model, ts_sig.type, gm3_req, ids_3, tech)
                 if ts_sig is not None else 0.0)
         g1, g2, g3 = (1.0 / r if r < float("inf") else 0.0
                       for r in (rout1, rout2, rout3))

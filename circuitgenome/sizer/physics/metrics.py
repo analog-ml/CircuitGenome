@@ -14,7 +14,7 @@ from dataclasses import replace
 from . import equations as eq
 from . import open_loop_response as olr
 from ..models import SizingSpec
-from .rnmc import RNMC, comp_resistances, half_responses
+from .rnmc import RNMC, half_responses
 from .stage_chain import StageChain
 
 
@@ -46,9 +46,9 @@ def _open_loop(chain: StageChain, gm1_loop: float, cc_f: float,
     ``size_resistors`` sizes for these schemes, ``(Cc + CL)/(gm_out·Cc)``
     against the last gain stage's gm, which puts its zero on the output pole.
 
-    Reversed nested Miller: each half on its own with the resistors
-    :func:`~.rnmc.comp_resistances` gives it, and the lower GBW and phase
-    margin of the halves (:func:`~.rnmc.half_responses`).
+    Reversed nested Miller: each half on its own, with its own resistors
+    (:func:`~.rnmc.half_responses`), and the lower GBW and phase margin of
+    the halves.
 
     :param chain: The stage chain; a three-stage one when ``cc2_f`` is given.
     :param gm1_loop: The input pair's transconductance as the loop sees it,
@@ -62,10 +62,9 @@ def _open_loop(chain: StageChain, gm1_loop: float, cc_f: float,
     s = chain.stages
     buffer = chain.output_buffer
     if len(s) > 2 and chain.compensation_scheme == RNMC:
-        pairs = comp_resistances(chain.comp_resistors, s[2].gm, cc_f, cc2_f,
-                                 buffer[1] if buffer else 0.0)
         halves = half_responses(_loop_stages(chain, gm1_loop, 3), cc_f, cc2_f, cl_f,
-                                pairs, mirror_pole_hz=chain.third_stage_mirror_pole_hz,
+                                chain.comp_resistors,
+                                mirror_pole_hz=chain.third_stage_mirror_pole_hz,
                                 buffer=buffer)
         return (_lowest([h.gbw_hz for h in halves]),
                 _lowest([h.phase_margin_deg for h in halves]))
