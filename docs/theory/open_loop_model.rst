@@ -64,6 +64,11 @@ explained from scratch in :doc:`rnmc_stability`.  This page explains the
 module: how an amplifier is described, how the matrices are built, and how
 each number is read.
 
+No circuit-analysis background is assumed along the way.  Each step starts
+with the idea it relies on: what :math:`g_m`, :math:`g` and a decibel are
+(Step 1), how a current equation is written at a node (Step 2), and what a
+pole's position says (Step 3).
+
 ----
 
 The picture
@@ -133,6 +138,41 @@ its own output node, where an output conductance :math:`g` and a capacitance
    * - :class:`~circuitgenome.sizer.physics.open_loop_response.CompensationScheme`
      - The wiring: which stages invert, and which two stage outputs each
        compensation cap joins.
+
+What gm, g and c mean
+~~~~~~~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 46 44
+
+   * - Symbol
+     - What it is
+     - In a real stage
+   * - :math:`g_m`
+     - Transconductance: the output current per volt at the stage's
+       *input*.  630 µA/V (the same unit as 630 µS) means 1 mV in gives
+       0.63 µA out.
+     - The :math:`g_m` of the stage's signal transistor.
+   * - :math:`g`
+     - Output conductance: the current that leaks away from the output node
+       per volt on *that node*.  It is :math:`1/R_{out}`.
+     - For a plain common-source stage, the sum of the :math:`g_{ds}` of the
+       transistors on the node (the driver and its load).
+   * - :math:`c`
+     - The capacitance from the output node to ground.
+     - The gates and drains attached to the node.
+
+At DC the stage's current :math:`g_m v_{in}` has nowhere to go but the leak,
+so the output settles where :math:`g\,v_{out} = g_m v_{in}`.  The stage's DC
+gain is therefore :math:`g_m/g`: a stage wants a large :math:`g_m` and a small
+:math:`g`.  In the running example the two stages give 51.96/0.5 = 103.9 and
+630/10 = 63, together a gain of 6547.
+
+Gains are quoted in decibels, :math:`20\log_{10}` of the ratio: a gain of 1 is
+0 dB, 10 is 20 dB, and 6547 is 76.3 dB.  0 dB is where the output is exactly
+as large as the input, which is why Step 3 looks for the frequency where the
+gain crosses it.
 
 A compensation scheme is one row
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -211,8 +251,166 @@ Step 2 — Build the equations
 *The previous step said what the amplifier is made of.  This step answers:
 what are the numbers in* :math:`G`, :math:`C` *and* :math:`b`\ *?*
 
-Each row of the matrix equation is Kirchhoff's current law at one node: the
-currents leaving it sum to zero.  For the two-stage example, with
+The equation :math:`(G + sC)\,v = b` is Kirchhoff's current law, written once
+per node.  The first subsection writes it by hand for the smallest circuit
+that shows every rule.  The second does the same for the two-stage example.
+
+.. _open-loop-kcl-by-hand:
+
+One current equation per node, by hand
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Take two conductances and a source that pushes 1 mA into the first node:
+
+.. code-block:: text
+
+   1 mA pushed in
+         │
+         ▼
+      node 0 ───[ g1 = 1 mS ]─── node 1 ───[ g2 = 1 mS ]─── ground (0 V)
+
+A conductance is a resistor described by how easily it passes current,
+:math:`g = 1/R`, so 1 mS is a 1 kΩ resistor.  ``g1`` and ``g2`` are only
+labels for the two parts.  The unknowns are the two node voltages,
+:math:`V_0` and :math:`V_1`.  Ground is fixed at 0 V, so it is not an unknown
+and gets no equation.  Nodes, rows and columns are counted from 0 in this
+subsection, the way ``_Network.node()`` numbers them.
+
+Two rules are enough:
+
+1. **The current through one part.**  For a conductance :math:`g` between
+   points A and B, the current flowing from A to B is :math:`g\,(V_A - V_B)`.
+   With 2 V on A and 1 V on B, a 1 mS part carries 1 mS × (2 − 1) V = 1 mA.
+2. **Kirchhoff's current law at one node.**  Current cannot pile up on a
+   node: the currents leaving it, through every part that touches it, add up
+   to the current pushed in from outside.
+
+Rule 2 is written once per node, using Rule 1 for each part on that node:
+
+.. math::
+
+   \begin{aligned}
+   \text{node 0}&:\; g_1(V_0 - V_1) = 1\ \text{mA}\\
+   \text{node 1}&:\; g_1(V_1 - V_0) + g_2V_1 = 0
+   \end{aligned}
+
+``g1`` is in both equations.  It has two ends: one is on node 0, so its
+current is a term of node 0's equation, and the other is on node 1, so the
+same current is a term of node 1's equation, with the sign flipped (what
+leaves node 0 through ``g1`` arrives at node 1).  ``g2`` has only one end on
+a node with an equation, so it appears once.
+
+**Every current is written as leaving.**  Nobody knows which way each current
+really flows when the equations are written, because the voltages are still
+unknown.  That does not matter.  "Leaving" is a bookkeeping convention: for
+every part on a node, the term is always
+
+.. math::
+
+   g \times (V_{\text{this node}} - V_{\text{other end}})
+
+If the current really leaves, this number comes out positive; if it really
+enters, it comes out negative.  A leaving current of −1 mA is 1 mA entering.
+Writing every current as *entering* instead would flip every sign, which is
+the same equation times −1 and has the same solution.  The one requirement is
+to use one convention for every part on every node.  The module uses
+"leaving", which is why the cells on a table's diagonal are positive and the
+others negative.
+
+Now multiply out the brackets and sort the terms by the voltage they
+multiply.  The numbers in front of the voltages form the table :math:`G`, and
+the right-hand sides form :math:`b`:
+
+.. code-block:: text
+
+        G (mS)          v         b (mA)
+     [  1   −1 ]     [ V0 ]      [ 1 ]      ← node 0's equation
+     [ −1    2 ]  ·  [ V1 ]  =   [ 0 ]      ← node 1's equation
+       V0   V1
+
+A **row** is one node's equation, and a **column** is one node's voltage.
+The cell in row 1, column 0 says: in node 1's equation, −1 mA leaves per volt
+on node 0.  Each cell traces back to one part:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 14 64
+
+   * - Cell (row, column)
+     - Value
+     - Where it comes from
+   * - (0, 0)
+     - +1 mS
+     - ``g1``, in node 0's equation, times :math:`V_0`
+   * - (0, 1)
+     - −1 mS
+     - ``g1``, in node 0's equation, times :math:`V_1`
+   * - (1, 0)
+     - −1 mS
+     - ``g1``, in node 1's equation, times :math:`V_0`
+   * - (1, 1)
+     - +1 mS
+     - ``g1``, in node 1's equation, times :math:`V_1`
+   * - (1, 1) again
+     - +1 mS more
+     - ``g2``, in node 1's equation, times :math:`V_1`
+
+A part between two nodes is in two equations and multiplies two voltages in
+each: four cells.  A part to ground is in one equation and multiplies one
+unknown voltage: one cell.  Cell (1, 1) reads 2 mS because two parts hang on
+node 1 and each carries away 1 mS per volt on it.  No single part writes
+2 mS; the two contributions are added.
+
+Solving the two equations gives :math:`V_0 = 2` V and :math:`V_1 = 1` V.
+Putting those back into node 1's two terms shows the convention at work:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 40 14 36
+
+   * - Part
+     - Written as leaving node 1
+     - Value
+     - What really happens
+   * - ``g1``
+     - 1 mS × (:math:`V_1 - V_0`) = 1 mS × (1 − 2) V
+     - −1 mA
+     - 1 mA enters node 1 from node 0
+   * - ``g2``
+     - 1 mS × (:math:`V_1 - 0`) = 1 mS × 1 V
+     - +1 mA
+     - 1 mA leaves node 1 to ground
+
+The two add up to zero.  Both were written as leaving, and the solution shows
+that one of them enters.
+
+The two −1 cells are not optional.  Without them the equations give
+:math:`V_0 = 1` V and :math:`V_1 = 0` V: each node would see ``g1`` as if its
+far end were grounded.
+
+**A capacitor is stamped the same way.**  Its current is its capacitance times
+how fast the voltage across it changes.  For a signal that varies as
+:math:`e^{st}` that rate is :math:`s` times the voltage, so Rule 1 becomes
+:math:`s\,c\,(V_A - V_B)`: a capacitor acts as a conductance of value
+:math:`s\,c`.  It produces the same four terms, and they are kept in a second
+table, :math:`C`, because they are multiplied by :math:`s` later and the
+terms in :math:`G` are not.
+
+So :math:`G` and :math:`C` are not two sets of equations.  Row :math:`k` of
+both belongs to the same node, and that node's one equation is
+
+.. math::
+
+   (\text{row } k \text{ of } G)\cdot v \;+\; s\,(\text{row } k \text{ of } C)\cdot v \;=\; b_k
+
+At DC, :math:`s = 0` and :math:`G\,v = b` is the whole equation.
+
+The two-stage example
+~~~~~~~~~~~~~~~~~~~~~
+
+The amplifier's equations are written the same way.  The one new part is a
+transistor: its current :math:`g_m V_{ctrl}` leaves its output node, but it
+depends on the voltage of a *different* node, its input.  With
 :math:`V_{in} = 1`:
 
 .. math::
@@ -231,6 +429,16 @@ Sort every term by the voltage it multiplies and by whether it carries
    ⎛ [  0.5     0 ]        [  2.857  −2.857 ] ⎞     [ V1 ]     [ −51.96 ]
    ⎝ [ 630     10 ]  + s · [ −2.857  22.857 ] ⎠  ·  [ V2 ]  =  [    0   ]
         V1     V2              V1       V2
+
+``b`` is the current pushed in from outside.  The input pair draws
+:math:`g_{m1}V_{in}` *out* of ``n1``, so it pushes :math:`-g_{m1}` in.
+
+The 630 in row 2, column 1 is the second stage's transistor: in ``n2``'s
+equation, 630 µA leave per volt on ``n1``.  Its mirror cell, row 1 column 2,
+is 0: no conductance or transistor makes ``n1``'s current depend on
+:math:`V_2`, because a transistor works in one direction.  Reading row 2
+across both tables gives back ``n2``'s equation,
+:math:`(630 - 2.857s)V_1 + (10 + 22.857s)V_2 = 0`.
 
 A quick check at :math:`s = 0`, where only :math:`G` is left: row 1 gives
 :math:`V_1 = -51.96/0.5 = -103.9`, and row 2 gives
@@ -259,9 +467,38 @@ the right cells:
      - :math:`+g_m` at ``G[i, ctrl]``: a current :math:`g_m v_{ctrl}` drawn
        out of node ``i``.  This is a transistor.
 
-The four cells in the :math:`C` table above are the stamp of :math:`C_c`
-between ``n1`` and ``n2``; :math:`C_L` adds only to ``C[n2, n2]``, which is
-why that cell reads 2.857 + 20 = 22.857.
+The four cells of ``conductance`` and ``cap`` are the four terms found by hand
+in :ref:`open-loop-kcl-by-hand`.  A transistor is one cell, and it is not
+mirrored: its current is in one equation (its output node's) and depends on
+one voltage (its control node's).
+
+**Entries are collected first and added at the end.**  While the circuit is
+being described nobody knows how many nodes it will have, so ``_Network``
+cannot fill a table yet.  It keeps two lists of ``(row, column, value)``
+entries instead, ``_g`` and ``_c``, and each call appends to one of them.
+They are separate lists because the entries of ``_c`` are multiplied by
+:math:`s` later.  For the hand-worked circuit:
+
+.. code-block:: python
+
+   net = _Network()
+   node0, node1 = net.node(), net.node()
+   net.conductance(node0, node1, 1e-3)   # g1: four entries
+   net.conductance(node1, None, 1e-3)    # g2: one entry (None is ground)
+
+   net._g
+   # [(0, 0, 0.001), (1, 1, 0.001), (0, 1, -0.001), (1, 0, -0.001),   ← g1
+   #  (1, 1, 0.001)]                                                   ← g2
+
+``matrices()`` then makes the tables at their final size and adds every entry
+to its cell with ``+=``.  Cell (1, 1) is in the list twice, so it ends at
+1 mS + 1 mS = 2 mS: that ``+=`` is the "add up every current leaving the
+node" of Kirchhoff's current law.
+
+The same happens in the two-stage example.  The four cells in the :math:`C`
+table above are the stamp of :math:`C_c` between ``n1`` and ``n2``;
+:math:`C_L` adds only to ``C[n2, n2]``, which is why that cell reads
+2.857 + 20 = 22.857.
 
 On top of those three, one method adds each *part* of an amplifier.  For the
 two-stage example the builder's calls amount to:
@@ -350,9 +587,41 @@ solved, :math:`\det(G + sC) = 0`.  Numerically they are the eigenvalues of
 (:func:`~circuitgenome.sizer.physics.open_loop_response._poles`).  For the
 two-stage example they are −432.5 Hz and −5.12 MHz, both real.
 
+A pole :math:`p = \sigma + j\omega` is a rate.  Left alone after a
+disturbance, the circuit's voltages move as a sum of :math:`e^{pt}` terms, one
+per pole, and the pole's position says what its term does:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 30 44
+
+   * - The pole
+     - Where it is drawn
+     - What its term does
+   * - real part :math:`\sigma < 0`
+     - the **left half plane**
+     - Dies away, faster the further left the pole is.  Stable.
+   * - real part :math:`\sigma > 0`
+     - the **right half plane**
+     - Grows without limit.  The amplifier is unstable by itself.
+   * - imaginary part :math:`\omega \ne 0` (always as a pair
+       :math:`\sigma \pm j\omega`)
+     - off the horizontal axis
+     - Rings at :math:`\omega` while it dies away or grows.
+
+The "plane" is the plot of all poles, with the real part on the horizontal
+axis and the imaginary part on the vertical one.  "Left half plane" and
+"right half plane" are only names for the sign of the real part.  The
+example's pole at −432.5 Hz is a term that dies away with a time constant of
+:math:`1/(2\pi \cdot 432.5) = 0.37` ms.  The third row of the worked examples
+below has a pair at +0.92 ± j128 MHz, in the right half plane.
+
 These are the poles of the amplifier itself, before any external feedback is
 closed around it.  The compensation caps already close loops *inside* it,
-which is how a pole pair, or a right-half-plane pole, can appear.
+which is how a pole pair, or a right-half-plane pole, can appear.  So the
+poles and the phase margin answer two different questions.  The poles say
+whether the amplifier is already unstable on its own.  The phase margin says
+how much room is left once feedback is closed around it.
 
 :attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.damping`
 drops the slowest (dominant) pole and returns the lowest
@@ -363,12 +632,28 @@ The two-stage example has one real pole left, so it reads 1.0.
 The sweep and the 0 dB crossings
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.physics.open_loop_response._sweep` solves the
-system at 4000 log-spaced frequencies, as one batched call, from two decades
-below the lowest corner to two decades above the highest.  The corners are
-the poles and the nominal crossover :math:`g_{m1}/C_c` (the outer cap).
-Because :math:`V_{in} = 1`, the output voltage *is* the gain.  It is signed
-so that :math:`A(0) > 0`, so the phase starts at 0° and falls from there.
+**One frequency, one solve.**  To ask what the amplifier does to a sine wave
+at the frequency :math:`\omega`, put :math:`s = j\omega`.  The table
+:math:`G + j\omega C` is then plain (complex) numbers, and solving for
+:math:`v` is ordinary linear algebra.  Because :math:`V_{in} = 1`, the output
+entry of :math:`v` *is* the gain, and that one complex number holds both
+readings: its size is how much the signal grows, and its angle is how far it
+is delayed.  At 1 kHz the example gives :math:`A = 1031 - j2386`: a size of
+2599, which is 68.3 dB, at an angle of −66.6°.
+
+:func:`~circuitgenome.sizer.physics.open_loop_response._open_loop_gain` does
+this for every frequency in one call.  It stacks one copy of the system per
+frequency (4000 systems of 2×2 for the example), solves them together, and
+keeps the output entry of each solution: one node's voltage, or the
+difference of two for a fully-differential amplifier.  It then multiplies by
+the sign of the DC gain so that :math:`A(0) > 0`, so the phase starts at 0°
+and falls from there.
+
+:func:`~circuitgenome.sizer.physics.open_loop_response._sweep` picks the
+frequencies: 4000 log-spaced points from two decades below the lowest corner
+to two decades above the highest.  The corners are the poles and the nominal
+crossover :math:`g_{m1}/C_c` (the outer cap).  For the example that is
+4.3 Hz to 512 MHz, each point 0.47 % above the one before.
 
 :func:`~circuitgenome.sizer.physics.open_loop_response._crossings` then finds
 every place the gain changes sign in dB between two neighbouring points, and
@@ -439,6 +724,34 @@ The reason is the model's accuracy: it and SPICE agree on the height of such
 a peak only to 0.07–0.45 dB, so a peak at −0.3 dB in the model can be a real
 second crossing in the circuit.
 
+A ten-point example shows the three conditions the function applies.  The
+first crossing is at :math:`\omega = 9` (any unit):
+
+.. code-block:: text
+
+     ω    gain (dB)   phase    past   dipped   near    margin
+     5      4.0        −95°     no      no      no
+     8      1.0       −100°     no      no      no
+    10     −0.2       −104°    yes      no      no
+    12     −1.5       −110°    yes     yes      no
+    15     −2.5       −125°    yes     yes      no
+    20     −1.2       −150°    yes     yes      no
+    28     −0.45      −168°    yes     yes     yes      12°
+    31     −0.40      −171°    yes     yes     yes       9°
+    34     −0.48      −176°    yes     yes     yes       4°
+    40     −3.0       −185°    yes     yes      no
+
+- **past**: the point is after the first crossing.
+- **dipped**: the gain has been more than 0.5 dB under 0 dB at least once
+  since then.  This switches on at :math:`\omega = 12` and stays on.
+- **near**: dipped, and the gain is now back within 0.5 dB under 0 dB.
+
+The point at :math:`\omega = 10` is also within 0.5 dB of 0 dB, but it is the
+gain still on its way down from the first crossing, not a peak coming back.
+``dipped`` is what leaves it out.  The function returns the margins
+:math:`180° + \text{phase}` of the three near points, 12°, 9° and 4°, and the
+phase margin takes the lowest of those and the real crossings.
+
 Numerical guards
 ~~~~~~~~~~~~~~~~
 
@@ -462,10 +775,82 @@ Four small rules keep the numerics from inventing or hiding a result:
        fastest one
        (:func:`~circuitgenome.sizer.physics.open_loop_response._has_rhp_pole`).
      - With floored conductances the dominant pole is so slow that its sign
-       is round-off.  It would otherwise read as an unstable loop.
+       is round-off.  It would otherwise read as an unstable loop.  The next
+       subsection works this through.
    * - The phase is unwrapped along the sweep.
      - The phase can then pass −180° without jumping by 360°, so a late
        crossing reads as the negative margin it is.
+
+Why the right-half-plane test ignores the slowest poles
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:func:`~circuitgenome.sizer.physics.open_loop_response._has_rhp_pole` counts a
+pole as unstable only if it passes two tests:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 40 52
+
+   * - Test
+     - Code
+     - What it asks
+   * - A
+     - ``p.real > 1e-9 * abs(p)``
+     - Is the real part positive by more than rounding?  A pole meant to sit
+       exactly on the vertical axis computes with a real part of plus or
+       minus almost nothing.
+   * - B
+     - ``abs(p) > 1e-12 * abs(fastest pole)``
+     - Is the pole large enough, next to the fastest one, for its sign to be
+       trusted at all?
+
+Test B is there because a computer keeps about 16 significant digits of a
+number.  A calculator that keeps 4 digits stores 5,124,000 as
+5.124 × 10⁶ and cannot tell it from 5,124,300: next to that number, anything
+smaller than about 1000 is lost.  The eigenvalue routine computes all the
+poles together, so every pole can come back with an error sized for the
+*largest* one.  A pole far smaller than that error has no reliable sign.
+
+The two-stage example with both output conductances left at zero shows it.
+The floor sets them to :math:`10^{-9}` of each :math:`g_m`, a DC gain of
+:math:`10^{18}`, and the poles are:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 54
+
+   * - Quantity
+     - Value
+   * - Fastest pole
+     - −5.01 MHz
+   * - Dominant pole, :math:`g_1g_2/(g_{m2}C_c)`
+     - −2.9 × 10⁻¹² Hz
+   * - Where 16 digits of the fastest pole end
+     - about 10⁻⁹ Hz, several hundred times the dominant pole
+   * - Cut-off of test B, :math:`10^{-12}` of the fastest pole
+     - 5 × 10⁻⁶ Hz
+
+The dominant pole is far below the cut-off, so test B drops it and the loop
+is not called unstable on the strength of a rounding error.  Nothing else is
+affected: the pole is 18 decades below the crossing, and the loop reads
+2.581 MHz and 58.6°.
+
+**A limit of the singular-C fallback.**  The same arithmetic
+applies to the fallback in the table above.  With a series resistor and no
+capacitance on ``n1``, :math:`C` cannot be inverted, and the floor that fixes
+it creates a real but enormous pole: −3.2 × 10¹⁴ Hz for the 12.7 kΩ example,
+and −4.0 × 10¹⁶ Hz for a 100 Ω resistor (the smaller the resistor, the faster
+the pole).  Test B's cut-off moves up with it, to 315 Hz and 40 kHz, and so
+does the error on every slower pole.  In that corner the slow poles the
+routine returns are round-off, and neither their sign nor the
+right-half-plane test can be relied on.
+
+Giving the node its real capacitance avoids the fallback altogether.  With
+5 fF on ``n1`` the 12.7 kΩ example's poles are −432.5 Hz, −5.09 MHz and
+−2.52 GHz, and it reads 2.842 MHz and 90.3°.  A chain read from a sized
+circuit always carries those capacitances (the gates on each stage output),
+so the sizer does not take this path; a hand-written call with a resistor and
+no ``c`` on the first stage does.
 
 ----
 
@@ -700,6 +1085,7 @@ Internals: building the circuit
 
 .. autoclass:: circuitgenome.sizer.physics.open_loop_response._Network
    :members:
+   :private-members: _stamp
 
 .. autofunction:: circuitgenome.sizer.physics.open_loop_response._floored
 
