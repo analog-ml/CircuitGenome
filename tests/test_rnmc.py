@@ -575,7 +575,8 @@ def test_half_responses_follow_the_sizing_rule_per_half():
         return [(h.damping, h.phase_margin_deg) for h in halves]
 
     def solved(comp_resistors):
-        return readings(rnmc.half_responses(_BUF, *caps, comp_resistors, **_BUF_KW))
+        return readings(rnmc.half_responses(
+            rnmc.RnmcAmplifier(_BUF, *caps, comp_resistors=comp_resistors, **_BUF_KW)))
 
     def expected(*pairs):
         return readings(response(_BUF, *caps, **_BUF_KW, comp_r=r) for r in pairs)
@@ -626,7 +627,8 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
     -- it no longer leaves them out."""
     gm3 = 0.6e-3
     bare = loop(GM1, 1.5e-3, gm3)
-    [half] = rnmc.half_responses(bare, *CAPS, ((True, True),))
+    [half] = rnmc.half_responses(
+        rnmc.RnmcAmplifier(bare, *CAPS, comp_resistors=((True, True),)))
     assert half.phase_margin_deg == pytest.approx(
         response(bare, *CAPS, comp_r=(1 / gm3, 1 / gm3)).phase_margin_deg)
     stages = (Stage(GM1, 2e6), Stage(1.5e-3, 7e4), Stage(gm3, 3e4))

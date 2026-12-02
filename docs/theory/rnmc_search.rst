@@ -155,12 +155,13 @@ What is in ``rnmc.py``
    * - ``_CC2_STEPS``, ``_GM2_STEP``, ``_GM3_STEP``, ``_GM3_MAX_STEPS``
      - How far each knob moves per step (below).
    * - :class:`~circuitgenome.sizer.physics.rnmc.RnmcAmplifier`
-     - The input: the amplifier as it is now.  Its three stages, each a
+     - The amplifier: what ``half_responses`` solves, and what the search
+       starts from.  Its three stages, each a
        ``(gm, g, c)`` record (how strongly the valve reacts, how much it
        leaks, the bucket on its output), the two compensation caps, the load,
        an optional mirror pole and output buffer, which caps carry a series
-       resistor in each half, and two rules for how the buckets change with
-       :math:`g_{m2}` and :math:`g_{m3}`.
+       resistor in each half, and, for the search, two rules for how the
+       buckets change with :math:`g_{m2}` and :math:`g_{m3}`.
    * - :class:`~circuitgenome.sizer.physics.rnmc.RnmcCandidate`
      - One setting of the three knobs and its score: ``gm2``, ``cc2_f``,
        ``gm3``, ``damping``, ``phase_margin_deg`` and ``meets_targets``.  A
@@ -260,9 +261,10 @@ Step 3: A helper that scores one setting
 This is one run on the test bench:
 
 1. ``c1_f``: the bucket on the first-stage output, for this :math:`g_{m2}`.
-2. ``stages``: the amplifier with these knob values.  ``_replace`` copies a
-   record with some fields changed; the starting amplifier is not modified.
-3. ``half_responses``: solve the circuit, one response per half.
+2. ``trial``: the amplifier with these knob values.  ``replace`` and
+   ``_replace`` copy a record with some fields changed, so the starting
+   amplifier is not modified.
+3. ``half_responses(trial)``: solve the circuit, one response per half.
 4. ``damping`` and ``pm``: keep the **worst** half.  The phase margin is
    ``None`` if any half's gain never reaches 0 dB.
 5. ``meets_targets``: damping ≥ 0.7 and the phase margin meets the target.

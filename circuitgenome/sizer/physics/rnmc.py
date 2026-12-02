@@ -26,7 +26,7 @@ on the sized circuit (:mod:`~circuitgenome.sizer.gmid.rnmc_refine`).
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import equations as eq
 from . import open_loop_response as olr
@@ -76,13 +76,13 @@ class RnmcCandidate:
 
 @dataclass(frozen=True)
 class RnmcAmplifier:
-    """The RNMC amplifier :func:`stabilize_rnmc` starts from.
+    """An RNMC amplifier: what :func:`half_responses` solves, and what
+    :func:`stabilize_rnmc` starts from.
 
     :param stages: the input pair, second stage and third stage, each with
-        its starting gm, output conductance and output-node parasitic.
+        its gm, output conductance and output-node parasitic.
     :param cc1_f: outer cap (first-stage output → amplifier output) in F.
-    :param cc2_f: starting inner cap (first-stage output → second-stage
-        output) in F.
+    :param cc2_f: inner cap (first-stage output → second-stage output) in F.
     :param cl_f: load capacitance in F.
     :param mirror_pole_hz: pole of the third stage's current mirror in Hz, or
         ``None`` when it has none.
@@ -91,12 +91,12 @@ class RnmcAmplifier:
     :param comp_resistors: per half of the amplifier, whether its ``Cc1`` and
         ``Cc2`` branches have a series resistor
         (:attr:`~.stage_chain.StageChain.comp_resistors`).
-    :param c1_of_gm2: first-stage output parasitic in F for a given gm2 (a
-        larger gm2 widens the second stage's gate there).  ``None`` keeps it
-        at ``stages[0].c``.
-    :param c2_of_gm3: second-stage output parasitic in F for a given gm3 (the
-        third stage's gate).  ``None`` scales ``stages[1].c`` in proportion
-        to gm3.
+    :param c1_of_gm2: for the search: first-stage output parasitic in F for a
+        given gm2 (a larger gm2 widens the second stage's gate there).
+        ``None`` keeps it at ``stages[0].c``.
+    :param c2_of_gm3: for the search: second-stage output parasitic in F for
+        a given gm3 (the third stage's gate).  ``None`` scales
+        ``stages[1].c`` in proportion to gm3.
     """
     stages: tuple[olr.SmallSignalStage, olr.SmallSignalStage, olr.SmallSignalStage]
     cc1_f: float
@@ -149,13 +149,11 @@ def stabilize_rnmc(
         """Score one choice on the least stable half of the amplifier, with
         the gate parasitics sized for that choice's gm2 and gm3."""
         c1_f = amplifier.c1_of_gm2(gm2) if amplifier.c1_of_gm2 else first.c
-        stages = (first._replace(c=c1_f),
-                  second._replace(gm=gm2, c=c2_at(gm3)),
-                  third._replace(gm=gm3))
-        halves = half_responses(stages, amplifier.cc1_f, cc2_f, amplifier.cl_f,
-                                amplifier.comp_resistors,
-                                mirror_pole_hz=amplifier.mirror_pole_hz,
-                                buffer=amplifier.buffer)
+        trial = replace(amplifier, cc2_f=cc2_f,
+                        stages=(first._replace(c=c1_f),
+                                second._replace(gm=gm2, c=c2_at(gm3)),
+                                third._replace(gm=gm3)))
+        halves = half_responses(trial)
         damping = min(h.damping for h in halves)
         pms = [h.phase_margin_deg for h in halves]
         pm = None if None in pms else min(pms)
@@ -208,11 +206,7 @@ def stabilize_rnmc(
     return max(tried, key=lambda c: c.damping)
 
 
-def half_responses(stages: tuple[olr.SmallSignalStage, ...], cc1_f: float,
-                   cc2_f: float, cl_f: float,
-                   comp_resistors: tuple[tuple[bool, bool], ...], *,
-                   mirror_pole_hz: float | None = None,
-                   buffer: olr.Buffer | None = None) -> list[olr.OpenLoopResponse]:
+def half_responses(amplifier: RnmcAmplifier) -> list[olr.OpenLoopResponse]:
     """The open-loop response of each half of an RNMC amplifier, solved on
     its own.
 
@@ -224,22 +218,14 @@ def half_responses(stages: tuple[olr.SmallSignalStage, ...], cc1_f: float,
     the buffer's gate (``1/gm3`` without a buffer).  Halves with the same
     resistors are solved once.
 
-    :param stages: The input pair, the inverting second stage and the
-        non-inverting third stage.
-    :param cc1_f: Outer cap, first-stage output → third-stage output, in F.
-    :param cc2_f: Inner cap, first-stage output → second-stage output, in F.
-    :param cl_f: Load capacitance in F.
-    :param comp_resistors: Per half, whether its ``Cc1`` and ``Cc2``
-        branches have a series resistor
-        (:attr:`~.stage_chain.StageChain.comp_resistors`); empty for one
-        half with bare caps.
-    :param mirror_pole_hz: Pole of the third stage's current mirror in Hz,
-        or ``None`` when it has none.
-    :param buffer: The output buffer, or ``None``.
+    :param amplifier: the amplifier to solve.  An empty ``comp_resistors``
+        is one half with bare caps; ``c1_of_gm2`` and ``c2_of_gm3`` are not
+        used.
     :returns: One response per distinct half.
     """
-    gm3 = stages[2].gm
-    c_out_f = buffer.cgs if buffer else 0.0
+    cc1_f, cc2_f = amplifier.cc1_f, amplifier.cc2_f
+    gm3 = amplifier.stages[2].gm
+    c_out_f = amplifier.buffer.cgs if amplifier.buffer else 0.0
 
     def resistor(has_resistor: bool, cc_f: float) -> float:
         """The series resistor in Ω on the branch of ``cc_f``; ``0.0`` for a bare cap."""
@@ -247,11 +233,13 @@ def half_responses(stages: tuple[olr.SmallSignalStage, ...], cc1_f: float,
             return 0.0
         return eq.nulling_resistor_ohm(cc_f, c_out_f, gm3)
 
+    flags_per_half = amplifier.comp_resistors or ((False, False),)
     distinct = dict.fromkeys((resistor(r1, cc1_f), resistor(r2, cc2_f))
-                             for r1, r2 in comp_resistors or ((False, False),))
-    return [olr.OpenLoopResponse(olr.REVERSED_NESTED_MILLER, stages, (cc1_f, cc2_f),
-                                 cl_f, mirror_pole_hz=mirror_pole_hz, buffer=buffer,
-                                 comp_r=(pair,))
+                             for r1, r2 in flags_per_half)
+    return [olr.OpenLoopResponse(olr.REVERSED_NESTED_MILLER, amplifier.stages,
+                                 (cc1_f, cc2_f), amplifier.cl_f,
+                                 mirror_pole_hz=amplifier.mirror_pole_hz,
+                                 buffer=amplifier.buffer, comp_r=(pair,))
             for pair in distinct]
 
 

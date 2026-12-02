@@ -14,7 +14,7 @@ from dataclasses import replace
 from . import equations as eq
 from . import open_loop_response as olr
 from ..models import SizingSpec
-from .rnmc import RNMC, half_responses
+from .rnmc import RNMC, RnmcAmplifier, half_responses
 from .stage_chain import StageChain
 
 
@@ -62,10 +62,10 @@ def _open_loop(chain: StageChain, gm1_loop: float, cc_f: float,
     s = chain.stages
     buffer = chain.output_buffer
     if len(s) > 2 and chain.compensation_scheme == RNMC:
-        halves = half_responses(_loop_stages(chain, gm1_loop, 3), cc_f, cc2_f, cl_f,
-                                chain.comp_resistors,
-                                mirror_pole_hz=chain.third_stage_mirror_pole_hz,
-                                buffer=buffer)
+        halves = half_responses(RnmcAmplifier(
+            stages=_loop_stages(chain, gm1_loop, 3), cc1_f=cc_f, cc2_f=cc2_f,
+            cl_f=cl_f, mirror_pole_hz=chain.third_stage_mirror_pole_hz,
+            buffer=buffer, comp_resistors=chain.comp_resistors))
         return (_lowest([h.gbw_hz for h in halves]),
                 _lowest([h.phase_margin_deg for h in halves]))
     gm_out = s[-1].gm
