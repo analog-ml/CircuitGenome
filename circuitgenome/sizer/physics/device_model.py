@@ -33,7 +33,7 @@ from typing import Protocol
 
 from . import equations as eq
 from .gmid_lut import GmIdLut
-from ..models import MosfetParams, TechParams
+from ..models import MosfetParams, TechParams, TransistorSizing
 
 SIGNAL = "signal"
 CURRENT_SOURCE = "current_source"
@@ -211,6 +211,19 @@ class SquareLawModel:
         w_um = math.ceil(gm_req ** 2 * l_min / (lhs * w_step)) * w_step
         w_um = min(max(w_um, self.tech.width.min), self.tech.width.max)
         return math.sqrt(lhs * w_um / l_min)
+
+
+def widest_gm(model: DeviceModel, dtype: str, s: TransistorSizing) -> float:
+    """The most gm a device can reach at its length and current.
+
+    :param model: the device model; its ``tech`` sets the widest single device.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param s: the device's sizing, read for its length and current.
+    :returns: gm in A/V at the widest single PDK device, capped at the
+        weak-inversion ceiling.
+    """
+    return min(model.gm(dtype, model.tech.width.max, s.l_um, s.ids_a),
+               model.gm_ceiling(dtype, s.ids_a, s.l_um))
 
 
 # --------------------------------------------------------------------------- #

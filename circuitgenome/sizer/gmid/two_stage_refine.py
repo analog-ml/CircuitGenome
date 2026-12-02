@@ -17,8 +17,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..models import SizingSpec, TransistorSizing
-from ..physics.device_model import SIGNAL
+from ..physics.device_model import SIGNAL, widest_gm
 from ..physics.metrics import two_stage_replan
+from ..physics.preprocess import raise_two_stage_gm
 from ..physics.stage_chain import build_stage_chain
 from ..physics.taxonomy import SECOND_STAGE_SLOTS, is_signal_device
 from .analyze import GmIdCircuitView
@@ -64,21 +65,12 @@ def refine_two_stage_plan(
 
     ip = next(((d, sizing[ref]) for ref, (d, slot) in view.all_transistors.items()
                if slot == "input_pair" and is_signal_device(d) and ref in sizing), None)
-    gm1_max = 0.0 if ip is None else min(
-        model.gm(ip[0].type, model.tech.width.max, ip[1].l_um, ip[1].ids_a),
-        model.gm_ceiling(ip[0].type, ip[1].ids_a, ip[1].l_um))
+    gm1_max = 0.0 if ip is None else widest_gm(model, ip[0].type, ip[1])
     gm1, gm2 = two_stage_replan(chain, spec, c1_at, gm1_max,
                                 model.gm_ceiling(dev.type, s.ids_a, s.l_um))
     if gm1 is None and gm2 is None:
         return plan, False
-    gm_req = dict(plan.gm_req_map)
-    wide = set(plan.wide_refs)
-    for ref, (_dev, slot) in view.all_transistors.items():
-        if not gm_req.get(ref):
-            continue
-        if gm1 is not None and slot == "input_pair":
-            gm_req[ref] = max(gm_req[ref], gm1)
-        elif gm2 is not None and slot in SECOND_STAGE_SLOTS:
-            gm_req[ref] = max(gm_req[ref], gm2)
-            wide.add(ref)
-    return replace(plan, gm_req_map=gm_req, wide_refs=frozenset(wide)), True
+    gm_req, raised_refs = raise_two_stage_gm(plan.gm_req_map, view.all_transistors,
+                                             gm1, gm2)
+    return replace(plan, gm_req_map=gm_req,
+                   wide_refs=plan.wide_refs | raised_refs), True

@@ -571,8 +571,10 @@ two-stage amplifier is re-planned against the open-loop model the metrics read
 Each targets its spec plus a small allowance for the re-sized geometry's
 rounding (0.5 % GBW, 0.5°), and is searched up to the device's weak-inversion
 :math:`g_m` ceiling; a spec no value below it meets is left alone, and the
-metric reports the shortfall.  The square-law sizer re-solves CP-SAT with the
-raised requirements, the gm/Id sizer re-sizes
+metric reports the shortfall.  Both sizers write the raised values into the
+input pair's and second stage's requirements the same way
+(:func:`~circuitgenome.sizer.physics.preprocess.raise_two_stage_gm`).  The
+square-law sizer then re-solves CP-SAT, the gm/Id sizer re-sizes
 (:mod:`~circuitgenome.sizer.gmid.two_stage_refine`); a second pass re-plans
 against what the first delivered.
 
