@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 from circuitgenome.recognizer.models import FunctionalBlockRecognitionResult
 from circuitgenome.synthesizer.models import Device, TopologyTemplate
 
-from .taxonomy import STAGE_SLOTS, is_signal_device
+from .compensation import CompensationRules, rules_for
+from .taxonomy import STAGE_SLOTS, THIRD_STAGE_SLOTS, is_signal_device
 
 
 @dataclass
@@ -37,7 +38,8 @@ class CircuitView:
     :param compensation_scheme: the template's three-stage compensation
         (``"nested_miller"`` / ``"reversed_nested_miller"``), ``None`` when
         the template does not declare one.  Selects the RNMC sizing rules and
-        phase-margin model (PR #249).
+        phase-margin model (PR #249); :attr:`compensation` turns it into the
+        scheme's rules.
     """
     slot_transistors: dict[str, list[Device]] = field(default_factory=dict)
     slot_resistors: dict[str, list[Device]] = field(default_factory=dict)
@@ -46,6 +48,15 @@ class CircuitView:
     warnings: list[str] = field(default_factory=list)
     adopted: list[tuple[str, str]] = field(default_factory=list)
     compensation_scheme: str | None = None
+
+    @property
+    def compensation(self) -> CompensationRules:
+        """The rules of the circuit's compensation scheme, from its
+        ``compensation_scheme`` and whether it has a third gain stage
+        (:func:`~.compensation.rules_for`).  A one-stage circuit gets the
+        two-stage Miller rules, which nothing reads without a Miller cap."""
+        three_stage = any(s in self.slot_transistors for s in THIRD_STAGE_SLOTS)
+        return rules_for(self.compensation_scheme, 3 if three_stage else 2)
 
 
 def _adopt_orphan_mosfets(

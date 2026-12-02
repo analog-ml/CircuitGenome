@@ -1,0 +1,174 @@
+"""Compensation rules: what the sizer does differently for each compensation
+scheme.
+
+The open-loop model's rows (:class:`~.open_loop_response.CompensationScheme`)
+record how each scheme is wired: which stages invert, and which stage
+outputs each compensation cap joins.  The sizer needs a few more facts about
+each scheme.  Some follow from that wiring; others were learnt in SPICE.
+This module keeps them in one row per scheme, so a shared sizing step asks
+the row instead of testing for a scheme's name:
+
+* :data:`TWO_STAGE_MILLER`, :data:`NESTED_MILLER` and
+  :data:`REVERSED_NESTED_MILLER` are the rows, and :func:`rules_for` picks
+  the one an amplifier uses.
+* :meth:`CompensationRules.solve` solves an :class:`Amplifier`'s open loop
+  the way its scheme is read.
+* :attr:`CompensationRules.mirror_stage` and the wiring row itself
+  (:attr:`CompensationRules.loop`) tell the metrics which stage's current
+  mirror adds a pole and which caps load which stage.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import equations as eq
+from . import open_loop_response as olr
+
+
+@dataclass(frozen=True)
+class Amplifier:
+    """A compensated amplifier as the open-loop model sees it.
+
+    :param stages: the gain stages, input pair first, each with its gm,
+        output conductance and output-node parasitic.
+    :param caps_f: each compensation cap in F, outer cap first, in the order
+        of the scheme's ``cap_nodes``.
+    :param cl_f: load capacitance in F.
+    :param mirror_pole_hz: pole in Hz of the non-inverting stage's current
+        mirror, or ``None`` when it has none.
+    :param buffer: the source-follower output buffer between the last gain
+        stage and ``CL``, or ``None``.
+    :param comp_resistors: per half of the amplifier, whether each cap's
+        branch has a series resistor
+        (:attr:`~.stage_chain.StageChain.comp_resistors`); empty for one half
+        with bare caps.
+    :param cmfb: ``(gm_c, pole_hz)`` of a fully-differential amplifier's
+        common-mode feedback (:class:`~.open_loop_response.OpenLoopResponse`),
+        or ``None`` without one.
+    """
+    stages: tuple[olr.SmallSignalStage, ...]
+    caps_f: tuple[float, ...]
+    cl_f: float
+    mirror_pole_hz: float | None = None
+    buffer: olr.Buffer | None = None
+    comp_resistors: tuple[tuple[bool, ...], ...] = ()
+    cmfb: tuple[float, float | None] | None = None
+
+
+@dataclass(frozen=True)
+class CompensationRules:
+    """What the sizer does differently for one compensation scheme.
+
+    :param name: the scheme's ``compensation_scheme`` value in the topology
+        config; ``None`` for two-stage Miller, which templates do not declare.
+    :param loop: how the scheme is wired, as the open-loop model reads it.
+    :param resistor_against_buffer_gate: size each compensation series
+        resistor against the output buffer's gate, or against nothing
+        without a buffer (``R = 1/gm`` of the last stage), instead of
+        ``CL``.  Reversed nested Miller needs it: sized against ``CL`` the
+        resistor came out ~5x ``1/gm``.  Buffered, that put an extra pole
+        inside the inner loop and the designs oscillated (#262); unbuffered,
+        it held the loop gain near 0 dB until a second crossing with almost
+        no phase left, and the designs rang at ~28 MHz in closed loop
+        (#269).  The Miller schemes keep ``CL``: their phase margin relies on
+        the zero that larger resistor places (7-27° measured behind a
+        buffer).
+    :param solve_halves_alone: solve each half of a fully-differential
+        amplifier on its own, for the caller to keep the worst reading,
+        instead of both halves in one network coupled through the CMFB.
+        Reversed nested Miller is read this way (#266); whether the coupled
+        reading tracks SPICE better is open (#315).
+    """
+    name: str | None
+    loop: olr.CompensationScheme
+    resistor_against_buffer_gate: bool = False
+    solve_halves_alone: bool = False
+
+    @property
+    def mirror_stage(self) -> int | None:
+        """The gain stage whose current mirror adds a pole: the first that
+        does not invert, numbered from the input pair's ``0``.  The open-loop
+        model puts ``mirror_pole_hz`` on a non-inverting stage only.
+
+        :returns: the stage number, or ``None`` when every stage inverts.
+        """
+        return next((stage for stage, inverting
+                     in enumerate(self.loop.inverting, start=1) if not inverting),
+                    None)
+
+    def solve(self, amplifier: Amplifier) -> list[olr.OpenLoopResponse]:
+        """The amplifier's open loop, solved the way this scheme is read.
+
+        Each series resistor is the one ``size_resistors`` puts in the
+        netlist: :func:`~.equations.nulling_resistor_ohm` against the last
+        gain stage's gm and ``CL``, or the buffer's gate when
+        ``resistor_against_buffer_gate`` is set.  With
+        ``solve_halves_alone`` each distinct half is solved on its own
+        (halves with the same resistors once); otherwise every half goes in
+        one network, coupled by the CMFB.
+
+        :param amplifier: the amplifier to solve.
+        :returns: one response per half solved, for the caller to keep the
+            worst reading; a single response when the halves are solved
+            together.
+        """
+        gm_out = amplifier.stages[-1].gm
+        if self.resistor_against_buffer_gate:
+            load_f = amplifier.buffer.cgs if amplifier.buffer else 0.0
+        else:
+            load_f = amplifier.cl_f
+
+        def resistor(has_resistor: bool, cc_f: float) -> float:
+            """The series resistor in Ω on the branch of ``cc_f``; ``0.0``
+            for a bare cap."""
+            if not has_resistor or gm_out <= 0:
+                return 0.0
+            return eq.nulling_resistor_ohm(cc_f, load_f, gm_out)
+
+        flags_per_half = amplifier.comp_resistors or ((False,) * len(amplifier.caps_f),)
+        halves = tuple(tuple(resistor(flag, cc_f)
+                             for flag, cc_f in zip(flags, amplifier.caps_f))
+                       for flags in flags_per_half)
+        if self.solve_halves_alone:
+            return [olr.OpenLoopResponse(self.loop, amplifier.stages, amplifier.caps_f,
+                                         amplifier.cl_f,
+                                         mirror_pole_hz=amplifier.mirror_pole_hz,
+                                         buffer=amplifier.buffer, comp_r=(half,))
+                    for half in dict.fromkeys(halves)]
+        return [olr.OpenLoopResponse(self.loop, amplifier.stages, amplifier.caps_f,
+                                     amplifier.cl_f,
+                                     mirror_pole_hz=amplifier.mirror_pole_hz,
+                                     buffer=amplifier.buffer, comp_r=halves,
+                                     cmfb=amplifier.cmfb)]
+
+
+#: One Miller cap around the second stage.
+TWO_STAGE_MILLER = CompensationRules(name=None, loop=olr.TWO_STAGE_MILLER)
+
+#: Nested Miller (NMC): both caps end on the amplifier output.
+NESTED_MILLER = CompensationRules(name="nested_miller", loop=olr.NESTED_MILLER)
+
+#: Reversed nested Miller (RNMC): both caps start at the first-stage output.
+REVERSED_NESTED_MILLER = CompensationRules(
+    name="reversed_nested_miller", loop=olr.REVERSED_NESTED_MILLER,
+    resistor_against_buffer_gate=True, solve_halves_alone=True)
+
+
+def rules_for(scheme: str | None, gain_stages: int) -> CompensationRules:
+    """The compensation rules of an amplifier.
+
+    Fewer than three gain stages give two-stage Miller, whatever the name.
+    Three give reversed nested Miller for ``"reversed_nested_miller"`` and
+    nested Miller for any other name, ``None`` included.  A name the sizer
+    does not know also gets nested Miller, with no warning (#316).
+
+    :param scheme: the template's ``compensation_scheme``, or ``None``.
+    :param gain_stages: the amplifier's number of gain stages, input pair
+        included.
+    :returns: the rules row.
+    """
+    if gain_stages < 3:
+        return TWO_STAGE_MILLER
+    if scheme == REVERSED_NESTED_MILLER.name:
+        return REVERSED_NESTED_MILLER
+    return NESTED_MILLER

@@ -15,9 +15,11 @@ This module repairs it:
 * :func:`stabilize_rnmc` picks ``gm2``, ``Cc2`` and ``gm3`` for an
   :class:`RnmcAmplifier` so the pair is damped (``DAMPING_TARGET``) and the
   phase margin meets the spec, and returns the :class:`RnmcCandidate` it chose;
-* :func:`solve_each_half` solves the open loop of each half of the amplifier,
-  the reading both the search and the reported metrics use;
 * :func:`candidate_warnings` says what the search had to change.
+
+Each candidate is scored the way the metrics read an RNMC amplifier: through
+its compensation rules (:data:`~.compensation.REVERSED_NESTED_MILLER`), whose
+:meth:`~.compensation.CompensationRules.solve` reads each half on its own.
 
 The square-law sizer runs the search on its estimates
 (:func:`~.preprocess.compute_requirements`); the gm/Id pipeline runs it again
@@ -29,10 +31,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from . import equations as eq
-from . import open_loop_response as olr
+from .compensation import REVERSED_NESTED_MILLER, Amplifier
 
 #: ``compensation_scheme`` value (topology config) that selects this module.
-RNMC = "reversed_nested_miller"
+RNMC = REVERSED_NESTED_MILLER.name
 
 #: Target damping ζ of the non-dominant pole pair ("roughly critical").
 DAMPING_TARGET = 0.7
@@ -75,36 +77,24 @@ class RnmcCandidate:
 
 
 @dataclass(frozen=True)
-class RnmcAmplifier:
-    """An RNMC amplifier: what :func:`solve_each_half` solves, and what
-    :func:`stabilize_rnmc` starts from.
+class RnmcAmplifier(Amplifier):
+    """The RNMC amplifier :func:`stabilize_rnmc` starts from: an
+    :class:`~.compensation.Amplifier`, plus how two node parasitics move as
+    the search re-sizes the stages.
 
-    :param stages: the input pair, second stage and third stage, each with
-        its gm, output conductance and output-node parasitic.
-    :param cc1_f: outer cap (first-stage output → amplifier output) in F.
-    :param cc2_f: inner cap (first-stage output → second-stage output) in F.
-    :param cl_f: load capacitance in F.
-    :param mirror_pole_hz: pole of the third stage's current mirror in Hz, or
-        ``None`` when it has none.
-    :param buffer: the source-follower output buffer between the third stage
-        and ``CL``, or ``None``.
-    :param comp_resistors: per half of the amplifier, whether its ``Cc1`` and
-        ``Cc2`` branches have a series resistor
-        (:attr:`~.stage_chain.StageChain.comp_resistors`).
-    :param c1_of_gm2: for the search: first-stage output parasitic in F for a
-        given gm2 (a larger gm2 widens the second stage's gate there).
-        ``None`` keeps it at ``stages[0].c``.
-    :param c2_of_gm3: for the search: second-stage output parasitic in F for
-        a given gm3 (the third stage's gate).  ``None`` scales
-        ``stages[1].c`` in proportion to gm3.
+    Its ``stages`` are the input pair, second stage and third stage.  Its
+    ``caps_f`` are ``(Cc1, Cc2)``, both from the first-stage output: the
+    outer cap to the amplifier output and the inner cap to the second-stage
+    output.  Its ``mirror_pole_hz`` is the third stage's current mirror.  The
+    other fields are as for :class:`~.compensation.Amplifier`.
+
+    :param c1_of_gm2: first-stage output parasitic in F for a given gm2 (a
+        larger gm2 widens the second stage's gate there).  ``None`` keeps it
+        at ``stages[0].c``.
+    :param c2_of_gm3: second-stage output parasitic in F for a given gm3 (the
+        third stage's gate).  ``None`` scales ``stages[1].c`` in proportion
+        to gm3.
     """
-    stages: tuple[olr.SmallSignalStage, olr.SmallSignalStage, olr.SmallSignalStage]
-    cc1_f: float
-    cc2_f: float
-    cl_f: float
-    mirror_pole_hz: float | None = None
-    buffer: olr.Buffer | None = None
-    comp_resistors: tuple[tuple[bool, bool], ...] = ()
     c1_of_gm2: Callable[[float], float] | None = None
     c2_of_gm3: Callable[[float], float] | None = None
 
@@ -136,6 +126,7 @@ def stabilize_rnmc(
     :returns: the chosen candidate and how it scores.
     """
     pm_target = phase_margin_min_deg if phase_margin_min_deg is not None else 0.0
+    cc1_f, start_cc2_f = amplifier.caps_f
     first, second, third = amplifier.stages
 
     def c2_at(gm3: float) -> float:
@@ -149,11 +140,11 @@ def stabilize_rnmc(
         """Score one choice on the least stable half of the amplifier, with
         the gate parasitics sized for that choice's gm2 and gm3."""
         c1_f = amplifier.c1_of_gm2(gm2) if amplifier.c1_of_gm2 else first.c
-        trial = replace(amplifier, cc2_f=cc2_f,
+        trial = replace(amplifier, caps_f=(cc1_f, cc2_f),
                         stages=(first._replace(c=c1_f),
                                 second._replace(gm=gm2, c=c2_at(gm3)),
                                 third._replace(gm=gm3)))
-        halves = solve_each_half(trial)
+        halves = REVERSED_NESTED_MILLER.solve(trial)
         damping = min(h.damping for h in halves)
         pms = [h.phase_margin_deg for h in halves]
         pm = None if None in pms else min(pms)
@@ -161,12 +152,11 @@ def stabilize_rnmc(
                          and pm is not None and pm >= pm_target)
         return RnmcCandidate(gm2, cc2_f, gm3, damping, pm, meets_targets)
 
-    start = score(second.gm, amplifier.cc2_f, third.gm)
+    start = score(second.gm, start_cc2_f, third.gm)
     if start.meets_targets:
         return start
 
-    cc2_steps = list(dict.fromkeys(min(amplifier.cc2_f * k, amplifier.cc1_f)
-                                   for k in _CC2_STEPS))
+    cc2_steps = list(dict.fromkeys(min(start_cc2_f * k, cc1_f) for k in _CC2_STEPS))
     gm3_steps = [third.gm]
     while len(gm3_steps) <= _GM3_MAX_STEPS and gm3_steps[-1] > gm3_min:
         gm3_steps.append(max(gm3_steps[-1] * _GM3_STEP, gm3_min))
@@ -178,9 +168,8 @@ def stabilize_rnmc(
             # buffer the third stage no longer drives CL, so that formula does
             # not apply and gm2 starts from its current value.
             floor = (0.0 if amplifier.buffer else
-                     eq.rnmc_min_gm2_for_damping(gm3, amplifier.cc1_f, cc2_f,
-                                                 amplifier.cl_f, c2_at(gm3),
-                                                 DAMPING_TARGET))
+                     eq.rnmc_min_gm2_for_damping(gm3, cc1_f, cc2_f, amplifier.cl_f,
+                                                 c2_at(gm3), DAMPING_TARGET))
             gm2 = max(second.gm, floor)
             if gm2 > gm2_max:
                 tried.append(score(gm2_max, cc2_f, gm3))
@@ -204,43 +193,6 @@ def stabilize_rnmc(
     if usable:
         return max(usable, key=lambda c: c.phase_margin_deg)
     return max(tried, key=lambda c: c.damping)
-
-
-def solve_each_half(amplifier: RnmcAmplifier) -> list[olr.OpenLoopResponse]:
-    """The open-loop response of each half of an RNMC amplifier, solved on
-    its own.
-
-    The halves of a fully-differential amplifier can put a series resistor
-    on different caps, and one ringing half is enough to make the whole
-    amplifier ring, so callers keep the worst reading over the halves.  Each
-    resistor is the one ``size_resistors`` builds:
-    :func:`~.equations.nulling_resistor_ohm` against the third stage's gm and
-    the buffer's gate (``1/gm3`` without a buffer).  Halves with the same
-    resistors are solved once.
-
-    :param amplifier: the amplifier to solve.  An empty ``comp_resistors``
-        is one half with bare caps; ``c1_of_gm2`` and ``c2_of_gm3`` are not
-        used.
-    :returns: One response per distinct half.
-    """
-    cc1_f, cc2_f = amplifier.cc1_f, amplifier.cc2_f
-    gm3 = amplifier.stages[2].gm
-    c_out_f = amplifier.buffer.cgs if amplifier.buffer else 0.0
-
-    def resistor(has_resistor: bool, cc_f: float) -> float:
-        """The series resistor in Ω on the branch of ``cc_f``; ``0.0`` for a bare cap."""
-        if not has_resistor or gm3 <= 0:
-            return 0.0
-        return eq.nulling_resistor_ohm(cc_f, c_out_f, gm3)
-
-    flags_per_half = amplifier.comp_resistors or ((False, False),)
-    distinct = dict.fromkeys((resistor(r1, cc1_f), resistor(r2, cc2_f))
-                             for r1, r2 in flags_per_half)
-    return [olr.OpenLoopResponse(olr.REVERSED_NESTED_MILLER, amplifier.stages,
-                                 (cc1_f, cc2_f), amplifier.cl_f,
-                                 mirror_pole_hz=amplifier.mirror_pole_hz,
-                                 buffer=amplifier.buffer, comp_r=(pair,))
-            for pair in distinct]
 
 
 def candidate_warnings(candidate: RnmcCandidate, gm3_start: float,

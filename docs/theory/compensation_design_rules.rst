@@ -480,17 +480,20 @@ Where these methods sit in the code
 
    stabilize_rnmc()                      RNMC: choose gm2, Cc2, gm3
    ├── rnmc_min_gm2_for_damping()        where the gm2 search starts
-   └── solve_each_half()                 each half, with its resistors
+   └── CompensationRules.solve()         each half, with its resistors
        └── nulling_resistor_ohm()
 
    size_resistors()                      the resistors in the netlist
    └── nulling_resistor_ohm()
 
-   metrics (two-stage and nested Miller) GBW and phase margin
-   └── nulling_resistor_ohm()
+   metrics (every scheme)                GBW and phase margin
+   └── CompensationRules.solve()
+       └── nulling_resistor_ohm()
 
-Sizing and metrics share one resistor formula, so the reported phase margin
-belongs to the resistor that is built.
+Sizing and metrics share one resistor formula, and one rule for what it is
+sized against
+(:attr:`~circuitgenome.sizer.physics.compensation.CompensationRules.resistor_against_buffer_gate`),
+so the reported phase margin belongs to the resistor that is built.
 
 Reference
 ---------

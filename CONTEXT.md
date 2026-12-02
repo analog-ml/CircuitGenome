@@ -117,3 +117,13 @@ the **closed forms**, the textbook formulas in `equations.py`. It lives in
 and seed the search.
 _Avoid_: Full model (its old name: "full" next to what?), exact model,
 numerical model, SPICE model (SPICE gives *measured metrics*).
+
+**Compensation rules**:
+What the sizer does differently for one compensation scheme (two-stage Miller,
+nested Miller, RNMC), kept as one row per scheme in `compensation.py`: the
+open-loop model's wiring row, plus the facts SPICE taught — what a
+compensation series resistor is sized against, and whether a
+fully-differential amplifier's halves are solved together or each on its own.
+A shared sizing step asks the row instead of testing the scheme's name.
+_Avoid_: Scheme config (`compensation_scheme` is only the topology-config
+string that picks a row).

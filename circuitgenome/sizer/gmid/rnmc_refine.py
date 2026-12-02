@@ -121,7 +121,7 @@ def refine_rnmc_plan(
             SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0,
                              c_node)
             for gm, st, c_node in zip((gm1, gm2, gm3), stages, chain.node_caps_f)),
-        cc1_f=cc1_f, cc2_f=cc2_f, cl_f=spec.cl,
+        caps_f=(cc1_f, cc2_f), cl_f=spec.cl,
         mirror_pole_hz=chain.third_stage_mirror_pole_hz,
         buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
         c1_of_gm2=_node_cap_at(plan.model, *ss, chain.node_caps_f[0],

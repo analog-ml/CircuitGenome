@@ -117,9 +117,9 @@ Where it runs
 
    square-law sizer   compute_requirements ─► stabilize_rnmc               (on estimates)
    gm/Id sizer        geometry ─► refine_rnmc_plan ─► stabilize_rnmc ─► re-size if changed
-   both               evaluate_metrics ─► solve_each_half                   (reported GBW and PM)
+   both               evaluate_metrics ─► REVERSED_NESTED_MILLER.solve     (reported GBW and PM)
 
-   stabilize_rnmc ─► score ─► solve_each_half ─► OpenLoopResponse
+   stabilize_rnmc ─► score ─► REVERSED_NESTED_MILLER.solve ─► OpenLoopResponse
 
 * The square-law sizer runs the search inside
   :func:`~circuitgenome.sizer.physics.preprocess.compute_requirements`, on
@@ -129,9 +129,11 @@ Where it runs
   sized circuit's real values.  Geometry moves the gms: the DC-bias repair can
   push the input pair's gm far from the estimate, so a search on estimates
   alone would be judging the wrong amplifier.
-* The reported metrics read the same model through
-  :func:`~circuitgenome.sizer.physics.rnmc.solve_each_half`, so the phase
-  margin the sizer reports is the one the search aimed for.
+* The reported metrics read the same model the same way, through the RNMC
+  compensation rules
+  (:data:`~circuitgenome.sizer.physics.compensation.REVERSED_NESTED_MILLER`,
+  :meth:`~circuitgenome.sizer.physics.compensation.CompensationRules.solve`),
+  so the phase margin the sizer reports is the one the search aimed for.
 
 ----
 
@@ -155,13 +157,13 @@ What is in ``rnmc.py``
    * - ``_CC2_STEPS``, ``_GM2_STEP``, ``_GM3_STEP``, ``_GM3_MAX_STEPS``
      - How far each knob moves per step (below).
    * - :class:`~circuitgenome.sizer.physics.rnmc.RnmcAmplifier`
-     - The amplifier: what ``solve_each_half`` solves, and what the search
-       starts from.  Its three stages, each a
-       ``(gm, g, c)`` record (how strongly the valve reacts, how much it
-       leaks, the bucket on its output), the two compensation caps, the load,
-       an optional mirror pole and output buffer, which caps carry a series
-       resistor in each half, and, for the search, two rules for how the
-       buckets change with :math:`g_{m2}` and :math:`g_{m3}`.
+     - The amplifier the search starts from: an
+       :class:`~circuitgenome.sizer.physics.compensation.Amplifier` (its three
+       stages, each a ``(gm, g, c)`` record: how strongly the valve reacts,
+       how much it leaks, the bucket on its output; the two compensation caps
+       as ``caps_f``; the load, an optional mirror pole and output buffer, and
+       which caps carry a series resistor in each half), plus two rules for
+       how the buckets change with :math:`g_{m2}` and :math:`g_{m3}`.
    * - :class:`~circuitgenome.sizer.physics.rnmc.RnmcCandidate`
      - One setting of the three knobs and its score: ``gm2``, ``cc2_f``,
        ``gm3``, ``damping``, ``phase_margin_deg`` and ``meets_targets``.  A
@@ -169,15 +171,17 @@ What is in ``rnmc.py``
        means the loop is unstable.
    * - :func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc`
      - The search.
-   * - :func:`~circuitgenome.sizer.physics.rnmc.solve_each_half`
-     - The open-loop response of each half of the amplifier.  The halves of a
-       fully-differential amplifier can put a series resistor on different
-       caps, and one ringing half makes the whole amplifier ring, so callers
-       keep the worst reading.  Each resistor is the one ``size_resistors``
-       puts in the netlist.
    * - :func:`~circuitgenome.sizer.physics.rnmc.candidate_warnings`
      - Up to two plain-language advisories: third-stage gm capped (DC gain is
        lower), and targets not met.
+
+The search solves every candidate with the RNMC compensation rules
+(:data:`~circuitgenome.sizer.physics.compensation.REVERSED_NESTED_MILLER` in
+``compensation.py``), the same ones the reported metrics use.  The halves of a
+fully-differential amplifier can put a series resistor on different caps,
+and one ringing half makes the whole amplifier ring, so those rules solve
+each half on its own and the worst reading counts.  Each resistor is the one
+``size_resistors`` puts in the netlist.
 
 Why the buckets move with the knobs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -227,7 +231,7 @@ Step 1: Read the spec and unpack the stages
    :lineno-match:
 
 Without a phase-margin spec the target is 0°, meaning "just don't oscillate".
-The three stages are named for the rest of the function.
+The two caps and the three stages are named for the rest of the function.
 
 *Run B:* the target is 60°, and the stages start at :math:`g_m` = 169 µS,
 0.23 mS and 1.73 mS.
@@ -264,7 +268,8 @@ This is one run on the test bench:
 2. ``trial``: the amplifier with these knob values.  ``replace`` and
    ``_replace`` copy a record with some fields changed, so the starting
    amplifier is not modified.
-3. ``solve_each_half(trial)``: solve the circuit, one response per half.
+3. ``REVERSED_NESTED_MILLER.solve(trial)``: solve the circuit the way RNMC
+   is read, one response per half.
 4. ``damping`` and ``pm``: keep the **worst** half.  The phase margin is
    ``None`` if any half's gain never reaches 0 dB.
 5. ``meets_targets``: damping ≥ 0.7 and the phase margin meets the target.
@@ -549,7 +554,8 @@ Reference
 .. autofunction:: circuitgenome.sizer.physics.rnmc.stabilize_rnmc
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.rnmc.solve_each_half
+.. autoclass:: circuitgenome.sizer.physics.compensation.CompensationRules
+   :members: solve
    :no-index:
 
 .. autofunction:: circuitgenome.sizer.physics.rnmc.candidate_warnings
