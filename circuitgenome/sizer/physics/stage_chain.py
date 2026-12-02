@@ -26,6 +26,7 @@ from dataclasses import dataclass, replace
 from circuitgenome.synthesizer.models import Device
 
 from .circuit_view import CircuitView
+from .compensation import CompensationRules, rules_for
 from .device_model import DeviceModel
 from .open_loop_response import Buffer
 from ..models import SizingSpec, TransistorSizing
@@ -200,10 +201,9 @@ class StageChain:
     :param gain_measurable: ``False`` when the DC operating point the
         small-signal formulas sit on does not exist, so every gain-derived
         metric is withheld rather than reported optimistically (issue #148).
-    :param compensation_scheme: the template's three-stage compensation;
-        ``"reversed_nested_miller"`` selects the RNMC open-loop model
-        (:data:`~.open_loop_response.REVERSED_NESTED_MILLER`), any other the
-        nested-Miller one (:data:`~.open_loop_response.NESTED_MILLER`).
+    :param compensation_scheme: the template's three-stage compensation
+        (``topology.config["compensation_scheme"]``), or ``None``;
+        :attr:`compensation` turns it into the scheme's rules.
     :param node_caps_f: capacitance in F on each gain stage's output node,
         input pair first -- two entries on a two-stage chain, three on a
         three-stage one.  The inner entries are the gates of every device
@@ -262,6 +262,13 @@ class StageChain:
     cmfb_coupling: tuple[float, float | None] | None = None
     k_slew: float = 1.0
     buffer_ids: float | None = None
+
+    @property
+    def compensation(self) -> CompensationRules:
+        """The rules of the chain's compensation scheme, from its
+        ``compensation_scheme`` and number of gain stages
+        (:func:`~.compensation.rules_for`)."""
+        return rules_for(self.compensation_scheme, len(self.stages))
 
     def withheld(self) -> StageChain:
         """Mark the small-signal operating point as non-existent (issue #148)."""

@@ -19,7 +19,7 @@ from circuitgenome.synthesizer.models import Device
 
 from ..models import SizingSpec, TechParams, TransistorSizing
 from ..physics import equations as eq
-from ..physics.rnmc import RNMC
+from ..physics.compensation import TWO_STAGE_MILLER, CompensationRules
 from ..physics.stage_chain import StageChain
 from ..physics.taxonomy import RAILS, is_signal_device
 from .analyze import OpAmpBlocks
@@ -68,7 +68,7 @@ def size_resistors(
     intent: GmIdIntent,
     cc_pf: float | None = None,
     cc2_pf: float | None = None,
-    compensation_scheme: str | None = None,
+    compensation: CompensationRules = TWO_STAGE_MILLER,
 ) -> tuple[dict[str, float], MetricModifiers]:
     """Return ``(extra_resistors, metric_modifiers)``.
 
@@ -76,9 +76,9 @@ def size_resistors(
     cmfb / compensation resistors; the :class:`MetricModifiers` carry their
     metric effects into the evaluation phase.  ``cc_pf``/``cc2_pf`` are the
     planned compensation cap(s) the compensation-slot resistors pair with;
-    ``compensation_scheme`` is the template's three-stage scheme
-    (``topology.config["compensation_scheme"]``), which decides the load a
-    reversed-nested-Miller compensation resistor is sized against.
+    ``compensation`` is the rules of the circuit's compensation scheme
+    (:attr:`~..physics.circuit_view.CircuitView.compensation`), which decide
+    the load a compensation resistor is sized against.
     """
     out: dict[str, float] = {}
     gm1_factor = 1.0
@@ -150,23 +150,17 @@ def size_resistors(
     # The synthesizer emits every resistor at a 1 kΩ placeholder; the series
     # R of `miller_cap_with_nulling_resistor` / `indirect_compensation` must
     # instead track the stage it bridges: R = (Cc+C)/(gm_out·Cc) places the
-    # compensation zero on the output pole (issue #108).  C is CL, except in a
-    # reversed-nested-Miller amplifier.  Buffered, its last gain stage drives
-    # only the follower's gate, and sizing against CL there made R ~5x
-    # 1/gm_out -- an extra pole inside the RNMC inner loop that made those
-    # designs oscillate (issue #262).  Unbuffered, R ~5x 1/gm_out held the
-    # loop gain near 0 dB (gm1·R ~ 1) until it crossed again with almost no
-    # phase left: designs that rang at ~28 MHz in closed loop (issue #269).
-    # So RNMC takes C = the follower's gate, or none (R = 1/gm_out).  Other
-    # schemes keep CL: their phase margin relies on the zero that larger R
-    # places (7-27° measured behind a buffer).
+    # compensation zero on the output pole (issue #108).  C is CL, or the
+    # follower's gate (none without a follower: R = 1/gm_out) when the
+    # scheme's rules say so; CompensationRules.resistor_against_buffer_gate
+    # says why reversed nested Miller does.
     comp_slots = [(name, rs) for name, rs in slot_resistors.items()
                   if name.startswith("comp")]
     if comp_slots and cc_pf:
         gm_out = _output_stage_gm(blocks, sizing, model)
         if gm_out > 0:
             c_out = spec.cl
-            if compensation_scheme == RNMC:
+            if compensation.resistor_against_buffer_gate:
                 c_out = _output_buffer_cgs(blocks, sizing, model) or 0.0
             for name, rs in comp_slots:
                 slot_cc_f = (cc2_pf if "comp2" in name and cc2_pf else cc_pf) * 1e-12

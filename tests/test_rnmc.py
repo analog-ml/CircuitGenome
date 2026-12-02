@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import SizingSpec
+from circuitgenome.sizer.physics import compensation
 from circuitgenome.sizer.physics import equations as eq
 from circuitgenome.sizer.physics import open_loop_response as olr
 from circuitgenome.sizer.physics import rnmc
@@ -393,7 +394,8 @@ def test_metrics_use_the_rnmc_model_for_rnmc_chains():
 # --------------------------------------------------------------------------- #
 def test_stabilize_raises_gm2_first():
     """With headroom on gm2, only gm2 moves — Cc2 and gm3 are untouched."""
-    start = rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)), *CAPS)
+    start = rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)),
+                               (CC1, CC2), CL)
     candidate = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)
     assert candidate.meets_targets
     assert candidate.gm2 > 0.23e-3
@@ -403,7 +405,7 @@ def test_stabilize_raises_gm2_first():
 
 
 def test_stabilize_leaves_a_stable_amplifier_alone():
-    start = rnmc.RnmcAmplifier(loop(20e-6, 10e-3, 1e-3), *CAPS)
+    start = rnmc.RnmcAmplifier(loop(20e-6, 10e-3, 1e-3), (CC1, CC2), CL)
     candidate = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)
     assert candidate.meets_targets
     assert (candidate.gm2, candidate.cc2_f, candidate.gm3) == (10e-3, CC2, 1e-3)
@@ -411,7 +413,8 @@ def test_stabilize_leaves_a_stable_amplifier_alone():
 
 def test_stabilize_caps_gm3_only_when_gm2_and_cc2_run_out():
     """The fixture: gm2 ceiling 0.9 mS cannot damp gm3 = 1.73 mS at any Cc2."""
-    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS, **MIRROR)
+    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, C_NODES, G), (CC1, CC2), CL,
+                               **MIRROR)
     candidate = rnmc.stabilize_rnmc(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
                                     phase_margin_min_deg=60)
     assert candidate.gm2 == pytest.approx(0.9e-3)
@@ -426,8 +429,8 @@ def test_stabilize_scores_parasitics_at_the_chosen_gm():
     def c1(gm2):
         return 200e-15 * gm2 / 0.9e-3        # ~200 fF at the gm2 ceiling
 
-    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, (0.0, C2, 0.0), G), *CAPS,
-                               **MIRROR, c1_of_gm2=c1)
+    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, (0.0, C2, 0.0), G),
+                               (CC1, CC2), CL, **MIRROR, c1_of_gm2=c1)
     candidate = rnmc.stabilize_rnmc(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
                                     phase_margin_min_deg=60)
     gm2, gm3 = candidate.gm2, candidate.gm3
@@ -461,14 +464,16 @@ def test_docs_rnmc_search(monkeypatch):
                 pytest.approx(pm, abs=0.06))
 
     # Run A: the idealized circuit, gm2 free to rise to 20 mS.
-    result = search(rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)), *CAPS),
+    result = search(rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)),
+                                       (CC1, CC2), CL),
                     gm2_max=20e-3)
     assert [row(c) for c in scored] == [approx(1.73, 0.125, 0.23, -0.07, 0.0),
                                         approx(1.73, 0.125, 6.49, 0.70, 89.2)]
     assert result.meets_targets
 
     # Run B: the fixture as sized, gm2 capped at 0.9 mS.
-    result = search(rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS, **MIRROR),
+    result = search(rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, C_NODES, G),
+                                       (CC1, CC2), CL, **MIRROR),
                     gm2_max=0.9e-3, gm3_min=0.45e-3)
     assert len(scored) == 127 and not any(c.meets_targets for c in scored)
     # Step 2: the bucket on the second-stage output at the chosen gm3.
@@ -560,7 +565,7 @@ def test_third_stage_output_capacitance_damps_the_buffered_pair():
     assert zeta(32e-15) < zeta(132e-15) < zeta(232e-15) < zeta(332e-15)
 
 
-def test_solve_each_half_follows_the_sizing_rule_per_half():
+def test_rnmc_solve_follows_the_sizing_rule_per_half():
     """Each half gets the resistor size_resistors would give its branch
     (≈ 1/gm3 behind a buffer), a bare cap none; identical halves are solved
     once."""
@@ -575,8 +580,9 @@ def test_solve_each_half_follows_the_sizing_rule_per_half():
         return [(h.damping, h.phase_margin_deg) for h in halves]
 
     def solved(comp_resistors):
-        return readings(rnmc.solve_each_half(
-            rnmc.RnmcAmplifier(_BUF, *caps, comp_resistors=comp_resistors, **_BUF_KW)))
+        amplifier = compensation.Amplifier(_BUF, (cc1, cc2), caps[2],
+                                           comp_resistors=comp_resistors, **_BUF_KW)
+        return readings(compensation.REVERSED_NESTED_MILLER.solve(amplifier))
 
     def expected(*pairs):
         return readings(response(_BUF, *caps, **_BUF_KW, comp_r=r) for r in pairs)
@@ -627,8 +633,8 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
     -- it no longer leaves them out."""
     gm3 = 0.6e-3
     bare = loop(GM1, 1.5e-3, gm3)
-    [half] = rnmc.solve_each_half(
-        rnmc.RnmcAmplifier(bare, *CAPS, comp_resistors=((True, True),)))
+    [half] = compensation.REVERSED_NESTED_MILLER.solve(
+        compensation.Amplifier(bare, (CC1, CC2), CL, comp_resistors=((True, True),)))
     assert half.phase_margin_deg == pytest.approx(
         response(bare, *CAPS, comp_r=(1 / gm3, 1 / gm3)).phase_margin_deg)
     stages = (Stage(GM1, 2e6), Stage(1.5e-3, 7e4), Stage(gm3, 3e4))

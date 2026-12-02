@@ -8,6 +8,8 @@ from circuitgenome.sizer.gmid.analyze import build_blocks
 from circuitgenome.sizer.gmid.intent import GmIdIntent
 from circuitgenome.sizer.gmid.resistors import size_resistors
 from circuitgenome.sizer.physics.circuit_view import analyze_circuit
+from circuitgenome.sizer.physics.compensation import (
+    NESTED_MILLER, REVERSED_NESTED_MILLER, TWO_STAGE_MILLER)
 from circuitgenome.sizer.physics.stage_chain import _tail_current_net
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec, TransistorSizing
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
@@ -294,12 +296,12 @@ def test_comp_resistor_zero_on_output_pole():
     assert out["r1_compensation"] == pytest.approx((2e-12 + 2e-12) / (1e-3 * 2e-12))
 
 
-@pytest.mark.parametrize("scheme, c_out", [
-    ("reversed_nested_miller", 10e-15),   # the follower's gate
-    ("nested_miller", 2e-12),             # CL, as before
-    (None, 2e-12),
+@pytest.mark.parametrize("rules, c_out", [
+    (REVERSED_NESTED_MILLER, 10e-15),   # the follower's gate
+    (NESTED_MILLER, 2e-12),             # CL, as before
+    (TWO_STAGE_MILLER, 2e-12),
 ])
-def test_comp_resistor_behind_a_buffer(scheme, c_out):
+def test_comp_resistor_behind_a_buffer(rules, c_out):
     """Behind a source-follower buffer an RNMC last stage drives only the
     follower's gate, so R = (Cc+Cgs)/(gm·Cc) ≈ 1/gm (issue #262: sized against
     CL, R was ~5x larger and RNMC buffered designs oscillated).  Other schemes
@@ -323,16 +325,16 @@ def test_comp_resistor_behind_a_buffer(scheme, c_out):
     out, _ = size_resistors(
         blocks, {"compensation": [r]}, {}, sizing, _Model(),
         _spec(), load_tech("ptm45"), GmIdIntent(), cc_pf=2.0,
-        compensation_scheme=scheme)
+        compensation=rules)
     # RNMC: (2p + 10f) / (1 mS · 2p) = 1.005 kΩ; otherwise CL's 2 kΩ
     assert out["r1_compensation"] == pytest.approx((2e-12 + c_out) / (1e-3 * 2e-12))
 
 
-@pytest.mark.parametrize("scheme, r_expected", [
-    ("reversed_nested_miller", 1.0 / 1e-3),                  # 1/gm
-    ("nested_miller", (2e-12 + 2e-12) / (1e-3 * 2e-12)),    # CL, as before
+@pytest.mark.parametrize("rules, r_expected", [
+    (REVERSED_NESTED_MILLER, 1.0 / 1e-3),                  # 1/gm
+    (NESTED_MILLER, (2e-12 + 2e-12) / (1e-3 * 2e-12)),    # CL, as before
 ])
-def test_unbuffered_rnmc_comp_resistor_is_one_over_gm(scheme, r_expected):
+def test_unbuffered_rnmc_comp_resistor_is_one_over_gm(rules, r_expected):
     """Issue #269: without a buffer an RNMC last stage still gets R = 1/gm.
     Sized against CL (~5x larger) it held the loop gain near 0 dB until a
     second crossing with almost no phase left, and those designs rang in
@@ -348,7 +350,7 @@ def test_unbuffered_rnmc_comp_resistor_is_one_over_gm(scheme, r_expected):
         blocks, {"compensation": [r]}, {},
         {"m1_second_stage": _sz("m1_second_stage", "nmos")}, _FakeModel(),
         _spec(), load_tech("ptm45"), GmIdIntent(), cc_pf=2.0,
-        compensation_scheme=scheme)
+        compensation=rules)
     assert out["r1_compensation"] == pytest.approx(r_expected)
 
 

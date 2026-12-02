@@ -1001,17 +1001,20 @@ Where the sizer uses it
    * - Caller
      - Row
      - What it does
+   * - :meth:`~circuitgenome.sizer.physics.compensation.CompensationRules.solve`
+     - all three
+     - Builds the model the way each scheme is read, for the metrics and the
+       RNMC search.  The Miller rows solve both halves in one network,
+       coupled by the CMFB; ``REVERSED_NESTED_MILLER`` solves each half on
+       its own, and the caller keeps the worse one.
    * - :func:`~circuitgenome.sizer.physics.metrics.evaluate_metrics`
      - all three
-     - Reports the sized design's GBW and phase margin.  The Miller rows
-       solve both halves in one network, coupled by the CMFB.
+     - Reports the sized design's GBW and phase margin, through
+       ``CompensationRules.solve``.
    * - :func:`~circuitgenome.sizer.physics.metrics.two_stage_replan`
      - ``TWO_STAGE_MILLER``
      - Raises :math:`g_{m1}`, then :math:`g_{m2}`, until the model meets the
        GBW and phase-margin specs the closed forms were sized for.
-   * - :func:`~circuitgenome.sizer.physics.rnmc.solve_each_half`
-     - ``REVERSED_NESTED_MILLER``
-     - Solve each half on its own and keep the worse one.
    * - :func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc`
      - ``REVERSED_NESTED_MILLER``
      - Raises :math:`g_{m2}` until ``damping`` reaches its target and the

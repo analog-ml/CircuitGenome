@@ -14,7 +14,7 @@ from dataclasses import replace
 from . import equations as eq
 from . import open_loop_response as olr
 from ..models import SizingSpec
-from .rnmc import RNMC, RnmcAmplifier, solve_each_half
+from .compensation import Amplifier
 from .stage_chain import StageChain
 
 
@@ -35,20 +35,30 @@ def _lowest(values: list[float | None]) -> float | None:
     return None if None in values else min(values)
 
 
+def _mirror_pole_hz(chain: StageChain, stage: int | None) -> float | None:
+    """The current-mirror pole of one gain stage.
+
+    :param chain: The stage chain.
+    :param stage: The gain stage, numbered from the input pair's ``0``, or
+        ``None``.
+    :returns: The pole in Hz, or ``None`` when that stage has no mirror.
+    """
+    return {1: chain.second_stage_mirror_pole_hz,
+            2: chain.third_stage_mirror_pole_hz}.get(stage)
+
+
 def _open_loop(chain: StageChain, gm1_loop: float, cc_f: float,
                cc2_f: float | None, cl_f: float) -> tuple[float | None, float | None]:
-    """``(GBW, PM)`` of a compensated chain from its open-loop model
-    (:class:`~.open_loop_response.OpenLoopResponse`).
+    """``(GBW, PM)`` of a compensated chain from its open-loop model,
+    solved the way its compensation scheme is read
+    (:meth:`~.compensation.CompensationRules.solve`).
 
-    Two-stage and nested Miller: one half single-ended, both halves of a
-    fully-differential chain with its CMFB coupling them
-    (``chain.cmfb_coupling``).  Each series resistor is the one
-    ``size_resistors`` sizes for these schemes, ``(Cc + CL)/(gm_out·Cc)``
-    against the last gain stage's gm, which puts its zero on the output pole.
-
-    Reversed nested Miller: each half on its own, with its own resistors
-    (:func:`~.rnmc.solve_each_half`), and the lower GBW and phase margin of
-    the halves.
+    The chain's scheme (:attr:`~.stage_chain.StageChain.compensation`) says
+    how its stages and caps are wired, which stage's current mirror adds a
+    pole, what each series resistor is sized against, and whether a
+    fully-differential chain's halves are solved together, coupled by the
+    CMFB, or each on its own.  Over several halves the lower GBW and phase
+    margin count.
 
     :param chain: The stage chain; a three-stage one when ``cc2_f`` is given.
     :param gm1_loop: The input pair's transconductance as the loop sees it,
@@ -59,30 +69,15 @@ def _open_loop(chain: StageChain, gm1_loop: float, cc_f: float,
     :returns: ``(GBW in Hz, phase margin in °)``; either is ``None`` when the
         gain never reaches 0 dB.
     """
-    s = chain.stages
-    buffer = chain.output_buffer
-    if len(s) > 2 and chain.compensation_scheme == RNMC:
-        halves = solve_each_half(RnmcAmplifier(
-            stages=_loop_stages(chain, gm1_loop, 3), cc1_f=cc_f, cc2_f=cc2_f,
-            cl_f=cl_f, mirror_pole_hz=chain.third_stage_mirror_pole_hz,
-            buffer=buffer, comp_resistors=chain.comp_resistors))
-        return (_lowest([h.gbw_hz for h in halves]),
-                _lowest([h.phase_margin_deg for h in halves]))
-    gm_out = s[-1].gm
-
-    def r(flag: bool, c_f: float) -> float:
-        return eq.nulling_resistor_ohm(c_f, cl_f, gm_out) if flag and gm_out > 0 else 0.0
-    if len(s) > 2:
-        scheme, caps_f = olr.NESTED_MILLER, (cc_f, cc2_f)
-        mirror_pole_hz = chain.second_stage_mirror_pole_hz
-    else:
-        scheme, caps_f, mirror_pole_hz = olr.TWO_STAGE_MILLER, (cc_f,), None
-    loop = olr.OpenLoopResponse(
-        scheme, _loop_stages(chain, gm1_loop, len(caps_f) + 1), caps_f, cl_f,
-        mirror_pole_hz=mirror_pole_hz, buffer=buffer, cmfb=chain.cmfb_coupling,
-        comp_r=tuple(tuple(r(flag, c_f) for flag, c_f in zip(flags, caps_f))
-                     for flags in chain.comp_resistors or ((False, False),)))
-    return loop.gbw_hz, loop.phase_margin_deg
+    rules = chain.compensation
+    caps_f = (cc_f, cc2_f)[:len(rules.loop.cap_nodes)]
+    halves = rules.solve(Amplifier(
+        stages=_loop_stages(chain, gm1_loop, len(caps_f) + 1), caps_f=caps_f,
+        cl_f=cl_f, mirror_pole_hz=_mirror_pole_hz(chain, rules.mirror_stage),
+        buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
+        cmfb=chain.cmfb_coupling))
+    return (_lowest([h.gbw_hz for h in halves]),
+            _lowest([h.phase_margin_deg for h in halves]))
 
 
 #: How far the two-stage re-plan aims past each spec -- degrees of phase
@@ -156,29 +151,40 @@ def _slew_rate(chain: StageChain, cc_f: float, cc2_f: float | None,
 
     A large step drives every stage into its current limit at once, and the
     output can move no faster than the slowest of these (``I / C``,
-    :func:`~.equations.slew_rate_vps`):
+    :func:`~.equations.slew_rate_vps`).  Which cap loads which stage comes
+    from the scheme's wiring (``compensation.loop.cap_nodes``, from
+    :attr:`~.stage_chain.StageChain.compensation`):
 
     * the first stage steering ``k_slew`` of its tail current into the outer
       Miller cap;
     * the last gain stage's quiescent current into every cap on its output
       node -- the Miller caps whose far end is there, plus ``CL`` unless a
       follower sits behind it;
-    * nested Miller only: the second stage into the inner cap ``Cc2``, which
-      also ends on the output (reversed nested Miller hangs ``Cc2`` between
-      the first two stages, off the output, so it adds no limit);
+    * a later stage's quiescent current into a cap that starts at its
+      output: nested Miller's ``Cc2``, from the second stage to the output
+      (reversed nested Miller's ``Cc2`` starts at the first-stage output and
+      ends off the output, so it adds no limit);
     * a follower output stage's bias current into ``CL``.
 
-    A limit whose stage current is unknown (``0``) is skipped; ``None`` when
-    none is known.
+    A limit whose stage current is unknown (``0``) is skipped.
+
+    :param chain: The stage chain.
+    :param cc_f: Outer compensation cap in F.
+    :param cc2_f: Inner compensation cap in F, ``None`` (or ``0``) without one.
+    :param cl_f: Load capacitance in F.
+    :returns: The slew rate in V/s, or ``None`` when no stage current is
+        known.
     """
     s = chain.stages
-    nested = len(s) > 2 and bool(cc2_f) and chain.compensation_scheme != RNMC
-    c_out = cc_f + (cc2_f if nested else 0.0)
+    wiring = chain.compensation.loop
+    output_stage = len(wiring.inverting)
+    caps = [(start, end, c_f)
+            for (start, end), c_f in zip(wiring.cap_nodes, (cc_f, cc2_f)) if c_f]
+    c_out = sum(c_f for _start, end, c_f in caps if end == output_stage)
     if chain.buffer_ids is None:
         c_out += cl_f
     limits = [(chain.k_slew * s[0].ids, cc_f), (s[-1].ids, c_out)]
-    if nested:
-        limits.append((s[1].ids, cc2_f))
+    limits += [(s[start].ids, c_f) for start, _end, c_f in caps if start > 0]
     if chain.buffer_ids is not None:
         limits.append((chain.buffer_ids, cl_f))
     rates = [eq.slew_rate_vps(i, c) for i, c in limits if i > 0]

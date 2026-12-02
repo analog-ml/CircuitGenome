@@ -522,9 +522,9 @@ with the values SPICE's ``.op`` measures:
 
 The two halves of a fully-differential amplifier can carry different
 compensation variants, and one ringing half is enough to make the amplifier
-ring, so the sizer evaluates each half
-(:func:`~circuitgenome.sizer.physics.rnmc.solve_each_half`) and keeps the
-worse.
+ring, so the sizer evaluates each half (RNMC's compensation rules,
+:meth:`~circuitgenome.sizer.physics.compensation.CompensationRules.solve`)
+and keeps the worse.
 
 Without a buffer :math:`C_L` sits on the third-stage output and dwarfs its
 drains, so :math:`c_3` is left at 0.  The compensation resistors are still

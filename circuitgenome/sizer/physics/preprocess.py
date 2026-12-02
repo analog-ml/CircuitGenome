@@ -604,7 +604,7 @@ def compute_requirements(
             stages=(SmallSignalStage(gm1_loop, g1),
                     SmallSignalStage(max(gm2_req, 1e-12), g2, c2_f),
                     SmallSignalStage(gm3_req, g3)),
-            cc1_f=cc_f, cc2_f=cc2_f, cl_f=spec.cl)
+            caps_f=(cc_f, cc2_f), cl_f=spec.cl)
         candidate = rnmc.stabilize_rnmc(
             amplifier, gm2_max=gm2_ceil,
             phase_margin_min_deg=spec.phase_margin_min_deg)

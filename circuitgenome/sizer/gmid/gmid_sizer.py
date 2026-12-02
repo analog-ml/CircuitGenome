@@ -159,7 +159,7 @@ def _size_planned(
     extra_r, modifiers = size_resistors(
         view.blocks, view.slot_resistors, currents.ids_map, sizing,
         plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf,
-        compensation_scheme=view.compensation_scheme)
+        compensation=view.compensation)
     sizing, level_r = tune_bias_levels(
         view.blocks, currents.ids_map, sizing, plan.model, spec, tech)
     extra_r = {**extra_r, **level_r}
