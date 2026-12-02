@@ -31,11 +31,11 @@ from .device_model import DeviceModel
 from .open_loop_response import Buffer
 from ..models import SizingSpec, TransistorSizing
 from .node_levels import device_bias, estimate_node_levels
-from .preprocess import _first_stage_gain_factor, _mirror_reference
 from .rnmc import RNMC
 from .taxonomy import (
     OUTPUT_STAGE_ORDER, RAILS, SECOND_STAGE_ORDER, THIRD_STAGE_ORDER,
-    first_present_devices, is_fully_differential, is_signal_device)
+    first_present_devices, first_stage_gain_factor, is_fully_differential,
+    is_signal_device, mirror_reference)
 
 
 # --------------------------------------------------------------------------- #
@@ -439,7 +439,7 @@ def _mirror_pole_hz(load_devs: list[Device], mosfets: list[Device],
                    model, sizing) -> float | None:
     """Current-mirror node pole in Hz: ``gm / (2π·ΣCgs)``.
 
-    The mirror's reference device (:func:`~.preprocess._mirror_reference`)
+    The mirror's reference device (:func:`~.taxonomy.mirror_reference`)
     gives its gate node a resistance of ``1/gm``.  ``ΣCgs`` adds up every
     sized device gated by that node, the reference included.
 
@@ -451,7 +451,7 @@ def _mirror_pole_hz(load_devs: list[Device], mosfets: list[Device],
 
     Derivation: :doc:`/theory/single_stage_phase_margin`.
     """
-    ref = _mirror_reference(load_devs)
+    ref = mirror_reference(load_devs)
     if ref is None:
         return None
     diode, net = ref
@@ -1262,7 +1262,7 @@ def build_stage_chain(
                 for slot in sorted(view.slot_capacitors)
                 if slot == "compensation" or slot.startswith("comp_"))
 
-    k_fs = _first_stage_gain_factor(slot_transistors)
+    k_fs = first_stage_gain_factor(slot_transistors)
     fully_differential = is_fully_differential(slot_transistors)
 
     return StageChain(
