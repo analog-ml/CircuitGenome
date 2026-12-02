@@ -23,13 +23,8 @@ from .resistors import MetricModifiers
 def _driven_cs_device(view: GmIdCircuitView):
     """The next stage's signal device when it is a common-source stage (source
     on a rail), else ``None`` — the device the first-stage output must bias."""
-    for slot in ("second_stage", "second_stage_p", "second_stage_n",
-                 "third_stage", "third_stage_p", "third_stage_n"):
-        b = view.blocks.blocks.get(slot)
-        sig = b.signal_device if b else None
-        if sig is not None:
-            return sig if sig.terminals.get("s") in RAILS else None
-    return None
+    sig = view.blocks.next_stage_signal_device()
+    return sig if sig is not None and sig.terminals.get("s") in RAILS else None
 
 
 def _resistor_load_bias(

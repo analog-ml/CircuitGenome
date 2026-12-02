@@ -33,8 +33,9 @@ from ..models import SizingSpec, TransistorSizing
 from .node_levels import device_bias, estimate_node_levels
 from .rnmc import RNMC
 from .taxonomy import (
-    OUTPUT_STAGE_SLOTS, RAILS, SECOND_STAGE_SLOTS, THIRD_STAGE_SLOTS,
-    first_stage_gain_factor, is_fully_differential, is_signal_device, mirror_reference)
+    OUTPUT_STAGE_ORDER, RAILS, SECOND_STAGE_ORDER, THIRD_STAGE_ORDER,
+    first_present_devices, first_stage_gain_factor, is_fully_differential,
+    is_signal_device, mirror_reference)
 
 
 # --------------------------------------------------------------------------- #
@@ -309,27 +310,6 @@ class StageChain:
 # --------------------------------------------------------------------------- #
 # Extraction
 # --------------------------------------------------------------------------- #
-# Membership lives in taxonomy; this only fixes the order in which a
-# representative device is picked (the SE name before the FD legs).
-_STAGE_SLOT_GROUPS = (
-    ("second_stage", "second_stage_p", "second_stage_n"),
-    ("third_stage", "third_stage_p", "third_stage_n"),
-)
-assert set(_STAGE_SLOT_GROUPS[0]) == SECOND_STAGE_SLOTS
-assert set(_STAGE_SLOT_GROUPS[1]) == THIRD_STAGE_SLOTS
-_OUTPUT_STAGE_ORDER = ("output_stage", "output_stage_p", "output_stage_n")
-assert set(_OUTPUT_STAGE_ORDER) == OUTPUT_STAGE_SLOTS
-
-
-def _first_present(slot_transistors: dict[str, list[Device]],
-                   slots: tuple[str, ...]) -> list[Device]:
-    """Devices of the first present slot (SE name before the FD legs)."""
-    for name in slots:
-        if name in slot_transistors:
-            return slot_transistors[name]
-    return []
-
-
 def _tail_current_net(pair_source: str | None,
                       ip_resistors: list[Device]) -> str | None:
     """The net the tail current source's drain actually sits on.
@@ -501,7 +481,7 @@ def _output_buffer(slot_transistors: dict[str, list[Device]], model,
     NMOS follower's ``gmb`` is ~13 % of its ``gm`` on GF180, so its gain
     ``gm/(gm + g_out)`` is ~0.88, not 1 (issue #274).
     """
-    devs = _first_present(slot_transistors, _OUTPUT_STAGE_ORDER)
+    devs = first_present_devices(slot_transistors, OUTPUT_STAGE_ORDER)
     fol = next((d for d in devs if is_signal_device(d) and d.ref in sizing), None)
     if fol is None:
         return None
@@ -864,8 +844,7 @@ def _follower(
     ``(None, [])`` without a buffer.  FD circuits have one per output leg;
     the legs are sized identically, so the ``_p`` leg represents both.
     """
-    devs = _first_present(slot_transistors, (
-        "output_stage", "output_stage_p", "output_stage_n"))
+    devs = first_present_devices(slot_transistors, OUTPUT_STAGE_ORDER)
     fol = next((d for d in devs if is_signal_device(d)), None)
     return fol, [d for d in devs if d is not fol]
 
@@ -902,7 +881,7 @@ def _stage_swing_headroom(
     """
     fol, bias_devs = _follower(view.slot_transistors)
     if fol is None:
-        ss_devs = _first_present(view.slot_transistors, _STAGE_SLOT_GROUPS[0])
+        ss_devs = first_present_devices(view.slot_transistors, SECOND_STAGE_ORDER)
         return (_vdsat_of(ss_devs, sizing, "pmos"),
                 _vdsat_of(ss_devs, sizing, "nmos"))
 
@@ -1159,8 +1138,8 @@ def build_stage_chain(
 
     # Gain slots present, in order; a three-stage always has a second stage.
     slot_devs: list[list[Device]] = []
-    for slots in _STAGE_SLOT_GROUPS:
-        devs = _first_present(slot_transistors, slots)
+    for order in (SECOND_STAGE_ORDER, THIRD_STAGE_ORDER):
+        devs = first_present_devices(slot_transistors, order)
         if not devs:
             break
         slot_devs.append(devs)
@@ -1239,8 +1218,7 @@ def build_stage_chain(
         gd_tail = 1.0 / r_tail if r_tail and r_tail != float("inf") else 0.0
 
     # --- Multi-stage: the parasitics the open-loop model needs ---
-    follower = next((d for d in _first_present(slot_transistors, _OUTPUT_STAGE_ORDER)
-                     if is_signal_device(d)), None)
+    follower = _follower(slot_transistors)[0]
     node_caps: tuple[float, ...] = ()
     ss_mirror_pole = ts_mirror_pole = None
     comp_resistors: tuple[tuple[bool, bool], ...] = ()

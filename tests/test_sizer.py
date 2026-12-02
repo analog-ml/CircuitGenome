@@ -1549,15 +1549,14 @@ def test_resistor_load_bias_gate_fires_when_tail_cannot_feed_load():
     metrics must be gated.  The function is exercised directly because the
     LUT seed (#158) keeps real designs well inside the bound."""
     from types import SimpleNamespace
+    from circuitgenome.sizer.gmid.analyze import GmIdCircuitView, build_blocks
     from circuitgenome.sizer.gmid.evaluate import _resistor_load_bias
 
     def _inputs(gd_load_r, vgs, vdsat):
-        drv = SimpleNamespace(ref="m2_second_stage", type="nmos",
-                              terminals={"s": "gnd!"})
-        blocks = SimpleNamespace(
-            blocks={"second_stage": SimpleNamespace(signal_device=drv)},
-            is_fully_differential=False)
-        return (SimpleNamespace(blocks=blocks),
+        drv = Device(ref="m2_second_stage", type="nmos",
+                     terminals={"g": "o1", "d": "o2", "s": "gnd!"})
+        blocks = build_blocks({"second_stage": [drv]}, {})
+        return (GmIdCircuitView(blocks=blocks),
                 SimpleNamespace(gd_load_r=gd_load_r),
                 {"m2_second_stage": SimpleNamespace(vgs_v=vgs, vds_sat_v=vdsat)},
                 SimpleNamespace(ibias=40e-6))

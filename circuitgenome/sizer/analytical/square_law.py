@@ -17,7 +17,7 @@ from circuitgenome.recognizer.models import (
 from circuitgenome.synthesizer.models import TopologyTemplate
 
 from ..physics import equations as eq
-from ..physics.device_model import SquareLawModel
+from ..physics.device_model import SquareLawModel, widest_gm
 from ..physics.metrics import evaluate_metrics, two_stage_replan
 from ..models import SizingResult, SizingSpec, TechParams, TransistorSizing
 from ..physics.circuit_view import CircuitView, adoption_warnings, analyze_circuit
@@ -25,11 +25,12 @@ from ..physics.preprocess import (
     assign_ids,
     compute_requirements,
     lift_nodal_cmrr,
+    raise_two_stage_gm,
     size_compensation_caps,
     size_load_resistors,
 )
 from ..physics.stage_chain import build_stage_chain, reports_nodal_rejection
-from ..physics.taxonomy import SECOND_STAGE_SLOTS, is_signal_device
+from ..physics.taxonomy import SECOND_STAGE_SLOTS, gain_stage_count, is_signal_device
 from .constraints import build_model
 
 
@@ -58,7 +59,7 @@ def size_square_law(
     all_transistors = view.all_transistors
     ids_map = assign_ids(slot_transistors, all_transistors, spec)
     # Size resistor loads (deterministic) and model them in the first-stage Rout.
-    single_stage = not any(s in slot_transistors for s in SECOND_STAGE_SLOTS)
+    single_stage = gain_stage_count(slot_transistors) == 1
     resistors = size_load_resistors(view.slot_resistors, spec, tech,
                                     single_stage=single_stage)
     gd_load_r = (1.0 / min(resistors.values())) if resistors else 0.0
@@ -147,10 +148,6 @@ def _size_planned(
         return next(((d, sizing[ref]) for ref, (d, slot) in all_transistors.items()
                      if slot_ok(slot) and is_signal_device(d)), None)
 
-    def gm_max(d, s):
-        return min(dev_model.gm(d.type, tech.width.max, s.l_um, s.ids_a),
-                   dev_model.gm_ceiling(d.type, s.ids_a, s.l_um))
-
     req = dict(gm_req_map)
     for _ in range(_TWO_STAGE_PASSES):
         ss = signal(transistor_sizing, lambda sl: sl in SECOND_STAGE_SLOTS)
@@ -162,17 +159,11 @@ def _size_planned(
         c1_now = chain.node_caps_f[0]
         gm1, gm2 = two_stage_replan(
             chain, spec, lambda gm: c1_now + c_own * ((gm / gm_now) ** 2 - 1.0),
-            gm_max(*ip), gm_max(*ss))
+            widest_gm(dev_model, ip[0].type, ip[1]),
+            widest_gm(dev_model, ss[0].type, ss[1]))
         if gm1 is None and gm2 is None:
             break
-        for ref, g in req.items():
-            dev, slot = all_transistors[ref]
-            if not g or not is_signal_device(dev):
-                continue
-            if gm1 is not None and slot == "input_pair":
-                req[ref] = max(g, gm1)
-            elif gm2 is not None and slot in SECOND_STAGE_SLOTS:
-                req[ref] = max(g, gm2)
+        req, _ = raise_two_stage_gm(req, all_transistors, gm1, gm2)
         status2, sizing2 = _solve(req)
         if sizing2 is None:
             break

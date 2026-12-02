@@ -21,16 +21,20 @@ from . import equations as eq
 from . import rnmc
 from .rnmc import RNMC
 from .open_loop_response import SmallSignalStage
-from .device_model import CURRENT_SOURCE, SIGNAL, DeviceModel
+from .device_model import CURRENT_SOURCE, SIGNAL, DeviceModel, widest_gm
 from ..models import SizingResult, SizingSpec, TechParams
 from .taxonomy import (
     FULL_BIAS_SLOTS,
     HALF_BIAS_SLOTS,
     RAILS,
+    SECOND_STAGE_ORDER,
     SECOND_STAGE_SLOTS,
     STAGE_SLOTS,
+    THIRD_STAGE_ORDER,
     THIRD_STAGE_SLOTS,
+    first_present_devices,
     first_stage_gain_factor,
+    gain_stage_count,
     is_signal_device,
 )
 
@@ -279,22 +283,6 @@ def _signal_cgs_estimate(model: DeviceModel, dtype: str, gm: float, ids: float,
     return model.cgs(dtype, w_um, l_um)
 
 
-def _stage_devices(slot_transistors: dict[str, list[Device]], stage: str) -> list[Device]:
-    """The devices of one gain stage, read from one half of a fully-differential
-    circuit (its halves are symmetric).
-
-    :param slot_transistors: slot name -> the slot's transistors.
-    :param stage: the single-ended slot name, ``"second_stage"`` or
-        ``"third_stage"``.
-    :returns: the single-ended slot's devices, else the ``_p`` half's, else
-        the ``_n`` half's; empty when the circuit has no such stage.
-    """
-    return (slot_transistors.get(stage)
-            or slot_transistors.get(f"{stage}_p")
-            or slot_transistors.get(f"{stage}_n")
-            or [])
-
-
 def _swing_vdsat_limits(
     slot_transistors: dict[str, list[Device]], spec: SizingSpec, nested_miller: bool,
 ) -> dict[str, float]:
@@ -389,10 +377,9 @@ def compute_requirements(
         cannot be met at this bias current).
     """
     nested_miller = compensation_scheme == "nested_miller"
-    is_three_stage = any(s in slot_transistors for s in THIRD_STAGE_SLOTS)
-    has_second_stage = (
-        any(s in slot_transistors for s in SECOND_STAGE_SLOTS) or is_three_stage
-    )
+    stage_count = gain_stage_count(slot_transistors)
+    is_three_stage = stage_count == 3
+    has_second_stage = stage_count >= 2
     # Drain current of each stage's devices: each input-pair side carries half
     # the tail current; the later stages run at their ratio of ibias.
     ids_1 = spec.ibias / 2.0
@@ -402,8 +389,8 @@ def compute_requirements(
     # --- Output conductances at the operating point ---
     ip_devices = slot_transistors.get("input_pair", [])
     ld_devices = slot_transistors.get("load", [])
-    ss_devices = _stage_devices(slot_transistors, "second_stage")
-    ts_devices = _stage_devices(slot_transistors, "third_stage")
+    ss_devices = first_present_devices(slot_transistors, SECOND_STAGE_ORDER)
+    ts_devices = first_present_devices(slot_transistors, THIRD_STAGE_ORDER)
 
     def _gds_est(device: Device, ids: float) -> float:
         """Pre-geometry gds estimate, role-aware (signal vs current source)."""
@@ -676,10 +663,9 @@ def lift_nodal_cmrr(
         if cmrr is None or cmrr >= spec.cmrr_min_db:
             break
         s = best.transistors[ref]
-        ceiling = model.gm_ceiling(device.type, s.ids_a, s.l_um)
-        gm1 = min(model.gm(device.type, s.w_um, s.l_um, s.ids_a), ceiling)
-        gm1_max = min(model.gm(device.type, model.tech.width.max, s.l_um, s.ids_a),
-                      ceiling)
+        gm1 = min(model.gm(device.type, s.w_um, s.l_um, s.ids_a),
+                  model.gm_ceiling(device.type, s.ids_a, s.l_um))
+        gm1_max = widest_gm(model, device.type, s)
         if gm1 >= gm1_max:
             break
         trial = size(min(gm1 * 10.0 ** ((spec.cmrr_min_db - cmrr) / 20.0), gm1_max))
@@ -699,3 +685,34 @@ def _lifts_cmrr(trial: SizingResult, best: SizingResult) -> bool:
         return False
     return all(trial.margins.get(key, -math.inf) >= min(margin, 0.0)
                for key, margin in best.margins.items() if key != "cmrr_db")
+
+
+def raise_two_stage_gm(
+    gm_req_map: dict[str, float],
+    all_transistors: dict[str, tuple[Device, str]],
+    gm1: float | None,
+    gm2: float | None,
+) -> tuple[dict[str, float], frozenset[str]]:
+    """Raise the input pair's and second stage's gm requirements to the gm1
+    and gm2 :func:`~.metrics.two_stage_replan` found on the sized circuit.
+
+    :param gm_req_map: ref -> required gm in A/V, 0 for a device with none.
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :param gm1: the input pair's new gm in A/V, ``None`` to leave it.
+    :param gm2: the second stage's new gm in A/V, ``None`` to leave it.
+    :returns: ``(raised, second_stage_refs)``: a new map in which every
+        signal device's requirement is at least its new gm, and the refs of
+        the second-stage devices raised.
+    """
+    raised = dict(gm_req_map)
+    second_stage_refs = set()
+    for ref, g in gm_req_map.items():
+        dev, slot = all_transistors[ref]
+        if not g or not is_signal_device(dev):
+            continue
+        if gm1 is not None and slot == "input_pair":
+            raised[ref] = max(g, gm1)
+        elif gm2 is not None and slot in SECOND_STAGE_SLOTS:
+            raised[ref] = max(g, gm2)
+            second_stage_refs.add(ref)
+    return raised, frozenset(second_stage_refs)

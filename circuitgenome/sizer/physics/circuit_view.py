@@ -18,7 +18,9 @@ from circuitgenome.recognizer.models import FunctionalBlockRecognitionResult
 from circuitgenome.synthesizer.models import Device, TopologyTemplate
 
 from .compensation import CompensationRules, rules_for
-from .taxonomy import STAGE_SLOTS, THIRD_STAGE_SLOTS, is_signal_device
+from .taxonomy import (
+    OUTPUT_STAGE_ORDER, SECOND_STAGE_ORDER, STAGE_SLOTS, THIRD_STAGE_ORDER,
+    gain_stage_count, is_signal_device)
 
 
 @dataclass
@@ -55,7 +57,7 @@ class CircuitView:
         ``compensation_scheme`` and whether it has a third gain stage
         (:func:`~.compensation.rules_for`).  A one-stage circuit gets the
         two-stage Miller rules, which nothing reads without a Miller cap."""
-        three_stage = any(s in self.slot_transistors for s in THIRD_STAGE_SLOTS)
+        three_stage = gain_stage_count(self.slot_transistors) == 3
         return rules_for(self.compensation_scheme, 3 if three_stage else 2)
 
 
@@ -147,10 +149,8 @@ def _deduplicate_devices(
     first-stage slots, then the later stages, and ``bias_gen`` last.  A slot
     the list does not name comes after all of them.
     """
-    priority = ["input_pair", "load", "tail_current",
-                "second_stage", "second_stage_p", "second_stage_n",
-                "third_stage", "third_stage_p", "third_stage_n",
-                "output_stage", "output_stage_p", "output_stage_n", "bias_gen"]
+    priority = ["input_pair", "load", "tail_current", *SECOND_STAGE_ORDER,
+                *THIRD_STAGE_ORDER, *OUTPUT_STAGE_ORDER, "bias_gen"]
     ordered = sorted(
         slot_transistors.keys(),
         key=lambda s: priority.index(s) if s in priority else len(priority),

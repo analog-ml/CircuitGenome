@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 from ..physics.device_model import CASCODE, SIGNAL, GmIdModel
 from ..models import TechParams, TransistorSizing
-from ..physics.taxonomy import STAGE_SLOTS
+from ..physics.taxonomy import STAGE_SLOTS, gain_stage_count, is_fully_differential
 from .analyze import LoadKind, classify_load
 
 if TYPE_CHECKING:
@@ -89,7 +89,7 @@ def _output_stage_slots(slot_transistors: dict[str, list]) -> frozenset[str]:
     stage touches the output, so the load's entry must not re-bias the first
     stage here.  One-stage circuits keep the load as the output path.
     """
-    if any(s in slot_transistors for s in STAGE_SLOTS):
+    if gain_stage_count(slot_transistors) > 1:
         return STAGE_SLOTS
     return frozenset({"load"})
 
@@ -206,8 +206,7 @@ def _apply_load_current_margin(
     current.  This is an explicit design-intent margin — the old uncascoded
     pref branch's ~4% current surplus provided it by accident (issue #103).
     """
-    fd = any(s in slot_transistors for s in
-             ("second_stage_p", "second_stage_n", "third_stage_p", "third_stage_n"))
+    fd = is_fully_differential(slot_transistors)
     load = [d for d in slot_transistors.get("load", [])
             if d.type in ("nmos", "pmos")]
     tail = [d for d in slot_transistors.get("tail_current", [])
