@@ -276,7 +276,7 @@ With :math:`g_{m3}` = 1 mS, :math:`C_{c1}` = 2 pF, :math:`C_{c2}` = 1 pF,
 
 
 The floor is a starting point, not the final answer.
-:func:`~circuitgenome.sizer.physics.rnmc.find_stable_rnmc_design` starts its
+:func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc` starts its
 :math:`g_{m2}` search there and raises :math:`g_{m2}` until the open-loop
 model, which includes everything left out here, reaches the same
 :math:`\zeta` and meets the phase-margin spec.  Behind an output buffer the
@@ -478,9 +478,9 @@ Where these methods sit in the code
 
 .. code-block:: text
 
-   find_stable_rnmc_design()             RNMC: choose gm2, Cc2, gm3
+   stabilize_rnmc()                      RNMC: choose gm2, Cc2, gm3
    ├── rnmc_min_gm2_for_damping()        where the gm2 search starts
-   └── comp_resistances()                the resistors of each half
+   └── solve_each_half()                 each half, with its resistors
        └── nulling_resistor_ohm()
 
    size_resistors()                      the resistors in the netlist
@@ -501,10 +501,10 @@ Reference
 .. autofunction:: circuitgenome.sizer.physics.equations.nulling_resistor_ohm
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.rnmc.find_stable_rnmc_design
+.. autofunction:: circuitgenome.sizer.physics.rnmc.stabilize_rnmc
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.rnmc.RnmcLoop
+.. autoclass:: circuitgenome.sizer.physics.rnmc.RnmcAmplifier
    :no-index:
 
 Scope

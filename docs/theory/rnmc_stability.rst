@@ -11,7 +11,7 @@ of a *pole pair* — with
 :attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.phase_margin_deg` and
 :attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.damping`.  The sizing
 strategy that uses them
-(:func:`~circuitgenome.sizer.physics.rnmc.find_stable_rnmc_design`) is described in
+(:func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc`) is described in
 :ref:`rnmc-inner-pair`.
 
 The page builds up in order:
@@ -522,8 +522,9 @@ with the values SPICE's ``.op`` measures:
 
 The two halves of a fully-differential amplifier can carry different
 compensation variants, and one ringing half is enough to make the amplifier
-ring, so the sizer evaluates each half and keeps the worse
-(:func:`~circuitgenome.sizer.physics.rnmc.worst_half`).
+ring, so the sizer evaluates each half
+(:func:`~circuitgenome.sizer.physics.rnmc.solve_each_half`) and keeps the
+worse.
 
 Without a buffer :math:`C_L` sits on the third-stage output and dwarfs its
 drains, so :math:`c_3` is left at 0.  The compensation resistors are still

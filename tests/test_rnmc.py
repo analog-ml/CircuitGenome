@@ -389,49 +389,123 @@ def test_metrics_use_the_rnmc_model_for_rnmc_chains():
 
 
 # --------------------------------------------------------------------------- #
-# find_stable_rnmc_design: raise gm2, then Cc2, cap gm3 last
+# stabilize_rnmc: raise gm2, then Cc2, cap gm3 last
 # --------------------------------------------------------------------------- #
-def test_design_raises_gm2_first():
+def test_stabilize_raises_gm2_first():
     """With headroom on gm2, only gm2 moves — Cc2 and gm3 are untouched."""
-    start = rnmc.RnmcLoop(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)), *CAPS)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=20e-3, pm_min_deg=60)
-    assert d.met
-    assert d.gm2 > 0.23e-3
-    assert d.cc2_f == CC2 and d.gm3 == GM3
-    assert d.zeta >= rnmc.ZETA_TARGET - 1e-9 and d.pm_deg >= 60
+    start = rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)), *CAPS)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)
+    assert candidate.meets_targets
+    assert candidate.gm2 > 0.23e-3
+    assert candidate.cc2_f == CC2 and candidate.gm3 == GM3
+    assert candidate.damping >= rnmc.DAMPING_TARGET - 1e-9
+    assert candidate.phase_margin_deg >= 60
 
 
-def test_design_leaves_a_sound_design_alone():
-    start = rnmc.RnmcLoop(loop(20e-6, 10e-3, 1e-3), *CAPS)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=20e-3, pm_min_deg=60)
-    assert d.met and (d.gm2, d.cc2_f, d.gm3) == (10e-3, CC2, 1e-3)
+def test_stabilize_leaves_a_stable_amplifier_alone():
+    start = rnmc.RnmcAmplifier(loop(20e-6, 10e-3, 1e-3), *CAPS)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)
+    assert candidate.meets_targets
+    assert (candidate.gm2, candidate.cc2_f, candidate.gm3) == (10e-3, CC2, 1e-3)
 
 
-def test_design_caps_gm3_only_when_gm2_and_cc2_run_out():
+def test_stabilize_caps_gm3_only_when_gm2_and_cc2_run_out():
     """The fixture: gm2 ceiling 0.9 mS cannot damp gm3 = 1.73 mS at any Cc2."""
-    start = rnmc.RnmcLoop(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS, **MIRROR)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
-                                     pm_min_deg=60)
-    assert d.gm2 == pytest.approx(0.9e-3)
-    assert d.gm3 < GM3
-    assert d.zeta > 0
-    assert d.pm_deg is not None and d.pm_deg > 45
+    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS, **MIRROR)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
+                                    phase_margin_min_deg=60)
+    assert candidate.gm2 == pytest.approx(0.9e-3)
+    assert candidate.gm3 < GM3
+    assert candidate.damping > 0
+    assert candidate.phase_margin_deg is not None and candidate.phase_margin_deg > 45
 
 
-def test_design_scores_parasitics_at_the_chosen_gm():
-    """Raising gm2 widens the second stage's gate on the Cc node: the design
+def test_stabilize_scores_parasitics_at_the_chosen_gm():
+    """Raising gm2 widens the second stage's gate on the Cc node: the search
     must score its PM with that wider gate, not the one it started with."""
     def c1(gm2):
         return 200e-15 * gm2 / 0.9e-3        # ~200 fF at the gm2 ceiling
 
-    start = rnmc.RnmcLoop(loop(GM1, 0.23e-3, GM3, (0.0, C2, 0.0), G), *CAPS,
-                          **MIRROR, c1_of_gm2=c1)
-    d = rnmc.find_stable_rnmc_design(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
-                                     pm_min_deg=60)
+    start = rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, (0.0, C2, 0.0), G), *CAPS,
+                               **MIRROR, c1_of_gm2=c1)
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=0.9e-3, gm3_min=0.45e-3,
+                                    phase_margin_min_deg=60)
+    gm2, gm3 = candidate.gm2, candidate.gm3
     expected = response(
-        loop(GM1, d.gm2, d.gm3, (c1(d.gm2), C2 * d.gm3 / GM3, 0.0), G),
-        CC1, d.cc2_f, CL, mirror_pole_hz=840e6).phase_margin_deg
-    assert d.pm_deg == pytest.approx(expected)
+        loop(GM1, gm2, gm3, (c1(gm2), C2 * gm3 / GM3, 0.0), G),
+        CC1, candidate.cc2_f, CL, mirror_pole_hz=840e6).phase_margin_deg
+    assert candidate.phase_margin_deg == pytest.approx(expected)
+
+
+def test_docs_rnmc_search(monkeypatch):
+    """The numbers in ``docs/theory/rnmc_search.rst``."""
+    scored = []
+
+    class Recorded(rnmc.RnmcCandidate):
+        """Every setting the search scores, in order."""
+        def __init__(self, *fields):
+            super().__init__(*fields)
+            scored.append(self)
+    monkeypatch.setattr(rnmc, "RnmcCandidate", Recorded)
+
+    def search(amplifier, **limits):
+        scored.clear()
+        return rnmc.stabilize_rnmc(amplifier, phase_margin_min_deg=60, **limits)
+
+    def row(c):
+        return c.gm3, c.cc2_f, c.gm2, c.damping, c.phase_margin_deg
+
+    def approx(gm3_ms, cc2_pf, gm2_ms, damping, pm):
+        return (pytest.approx(gm3_ms * 1e-3, rel=5e-3), pytest.approx(cc2_pf * 1e-12),
+                pytest.approx(gm2_ms * 1e-3, rel=5e-3), pytest.approx(damping, abs=0.005),
+                pytest.approx(pm, abs=0.06))
+
+    # Run A: the idealized circuit, gm2 free to rise to 20 mS.
+    result = search(rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)), *CAPS),
+                    gm2_max=20e-3)
+    assert [row(c) for c in scored] == [approx(1.73, 0.125, 0.23, -0.07, 0.0),
+                                        approx(1.73, 0.125, 6.49, 0.70, 89.2)]
+    assert result.meets_targets
+
+    # Run B: the fixture as sized, gm2 capped at 0.9 mS.
+    result = search(rnmc.RnmcAmplifier(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS, **MIRROR),
+                    gm2_max=0.9e-3, gm3_min=0.45e-3)
+    assert len(scored) == 127 and not any(c.meets_targets for c in scored)
+    # Step 2: the bucket on the second-stage output at the chosen gm3.
+    assert C2 * result.gm3 / GM3 == pytest.approx(44e-15, abs=0.5e-15)
+    # Step 5: the values each knob tries.
+    cc2_steps = list(dict.fromkeys(c.cc2_f for c in scored))
+    assert cc2_steps == pytest.approx([0.125e-12, 0.1875e-12, 0.25e-12, 0.375e-12, 0.5e-12])
+    assert list(dict.fromkeys(c.gm3 for c in scored)) == pytest.approx(
+        [1.73e-3, 1.47e-3, 1.25e-3, 1.06e-3, 0.903e-3, 0.768e-3, 0.652e-3, 0.555e-3,
+         0.471e-3, 0.450e-3], rel=5e-3)
+    # Step 6: where gm2 starts climbing.
+    def floor(gm3, cc2_f):
+        return eq.rnmc_min_gm2_for_damping(gm3, CC1, cc2_f, CL, C2 * gm3 / GM3)
+    assert floor(GM3, CC2) == pytest.approx(6.49e-3, rel=1e-3)
+    assert all(floor(GM3, c) > 0.9e-3 for c in cc2_steps)
+    gm3_b = scored[20].gm3
+    assert floor(gm3_b, CC1) == pytest.approx(0.85e-3, rel=5e-3)
+    assert [c.gm2 for c in scored if (c.gm3, c.cc2_f) == (gm3_b, CC1)] == \
+        [pytest.approx(0.85e-3, rel=5e-3), pytest.approx(0.9e-3)]
+    # The table, and step 7's pick.
+    for i, expected in {0: approx(1.73, 0.125, 0.23, -0.08, 0.0),
+                        1: approx(1.73, 0.125, 0.90, 0.06, -78.7),
+                        3: approx(1.73, 0.25, 0.90, 0.19, 72.8),
+                        5: approx(1.73, 0.5, 0.90, 0.35, 52.0),
+                        29: approx(0.903, 0.5, 0.90, 0.77, 37.4),
+                        76: approx(0.471, 0.125, 0.90, 0.574, 60.1)}.items():
+        assert row(scored[i]) == expected
+    damped = [i for i, c in enumerate(scored)
+              if c.damping >= rnmc.DAMPING_FLOOR and c.phase_margin_deg is not None]
+    assert len(damped) == 102
+    assert [i for i in damped if scored[i].phase_margin_deg >= 60] == [76]
+    assert result is scored[76]
+    assert 20 * math.log10(GM3 / result.gm3) == pytest.approx(11, abs=0.5)
+    capped, unmet = rnmc.candidate_warnings(result, GM3, 60)
+    assert capped.startswith("RNMC compensation: third-stage gm capped at 0.471 mS — "
+                             "the second stage (gm 0.9 mS) cannot match more")
+    assert "(best: ζ = 0.57, PM 60.1°)" in unmet
 
 
 def test_output_follower_inside_the_cc1_loop_is_seen():
@@ -486,18 +560,30 @@ def test_third_stage_output_capacitance_damps_the_buffered_pair():
     assert zeta(32e-15) < zeta(132e-15) < zeta(232e-15) < zeta(332e-15)
 
 
-def test_comp_resistances_follow_the_sizing_rule_per_half():
+def test_solve_each_half_follows_the_sizing_rule_per_half():
     """Each half gets the resistor size_resistors would give its branch
-    (≈ 1/gm3 behind a buffer), a bare cap 0; identical halves collapse."""
-    cc1, cc2, cbuf, gm3 = 1.25e-12, 0.6e-12, 8e-15, 0.6e-3
+    (≈ 1/gm3 behind a buffer), a bare cap none; identical halves are solved
+    once."""
+    caps = (1.25e-12, 0.6e-12, 5e-12)
+    cc1, cc2, _cl = caps
+    gm3, cbuf = _BUF[2].gm, _BUF_KW["buffer"].cgs
     r1 = eq.nulling_resistor_ohm(cc1, cbuf, gm3)
     r2 = eq.nulling_resistor_ohm(cc2, cbuf, gm3)
     assert r1 == pytest.approx((cc1 + cbuf) / (gm3 * cc1))
-    assert rnmc.comp_resistances(((False, True), (True, False)), gm3, cc1, cc2,
-                                 cbuf) == [(0.0, r2), (r1, 0.0)]
-    assert rnmc.comp_resistances(((True, True), (True, True)), gm3, cc1, cc2,
-                                 cbuf) == [(r1, r2)]
-    assert rnmc.comp_resistances((), gm3, cc1, cc2, cbuf) == [(0.0, 0.0)]
+
+    def readings(halves):
+        return [(h.damping, h.phase_margin_deg) for h in halves]
+
+    def solved(comp_resistors):
+        return readings(rnmc.solve_each_half(
+            rnmc.RnmcAmplifier(_BUF, *caps, comp_resistors=comp_resistors, **_BUF_KW)))
+
+    def expected(*pairs):
+        return readings(response(_BUF, *caps, **_BUF_KW, comp_r=r) for r in pairs)
+
+    assert solved(((False, True), (True, False))) == expected((0.0, r2), (r1, 0.0))
+    assert solved(((True, True), (True, True))) == expected((r1, r2))
+    assert solved(()) == expected((0.0, 0.0))
 
 
 def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
@@ -540,8 +626,11 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
     resistors at 1/gm3 (no load term), and the model applies the same value
     -- it no longer leaves them out."""
     gm3 = 0.6e-3
-    assert rnmc.comp_resistances(((True, True),), gm3, CC1, CC2, 0.0) == \
-        [(pytest.approx(1 / gm3), pytest.approx(1 / gm3))]
+    bare = loop(GM1, 1.5e-3, gm3)
+    [half] = rnmc.solve_each_half(
+        rnmc.RnmcAmplifier(bare, *CAPS, comp_resistors=((True, True),)))
+    assert half.phase_margin_deg == pytest.approx(
+        response(bare, *CAPS, comp_r=(1 / gm3, 1 / gm3)).phase_margin_deg)
     stages = (Stage(GM1, 2e6), Stage(1.5e-3, 7e4), Stage(gm3, 3e4))
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=CL)
     chain = StageChain(stages=stages, cc_pf=CC1 * 1e12, cc2_pf=CC2 * 1e12,
