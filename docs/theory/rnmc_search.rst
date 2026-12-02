@@ -117,9 +117,9 @@ Where it runs
 
    square-law sizer   compute_requirements ─► stabilize_rnmc               (on estimates)
    gm/Id sizer        geometry ─► refine_rnmc_plan ─► stabilize_rnmc ─► re-size if changed
-   both               evaluate_metrics ─► half_responses                    (reported GBW and PM)
+   both               evaluate_metrics ─► solve_each_half                   (reported GBW and PM)
 
-   stabilize_rnmc ─► score ─► half_responses ─► OpenLoopResponse
+   stabilize_rnmc ─► score ─► solve_each_half ─► OpenLoopResponse
 
 * The square-law sizer runs the search inside
   :func:`~circuitgenome.sizer.physics.preprocess.compute_requirements`, on
@@ -130,7 +130,7 @@ Where it runs
   push the input pair's gm far from the estimate, so a search on estimates
   alone would be judging the wrong amplifier.
 * The reported metrics read the same model through
-  :func:`~circuitgenome.sizer.physics.rnmc.half_responses`, so the phase
+  :func:`~circuitgenome.sizer.physics.rnmc.solve_each_half`, so the phase
   margin the sizer reports is the one the search aimed for.
 
 ----
@@ -155,7 +155,7 @@ What is in ``rnmc.py``
    * - ``_CC2_STEPS``, ``_GM2_STEP``, ``_GM3_STEP``, ``_GM3_MAX_STEPS``
      - How far each knob moves per step (below).
    * - :class:`~circuitgenome.sizer.physics.rnmc.RnmcAmplifier`
-     - The amplifier: what ``half_responses`` solves, and what the search
+     - The amplifier: what ``solve_each_half`` solves, and what the search
        starts from.  Its three stages, each a
        ``(gm, g, c)`` record (how strongly the valve reacts, how much it
        leaks, the bucket on its output), the two compensation caps, the load,
@@ -169,7 +169,7 @@ What is in ``rnmc.py``
        means the loop is unstable.
    * - :func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc`
      - The search.
-   * - :func:`~circuitgenome.sizer.physics.rnmc.half_responses`
+   * - :func:`~circuitgenome.sizer.physics.rnmc.solve_each_half`
      - The open-loop response of each half of the amplifier.  The halves of a
        fully-differential amplifier can put a series resistor on different
        caps, and one ringing half makes the whole amplifier ring, so callers
@@ -264,7 +264,7 @@ This is one run on the test bench:
 2. ``trial``: the amplifier with these knob values.  ``replace`` and
    ``_replace`` copy a record with some fields changed, so the starting
    amplifier is not modified.
-3. ``half_responses(trial)``: solve the circuit, one response per half.
+3. ``solve_each_half(trial)``: solve the circuit, one response per half.
 4. ``damping`` and ``pm``: keep the **worst** half.  The phase margin is
    ``None`` if any half's gain never reaches 0 dB.
 5. ``meets_targets``: damping ≥ 0.7 and the phase margin meets the target.
@@ -549,7 +549,7 @@ Reference
 .. autofunction:: circuitgenome.sizer.physics.rnmc.stabilize_rnmc
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.rnmc.half_responses
+.. autofunction:: circuitgenome.sizer.physics.rnmc.solve_each_half
    :no-index:
 
 .. autofunction:: circuitgenome.sizer.physics.rnmc.candidate_warnings

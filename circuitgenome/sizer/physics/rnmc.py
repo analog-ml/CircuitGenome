@@ -15,7 +15,7 @@ This module repairs it:
 * :func:`stabilize_rnmc` picks ``gm2``, ``Cc2`` and ``gm3`` for an
   :class:`RnmcAmplifier` so the pair is damped (``DAMPING_TARGET``) and the
   phase margin meets the spec, and returns the :class:`RnmcCandidate` it chose;
-* :func:`half_responses` solves the open loop of each half of the amplifier,
+* :func:`solve_each_half` solves the open loop of each half of the amplifier,
   the reading both the search and the reported metrics use;
 * :func:`candidate_warnings` says what the search had to change.
 
@@ -76,7 +76,7 @@ class RnmcCandidate:
 
 @dataclass(frozen=True)
 class RnmcAmplifier:
-    """An RNMC amplifier: what :func:`half_responses` solves, and what
+    """An RNMC amplifier: what :func:`solve_each_half` solves, and what
     :func:`stabilize_rnmc` starts from.
 
     :param stages: the input pair, second stage and third stage, each with
@@ -153,7 +153,7 @@ def stabilize_rnmc(
                         stages=(first._replace(c=c1_f),
                                 second._replace(gm=gm2, c=c2_at(gm3)),
                                 third._replace(gm=gm3)))
-        halves = half_responses(trial)
+        halves = solve_each_half(trial)
         damping = min(h.damping for h in halves)
         pms = [h.phase_margin_deg for h in halves]
         pm = None if None in pms else min(pms)
@@ -206,7 +206,7 @@ def stabilize_rnmc(
     return max(tried, key=lambda c: c.damping)
 
 
-def half_responses(amplifier: RnmcAmplifier) -> list[olr.OpenLoopResponse]:
+def solve_each_half(amplifier: RnmcAmplifier) -> list[olr.OpenLoopResponse]:
     """The open-loop response of each half of an RNMC amplifier, solved on
     its own.
 

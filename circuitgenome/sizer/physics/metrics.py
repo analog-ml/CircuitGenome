@@ -14,7 +14,7 @@ from dataclasses import replace
 from . import equations as eq
 from . import open_loop_response as olr
 from ..models import SizingSpec
-from .rnmc import RNMC, RnmcAmplifier, half_responses
+from .rnmc import RNMC, RnmcAmplifier, solve_each_half
 from .stage_chain import StageChain
 
 
@@ -47,7 +47,7 @@ def _open_loop(chain: StageChain, gm1_loop: float, cc_f: float,
     against the last gain stage's gm, which puts its zero on the output pole.
 
     Reversed nested Miller: each half on its own, with its own resistors
-    (:func:`~.rnmc.half_responses`), and the lower GBW and phase margin of
+    (:func:`~.rnmc.solve_each_half`), and the lower GBW and phase margin of
     the halves.
 
     :param chain: The stage chain; a three-stage one when ``cc2_f`` is given.
@@ -62,7 +62,7 @@ def _open_loop(chain: StageChain, gm1_loop: float, cc_f: float,
     s = chain.stages
     buffer = chain.output_buffer
     if len(s) > 2 and chain.compensation_scheme == RNMC:
-        halves = half_responses(RnmcAmplifier(
+        halves = solve_each_half(RnmcAmplifier(
             stages=_loop_stages(chain, gm1_loop, 3), cc1_f=cc_f, cc2_f=cc2_f,
             cl_f=cl_f, mirror_pole_hz=chain.third_stage_mirror_pole_hz,
             buffer=buffer, comp_resistors=chain.comp_resistors))
