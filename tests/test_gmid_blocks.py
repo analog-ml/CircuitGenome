@@ -86,3 +86,13 @@ def test_default_construction_is_the_empty_decomposition():
     assert view.blocks.tail is None
     assert not view.blocks.has_cascode_load()
     assert view.blocks.first_stage_out_net() is None
+    assert view.blocks.next_stage_signal_device() is None
+
+
+def test_next_stage_signal_device_gates_the_first_stage_output():
+    """The second stage's signal device is the one gated by the first-stage output."""
+    ss = [D("m1_ss", "nmos", g="o1", d="o2", s="vss!"),
+          D("m2_ss", "pmos", g="net_bias1", d="o2", s="vdd!")]
+    b = build_blocks({"second_stage": ss}, {})
+    assert b.next_stage_signal_device().ref == "m1_ss"
+    assert b.first_stage_out_net() == "o1"
