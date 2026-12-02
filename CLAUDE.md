@@ -95,13 +95,15 @@ Assisted-by: Claude:claude-3-opus coccinelle sparse
 
 # Code Drift Prevention Guidelines
 
-You must ensure that tests, documentation, and walkthrough tutorials never drift from implementation or bug fix changes.
+The code is the main source of truth. Code documentation lives in two places only: **docstrings**, and the **Sphinx site** under `docs/` (theory pages and API usage). You must ensure that tests, docstrings, and Sphinx pages never drift from implementation or bug fix changes.
 
 ## Enforcement Protocol
-- **Analyze Impact Before Coding:** Before modifying any implementation or fixing a bug, locate and analyze all relevant tests, Markdown documentation, and walkthrough tutorials.
-- **Synchronized Updates:** You are required to update tests, internal documentation, and tutorials in the same atomic change or pull request as the code modification.
+- **Code Is the Source of Truth:** Wherever possible, make the documentation read from the code instead of restating it — `automodule`/`autofunction` for the API reference, `literalinclude` for code excerpts, and a `test_docs_*` test for any worked number a page quotes. Do not copy a signature, constant, or code block into prose when it can be pulled from the source.
+- **No Other Code Documentation:** Do not write code documentation anywhere else — no standalone HTML walkthroughs, tutorials, or per-module Markdown explainers. What a function does belongs in its docstring; why a method works (theory) and how to call the API (usage) belong in a Sphinx page.
+- **Analyze Impact Before Coding:** Before modifying any implementation or fixing a bug, locate and analyze all relevant tests, docstrings, and Sphinx pages.
+- **Synchronized Updates:** You are required to update tests, docstrings, and Sphinx pages in the same atomic change or pull request as the code modification.
 - **Verify Testing:** Always write or update corresponding tests for new features or bug fixes. Run the test suite using available Bash tools to verify that they pass before considering a task complete.
-- **Tutorial Audit:** If a walkthrough tutorial exists for the modified feature, step through the tutorial logic mentally or via tests to ensure the instructions, code snippets, and expected outputs remain 100% accurate.
+- **Docs Audit:** If a Sphinx page describes the modified feature, check that its statements, code snippets, and expected outputs remain 100% accurate, and build the docs with warnings as errors: `uv run --with-requirements docs/requirements.txt python -m sphinx -b html -W --keep-going -q docs <out_dir>`.
 
 ## Docstring & Inline Documentation Rules
 - **Sync Docstrings Instantly:** When changing a function, class, or method signature, you must immediately update its docstring to reflect accurate parameter types, return values, raised exceptions, and behavioral descriptions.

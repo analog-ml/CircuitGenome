@@ -97,6 +97,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Removed
 
+- 🔥 The hand-authored HTML code walkthroughs are gone (`docs/_extra/walkthrough/`, 55 pages, with their landing page and ADR 0002). They restated the code in a second place and had to be re-synced by hand after every change. Code documentation now lives in docstrings and the Sphinx site only — theory pages and API usage — with the code as the source of truth. Published `/walkthrough/...` links no longer resolve.
 - 🔥 Drop `build_device_model()` — it had no production callers: `size_circuit` already routes on `tech.gmid_lut` and each pipeline constructs the model it needs. Fixes two docs that described the factory as the model selector ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
 - 🔥 **Breaking**: drop `circuitgenome.sizer.shared.spice_sim`, the re-export shim over `sizer/shared/spice/` — `from circuitgenome.sizer.shared.spice_sim import ...` no longer resolves; import the same names from `circuitgenome.sizer` instead ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
 - 🔥 **Breaking**: drop `equations.rnmc_stable` and `equations.rnmc_inner_damping` — they had no production callers; `rnmc_pole_damping` gives the same answer (negative when unstable) and also sees the mirror, buffer and parasitics ([#252](https://github.com/analog-ml/CircuitGenome/pull/252)).
