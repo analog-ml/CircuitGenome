@@ -21,7 +21,8 @@ from ..models import SizingSpec, TechParams, TransistorSizing
 from ..physics import equations as eq
 from ..physics.compensation import TWO_STAGE_MILLER, CompensationRules
 from ..physics.stage_chain import StageChain
-from ..physics.taxonomy import RAILS, is_signal_device
+from ..physics.taxonomy import (
+    OUTPUT_STAGE_ORDER, RAILS, SECOND_STAGE_ORDER, THIRD_STAGE_ORDER, is_signal_device)
 from .analyze import OpAmpBlocks
 from .intent import GmIdIntent
 
@@ -180,8 +181,7 @@ def _output_stage_gm(blocks: OpAmpBlocks, sizing: dict[str, TransistorSizing],
     The compensation network wraps the last gain stage, so its resistor is
     sized against that stage's gm — third stage when present, else second.
     """
-    for name in ("third_stage", "third_stage_p", "third_stage_n",
-                 "second_stage", "second_stage_p", "second_stage_n"):
+    for name in (*THIRD_STAGE_ORDER, *SECOND_STAGE_ORDER):
         b = blocks.blocks.get(name)
         for d in (b.mosfets if b else []):
             s = sizing.get(d.ref)
@@ -199,7 +199,7 @@ def _output_buffer_cgs(blocks: OpAmpBlocks, sizing: dict[str, TransistorSizing],
     The buffer's signal device is the only load the last gain stage drives
     besides the compensation network; ``None`` when there is no buffer.
     """
-    for name in ("output_stage", "output_stage_p", "output_stage_n"):
+    for name in OUTPUT_STAGE_ORDER:
         b = blocks.blocks.get(name)
         for d in (b.mosfets if b else []):
             s = sizing.get(d.ref)

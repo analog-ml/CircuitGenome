@@ -22,7 +22,8 @@ from circuitgenome.synthesizer.models import Device, TopologyTemplate
 
 from ..physics.circuit_view import CircuitView
 from ..physics.circuit_view import analyze_circuit as _analyze_structure
-from ..physics.taxonomy import RAILS, is_signal_device
+from ..physics.taxonomy import (
+    RAILS, is_fully_differential, is_signal_device, next_stage_signal_device)
 
 
 class LoadKind(Enum):
@@ -124,18 +125,22 @@ class OpAmpBlocks:
         ld = self.load
         return bool(ld and ld.load_kind == LoadKind.CASCODE)
 
+    def next_stage_signal_device(self) -> Device | None:
+        """The next stage's signal device, whose gate is the first-stage output.
+
+        :returns: the device (:func:`~..physics.taxonomy.next_stage_signal_device`),
+            or ``None`` for a one-stage opamp.
+        """
+        return next_stage_signal_device(
+            {name: b.mosfets for name, b in self.blocks.items() if b.mosfets})
+
     def first_stage_out_net(self) -> str | None:
         """First-stage output node = the next stage's signal-device gate.
 
         ``None`` for a one-stage opamp (no downstream stage to read it from).
         """
-        for slot in ("second_stage", "second_stage_p", "second_stage_n",
-                     "third_stage", "third_stage_p", "third_stage_n"):
-            b = self.blocks.get(slot)
-            sig = b.signal_device if b else None
-            if sig is not None:
-                return sig.terminals.get("g")
-        return None
+        sig = self.next_stage_signal_device()
+        return sig.terminals.get("g") if sig is not None else None
 
 
 def build_blocks(slot_transistors: dict[str, list[Device]],
@@ -153,9 +158,8 @@ def build_blocks(slot_transistors: dict[str, list[Device]],
             blocks[slot] = Block(name=slot, resistors=list(rs),
                                  load_kind=classify_load([], rs) if slot == "load"
                                  else LoadKind.NONE)
-    fd = any(s in slot_transistors for s in ("second_stage_p", "second_stage_n",
-                                             "third_stage_p", "third_stage_n"))
-    return OpAmpBlocks(blocks=blocks, is_fully_differential=fd)
+    return OpAmpBlocks(blocks=blocks,
+                       is_fully_differential=is_fully_differential(slot_transistors))
 
 
 @dataclass

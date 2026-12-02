@@ -26,8 +26,13 @@ from .taxonomy import (
     FULL_BIAS_SLOTS,
     HALF_BIAS_SLOTS,
     RAILS,
+    SECOND_STAGE_ORDER,
     SECOND_STAGE_SLOTS,
+    THIRD_STAGE_ORDER,
     THIRD_STAGE_SLOTS,
+    first_present_devices,
+    gain_stage_count,
+    is_fully_differential,
     is_signal_device,
 )
 
@@ -296,8 +301,7 @@ def _first_stage_gain_factor(slot_transistors: dict[str, list[Device]]) -> float
     Applied to the first-stage gain and to ``gm1``'s role in GBW/PM (not to the
     raw-device ``gm1`` used for CMRR).
     """
-    if any(s in slot_transistors for s in
-           ("second_stage_p", "second_stage_n", "third_stage_p", "third_stage_n")):
+    if is_fully_differential(slot_transistors):
         return 1.0  # fully-differential: both branches drive the next stage
     is_mirror = _mirror_reference(slot_transistors.get("load", [])) is not None
     return 1.0 if is_mirror else 0.5
@@ -375,10 +379,9 @@ def compute_requirements(
       (:mod:`~circuitgenome.sizer.gmid.rnmc_refine`).
     """
     nested_miller = compensation_scheme == "nested_miller"
-    is_three_stage = any(s in slot_transistors for s in THIRD_STAGE_SLOTS)
-    has_second_stage = (
-        any(s in slot_transistors for s in SECOND_STAGE_SLOTS) or is_three_stage
-    )
+    stage_count = gain_stage_count(slot_transistors)
+    is_three_stage = stage_count == 3
+    has_second_stage = stage_count >= 2
     ids_2 = spec.ibias * spec.second_stage_current_ratio
 
     # --- Output conductances at the operating point ---
@@ -398,12 +401,7 @@ def compute_requirements(
     k_fs = _first_stage_gain_factor(slot_transistors)
 
     # For FD topologies use second_stage_p as the representative path (symmetric).
-    ss_devices = (
-        slot_transistors.get("second_stage")
-        or slot_transistors.get("second_stage_p")
-        or slot_transistors.get("second_stage_n")
-        or []
-    )
+    ss_devices = first_present_devices(slot_transistors, SECOND_STAGE_ORDER)
     ss_nmos = next((d for d in ss_devices if d.type == "nmos"), None)
     ss_pmos = next((d for d in ss_devices if d.type == "pmos"), None)
     gd_n2 = _gds_est(ss_nmos, ids_2) if ss_nmos else 0.0
@@ -412,12 +410,7 @@ def compute_requirements(
 
     # Third-stage output conductances (three-stage topologies only).
     ids_3 = spec.ibias * spec.third_stage_current_ratio
-    ts_devices = (
-        slot_transistors.get("third_stage")
-        or slot_transistors.get("third_stage_p")
-        or slot_transistors.get("third_stage_n")
-        or []
-    )
+    ts_devices = first_present_devices(slot_transistors, THIRD_STAGE_ORDER)
     ts_nmos = next((d for d in ts_devices if d.type == "nmos"), None)
     ts_pmos = next((d for d in ts_devices if d.type == "pmos"), None)
     gd_n3 = _gds_est(ts_nmos, ids_3) if ts_nmos else 0.0

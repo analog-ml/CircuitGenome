@@ -127,17 +127,6 @@ def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
     return None
 
 
-def _pin_device(blocks: OpAmpBlocks):
-    """The next stage's signal device, whose gate is the first-stage output."""
-    for slot in ("second_stage", "second_stage_p", "second_stage_n",
-                 "third_stage", "third_stage_p", "third_stage_n"):
-        b = blocks.blocks.get(slot)
-        sig = b.signal_device if b else None
-        if sig is not None:
-            return sig
-    return None
-
-
 def _pin_level(dev, s: TransistorSizing, spec: SizingSpec) -> float | None:
     """DC level ``dev`` pins its gate (the stage-interface node) at."""
     vgs = abs(s.vgs_v)
@@ -308,7 +297,7 @@ def check_stage_interface(
     if not blocks.has_cascode_load():
         return sizing, [], True
     net_mid = blocks.first_stage_out_net()
-    ss_dev = _pin_device(blocks)
+    ss_dev = blocks.next_stage_signal_device()
     ld, ip = blocks.load, blocks.input_pair
     s_ss = sizing.get(ss_dev.ref) if ss_dev is not None else None
     if not (net_mid and ld and ld.mosfets and s_ss):

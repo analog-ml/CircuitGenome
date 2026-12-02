@@ -29,7 +29,7 @@ from ..physics.preprocess import (
     size_load_resistors,
 )
 from ..physics.stage_chain import build_stage_chain, reports_nodal_rejection
-from ..physics.taxonomy import SECOND_STAGE_SLOTS, is_signal_device
+from ..physics.taxonomy import SECOND_STAGE_SLOTS, gain_stage_count, is_signal_device
 from .constraints import build_model
 
 
@@ -58,7 +58,7 @@ def size_square_law(
     all_transistors = view.all_transistors
     ids_map = assign_ids(slot_transistors, all_transistors, spec)
     # Size resistor loads (deterministic) and model them in the first-stage Rout.
-    single_stage = not any(s in slot_transistors for s in SECOND_STAGE_SLOTS)
+    single_stage = gain_stage_count(slot_transistors) == 1
     resistors = size_load_resistors(view.slot_resistors, spec, tech,
                                     single_stage=single_stage)
     gd_load_r = (1.0 / min(resistors.values())) if resistors else 0.0

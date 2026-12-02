@@ -34,7 +34,8 @@ from .node_levels import device_bias, estimate_node_levels
 from .preprocess import _first_stage_gain_factor, _mirror_reference
 from .rnmc import RNMC
 from .taxonomy import (
-    OUTPUT_STAGE_SLOTS, RAILS, SECOND_STAGE_SLOTS, THIRD_STAGE_SLOTS, is_signal_device)
+    OUTPUT_STAGE_ORDER, RAILS, SECOND_STAGE_ORDER, THIRD_STAGE_ORDER,
+    first_present_devices, is_fully_differential, is_signal_device)
 
 
 # --------------------------------------------------------------------------- #
@@ -309,27 +310,6 @@ class StageChain:
 # --------------------------------------------------------------------------- #
 # Extraction
 # --------------------------------------------------------------------------- #
-# Membership lives in taxonomy; this only fixes the order in which a
-# representative device is picked (the SE name before the FD legs).
-_STAGE_SLOT_GROUPS = (
-    ("second_stage", "second_stage_p", "second_stage_n"),
-    ("third_stage", "third_stage_p", "third_stage_n"),
-)
-assert set(_STAGE_SLOT_GROUPS[0]) == SECOND_STAGE_SLOTS
-assert set(_STAGE_SLOT_GROUPS[1]) == THIRD_STAGE_SLOTS
-_OUTPUT_STAGE_ORDER = ("output_stage", "output_stage_p", "output_stage_n")
-assert set(_OUTPUT_STAGE_ORDER) == OUTPUT_STAGE_SLOTS
-
-
-def _first_present(slot_transistors: dict[str, list[Device]],
-                   slots: tuple[str, ...]) -> list[Device]:
-    """Devices of the first present slot (SE name before the FD legs)."""
-    for name in slots:
-        if name in slot_transistors:
-            return slot_transistors[name]
-    return []
-
-
 def _tail_current_net(pair_source: str | None,
                       ip_resistors: list[Device]) -> str | None:
     """The net the tail current source's drain actually sits on.
@@ -501,7 +481,7 @@ def _output_buffer(slot_transistors: dict[str, list[Device]], model,
     NMOS follower's ``gmb`` is ~13 % of its ``gm`` on GF180, so its gain
     ``gm/(gm + g_out)`` is ~0.88, not 1 (issue #274).
     """
-    devs = _first_present(slot_transistors, _OUTPUT_STAGE_ORDER)
+    devs = first_present_devices(slot_transistors, OUTPUT_STAGE_ORDER)
     fol = next((d for d in devs if is_signal_device(d) and d.ref in sizing), None)
     if fol is None:
         return None
@@ -732,7 +712,7 @@ def reports_nodal_rejection(slot_transistors: dict[str, list[Device]]) -> bool:
     against the same model (issue #296).
     """
     ip_devs = slot_transistors.get("input_pair", [])
-    return (not _is_fully_differential(slot_transistors) and len(ip_devs) == 2
+    return (not is_fully_differential(slot_transistors) and len(ip_devs) == 2
             and not _telescopic_cascode_load(ip_devs, slot_transistors.get("load", [])))
 
 
@@ -819,11 +799,6 @@ _FOLLOWER_SWING_TOL_V = 0.2
 _CMFB_SENSE_SWING_TOL_V = 0.15
 
 
-def _is_fully_differential(slot_transistors: dict[str, list[Device]]) -> bool:
-    """Whether the circuit has per-output (``_p``/``_n``) second stages."""
-    return any(s in slot_transistors for s in ("second_stage_p", "second_stage_n"))
-
-
 def _fd_symmetric(
     slot_transistors: dict[str, list[Device]],
     hi: float | None,
@@ -845,7 +820,7 @@ def _fd_symmetric(
     would only make the other edge more pessimistic.  Single-ended and
     unbuffered circuits, and a side left unplaced, come back unchanged.
     """
-    if (not _is_fully_differential(slot_transistors)
+    if (not is_fully_differential(slot_transistors)
             or _follower(slot_transistors)[0] is None or hi is None or lo is None):
         return hi, lo
     tight = max(hi, lo)
@@ -869,8 +844,7 @@ def _follower(
     ``(None, [])`` without a buffer.  FD circuits have one per output leg;
     the legs are sized identically, so the ``_p`` leg represents both.
     """
-    devs = _first_present(slot_transistors, (
-        "output_stage", "output_stage_p", "output_stage_n"))
+    devs = first_present_devices(slot_transistors, OUTPUT_STAGE_ORDER)
     fol = next((d for d in devs if is_signal_device(d)), None)
     return fol, [d for d in devs if d is not fol]
 
@@ -907,7 +881,7 @@ def _stage_swing_headroom(
     """
     fol, bias_devs = _follower(view.slot_transistors)
     if fol is None:
-        ss_devs = _first_present(view.slot_transistors, _STAGE_SLOT_GROUPS[0])
+        ss_devs = first_present_devices(view.slot_transistors, SECOND_STAGE_ORDER)
         return (_vdsat_of(ss_devs, sizing, "pmos"),
                 _vdsat_of(ss_devs, sizing, "nmos"))
 
@@ -1018,7 +992,7 @@ def check_follower_swing(
     if shifted is None:
         return [], True
     sides = ("low",) if fol.type == "pmos" else ("high",)
-    if _is_fully_differential(view.slot_transistors):
+    if is_fully_differential(view.slot_transistors):
         sides = ("high", "low")
     misses = []
     for side in sides:
@@ -1164,8 +1138,8 @@ def build_stage_chain(
 
     # Gain slots present, in order; a three-stage always has a second stage.
     slot_devs: list[list[Device]] = []
-    for slots in _STAGE_SLOT_GROUPS:
-        devs = _first_present(slot_transistors, slots)
+    for order in (SECOND_STAGE_ORDER, THIRD_STAGE_ORDER):
+        devs = first_present_devices(slot_transistors, order)
         if not devs:
             break
         slot_devs.append(devs)
@@ -1244,8 +1218,7 @@ def build_stage_chain(
         gd_tail = 1.0 / r_tail if r_tail and r_tail != float("inf") else 0.0
 
     # --- Multi-stage: the parasitics the open-loop model needs ---
-    follower = next((d for d in _first_present(slot_transistors, _OUTPUT_STAGE_ORDER)
-                     if is_signal_device(d)), None)
+    follower = _follower(slot_transistors)[0]
     node_caps: tuple[float, ...] = ()
     ss_mirror_pole = ts_mirror_pole = None
     comp_resistors: tuple[tuple[bool, bool], ...] = ()
@@ -1290,7 +1263,7 @@ def build_stage_chain(
                 if slot == "compensation" or slot.startswith("comp_"))
 
     k_fs = _first_stage_gain_factor(slot_transistors)
-    fully_differential = _is_fully_differential(slot_transistors)
+    fully_differential = is_fully_differential(slot_transistors)
 
     return StageChain(
         stages=tuple(stages),
