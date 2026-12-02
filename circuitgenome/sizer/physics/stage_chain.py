@@ -31,10 +31,10 @@ from .device_model import DeviceModel
 from .open_loop_response import Buffer
 from ..models import SizingSpec, TransistorSizing
 from .node_levels import device_bias, estimate_node_levels
-from .preprocess import _first_stage_gain_factor, _mirror_reference
 from .rnmc import RNMC
 from .taxonomy import (
-    OUTPUT_STAGE_SLOTS, RAILS, SECOND_STAGE_SLOTS, THIRD_STAGE_SLOTS, is_signal_device)
+    OUTPUT_STAGE_SLOTS, RAILS, SECOND_STAGE_SLOTS, THIRD_STAGE_SLOTS,
+    first_stage_gain_factor, is_fully_differential, is_signal_device, mirror_reference)
 
 
 # --------------------------------------------------------------------------- #
@@ -459,7 +459,7 @@ def _mirror_pole_hz(load_devs: list[Device], mosfets: list[Device],
                    model, sizing) -> float | None:
     """Current-mirror node pole in Hz: ``gm / (2π·ΣCgs)``.
 
-    The mirror's reference device (:func:`~.preprocess._mirror_reference`)
+    The mirror's reference device (:func:`~.taxonomy.mirror_reference`)
     gives its gate node a resistance of ``1/gm``.  ``ΣCgs`` adds up every
     sized device gated by that node, the reference included.
 
@@ -471,7 +471,7 @@ def _mirror_pole_hz(load_devs: list[Device], mosfets: list[Device],
 
     Derivation: :doc:`/theory/single_stage_phase_margin`.
     """
-    ref = _mirror_reference(load_devs)
+    ref = mirror_reference(load_devs)
     if ref is None:
         return None
     diode, net = ref
@@ -732,7 +732,7 @@ def reports_nodal_rejection(slot_transistors: dict[str, list[Device]]) -> bool:
     against the same model (issue #296).
     """
     ip_devs = slot_transistors.get("input_pair", [])
-    return (not _is_fully_differential(slot_transistors) and len(ip_devs) == 2
+    return (not is_fully_differential(slot_transistors) and len(ip_devs) == 2
             and not _telescopic_cascode_load(ip_devs, slot_transistors.get("load", [])))
 
 
@@ -819,11 +819,6 @@ _FOLLOWER_SWING_TOL_V = 0.2
 _CMFB_SENSE_SWING_TOL_V = 0.15
 
 
-def _is_fully_differential(slot_transistors: dict[str, list[Device]]) -> bool:
-    """Whether the circuit has per-output (``_p``/``_n``) second stages."""
-    return any(s in slot_transistors for s in ("second_stage_p", "second_stage_n"))
-
-
 def _fd_symmetric(
     slot_transistors: dict[str, list[Device]],
     hi: float | None,
@@ -845,7 +840,7 @@ def _fd_symmetric(
     would only make the other edge more pessimistic.  Single-ended and
     unbuffered circuits, and a side left unplaced, come back unchanged.
     """
-    if (not _is_fully_differential(slot_transistors)
+    if (not is_fully_differential(slot_transistors)
             or _follower(slot_transistors)[0] is None or hi is None or lo is None):
         return hi, lo
     tight = max(hi, lo)
@@ -1018,7 +1013,7 @@ def check_follower_swing(
     if shifted is None:
         return [], True
     sides = ("low",) if fol.type == "pmos" else ("high",)
-    if _is_fully_differential(view.slot_transistors):
+    if is_fully_differential(view.slot_transistors):
         sides = ("high", "low")
     misses = []
     for side in sides:
@@ -1289,8 +1284,8 @@ def build_stage_chain(
                 for slot in sorted(view.slot_capacitors)
                 if slot == "compensation" or slot.startswith("comp_"))
 
-    k_fs = _first_stage_gain_factor(slot_transistors)
-    fully_differential = _is_fully_differential(slot_transistors)
+    k_fs = first_stage_gain_factor(slot_transistors)
+    fully_differential = is_fully_differential(slot_transistors)
 
     return StageChain(
         stages=tuple(stages),

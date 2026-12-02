@@ -126,7 +126,7 @@ def plan_devices(
     model = _model_for(tech, intent)
     scheme = None if view.compensation_scheme == RNMC else view.compensation_scheme
     gm_req_map, vod_max_map, cc_pf, cc2_pf, ceil_warnings = compute_requirements(
-        view.slot_transistors, view.all_transistors, currents.ids_map,
+        view.slot_transistors, view.all_transistors,
         tech, spec, model, currents.gd_load_r, compensation_scheme=scheme,
         cmrr_gm1=cmrr_gm1,
     )

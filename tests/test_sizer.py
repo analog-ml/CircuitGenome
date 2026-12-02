@@ -958,18 +958,17 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
     from circuitgenome.sizer.physics import equations as eq
     from circuitgenome.sizer.physics.circuit_view import analyze_circuit
     from circuitgenome.sizer.physics.device_model import SquareLawModel
-    from circuitgenome.sizer.physics.preprocess import assign_ids, compute_requirements
+    from circuitgenome.sizer.physics.preprocess import compute_requirements
     from circuitgenome.sizer.physics.taxonomy import is_signal_device
 
     _parsed, _sr, fbr_result, topology = three_stage_rnmc_se_fbr
     tech, spec = _tech(), SizingSpec(**_THREE_STAGE_SPEC)
     view = analyze_circuit(fbr_result, topology)
     assert view.compensation_scheme == "reversed_nested_miller"
-    ids = assign_ids(view.slot_transistors, view.all_transistors, spec)
 
     def gms(scheme):
         gm, _v, cc, cc2, _w = compute_requirements(
-            view.slot_transistors, view.all_transistors, ids, tech, spec,
+            view.slot_transistors, view.all_transistors, tech, spec,
             SquareLawModel(tech), compensation_scheme=scheme)
         sig = {slot: max(gm[d.ref] for d in view.slot_transistors[slot]
                          if is_signal_device(d))
@@ -1155,7 +1154,7 @@ def test_ptm45_tech_loads_and_sizes(two_stage_fbr):
 
 def test_first_stage_gain_factor():
     """k_fs is 1.0 for a current-mirror/FD first stage, 0.5 for non-mirror SE."""
-    from circuitgenome.sizer.physics.preprocess import _first_stage_gain_factor
+    from circuitgenome.sizer.physics.taxonomy import first_stage_gain_factor
     from circuitgenome.synthesizer.models import Device
 
     mirror = {"load": [
@@ -1168,10 +1167,10 @@ def test_first_stage_gain_factor():
     resistor = {"load": []}  # resistor load has no load MOSFETs
     fully_diff = {"second_stage_p": [], "load": []}
 
-    assert _first_stage_gain_factor(mirror) == 1.0
-    assert _first_stage_gain_factor(current_source) == 0.5
-    assert _first_stage_gain_factor(resistor) == 0.5
-    assert _first_stage_gain_factor(fully_diff) == 1.0
+    assert first_stage_gain_factor(mirror) == 1.0
+    assert first_stage_gain_factor(current_source) == 0.5
+    assert first_stage_gain_factor(resistor) == 0.5
+    assert first_stage_gain_factor(fully_diff) == 1.0
 
 
 # A wide-swing (Sooch) mirror: the reference device m1 is gated by x, and x is
@@ -1190,35 +1189,35 @@ def test_first_stage_gain_factor_sees_a_diode_closed_through_a_cascode():
 
     Missing it halved the first stage's gain and GBW (issue #241).
     """
-    from circuitgenome.sizer.physics.preprocess import _first_stage_gain_factor
+    from circuitgenome.sizer.physics.taxonomy import first_stage_gain_factor
 
-    assert _first_stage_gain_factor({"load": _CASCODED_DIODE_LOAD}) == 1.0
+    assert first_stage_gain_factor({"load": _CASCODED_DIODE_LOAD}) == 1.0
 
 
 def test_mirror_reference_finds_the_device_the_mirror_copies():
     """``(reference device, mirror gate net)`` for both diode shapes."""
-    from circuitgenome.sizer.physics.preprocess import _mirror_reference
+    from circuitgenome.sizer.physics.taxonomy import mirror_reference
 
     plain = [
         Device(ref="m1_load", type="nmos", terminals={"g": "x", "d": "x", "s": "0"}),
         Device(ref="m2_load", type="nmos", terminals={"g": "x", "d": "y", "s": "0"}),
     ]
-    dev, net = _mirror_reference(plain)
+    dev, net = mirror_reference(plain)
     assert (dev.ref, net) == ("m1_load", "x")
 
-    dev, net = _mirror_reference(_CASCODED_DIODE_LOAD)
+    dev, net = mirror_reference(_CASCODED_DIODE_LOAD)
     assert (dev.ref, net) == ("m1_load", "x")
 
 
 def test_mirror_reference_ignores_a_plain_cascode_stack():
     """Series-stacked current sources gated from rails are not a mirror."""
-    from circuitgenome.sizer.physics.preprocess import _mirror_reference
+    from circuitgenome.sizer.physics.taxonomy import mirror_reference
 
     stack = [
         Device(ref="m1_load", type="pmos", terminals={"g": "bias1", "d": "i1", "s": "vdd!"}),
         Device(ref="m3_load", type="pmos", terminals={"g": "bias2", "d": "out", "s": "i1"}),
     ]
-    assert _mirror_reference(stack) is None
+    assert mirror_reference(stack) is None
 
 
 def test_ptm45_uses_gmid_path_and_matches_pairs(two_stage_fbr):
@@ -1789,7 +1788,7 @@ def test_closed_form_cmrr_designs_keep_the_tail_only_gm1_floor(template, variant
     gm1/(2·gd_tail), so their CMRR target still sizes gm1 against it."""
     from circuitgenome.sizer.physics.circuit_view import analyze_circuit
     from circuitgenome.sizer.physics.device_model import SquareLawModel
-    from circuitgenome.sizer.physics.preprocess import assign_ids, compute_requirements
+    from circuitgenome.sizer.physics.preprocess import compute_requirements
 
     _parsed, _sr, fbr_result, topology = _fbr(template, variants)
     tech = _tech()
@@ -1797,8 +1796,7 @@ def test_closed_form_cmrr_designs_keep_the_tail_only_gm1_floor(template, variant
 
     def gm1(cmrr):
         spec = SizingSpec(vdd=5.0, vss=0.0, ibias=10e-6, cl=20e-12, cmrr_min_db=cmrr)
-        ids = assign_ids(view.slot_transistors, view.all_transistors, spec)
-        gm = compute_requirements(view.slot_transistors, view.all_transistors, ids,
+        gm = compute_requirements(view.slot_transistors, view.all_transistors,
                                   tech, spec, SquareLawModel(tech))[0]
         return max(gm[d.ref] for d in view.slot_transistors["input_pair"])
 

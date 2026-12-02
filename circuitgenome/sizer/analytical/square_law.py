@@ -89,7 +89,7 @@ def _size_planned(
     slot_transistors = view.slot_transistors
     all_transistors = view.all_transistors
     gm_req_map, vod_max_map, cc_pf, cc2_pf, gm_ceiling_warnings = compute_requirements(
-        slot_transistors, all_transistors, ids_map, tech, spec, dev_model, gd_load_r,
+        slot_transistors, all_transistors, tech, spec, dev_model, gd_load_r,
         compensation_scheme=view.compensation_scheme, cmrr_gm1=cmrr_gm1,
     )
     all_warnings = (view.warnings + gm_ceiling_warnings

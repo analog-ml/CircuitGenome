@@ -1,7 +1,8 @@
 """Model-independent pre-sizing: IDS assignment from KCL + ``spec.ibias``,
 load-resistor sizing, and the gm/VDS_sat requirements derived from the
 performance spec.  The circuit's *structure* comes from
-:mod:`~circuitgenome.sizer.physics.circuit_view`.  One requirement is found on
+:mod:`~circuitgenome.sizer.physics.circuit_view` and
+:mod:`~circuitgenome.sizer.physics.taxonomy`.  One requirement is found on
 the sized circuit instead: a single-ended CMRR target's gm1 floor
 (:func:`lift_nodal_cmrr`).
 
@@ -27,7 +28,9 @@ from .taxonomy import (
     HALF_BIAS_SLOTS,
     RAILS,
     SECOND_STAGE_SLOTS,
+    STAGE_SLOTS,
     THIRD_STAGE_SLOTS,
+    first_stage_gain_factor,
     is_signal_device,
 )
 
@@ -83,21 +86,21 @@ def size_load_resistors(
     branch_i = spec.ibias / 2.0
     if branch_i <= 0:
         return out
-    vov = _RESISTOR_LOAD_OVERDRIVE
     for r in slot_resistors.get("load", []):
         nets = [str(n).lower() for n in r.terminals.values()]
         if any("gnd" in n or n in ("0", "vss!") for n in nets):
-            if single_stage:
-                v = spec.vcm - spec.vss
-            else:
-                v = seed_v["nmos"] if seed_v else tech.nmos.vth + vov
+            driven, rail_to_vcm = "nmos", spec.vcm - spec.vss
         elif any("vdd" in n for n in nets):
-            if single_stage:
-                v = spec.vdd - spec.vcm
-            else:
-                v = seed_v["pmos"] if seed_v else abs(tech.pmos.vth) + vov
+            driven, rail_to_vcm = "pmos", spec.vdd - spec.vcm
         else:
             continue  # not a rail-referenced load resistor
+        if single_stage:
+            v = rail_to_vcm
+        elif seed_v:
+            v = seed_v[driven]
+        else:
+            p = tech.nmos if driven == "nmos" else tech.pmos
+            v = abs(p.vth) + _RESISTOR_LOAD_OVERDRIVE
         if v > 0:
             out[r.ref] = v / branch_i
     return out
@@ -249,94 +252,88 @@ def assign_ids(
     return ids_map
 
 
-def _mirror_reference(load_devs: list[Device]) -> tuple[Device, str] | None:
-    """``(reference device, mirror gate net)`` of a current-mirror load, or ``None``.
-
-    The reference device is the one whose gate is closed back onto its own
-    current path, so its gate net sits at ``1/gm`` and every device on that net
-    copies its current.  Two shapes close that loop:
-
-    * **diode-connected** -- the device's gate is its own drain (``g == d``);
-    * **closed through a cascode** -- the device is gated by the *drain* of the
-      cascode stacked on it (the cascode's source is the device's drain).  This
-      is the wide-swing (Sooch) mirror, whose cascodes are gated from a level
-      rail instead of a second diode (issue #241).
-
-    A plain diode wins when both are present, so the loads that already had
-    one keep the device they were always measured from.
-    """
-    mos = [d for d in load_devs if d.type in ("nmos", "pmos")]
-    for d in mos:
-        g = d.terminals.get("g")
-        if g and g == d.terminals.get("d"):
-            return d, g
-    for d in mos:
-        g = d.terminals.get("g")
-        if g and any(c.terminals.get("d") == g
-                     and c.terminals.get("s") == d.terminals.get("d")
-                     for c in mos if c is not d):
-            return d, g
-    return None
-
-
-def _first_stage_gain_factor(slot_transistors: dict[str, list[Device]]) -> float:
-    """First-stage transconductance/gain factor ``k_fs``.
-
-    A differential pair tapped **single-ended** only delivers ``gm1·Rout1/2``
-    (and a Miller loop transconductance of ``gm1/2``) unless an active
-    **current-mirror** load combines both branches to recover the full
-    ``gm1·Rout1``. So:
-
-    * ``1.0`` — current-mirror load (see :func:`_mirror_reference`, which
-      also recognises a diode closed through a cascode), or a
-      fully-differential output (both branches feed the next stage), and
-    * ``0.5`` — single-ended output with a resistor or plain current-source
-      (non-mirror) load.
-
-    Applied to the first-stage gain and to ``gm1``'s role in GBW/PM (not to the
-    raw-device ``gm1`` used for CMRR).
-    """
-    if any(s in slot_transistors for s in
-           ("second_stage_p", "second_stage_n", "third_stage_p", "third_stage_n")):
-        return 1.0  # fully-differential: both branches drive the next stage
-    is_mirror = _mirror_reference(slot_transistors.get("load", [])) is not None
-    return 1.0 if is_mirror else 0.5
-
-
 def _signal_cgs_estimate(model: DeviceModel, dtype: str, gm: float, ids: float,
                          tech: TechParams) -> float:
     """Gate capacitance in F of a signal device sized for ``gm`` at ``ids``.
 
-    Used before geometry exists: the gm/Id model inverts its LUT for the
-    width (:meth:`~.device_model.GmIdModel.geometry_for`); the square-law model
-    solves the square law ``W = gm²·L / (2·µCox·Id)`` at minimum length.
-    Either width is clamped to the technology's range.
+    Used before geometry exists, by the square-law sizer's RNMC re-plan only
+    (the gm/Id sizer re-plans RNMC on the sized circuit).  It solves the square
+    law ``W = gm²·L / (2·µCox·Id)`` at minimum length, with the width clamped
+    to the technology's range.
 
     :param model: the device model the sizer runs on.
     :param dtype: ``"nmos"`` or ``"pmos"``.
     :param gm: the transconductance to size for, in A/V.
     :param ids: the device's drain current in A.
-    :param tech: the technology, for its length and width limits.
+    :param tech: the technology, for its square-law parameters and its length
+        and width limits.
     :returns: the gate capacitance in F; ``0.0`` when ``gm`` or ``ids`` is
         not positive.
     """
     if gm <= 0 or ids <= 0:
         return 0.0
-    if hasattr(model, "geometry_for"):
-        geo = model.geometry_for(dtype, ids, SIGNAL, gm)
-        w_um, l_um = geo.w_um, geo.l_um
-    else:
-        p = tech.nmos if dtype == "nmos" else tech.pmos
-        l_um = tech.length.min
-        w_um = gm * gm * l_um / (2.0 * p.mu_cox * ids)
+    p = tech.nmos if dtype == "nmos" else tech.pmos
+    l_um = tech.length.min
+    w_um = gm * gm * l_um / (2.0 * p.mu_cox * ids)
     w_um = min(max(w_um, tech.width.min), tech.width.max)
     return model.cgs(dtype, w_um, l_um)
+
+
+def _stage_devices(slot_transistors: dict[str, list[Device]], stage: str) -> list[Device]:
+    """The devices of one gain stage, read from one half of a fully-differential
+    circuit (its halves are symmetric).
+
+    :param slot_transistors: slot name -> the slot's transistors.
+    :param stage: the single-ended slot name, ``"second_stage"`` or
+        ``"third_stage"``.
+    :returns: the single-ended slot's devices, else the ``_p`` half's, else
+        the ``_n`` half's; empty when the circuit has no such stage.
+    """
+    return (slot_transistors.get(stage)
+            or slot_transistors.get(f"{stage}_p")
+            or slot_transistors.get(f"{stage}_n")
+            or [])
+
+
+def _swing_vdsat_limits(
+    slot_transistors: dict[str, list[Device]], spec: SizingSpec, nested_miller: bool,
+) -> dict[str, float]:
+    """Max VDS_sat per device that the output swing targets allow.
+
+    The output only gets within a device's VDS_sat of the rail that device
+    sits on, so ``Vdd − output_swing_max_v`` caps the load devices and every
+    output-path stage's PMOS, and ``output_swing_min_v − Vss`` every
+    output-path stage's NMOS.  NMC leaves its second stage out: it never
+    drives the output, and a swing floor there only inflates gm2 (gm/Id ↑ at
+    fixed Id), squeezing the gm3/gm2 ratio its inner loop needs.  (RNMC keeps
+    it: its inner loop wraps the second stage, and gf180 SPICE rings without
+    the floor.)
+
+    :param slot_transistors: slot name -> the slot's transistors.
+    :param spec: the swing targets and the rails.
+    :param nested_miller: whether the amplifier is nested-Miller compensated.
+    :returns: ``{ref: volts}`` for each device a swing target bounds; a device
+        in two slots keeps the tighter bound.
+    """
+    high = (spec.vdd - spec.output_swing_max_v
+            if spec.output_swing_max_v is not None else 0.0)
+    low = (spec.output_swing_min_v - spec.vss
+           if spec.output_swing_min_v is not None else 0.0)
+    limits: dict[str, float] = {}
+    if high > 0.0:
+        for d in slot_transistors.get("load", []):
+            limits[d.ref] = high
+    for slot in THIRD_STAGE_SLOTS if nested_miller else STAGE_SLOTS:
+        for d in slot_transistors.get(slot, []):
+            limit = high if d.type == "pmos" else low
+            if limit > 0.0:
+                limits[d.ref] = min(limits.get(d.ref, float("inf")), limit)
+    return limits
 
 
 def compute_requirements(
     slot_transistors: dict[str, list[Device]],
     all_transistors: dict[str, tuple[Device, str]],
-    ids_map: dict[str, float],
     tech: TechParams,
     spec: SizingSpec,
     model: DeviceModel,
@@ -346,11 +343,11 @@ def compute_requirements(
 ) -> tuple[dict[str, float], dict[str, float], float | None, float | None, list[str]]:
     """Compute required gm and max VDS_sat per transistor; also Cc1 and Cc2.
 
-    Returns ``(gm_req_map, vod_max_map, cc_pf, cc2_pf, warnings)`` where
-    ``warnings`` lists any gm requirement clamped to the weak-inversion
-    ceiling (the spec cannot be met at this bias current).  Output conductances
-    come through ``model`` so the gm/Id path uses LUT-accurate gds; the square-law
-    model reproduces the geometry-free ``λ·Id`` exactly.
+    Output conductances come through ``model`` so the gm/Id path uses
+    LUT-accurate gds; the square-law model reproduces the geometry-free
+    ``λ·Id`` exactly.  The gain stages run at the currents :func:`assign_ids`
+    plans for them: ``ibias/2`` per input-pair side, then each later stage's
+    ratio of ``ibias``.
 
     ``spec.cmrr_min_db`` sets a gm1 floor.  By default it is the tail-only
     closed form ``CMRR·2·gd_tail``, the CMRR a fully-differential or
@@ -373,56 +370,68 @@ def compute_requirements(
       the gm/Id pipeline's geometry moves gm1 far from this estimate (bias
       repair), so it re-plans RNMC on the sized circuit instead
       (:mod:`~circuitgenome.sizer.gmid.rnmc_refine`).
+
+    :param slot_transistors: slot name -> the slot's transistors.
+    :param all_transistors: ``{ref: (device, slot)}``, each device once.
+    :param tech: the technology, for its cap and length limits.
+    :param spec: the performance targets and bias.
+    :param model: the device model the sizer runs on.
+    :param gd_load_r: conductance in A/V of a resistor load on the first-stage
+        output; ``0.0`` without one.
+    :param compensation_scheme: the three-stage scheme whose rules apply, or
+        ``None`` for the default rules.
+    :param cmrr_gm1: the CMRR target's gm1 floor found on the sized circuit,
+        or ``None`` for the tail-only closed form.
+    :returns: ``(gm_req_map, vod_max_map, cc_pf, cc2_pf, warnings)``: gm in
+        A/V and max VDS_sat in V per device ref, Cc1 and Cc2 in pF (``None``
+        when the amplifier has no such cap), and the advisories, among them
+        any gm requirement clamped to the weak-inversion ceiling (the spec
+        cannot be met at this bias current).
     """
     nested_miller = compensation_scheme == "nested_miller"
     is_three_stage = any(s in slot_transistors for s in THIRD_STAGE_SLOTS)
     has_second_stage = (
         any(s in slot_transistors for s in SECOND_STAGE_SLOTS) or is_three_stage
     )
+    # Drain current of each stage's devices: each input-pair side carries half
+    # the tail current; the later stages run at their ratio of ibias.
+    ids_1 = spec.ibias / 2.0
     ids_2 = spec.ibias * spec.second_stage_current_ratio
+    ids_3 = spec.ibias * spec.third_stage_current_ratio
 
     # --- Output conductances at the operating point ---
     ip_devices = slot_transistors.get("input_pair", [])
     ld_devices = slot_transistors.get("load", [])
+    ss_devices = _stage_devices(slot_transistors, "second_stage")
+    ts_devices = _stage_devices(slot_transistors, "third_stage")
 
     def _gds_est(device: Device, ids: float) -> float:
         """Pre-geometry gds estimate, role-aware (signal vs current source)."""
         role = SIGNAL if is_signal_device(device) else CURRENT_SOURCE
         return model.gds_estimate(device.type, ids, role)
 
-    gd_ip = _gds_est(ip_devices[0], spec.ibias / 2) if ip_devices else 0.0
-    gd_ld = _gds_est(ld_devices[0], spec.ibias / 2) if ld_devices else 0.0
+    def _stage_rout(devices: list[Device], ids: float) -> float:
+        """Output resistance of a gain stage: the gds of its first NMOS and
+        its first PMOS in parallel.
+
+        :param devices: the stage's devices.
+        :param ids: their drain current in A.
+        :returns: the output resistance in Ω; ``inf`` for an absent stage.
+        """
+        gd_n, gd_p = (next((_gds_est(d, ids) for d in devices if d.type == dtype), 0.0)
+                      for dtype in ("nmos", "pmos"))
+        return eq.rout(gd_n, gd_p)
+
+    gd_ip = _gds_est(ip_devices[0], ids_1) if ip_devices else 0.0
+    gd_ld = _gds_est(ld_devices[0], ids_1) if ld_devices else 0.0
     # Resistor-load conductance (1/R) loads the first-stage output node.
     rout1 = eq.rout(gd_ip, gd_ld + gd_load_r)
+    rout2 = _stage_rout(ss_devices, ids_2)
+    rout3 = _stage_rout(ts_devices, ids_3)
     # Single-ended non-mirror loads halve the first-stage gm/gain (see helper).
-    k_fs = _first_stage_gain_factor(slot_transistors)
-
-    # For FD topologies use second_stage_p as the representative path (symmetric).
-    ss_devices = (
-        slot_transistors.get("second_stage")
-        or slot_transistors.get("second_stage_p")
-        or slot_transistors.get("second_stage_n")
-        or []
-    )
-    ss_nmos = next((d for d in ss_devices if d.type == "nmos"), None)
-    ss_pmos = next((d for d in ss_devices if d.type == "pmos"), None)
-    gd_n2 = _gds_est(ss_nmos, ids_2) if ss_nmos else 0.0
-    gd_p2 = _gds_est(ss_pmos, ids_2) if ss_pmos else 0.0
-    rout2 = eq.rout(gd_n2, gd_p2) if (gd_n2 + gd_p2) > 0 else float("inf")
-
-    # Third-stage output conductances (three-stage topologies only).
-    ids_3 = spec.ibias * spec.third_stage_current_ratio
-    ts_devices = (
-        slot_transistors.get("third_stage")
-        or slot_transistors.get("third_stage_p")
-        or slot_transistors.get("third_stage_n")
-        or []
-    )
-    ts_nmos = next((d for d in ts_devices if d.type == "nmos"), None)
-    ts_pmos = next((d for d in ts_devices if d.type == "pmos"), None)
-    gd_n3 = _gds_est(ts_nmos, ids_3) if ts_nmos else 0.0
-    gd_p3 = _gds_est(ts_pmos, ids_3) if ts_pmos else 0.0
-    rout3 = eq.rout(gd_n3, gd_p3) if (gd_n3 + gd_p3) > 0 else float("inf")
+    k_fs = first_stage_gain_factor(slot_transistors)
+    # The gain target as a ratio; 0.0 without one.
+    a0 = 10.0 ** (spec.gain_min_db / 20.0) if spec.gain_min_db else 0.0
 
     # --- gm1 lower bound from CMRR (independent of Cc — compute first) ---
     gm1_req = 0.0
@@ -435,7 +444,7 @@ def compute_requirements(
             cmrr_lin = 10.0 ** (spec.cmrr_min_db / 20.0)
             gm1_req = max(gm1_req, cmrr_lin * 2.0 * gd_tail)
 
-    # --- Compensation cap determination (two-stage only) ---
+    # --- Compensation cap Cc and the gm1 GBW needs (multi-stage only) ---
     cc_pf: float | None = None
     cc_f: float = 0.0
     if has_second_stage:
@@ -452,109 +461,96 @@ def compute_requirements(
             cc_ub_f = min(cc_ub_f, spec.ibias / spec.slew_rate_min_vps)
         cc_f = max(cc_min_f, min(_CC_STABILITY_RATIO * spec.cl, cc_ub_f))
 
+        # From GBW: GBW = k_fs·gm1 / (2π·Cc)  (with the stability-floor Cc).
+        # This is the primary gm1 driver; Cc stays within the SR bound because
+        # we do NOT inflate Cc here to accommodate gain.  A non-mirror load
+        # (k_fs<1) needs a proportionally larger device gm1.  Cc is then
+        # recomputed, which moves it only if CMRR pushed gm1 above the GBW
+        # baseline.
+        if spec.gbw_min_hz:
+            gm1_req = max(gm1_req, 2.0 * math.pi * spec.gbw_min_hz * cc_f / k_fs)
+            cc_f = max(cc_f, k_fs * gm1_req / (2.0 * math.pi * spec.gbw_min_hz))
+            cc_f = min(cc_f, cc_max_f)
+        cc_pf = cc_f * 1e12
+
+    # A floor found on the sized circuit (lift_nodal_cmrr) raises gm1 on a
+    # design whose Cc already meets GBW, so it keeps that Cc.  Re-planning
+    # Cc for it, as above, would pin GBW onto the spec's closed form, which
+    # the open-loop model reads under.  The gm2/gm3 rules below follow the
+    # raised gm1.
+    if spec.cmrr_min_db and cmrr_gm1:
+        gm1_req = max(gm1_req, cmrr_gm1)
+
     # Cc2 for three-stage (see below); None for two-stage and one-stage.
     cc2_pf: float | None = None
     cc2_f: float = 0.0
 
-    if has_second_stage and cc_f > 0:
-        # From GBW: GBW = k_fs·gm1 / (2π·Cc)  (with the stability-floor Cc).
-        # This is the primary gm1 driver; Cc stays within the SR bound because
-        # we do NOT inflate Cc here to accommodate gain.  A non-mirror load
-        # (k_fs<1) needs a proportionally larger device gm1.
-        if spec.gbw_min_hz:
-            gm1_req = max(gm1_req, 2.0 * math.pi * spec.gbw_min_hz * cc_f / k_fs)
+    if is_three_stage:
+        # Inner cap = Cc1/4, except NMC: its non-dominant poles form a pair
+        # with damping ζ = (r−1)/2·√(Cc2/(r·CL)), r = gm3/gm2 (Leung &
+        # Mok), so size Cc2 for ζ = _NMC_INNER_ZETA at the gm3/gm2 floor
+        # enforced below (a larger realized r only damps it more).
+        cc2_f = cc_f / 4.0
+        if nested_miller:
+            r = _NMC_GM3_OVER_GM2
+            cc2_f = min(cc_f, 4.0 * _NMC_INNER_ZETA ** 2 * r * spec.cl / (r - 1.0) ** 2)
+        cc2_pf = cc2_f * 1e12
 
-        # Recompute Cc only if CMRR pushed gm1 above the GBW baseline.
-        if spec.gbw_min_hz and gm1_req > 0.0:
-            cc_f = max(cc_f, k_fs * gm1_req / (2.0 * math.pi * spec.gbw_min_hz))
-            cc_f = min(cc_f, cc_max_f)
+        # Phase margin (split phase budget equally between two non-dominant poles).
+        # Inner pole: ωp2 ≈ gm2/Cc2; output pole: ωp3 ≈ gm3/CL.
+        if spec.phase_margin_min_deg and gm1_req > 0.0:
+            half_lag = math.radians((90.0 - spec.phase_margin_min_deg) / 2.0)
+            t = math.tan(half_lag)
+            gm1_loop = k_fs * gm1_req  # transconductance into the loop (ωt = gm1_loop/Cc1)
+            gm2_req = max(gm2_req, gm1_loop * cc2_f / (cc_f * t))
+            gm3_req = max(gm3_req, gm1_loop * spec.cl / (cc_f * t))
 
-        # A floor found on the sized circuit (lift_nodal_cmrr) raises gm1 on a
-        # design whose Cc already meets GBW, so it keeps that Cc.  Re-planning
-        # Cc for it, as above, would pin GBW onto the spec's closed form, which
-        # the open-loop model reads under.  The gm2/gm3 rules below follow the
-        # raised gm1.
-        if spec.cmrr_min_db and cmrr_gm1:
-            gm1_req = max(gm1_req, cmrr_gm1)
+        # Gain: A0 = k_fs·gm1·Rout1·gm2·Rout2·gm3·Rout3.
+        # With gm2_req now determined, solve for the gm3 needed for gain.
+        if (a0
+                and rout1 < float("inf")
+                and rout2 < float("inf")
+                and rout3 < float("inf")
+                and gm1_req > 0.0
+                and gm2_req > 0.0):
+            gm3_from_gain = a0 / (k_fs * gm1_req * rout1 * gm2_req * rout2 * rout3)
+            gm3_req = max(gm3_req, gm3_from_gain)
 
-        if is_three_stage:
-            # Inner cap = Cc1/4, except NMC: its non-dominant poles form a pair
-            # with damping ζ = (r−1)/2·√(Cc2/(r·CL)), r = gm3/gm2 (Leung &
-            # Mok), so size Cc2 for ζ = _NMC_INNER_ZETA at the gm3/gm2 floor
-            # enforced below (a larger realized r only damps it more).
-            cc2_f = cc_f / 4.0
-            if nested_miller:
-                r = _NMC_GM3_OVER_GM2
-                cc2_f = min(cc_f, 4.0 * _NMC_INNER_ZETA ** 2 * r * spec.cl / (r - 1.0) ** 2)
-            cc2_pf = cc2_f * 1e12
+        # The gm3/gm2 floor the Cc2 above assumes, against the gm2 the
+        # second stage will really deliver.  At gm3 ≈ 2·gm2 the inner loop
+        # rings above GBW, which the open-loop AC bench cannot see (#208).
+        ss_sig = next((d for d in ss_devices if is_signal_device(d)), None)
+        if nested_miller and ss_sig is not None:
+            gm2_real = model.realized_gm(ss_sig.type, gm2_req, ids_2)
+            gm3_req = max(gm3_req, _NMC_GM3_OVER_GM2 * gm2_real)
 
-            # Phase margin (split phase budget equally between two non-dominant poles).
-            # Inner pole: ωp2 ≈ gm2/Cc2; output pole: ωp3 ≈ gm3/CL.
-            if spec.phase_margin_min_deg and gm1_req > 0.0:
-                half_lag = math.radians((90.0 - spec.phase_margin_min_deg) / 2.0)
-                t = math.tan(half_lag)
-                gm1_loop = k_fs * gm1_req  # transconductance into the loop (ωt = gm1_loop/Cc1)
-                gm2_req = max(gm2_req, gm1_loop * cc2_f / (cc_f * t))
-                gm3_req = max(gm3_req, gm1_loop * spec.cl / (cc_f * t))
+    elif has_second_stage:
+        # Two-stage: gain A0 = k_fs·gm1·Rout1·gm2·Rout2.
+        if a0 and rout1 < float("inf") and rout2 < float("inf"):
+            if gm1_req > 0.0 and rout1 * rout2 > 0:
+                gm2_from_gain = a0 / (k_fs * gm1_req * rout1 * rout2)
+                gm2_req = max(gm2_req, gm2_from_gain)
+            else:
+                # Split gain evenly; k_fs applies to the first stage only.
+                per_stage = math.sqrt(a0 / (k_fs * rout1 * rout2))
+                gm1_req = max(gm1_req, per_stage)
+                gm2_req = max(gm2_req, per_stage)
 
-            # Gain: A0 = k_fs·gm1·Rout1·gm2·Rout2·gm3·Rout3.
-            # With gm2_req now determined, solve for the gm3 needed for gain.
-            if (spec.gain_min_db
-                    and rout1 < float("inf")
-                    and rout2 < float("inf")
-                    and rout3 < float("inf")
-                    and gm1_req > 0.0
-                    and gm2_req > 0.0):
-                A0 = 10.0 ** (spec.gain_min_db / 20.0)
-                gm3_from_gain = A0 / (k_fs * gm1_req * rout1 * gm2_req * rout2 * rout3)
-                gm3_req = max(gm3_req, gm3_from_gain)
+        # From PM: gm2 = gm1·CL / (Cc·tan(90°−PM)).
+        if spec.phase_margin_min_deg and gm1_req > 0.0 and ip_devices:
+            # gm2 follows the gm1 the pair will *actually* have, which the
+            # model knows: square-law overshoots to the integer W grid, gm/Id
+            # delivers the request.
+            gm1_eff = model.realized_gm(ip_devices[0].type, gm1_req, ids_1)
+            pm_rad = math.radians(spec.phase_margin_min_deg)
+            gm2_req = max(
+                gm2_req,
+                k_fs * gm1_eff * spec.cl / (cc_f * math.tan(math.pi / 2.0 - pm_rad)),
+            )
 
-            # The gm3/gm2 floor the Cc2 above assumes, against the gm2 the
-            # second stage will really deliver.  At gm3 ≈ 2·gm2 the inner loop
-            # rings above GBW, which the open-loop AC bench cannot see (#208).
-            ss_sig = next((d for d in ss_devices if is_signal_device(d)), None)
-            if nested_miller and ss_sig is not None:
-                gm2_real = model.realized_gm(ss_sig.type, gm2_req, ids_2)
-                gm3_req = max(gm3_req, _NMC_GM3_OVER_GM2 * gm2_real)
-
-        else:
-            # Two-stage: gain A0 = k_fs·gm1·Rout1·gm2·Rout2.
-            if spec.gain_min_db and rout1 < float("inf") and rout2 < float("inf"):
-                A0 = 10.0 ** (spec.gain_min_db / 20.0)
-                if gm1_req > 0.0 and rout1 * rout2 > 0:
-                    gm2_from_gain = A0 / (k_fs * gm1_req * rout1 * rout2)
-                    gm2_req = max(gm2_req, gm2_from_gain)
-                else:
-                    # Split gain evenly; k_fs applies to the first stage only.
-                    per_stage = math.sqrt(A0 / (k_fs * rout1 * rout2))
-                    gm1_req = max(gm1_req, per_stage)
-                    gm2_req = max(gm2_req, per_stage)
-
-            # From PM: gm2 = gm1·CL / (Cc·tan(90°−PM)).
-            if spec.phase_margin_min_deg and gm1_req > 0.0 and ip_devices:
-                # gm2 follows the gm1 the pair will *actually* have, which the
-                # model knows: square-law overshoots to the integer W grid, gm/Id
-                # delivers the request.
-                ip_dev = ip_devices[0]
-                ids_ip = spec.ibias / max(
-                    len([d for d in ip_devices if d.type == ip_dev.type]), 1
-                )
-                gm1_eff = model.realized_gm(ip_dev.type, gm1_req, ids_ip)
-                pm_rad = math.radians(spec.phase_margin_min_deg)
-                gm2_req = max(
-                    gm2_req,
-                    k_fs * gm1_eff * spec.cl / (cc_f * math.tan(math.pi / 2.0 - pm_rad)),
-                )
-
-        cc_pf = cc_f * 1e12
-
-    else:
-        # One-stage: gain = k_fs·gm1·Rout1 (and any CMRR floor, as above)
-        if spec.cmrr_min_db and cmrr_gm1:
-            gm1_req = max(gm1_req, cmrr_gm1)
-        if spec.gain_min_db and rout1 < float("inf"):
-            A0 = 10.0 ** (spec.gain_min_db / 20.0)
-            gm1_req = max(gm1_req, A0 / (k_fs * rout1))
+    elif a0 and rout1 < float("inf"):
+        # One-stage: gain = k_fs·gm1·Rout1.
+        gm1_req = max(gm1_req, a0 / (k_fs * rout1))
 
     # --- Cap gm requirements at the physical (weak-inversion) ceiling ---
     # The square-law model has no gm ceiling, so without this the sizer would size
@@ -563,38 +559,44 @@ def compute_requirements(
     # binding clamp means the spec needs more bias current than the device can
     # physically deliver, surfaced as a warning (the shortfall also shows in the
     # reported margins).
-    def _ceil(ids: float, devs: list[Device]) -> float:
-        sig = next((d for d in devs if is_signal_device(d)), devs[0] if devs else None)
-        dtype = sig.type if sig else "nmos"
-        return model.gm_ceiling(dtype, ids, tech.length.min)
-
     gm_ceiling_warnings: list[str] = []
-    gm1_ceil = _ceil(spec.ibias / 2.0, ip_devices)
-    if gm1_req > gm1_ceil:
-        gm1_req = gm1_ceil
-        gm_ceiling_warnings.append(
-            "input-pair gm requirement exceeds the weak-inversion ceiling at "
-            "ibias/2 — increase ibias or relax GBW/gain (the design will fall short).")
-    gm2_ceil = _ceil(spec.ibias * spec.second_stage_current_ratio, ss_devices)
-    if gm2_req > gm2_ceil:
-        gm2_req = gm2_ceil
-        gm_ceiling_warnings.append(
-            "second-stage gm requirement exceeds the weak-inversion ceiling — "
-            "increase second_stage_current_ratio/ibias or relax gain.")
-    gm3_ceil = _ceil(spec.ibias * spec.third_stage_current_ratio, ts_devices)
-    if gm3_req > gm3_ceil:
-        gm3_req = gm3_ceil
-        gm_ceiling_warnings.append(
-            "third-stage gm requirement exceeds the weak-inversion ceiling — "
-            "increase third_stage_current_ratio/ibias or relax gain.")
+
+    def _clamp(gm_req: float, ids: float, devs: list[Device],
+               advice: str) -> tuple[float, float]:
+        """Clamp one stage's gm requirement to its weak-inversion ceiling.
+
+        :param gm_req: the stage's gm requirement in A/V.
+        :param ids: the stage's drain current in A.
+        :param devs: the stage's devices; its first signal device (else its
+            first device) sets the polarity.
+        :param advice: the warning to record when the clamp binds.
+        :returns: ``(clamped requirement, ceiling)``, both in A/V.
+        """
+        sig = next((d for d in devs if is_signal_device(d)), devs[0] if devs else None)
+        ceiling = model.gm_ceiling(sig.type if sig else "nmos", ids, tech.length.min)
+        if gm_req > ceiling:
+            gm_ceiling_warnings.append(advice)
+        return min(gm_req, ceiling), ceiling
+
+    gm1_req, _ = _clamp(
+        gm1_req, ids_1, ip_devices,
+        "input-pair gm requirement exceeds the weak-inversion ceiling at "
+        "ibias/2 — increase ibias or relax GBW/gain (the design will fall short).")
+    gm2_req, gm2_ceil = _clamp(
+        gm2_req, ids_2, ss_devices,
+        "second-stage gm requirement exceeds the weak-inversion ceiling — "
+        "increase second_stage_current_ratio/ibias or relax gain.")
+    gm3_req, _ = _clamp(
+        gm3_req, ids_3, ts_devices,
+        "third-stage gm requirement exceeds the weak-inversion ceiling — "
+        "increase third_stage_current_ratio/ibias or relax gain.")
 
     # --- RNMC: damp the inner pole pair (raise gm2, then Cc2, cap gm3) ---
     # A gm3 cap lands on the third stage's input device only (see below).
     gm3_in_req: float | None = None
     if (compensation_scheme == RNMC and is_three_stage and cc2_f > 0
             and gm1_req > 0 and gm3_req > 0 and ip_devices):
-        ip_dev = ip_devices[0]
-        gm1_loop = k_fs * model.realized_gm(ip_dev.type, gm1_req, spec.ibias / 2.0)
+        gm1_loop = k_fs * model.realized_gm(ip_devices[0].type, gm1_req, ids_1)
         ts_sig = next((d for d in ts_devices if is_signal_device(d)), None)
         c2_f = (_signal_cgs_estimate(model, ts_sig.type, gm3_req, ids_3, tech)
                 if ts_sig is not None else 0.0)
@@ -615,8 +617,6 @@ def compute_requirements(
 
     # --- Map requirements to individual transistors ---
     gm_req_map: dict[str, float] = {}
-    vod_max_map: dict[str, float] = {}
-
     for ref, (device, slot) in all_transistors.items():
         if slot == "input_pair":
             gm_req_map[ref] = gm1_req
@@ -637,48 +637,7 @@ def compute_requirements(
             if slot in THIRD_STAGE_SLOTS and device.terminals.get("g") in stage2_out:
                 gm_req_map[ref] = gm3_in_req
 
-    # --- VDS_sat upper bounds from output swing specs ---
-    vdd = spec.vdd
-    vss = spec.vss
-
-    # Second- and third-stage device lists (constrain output swing on every
-    # path).  NMC skips the second stage: it never drives the output, and a
-    # swing floor there only inflates gm2 (gm/Id ↑ at fixed Id), squeezing the
-    # gm3/gm2 ratio its inner loop needs.  (RNMC is left as is: its inner
-    # loop wraps the second stage, and gf180 SPICE rings without the floor.)
-    swing_slots = (THIRD_STAGE_SLOTS if nested_miller
-                   else (*SECOND_STAGE_SLOTS, *THIRD_STAGE_SLOTS))
-    all_ss_device_lists = [
-        slot_transistors[s]
-        for s in swing_slots
-        if s in slot_transistors
-    ]
-
-    if spec.output_swing_max_v is not None:
-        vds_sat_max = vdd - spec.output_swing_max_v
-        if vds_sat_max > 0.0:
-            # Load transistors constrain the high-side swing.
-            for d in ld_devices:
-                vod_max_map[d.ref] = vds_sat_max
-            # Second-stage PMOS (current-source load) constrains swing on every path.
-            for devs in all_ss_device_lists:
-                for d in devs:
-                    if d.type == "pmos":
-                        vod_max_map[d.ref] = min(
-                            vod_max_map.get(d.ref, float("inf")), vds_sat_max
-                        )
-
-    if spec.output_swing_min_v is not None:
-        vds_sat_max_low = spec.output_swing_min_v - vss
-        if vds_sat_max_low > 0.0:
-            # Second-stage NMOS constrains the low-side swing on every path.
-            for devs in all_ss_device_lists:
-                for d in devs:
-                    if d.type == "nmos":
-                        vod_max_map[d.ref] = min(
-                            vod_max_map.get(d.ref, float("inf")), vds_sat_max_low
-                        )
-
+    vod_max_map = _swing_vdsat_limits(slot_transistors, spec, nested_miller)
     return gm_req_map, vod_max_map, cc_pf, cc2_pf, gm_ceiling_warnings
 
 
