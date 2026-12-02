@@ -18,7 +18,9 @@ the numerical model that replaces those closed forms for the reported GBW and
 phase margin — how any compensation scheme becomes one matrix equation and
 how each number is read off it.  :doc:`../../theory/rnmc_stability` explains how a
 reversed-nested-Miller loop is judged — poles, damping ζ and phase margin from
-a small nodal model, and :doc:`../../theory/rnmc_buffered_oscillation` gives
+a small nodal model, :doc:`../../theory/rnmc_search` walks through the search
+that keeps an RNMC amplifier stable, step by step and with its code, and
+:doc:`../../theory/rnmc_buffered_oscillation` gives
 the analog background for one case of it: why buffered RNMC op-amps
 oscillated (issue #266) and how the sizer now avoids it.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
@@ -34,4 +36,5 @@ oscillated (issue #266) and how the sizer now avoids it.  Which path runs for a 
    ../../theory/compensation_design_rules
    ../../theory/open_loop_model
    ../../theory/rnmc_stability
+   ../../theory/rnmc_search
    ../../theory/rnmc_buffered_oscillation
