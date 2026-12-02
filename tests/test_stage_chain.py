@@ -228,6 +228,47 @@ def test_two_stage_replan_leaves_an_unreachable_spec():
                             1.0, 9e-3) == (None, None)
 
 
+def test_raise_two_stage_gm_lifts_only_the_signal_devices():
+    """The re-planned gm1 lands on the input pair and gm2 on the second
+    stage's signal device; its current-source load keeps no requirement, a
+    requirement already above the new gm is kept, and the raised
+    second-stage refs come back for the caller to build wide."""
+    from circuitgenome.sizer.physics.preprocess import raise_two_stage_gm
+    devs = {
+        "m1": (Device(ref="m1", type="nmos", terminals={"g": "inp", "d": "o1", "s": "t"}),
+               "input_pair"),
+        "m2": (Device(ref="m2", type="nmos", terminals={"g": "inn", "d": "x", "s": "t"}),
+               "input_pair"),
+        "m5": (Device(ref="m5", type="pmos", terminals={"g": "o1", "d": "out", "s": "vdd!"}),
+               "second_stage"),
+        "m6": (Device(ref="m6", type="nmos", terminals={"g": "net_bias1", "d": "out", "s": "vss!"}),
+               "second_stage"),
+    }
+    req = {"m1": 1e-3, "m2": 3e-3, "m5": 2e-3, "m6": 0.0}
+    raised, wide = raise_two_stage_gm(req, devs, gm1=2e-3, gm2=5e-3)
+    assert raised == {"m1": 2e-3, "m2": 3e-3, "m5": 5e-3, "m6": 0.0}
+    assert wide == frozenset({"m5"})
+    assert req["m1"] == 1e-3  # the caller's map is not modified
+    assert raise_two_stage_gm(req, devs, gm1=None, gm2=None) == (req, frozenset())
+
+
+def test_widest_gm_is_capped_at_the_ceiling():
+    """gm at the widest single PDK device, but never past the weak-inversion
+    ceiling a wider device only approaches."""
+    from circuitgenome.sizer import load_tech
+    from circuitgenome.sizer.physics.device_model import SquareLawModel, widest_gm
+    model = SquareLawModel(load_tech())
+    w_max = model.tech.width.max
+    low = TransistorSizing(ref="m", w_um=1.0, l_um=1.0, ids_a=50e-6,
+                           vgs_v=0.0, vds_sat_v=0.0)
+    assert widest_gm(model, "nmos", low) == pytest.approx(min(
+        model.gm("nmos", w_max, 1.0, 50e-6), model.gm_ceiling("nmos", 50e-6, 1.0)))
+    tiny = TransistorSizing(ref="m", w_um=1.0, l_um=0.5, ids_a=1e-9,
+                            vgs_v=0.0, vds_sat_v=0.0)
+    assert widest_gm(model, "nmos", tiny) == pytest.approx(
+        model.gm_ceiling("nmos", 1e-9, 0.5))
+
+
 class _FollowerModel:
     """gm/gds/cgs constants; ``gmb`` is ``0.13·gm`` at any reverse body bias
     and records the ``vsb`` it was read at."""

@@ -20,7 +20,7 @@ from . import equations as eq
 from . import rnmc
 from .rnmc import RNMC
 from .open_loop_response import SmallSignalStage
-from .device_model import CURRENT_SOURCE, SIGNAL, DeviceModel
+from .device_model import CURRENT_SOURCE, SIGNAL, DeviceModel, widest_gm
 from ..models import SizingResult, SizingSpec, TechParams
 from .taxonomy import (
     FULL_BIAS_SLOTS,
@@ -710,10 +710,9 @@ def lift_nodal_cmrr(
         if cmrr is None or cmrr >= spec.cmrr_min_db:
             break
         s = best.transistors[ref]
-        ceiling = model.gm_ceiling(device.type, s.ids_a, s.l_um)
-        gm1 = min(model.gm(device.type, s.w_um, s.l_um, s.ids_a), ceiling)
-        gm1_max = min(model.gm(device.type, model.tech.width.max, s.l_um, s.ids_a),
-                      ceiling)
+        gm1 = min(model.gm(device.type, s.w_um, s.l_um, s.ids_a),
+                  model.gm_ceiling(device.type, s.ids_a, s.l_um))
+        gm1_max = widest_gm(model, device.type, s)
         if gm1 >= gm1_max:
             break
         trial = size(min(gm1 * 10.0 ** ((spec.cmrr_min_db - cmrr) / 20.0), gm1_max))
@@ -733,3 +732,34 @@ def _lifts_cmrr(trial: SizingResult, best: SizingResult) -> bool:
         return False
     return all(trial.margins.get(key, -math.inf) >= min(margin, 0.0)
                for key, margin in best.margins.items() if key != "cmrr_db")
+
+
+def raise_two_stage_gm(
+    gm_req_map: dict[str, float],
+    all_transistors: dict[str, tuple[Device, str]],
+    gm1: float | None,
+    gm2: float | None,
+) -> tuple[dict[str, float], frozenset[str]]:
+    """Raise the input pair's and second stage's gm requirements to the gm1
+    and gm2 :func:`~.metrics.two_stage_replan` found on the sized circuit.
+
+    :param gm_req_map: ref -> required gm in A/V, 0 for a device with none.
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :param gm1: the input pair's new gm in A/V, ``None`` to leave it.
+    :param gm2: the second stage's new gm in A/V, ``None`` to leave it.
+    :returns: ``(raised, second_stage_refs)``: a new map in which every
+        signal device's requirement is at least its new gm, and the refs of
+        the second-stage devices raised.
+    """
+    raised = dict(gm_req_map)
+    second_stage_refs = set()
+    for ref, g in gm_req_map.items():
+        dev, slot = all_transistors[ref]
+        if not g or not is_signal_device(dev):
+            continue
+        if gm1 is not None and slot == "input_pair":
+            raised[ref] = max(g, gm1)
+        elif gm2 is not None and slot in SECOND_STAGE_SLOTS:
+            raised[ref] = max(g, gm2)
+            second_stage_refs.add(ref)
+    return raised, frozenset(second_stage_refs)
