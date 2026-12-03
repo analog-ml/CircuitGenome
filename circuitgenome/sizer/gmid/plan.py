@@ -19,7 +19,6 @@ from ..physics.devices.gmid_lut import GmIdLut
 from ..physics.devices.gmid_model import GmIdModel, GmIdPolicy
 from ..models import SizingSpec, TechParams
 from ..physics import assign_ids, compute_requirements, size_load_resistors
-from ..physics.loop.rnmc import RNMC
 from ..physics.structure.conventions import gain_stage_count
 from .structure import GmIdCircuitView
 from .intent import GmIdIntent, TransistorIntent, resolve_transistor_intents
@@ -116,20 +115,21 @@ def plan_devices(
 ) -> SizingPlan:
     """Derive gm requirements, compensation caps and per-device intent.
 
-    The view's three-stage ``compensation_scheme`` selects the NMC rules of
-    :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`.  An
-    RNMC template is planned with the default rules here and re-planned on
-    the sized circuit (:mod:`~.gmid.refine.rnmc`): its requirement-time gm1 and
+    The view's compensation rules (:attr:`~.circuit_view.CircuitView.compensation`)
+    select the scheme's rules in
+    :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`,
+    without its search on estimates: a scheme that searches its inner pole
+    pair (RNMC) is re-planned on the sized circuit instead
+    (:mod:`~.gmid.refine.rnmc`), because its requirement-time gm1 and
     third-stage gate capacitance are estimates the geometry moves far from.
     ``cmrr_gm1`` is the CMRR target's gm1 floor found on the sized circuit,
     in place of the tail-only closed form (see ``compute_requirements``).
     """
     model = _model_for(tech, intent)
-    scheme = None if view.compensation_scheme == RNMC else view.compensation_scheme
     gm_req_map, vod_max_map, cc_pf, cc2_pf, ceil_warnings = compute_requirements(
         view.slot_transistors, view.all_transistors,
-        tech, spec, model, currents.gd_load_r, compensation_scheme=scheme,
-        cmrr_gm1=cmrr_gm1,
+        tech, spec, model, currents.gd_load_r, compensation=view.compensation,
+        search_on_estimates=False, cmrr_gm1=cmrr_gm1,
     )
     tintents = resolve_transistor_intents(
         view.all_transistors, view.cascode_refs, intent.block_intents)

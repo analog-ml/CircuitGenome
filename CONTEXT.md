@@ -110,8 +110,9 @@ numerical model, SPICE model (SPICE gives *measured metrics*).
 What the sizer does differently for one compensation scheme (two-stage Miller,
 nested Miller, RNMC), kept as one row per scheme in `compensation.py`: the
 open-loop model's wiring row, plus the facts SPICE taught — what a
-compensation series resistor is sized against, and whether a
-fully-differential amplifier's halves are solved together or each on its own.
-A shared sizing step asks the row instead of testing the scheme's name.
+compensation series resistor is sized against, how the inner loop is planned
+(nested Miller's damping rule, RNMC's search), which stages the swing targets
+bound, and how a node's gate capacitance is read. A shared sizing step asks
+the row instead of testing the scheme's name.
 _Avoid_: Scheme config (`compensation_scheme` is only the topology-config
 string that picks a row).

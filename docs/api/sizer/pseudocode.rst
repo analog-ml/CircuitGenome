@@ -56,7 +56,7 @@ How to read the pseudocode
   and the compensation caps.
 * No step changes a sizing in place.  A step that "repairs" returns a new
   one.
-* A name in capitals, such as ``_RNMC_PASSES``, is a constant of the module
+* A name in capitals, such as ``_PASSES``, is a constant of the module
   the block describes.
 
 ----
@@ -134,28 +134,11 @@ size once, refine while a re-plan asks for it, then finish and evaluate.
 
        sizing, feasible ← SIZE(plan)
 
-       # REFINE, reversed nested Miller only:
-       # re-plan the inner loop on the sized circuit
-       hold_gm2 ← false
-       **repeat at most** :obj:`~circuitgenome.sizer.gmid.pipeline._RNMC_PASSES` + 1 **times**
-           new_plan, changed ← :obj:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`\ (view, currents, plan, sizing, spec, hold_gm2)
-           **if not** changed **then** plan ← new_plan; **stop**
-           new_sizing, new_feasible ← SIZE(new_plan)
-           **if** feasible **and not** new_feasible **and not** hold_gm2 **then**
-               # raising gm2 broke a bias that worked: go again with gm2 held,
-               # so that Cc2 and gm3 do the damping
-               hold_gm2 ← true; **continue**
-           plan, sizing, feasible ← new_plan, new_sizing, new_feasible
-
-       # REFINE, two-stage only:
-       # raise gm1 and gm2 to what the open-loop model needs
-       **repeat at most** :obj:`~circuitgenome.sizer.gmid.pipeline._TWO_STAGE_PASSES` **times**
-           new_plan, changed ← :obj:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage_plan`\ (view, currents, plan, sizing, spec)
-           **if not** changed **then stop**
-           new_sizing, new_feasible ← SIZE(new_plan)
-           # keep the sizing whose bias works
-           **if** feasible **and not** new_feasible **then stop**
-           plan, sizing, feasible ← new_plan, new_sizing, new_feasible
+       # REFINE: the compensation scheme's re-plan on the sized circuit,
+       # picked by its rules row: an RNMC inner loop, or a two-stage GBW and
+       # phase margin; nested Miller has none
+       REFINE ← :obj:`~circuitgenome.sizer.gmid.refine.REFINERS`\ [view.compensation]
+       plan, sizing, feasible ← REFINE(view, currents, plan, sizing, feasible, spec, SIZE)
 
        # SIZE, the parts that need the final transistor sizes
        resistors, modifiers ← :obj:`~circuitgenome.sizer.gmid.size.resistors.size_resistors`\ (view, currents, sizing, plan, spec, intent)
@@ -180,9 +163,10 @@ size once, refine while a re-plan asks for it, then finish and evaluate.
 Three things in it are easy to miss.
 
 * **A re-plan is kept only if it does not break the bias.**  Both refine
-  loops size the new plan and compare.  If the old sizing could bias and the
-  new one cannot, the two-stage loop stops with the old one, and the RNMC
-  loop tries once more with ``gm2`` held where it was.
+  loops (under Refine below) size the new plan and compare.  If the old
+  sizing could bias and the new one cannot, the two-stage loop stops with
+  the old one, and the RNMC loop tries once more with ``gm2`` held where it
+  was.
 * **A circuit that cannot bias is still returned.**  It comes back sized,
   with ``bias_feasible = False`` and a warning that says why.  The caller
   decides what to do with it.
@@ -275,11 +259,11 @@ Then the targets.
    **procedure** :obj:`~circuitgenome.sizer.gmid.plan.plan_devices`\ (view, currents, spec, tech, intent, cmrr_gm1)
        # the gm/Id table behind the interface every device question goes through
        model ← :obj:`~circuitgenome.sizer.gmid.plan._model_for`\ (tech, intent)
-       # reversed nested Miller is planned with the default rules here
-       # and re-planned on the sized circuit
-       scheme ← view.compensation_scheme, **or** none **if** it is reversed nested Miller
+       # a scheme that searches its inner pole pair (RNMC) does not search
+       # here: it is re-planned on the sized circuit
        gm_targets, vdsat_limits, cc, cc2, warnings ←
-           :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, currents, scheme, cmrr_gm1)
+           :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, currents,
+                                view.compensation, search_on_estimates = false, cmrr_gm1)
        # per device: its block, its role, and the gm/Id and length of that block
        intents ← :obj:`~circuitgenome.sizer.gmid.intent.resolve_transistor_intents`\ (view, intent)
        **return** :obj:`~circuitgenome.sizer.gmid.plan.SizingPlan`\ (model, gm_targets, vdsat_limits, cc, cc2, intents, warnings)
@@ -287,14 +271,17 @@ Then the targets.
 ``compute_requirements`` is shared by both sizers.  It works the spec
 backwards through the amplifier: each target sets a lower bound on one
 stage's gm, and a stage takes the largest bound it is given.  The formulas
-are derived on :doc:`../../theory/sizing_flow`.
+are derived on :doc:`../../theory/sizing_flow`.  Where the compensation
+schemes differ, it reads the scheme's rules row
+(:class:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules`),
+not its name.
 
 ``physics/plan/requirements.py`` --
 :mod:`circuitgenome.sizer.physics.plan.requirements`
 
 .. parsed-literal::
 
-   **procedure** :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, gd_load_r, scheme, cmrr_gm1)
+   **procedure** :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, gd_load_r, rules, search_on_estimates, cmrr_gm1)
        stages ← :obj:`~circuitgenome.sizer.physics.structure.conventions.gain_stage_count`\ (view)
        second, third ← the devices of each later stage (:obj:`~circuitgenome.sizer.physics.structure.conventions.first_present_devices`)
 
@@ -324,11 +311,12 @@ are derived on :doc:`../../theory/sizing_flow`.
 
        **if** stages = 3 **then**
            Cc2 ← a quarter of Cc
-           **if** scheme is nested Miller **then** Cc2 ← the cap that damps the inner loop
+           # nested Miller's row damps the inner loop
+           **if** rules.inner_gm_ratio is set **then** Cc2 ← the cap that damps it to rules.inner_zeta
            gm2, gm3 ← what the phase margin needs, split between the two later poles
            gm3 ← max(gm3, what the gain target leaves for the third stage)
-           **if** scheme is nested Miller **then**
-               # at least _NMC_GM3_OVER_GM2 times the gm2 the second stage
+           **if** rules.inner_gm_ratio is set **then**
+               # at least that ratio times the gm2 the second stage
                # will really deliver
                gm3 ← max(gm3, that ratio × :obj:`model.realized_gm <circuitgenome.sizer.physics.devices.device_model.DeviceModel.realized_gm>`\ (gm2))
        **else if** stages = 2 **then**
@@ -341,14 +329,16 @@ are derived on :doc:`../../theory/sizing_flow`.
        # weak inversion caps the gm a device gives at its current
        gm1, gm2, gm3 ← each at most :obj:`model.gm_ceiling <circuitgenome.sizer.physics.devices.device_model.DeviceModel.gm_ceiling>`\ (...), with a warning when cut
 
-       # the square-law sizer only
-       **if** scheme is reversed nested Miller **then**
+       # reversed nested Miller's row searches its inner pair;
+       # the gm/Id sizer passes search_on_estimates = false
+       **if** rules.inner_pair_search **and** search_on_estimates **then**
            # raise gm2, then Cc2, and lower gm3 last, until the inner loop is damped
            gm2, Cc2, gm3 at the third stage's input ← :obj:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`\ (...)
 
        gm_targets ← gm1 on the input pair; gm2, gm3 on the signal device of their stage
        # how much saturation voltage the swing target leaves each output device
-       vdsat_limits ← :obj:`~circuitgenome.sizer.physics.plan.requirements._swing_vdsat_limits`\ (view, spec)
+       # of the load and of the stages rules.swing_limited_stages names
+       vdsat_limits ← :obj:`~circuitgenome.sizer.physics.plan.requirements._swing_vdsat_limits`\ (view, spec, rules.swing_limited_stages)
        **return** gm_targets, vdsat_limits, Cc, Cc2, warnings
 
 Size
@@ -546,17 +536,40 @@ Refine
 
 *Now that the circuit is sized, was a target set too low?*
 
-Both steps answer by reading the sized circuit's small-signal model
+A compensation scheme gets at most one re-plan, picked by its rules row in
+:data:`~circuitgenome.sizer.gmid.refine.REFINERS`:
+
+* two-stage Miller: :func:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage`;
+* reversed nested Miller: :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc`;
+* nested Miller: none, its inner loop is planned from closed forms.
+
+Each runs a loop of re-plans.  A re-plan reads the sized circuit's
+small-signal model
 (:func:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`)
-and return a new plan plus a flag.  The caller, ``_size_planned``, runs SIZE
-again when the flag is set.
+and returns a new plan plus a flag; the loop runs SIZE again when the flag
+is set.
 
 ``gmid/refine/rnmc.py`` -- :mod:`circuitgenome.sizer.gmid.refine.rnmc`
 
 .. parsed-literal::
 
+   **procedure** :obj:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc`\ (view, currents, plan, sizing, feasible, spec, SIZE)
+       hold_gm2 ← false
+       **repeat at most** :obj:`~circuitgenome.sizer.gmid.refine.rnmc._PASSES` + 1 **times**
+           new_plan, changed ← :obj:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`\ (view, currents, plan, sizing, spec, hold_gm2)
+           **if not** changed **then return** new_plan, sizing, feasible
+           new_sizing, new_feasible ← SIZE(new_plan)
+           **if** feasible **and not** new_feasible **and not** hold_gm2 **then**
+               # raising gm2 broke a bias that worked: go again with gm2 held,
+               # so that Cc2 and gm3 do the damping
+               hold_gm2 ← true; **continue**
+           plan, sizing, feasible ← new_plan, new_sizing, new_feasible
+       **return** plan, sizing, feasible
+
+.. parsed-literal::
+
    **procedure** :obj:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`\ (view, currents, plan, sizing, spec, hold_gm2)
-       **if** the circuit is not reversed nested Miller with both caps planned **then**
+       **if** both caps are not planned **then**
            **return** plan, unchanged
        # the gm, output resistance and node capacitance each stage really has
        chain ← :obj:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`\ (view, sizing, plan, spec, currents)
@@ -586,8 +599,21 @@ again when the flag is set.
 
 .. parsed-literal::
 
+   **procedure** :obj:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage`\ (view, currents, plan, sizing, feasible, spec, SIZE)
+       # raise gm1 and gm2 to what the open-loop model needs
+       **repeat at most** :obj:`~circuitgenome.sizer.gmid.refine.two_stage._PASSES` **times**
+           new_plan, changed ← :obj:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage_plan`\ (view, currents, plan, sizing, spec)
+           **if not** changed **then stop**
+           new_sizing, new_feasible ← SIZE(new_plan)
+           # keep the sizing whose bias works
+           **if** feasible **and not** new_feasible **then stop**
+           plan, sizing, feasible ← new_plan, new_sizing, new_feasible
+       **return** plan, sizing, feasible
+
+.. parsed-literal::
+
    **procedure** :obj:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage_plan`\ (view, currents, plan, sizing, spec)
-       **if** no Miller cap is planned **or** the template declares a three-stage scheme **then**
+       **if** no Miller cap is planned **then**
            **return** plan, unchanged
        second ← the second stage's signal device (:obj:`~circuitgenome.sizer.physics.structure.conventions.is_signal_device`)
        chain ← :obj:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`\ (view, sizing, plan, spec, currents)
@@ -731,9 +757,10 @@ length together.
 
    **procedure** :obj:`~circuitgenome.sizer.square_law.pipeline._size_planned`\ (view, ids, resistors, model, tech, spec, time_limit, cmrr_gm1)
        # PLAN, second half: the call the gm/Id pipeline makes,
-       # here with the template's own compensation scheme
+       # here with the inner-pair search run on the estimates
        gm_targets, vdsat_limits, cc, cc2, warnings ←
-           :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, resistors, scheme, cmrr_gm1)
+           :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, resistors,
+                                view.compensation, search_on_estimates = true, cmrr_gm1)
        warnings ← warnings + :obj:`~circuitgenome.sizer.physics.structure.circuit_view.adoption_warnings`\ (view)
        capacitors ← :obj:`~circuitgenome.sizer.physics.plan.passives.size_compensation_caps`\ (view, cc, cc2)
 

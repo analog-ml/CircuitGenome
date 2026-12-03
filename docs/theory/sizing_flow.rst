@@ -1025,7 +1025,9 @@ bench, which only measures the global loop.  With :math:`r \approx 2`
 (equal gm/Id, :math:`I_3 = 2 I_2`) and :math:`C_{c2} = C_{c1}/4`,
 :math:`\zeta \approx 0.09`: gf180 NMC FD designs ring at ~25 MHz after a
 kick while the AC bench reads PM ≈ 88° (issue #208).  For NMC templates
-(``compensation_scheme: nested_miller``) the sizer therefore
+(``compensation_scheme: nested_miller``) the sizer therefore follows the
+nested-Miller rules row
+(:data:`~circuitgenome.sizer.physics.loop.compensation.NESTED_MILLER`): it
 
 * floors :math:`g_{m3} \geq 3.5\,g_{m2}`, with :math:`g_{m2}` the gm the
   second stage will really deliver (``DeviceModel.realized_gm`` — on the

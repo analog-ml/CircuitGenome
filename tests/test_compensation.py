@@ -1,4 +1,5 @@
 """Compensation rules: one row per scheme, picked by name and stage count."""
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,12 @@ from circuitgenome.sizer.physics.loop.compensation import (
     rules_for,
 )
 from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
+from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
+from circuitgenome.sizer.physics.plan.requirements import compute_requirements
+from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+from circuitgenome.sizer.gmid.refine import REFINERS
+from circuitgenome.sizer.gmid.refine.rnmc import refine_rnmc
+from circuitgenome.sizer.gmid.refine.two_stage import refine_two_stage
 
 REPO = Path(__file__).resolve().parents[1]
 S = olr.SmallSignalStage
@@ -66,6 +73,51 @@ def test_the_chain_and_the_view_pick_their_rows():
     assert rnmc_view.compensation is REVERSED_NESTED_MILLER
     assert CircuitView(compensation_scheme="reversed_nested_miller"
                        ).compensation is TWO_STAGE_MILLER
+
+
+def test_requirements_read_the_scheme_off_its_row_not_its_name():
+    """The plan follows the row's fields: a renamed nested-Miller row plans a
+    circuit the same, a row without the inner-loop rule falls back to
+    ``Cc2 = Cc1/4``, and a row that bounds the second stage puts a swing
+    limit on it."""
+    topology = next(t for t in load_topologies()
+                    if t.name == "three_stage_opamp_nmc_single_ended")
+    parsed = parse(to_flat_spice(next(iter(enumerate_circuits(topology, load_modules())))))
+    view = analyze_circuit(assign_slots(recognize(parsed), topology), topology)
+    tech = load_tech()
+    spec = load_spec(REPO / "examples/three_stage_se_specs/spec_generic.yaml")
+
+    def plan(rules):
+        return compute_requirements(view.slot_transistors, view.all_transistors,
+                                    tech, spec, SquareLawModel(tech),
+                                    compensation=rules)
+
+    nmc = plan(NESTED_MILLER)
+    assert plan(replace(NESTED_MILLER, name="renamed")) == nmc
+    _gm, _vod, cc_pf, cc2_pf, _w = plan(
+        replace(NESTED_MILLER, inner_gm_ratio=None, inner_zeta=None))
+    assert cc2_pf == pytest.approx(cc_pf / 4)
+    assert nmc[3] != pytest.approx(cc2_pf)
+    second = {d.ref for d in view.slot_transistors["second_stage"]}
+    assert not second & set(nmc[1])
+    assert second & set(plan(replace(NESTED_MILLER, swing_limited_stages=(1, 2)))[1])
+
+
+def test_each_scheme_gets_its_re_plan_on_the_sized_circuit():
+    """The gm/Id sizer re-plans a two-stage GBW and phase margin and an RNMC
+    inner loop on the sized circuit; nested Miller plans its inner loop from
+    closed forms and has none."""
+    assert REFINERS == {TWO_STAGE_MILLER: refine_two_stage,
+                        REVERSED_NESTED_MILLER: refine_rnmc}
+
+
+def test_docs_sizing_flow_quotes_the_nested_miller_rules():
+    """The analytical-flow page quotes the nested-Miller row's inner-loop rule."""
+    page = (REPO / "docs/theory/sizing_flow.rst").read_text()
+    assert NESTED_MILLER.inner_gm_ratio == 3.5
+    assert r"g_{m3} \geq 3.5\,g_{m2}" in page
+    assert NESTED_MILLER.inner_zeta == 0.3
+    assert r"\zeta = 0.3" in page
 
 
 @pytest.mark.parametrize("tech", ["generic", "gf180mcu"])

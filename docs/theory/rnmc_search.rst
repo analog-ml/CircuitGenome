@@ -116,17 +116,20 @@ Where it runs
 .. code-block:: text
 
    square-law sizer   compute_requirements ─► stabilize_rnmc               (on estimates)
-   gm/Id sizer        geometry ─► refine_rnmc_plan ─► stabilize_rnmc ─► re-size if changed
+   gm/Id sizer        geometry ─► refine_rnmc ─► refine_rnmc_plan ─► stabilize_rnmc ─► re-size if changed
    both               evaluate_metrics ─► REVERSED_NESTED_MILLER.solve     (reported GBW and PM)
 
    stabilize_rnmc ─► score ─► REVERSED_NESTED_MILLER.solve ─► OpenLoopResponse
 
 * The square-law sizer runs the search inside
   :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`, on
-  estimated values, before any transistor has a size.
-* The gm/Id sizer runs it again after geometry, in
+  estimated values, before any transistor has a size.  The RNMC rules row
+  asks for it
+  (:attr:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules.inner_pair_search`).
+* The gm/Id sizer runs it after geometry instead, in
   :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`, on the
-  sized circuit's real values.  Geometry moves the gms: the DC-bias repair can
+  sized circuit's real values; its ``compute_requirements`` call passes
+  ``search_on_estimates=False``.  Geometry moves the gms: the DC-bias repair can
   push the input pair's gm far from the estimate, so a search on estimates
   alone would be judging the wrong amplifier.
 * The reported metrics read the same model the same way, through the RNMC
@@ -146,10 +149,6 @@ What is in ``rnmc.py``
 
    * - Name
      - What it is
-   * - ``RNMC``
-     - The ``compensation_scheme`` string in the topology config,
-       ``"reversed_nested_miller"``.  Other modules compare against it to ask
-       "is this an RNMC amplifier?".
    * - ``DAMPING_TARGET``, ``DAMPING_FLOOR``
      - The damping the search aims for (0.7), and the lowest it accepts when
        nothing reaches 0.7 (0.5: the pair still settles, with about 16 %

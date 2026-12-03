@@ -425,7 +425,7 @@ def test_metrics_use_the_rnmc_model_for_rnmc_chains():
     nmc = evaluate_metrics(StageChain(stages=stages, **kw,
                                       compensation_scheme="nested_miller"), spec)[0]
     rn = evaluate_metrics(StageChain(stages=loaded, **kw,
-                                     compensation_scheme=rnmc.RNMC), spec)[0]
+                                     compensation_scheme=compensation.REVERSED_NESTED_MILLER.name), spec)[0]
     assert nmc["phase_margin_deg"] > 55          # the optimistic two-pole model
     assert rn["phase_margin_deg"] == 0.0         # the RHP pair, reported honestly
 
@@ -695,7 +695,7 @@ def test_a_ringing_half_zeroes_the_metrics_phase_margin():
     stages = tuple(Stage(s.gm, 1 / s.g, node_cap_f=s.c) for s in _BUF)
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=cl)
     chain = StageChain(stages=stages, cc_pf=cc1 * 1e12, cc2_pf=cc2 * 1e12,
-                       compensation_scheme=rnmc.RNMC,
+                       compensation_scheme=compensation.REVERSED_NESTED_MILLER.name,
                        mirror_pole_hz=_BUF_KW["mirror_pole_hz"],
                        output_buffer=_BUF_KW["buffer"])
 
@@ -720,7 +720,7 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
               Stage(gm3, 3e4))
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=CL)
     chain = StageChain(stages=stages, cc_pf=CC1 * 1e12, cc2_pf=CC2 * 1e12,
-                       compensation_scheme=rnmc.RNMC)
+                       compensation_scheme=compensation.REVERSED_NESTED_MILLER.name)
 
     pm = evaluate_metrics(replace(chain, comp_resistors=((True, False),)),
                           spec)[0]["phase_margin_deg"]

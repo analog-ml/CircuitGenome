@@ -17,6 +17,9 @@ the row instead of testing for a scheme's name:
   which stage's current mirror adds a pole, and the wiring row itself
   (:attr:`CompensationRules.loop`) tells the metrics which caps load which
   stage.
+* The row's planning fields tell the requirements step how to size the
+  inner loop and which stages the swing targets bound, and tell the
+  stage-chain extraction how to read a node's gate capacitance.
 * :func:`nulling_resistor_ohm` and :func:`rnmc_min_gm2_for_damping` are the
   closed-form design rules: the value a compensation part should take.
 """
@@ -76,10 +79,42 @@ class CompensationRules:
         (#269).  The Miller schemes keep ``CL``: their phase margin relies on
         the zero that larger resistor places (7-27° measured behind a
         buffer).
+    :param inner_gm_ratio: plan a three-stage inner loop for damping: the
+        third stage's gm at least this many times the second's, and ``Cc2``
+        sized for damping ``inner_zeta`` at that ratio, instead of
+        ``Cc2 = Cc1/4``.  Nested Miller's non-dominant poles form a pair with
+        damping ``ζ = (r−1)/2·√(Cc2/(r·CL))``, ``r = gm3/gm2`` (Leung & Mok).
+        gf180 SPICE (open-loop kick) rings at ``r ≈ 2`` for any ``Cc2``, and
+        at ``ζ ≲ 0.2`` even with ``r ≈ 3.8`` (#208).  ``None`` keeps
+        ``Cc2 = Cc1/4``.
+    :param inner_zeta: the damping ``Cc2`` is sized for, with
+        ``inner_gm_ratio``; ``None`` without it.
+    :param swing_limited_stages: the gain stages, numbered from the input
+        pair's ``0``, whose devices the output-swing targets bound (the
+        first-stage load always is).  Nested Miller leaves its second stage
+        out: it never drives the output, and a swing floor there only
+        inflates gm2 (gm/Id ↑ at fixed Id), squeezing the gm3/gm2 ratio its
+        inner loop needs.  Reversed nested Miller keeps it: its inner loop
+        wraps the second stage, and gf180 SPICE rings without the floor.
+    :param gate_caps_from_cox: read the gate capacitance on each stage's
+        output node as ``(2/3)·W·L·Cox`` (``model.cgs``) instead of at the
+        device's inversion level (``model.cgg``).  Reversed nested Miller
+        keeps the ``Cox`` estimate its compensation sizing was validated
+        against (#266-#270).
+    :param inner_pair_search: plan gm2, ``Cc2`` and gm3 with the search that
+        keeps the inner pole pair damped (:func:`~.rnmc.stabilize_rnmc`)
+        instead of from closed forms.  Reversed nested Miller needs it: its
+        two non-dominant poles form a pair that rings, and is unstable once
+        ``gm3 ≥ gm2·(1 + CL/Cc1)``.
     """
     name: str | None
     loop: olr.CompensationScheme
     resistor_against_buffer_gate: bool = False
+    inner_gm_ratio: float | None = None
+    inner_zeta: float | None = None
+    swing_limited_stages: tuple[int, ...] = (1, 2)
+    gate_caps_from_cox: bool = False
+    inner_pair_search: bool = False
 
     @property
     def mirror_stage(self) -> int | None:
@@ -134,12 +169,15 @@ class CompensationRules:
 TWO_STAGE_MILLER = CompensationRules(name=None, loop=olr.TWO_STAGE_MILLER)
 
 #: Nested Miller (NMC): both caps end on the amplifier output.
-NESTED_MILLER = CompensationRules(name="nested_miller", loop=olr.NESTED_MILLER)
+NESTED_MILLER = CompensationRules(
+    name="nested_miller", loop=olr.NESTED_MILLER,
+    inner_gm_ratio=3.5, inner_zeta=0.3, swing_limited_stages=(2,))
 
 #: Reversed nested Miller (RNMC): both caps start at the first-stage output.
 REVERSED_NESTED_MILLER = CompensationRules(
     name="reversed_nested_miller", loop=olr.REVERSED_NESTED_MILLER,
-    resistor_against_buffer_gate=True)
+    resistor_against_buffer_gate=True, gate_caps_from_cox=True,
+    inner_pair_search=True)
 
 
 #: The three-stage rows, by their ``compensation_scheme`` name.
