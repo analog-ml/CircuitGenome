@@ -14,7 +14,7 @@ from collections.abc import Callable
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingResult, SizingSpec
-from ..devices.device_model import DeviceModel, widest_gm
+from ..devices.device_model import DeviceModel, clamped_gm, widest_gm
 from ..structure.conventions import is_signal_device
 
 # Re-sizes that lift a nodal CMRR short of its target (see lift_nodal_cmrr).
@@ -56,8 +56,7 @@ def lift_nodal_cmrr(
         if cmrr is None or cmrr >= spec.cmrr_min_db:
             break
         s = best.transistors[ref]
-        gm1 = min(model.gm(device.type, s.w_um, s.l_um, s.ids_a),
-                  model.gm_ceiling(device.type, s.ids_a, s.l_um))
+        gm1 = clamped_gm(model, device.type, s)
         gm1_max = widest_gm(model, device.type, s)
         if gm1 >= gm1_max:
             break

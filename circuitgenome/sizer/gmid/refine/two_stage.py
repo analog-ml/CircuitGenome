@@ -50,7 +50,7 @@ def refine_two_stage_plan(
         return plan, False
     chain = build_stage_chain(view, sizing, plan.model, spec, cc_pf=plan.cc_pf,
                               gd_load_r=currents.gd_load_r)
-    if len(chain.stages) != 2 or not chain.node_caps_f:
+    if len(chain.stages) != 2:
         return plan, False
 
     model, (dev, s) = plan.model, ss
@@ -58,7 +58,7 @@ def refine_two_stage_plan(
 
     def c1_at(gm: float) -> float:
         w_um = model.geometry_for(dev.type, s.ids_a, SIGNAL, gm, l_um=s.l_um).w_um
-        return (chain.node_caps_f[0] - c_now
+        return (chain.stages[0].node_cap_f - c_now
                 + model.cgg(dev.type, max(w_um, model.tech.width.min), s.l_um, s.ids_a))
 
     ip = next(((d, sizing[ref]) for ref, (d, slot) in view.all_transistors.items()

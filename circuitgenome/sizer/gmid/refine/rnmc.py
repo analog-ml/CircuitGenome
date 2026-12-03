@@ -124,14 +124,14 @@ def refine_rnmc_plan(
     amplifier = rnmc.RnmcAmplifier(
         stages=tuple(
             SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0,
-                             c_node)
-            for gm, st, c_node in zip((gm1, gm2, gm3), stages, chain.node_caps_f)),
+                             st.node_cap_f)
+            for gm, st in zip((gm1, gm2, gm3), stages)),
         caps_f=(cc1_f, cc2_f), cl_f=spec.cl,
-        mirror_pole_hz=chain.third_stage_mirror_pole_hz,
+        mirror_pole_hz=chain.mirror_pole_hz,
         buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
-        c1_of_gm2=_node_cap_at(plan.model, *ss, chain.node_caps_f[0],
+        c1_of_gm2=_node_cap_at(plan.model, *ss, stages[0].node_cap_f,
                                capped=not buffered),
-        c2_of_gm3=_node_cap_at(plan.model, *ts, chain.node_caps_f[1]))
+        c2_of_gm3=_node_cap_at(plan.model, *ts, stages[1].node_cap_f))
     candidate = stabilize_rnmc(
         amplifier, gm2_max=gm2_max, gm3_min=min(gm3_min, gm3),
         phase_margin_min_deg=spec.phase_margin_min_deg)

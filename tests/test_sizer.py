@@ -1699,9 +1699,10 @@ def test_fd_cmfb_couples_mismatched_compensation_halves():
     assert 0.3 * gm1 < gm_c < 3.0 * gm1
     assert pole_hz > 5 * result.metrics["gbw_hz"]
     pm = result.metrics["phase_margin_deg"]
-    stages = (olr.SmallSignalStage(gm1, 1 / chain.stages[0].rout, chain.node_caps_f[0]),
+    stages = (olr.SmallSignalStage(gm1, 1 / chain.stages[0].rout,
+                                   chain.stages[0].node_cap_f),
               olr.SmallSignalStage(chain.stages[1].gm, 1 / chain.stages[1].rout,
-                                  chain.node_caps_f[1]))
+                                   chain.stages[1].node_cap_f))
     uncoupled = olr.OpenLoopResponse(
         olr.TWO_STAGE_MILLER, stages, (chain.cc_pf * 1e-12,), spec.cl,
         comp_r=tuple((compensation.nulling_resistor_ohm(chain.cc_pf * 1e-12, spec.cl,

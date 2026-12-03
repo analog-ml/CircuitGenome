@@ -31,6 +31,7 @@ from circuitgenome.sizer.physics.extract.swing import (
     output_swing_headroom,
 )
 from circuitgenome.sizer.physics.structure.recognition import (
+    output_follower,
     tail_drain_net,
     telescopic_cascode_load,
 )
@@ -138,7 +139,7 @@ def test_a_nulling_resistor_cancels_the_output_pole():
 def test_gbw_scales_with_the_output_followers_gain():
     """Issue #274: a source follower passes gm/(gm + gmb + g_out) of its
     gate's swing, and the 0 dB crossing moves down with it."""
-    buffer = (0.1, 10e-15, 12.5e-3)              # gain 1/1.125, pole 11x crossover
+    buffer = olr.Buffer(0.1, 10e-15, 12.5e-3)    # gain 1/1.125, pole 11x crossover
     m, _ = evaluate_metrics(_two_stage(14e-3, resistor=False, buffer=buffer), _spec())
     assert m["gbw_hz"] / closed_forms.unity_gain_bw(1e-3, 2e-12) == pytest.approx(
         1 / 1.125, abs=0.02)
@@ -201,12 +202,12 @@ def test_two_stage_replan_raises_gm2_for_the_phase_margin():
     """Issue #274: the closed-form PM rule ignores the bare Miller cap's
     right-half-plane zero; the re-plan finds the gm2 the open-loop model needs."""
     from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
-    chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
+    chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0)
     spec = _spec(phase_margin_min_deg=60)
     assert evaluate_metrics(chain, spec)[0]["phase_margin_deg"] < 60
     gm1, gm2 = two_stage_replan(chain, spec, lambda gm: 0.0, 1.0, 1.0)
     assert gm1 is None and gm2 > 8e-3
-    raised = _chain((1e-3, 1e6), (gm2, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
+    raised = _chain((1e-3, 1e6), (gm2, 5e5), cc_pf=2.0)
     assert evaluate_metrics(raised, spec)[0]["phase_margin_deg"] == pytest.approx(60.5, abs=0.05)
 
 
@@ -214,11 +215,11 @@ def test_two_stage_replan_raises_gm1_for_gbw_first():
     """GBW is met first, through gm1; the phase margin then through gm2,
     which only lifts GBW further."""
     from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
-    chain = _chain((1e-3, 1e6), (14e-3, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
+    chain = _chain((1e-3, 1e6), (14e-3, 5e5), cc_pf=2.0)
     gbw = evaluate_metrics(chain, _spec())[0]["gbw_hz"]
     spec = _spec(gbw_min_hz=1.2 * gbw, phase_margin_min_deg=50)
     gm1, gm2 = two_stage_replan(chain, spec, lambda gm: 0.0, 1.0, 1.0)
-    raised = _chain((gm1, 1e6), (gm2 or 14e-3, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
+    raised = _chain((gm1, 1e6), (gm2 or 14e-3, 5e5), cc_pf=2.0)
     m = evaluate_metrics(raised, spec)[0]
     assert m["gbw_hz"] >= spec.gbw_min_hz and m["phase_margin_deg"] >= 50
 
@@ -226,7 +227,7 @@ def test_two_stage_replan_raises_gm1_for_gbw_first():
 def test_two_stage_replan_leaves_an_unreachable_spec():
     """No gm2 under the ceiling reaches the margin: nothing to re-size."""
     from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
-    chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
+    chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0)
     assert two_stage_replan(chain, _spec(phase_margin_min_deg=89), lambda gm: 0.0,
                             1.0, 9e-3) == (None, None)
 
@@ -253,6 +254,25 @@ def test_raise_two_stage_gm_lifts_only_the_signal_devices():
     assert wide == frozenset({"m5"})
     assert req["m1"] == 1e-3  # the caller's map is not modified
     assert raise_two_stage_gm(req, devs, gm1=None, gm2=None) == (req, frozenset())
+
+
+def test_clamped_gm_is_the_devices_gm_up_to_the_ceiling():
+    """A sized device's gm at its own width, but never past the
+    weak-inversion ceiling, which the square law overshoots at a tiny
+    current."""
+    from circuitgenome.sizer import load_tech
+    from circuitgenome.sizer.physics.devices.device_model import clamped_gm
+    from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
+    model = SquareLawModel(load_tech())
+    strong = TransistorSizing(ref="m", w_um=1.0, l_um=1.0, ids_a=50e-6,
+                              vgs_v=0.0, vds_sat_v=0.0)
+    assert clamped_gm(model, "nmos", strong) == pytest.approx(
+        model.gm("nmos", 1.0, 1.0, 50e-6))
+    weak = TransistorSizing(ref="m", w_um=100.0, l_um=0.5, ids_a=1e-9,
+                            vgs_v=0.0, vds_sat_v=0.0)
+    assert clamped_gm(model, "nmos", weak) == pytest.approx(
+        model.gm_ceiling("nmos", 1e-9, 0.5))
+    assert model.gm("nmos", 100.0, 0.5, 1e-9) > model.gm_ceiling("nmos", 1e-9, 0.5)
 
 
 def test_widest_gm_is_capped_at_the_ceiling():
@@ -311,7 +331,8 @@ def test_output_buffer_counts_the_followers_body_effect():
     from circuitgenome.sizer.physics.extract.stage_chain import _output_buffer
     model = _FollowerModel()
     slots, sizing = _follower_slot(bulk="gnd!")
-    gm, cgs, g_out = _output_buffer(slots, model, sizing, _spec(vdd=3.3))
+    gm, cgs, g_out = _output_buffer(*output_follower(slots), model, sizing,
+                                    _spec(vdd=3.3))
     assert (gm, cgs) == (1e-3, 10e-15)
     assert g_out == pytest.approx(2 * 1e-5 + 0.13e-3)
     assert model.vsb == pytest.approx(1.65)
@@ -321,7 +342,8 @@ def test_output_buffer_has_no_body_effect_with_bulk_on_source():
     from circuitgenome.sizer.physics.extract.stage_chain import _output_buffer
     model = _FollowerModel()
     slots, sizing = _follower_slot(bulk="out")
-    assert _output_buffer(slots, model, sizing, _spec())[2] == pytest.approx(2e-5)
+    assert _output_buffer(*output_follower(slots), model, sizing,
+                          _spec())[2] == pytest.approx(2e-5)
     assert model.vsb is None
 
 
@@ -345,12 +367,6 @@ def test_two_stage_slew_is_limited_by_the_second_stage_driving_cl_and_cc():
 def test_two_stage_slew_is_limited_by_the_input_stage_charging_cc():
     chain = _chain((1e-3, 1e6, 20e-6), (2e-3, 5e5, 1e-3), cc_pf=1.25)
     assert _slew(chain) == pytest.approx(20e-6 / 1.25e-12)
-
-
-def test_k_slew_scales_the_input_stage_limit():
-    """Without a mirror (or per side of an FD pair) only half the tail swings."""
-    chain = _chain((1e-3, 1e6, 20e-6), (2e-3, 5e5, 1e-3), cc_pf=1.25, k_slew=0.5)
-    assert _slew(chain) == pytest.approx(10e-6 / 1.25e-12)
 
 
 def test_buffered_slew_is_limited_by_the_follower_driving_cl():
@@ -478,11 +494,6 @@ def test_single_stage_slew_scales_with_the_tail_current():
     assert hi["slew_rate_vps"] == pytest.approx(2.0 * lo["slew_rate_vps"])
 
 
-def test_single_stage_k_slew_halves_the_tail_current_into_cl():
-    m = evaluate_metrics(_one_stage(k_slew=0.5), _spec(cl=20e-12))[0]
-    assert m["slew_rate_vps"] == pytest.approx(closed_forms.slew_rate_vps(5e-6, 20e-12))
-
-
 def test_single_stage_phase_margin_comes_from_the_mirror_pole():
     m, _ = evaluate_metrics(_one_stage(mirror_pole_hz=1e8), _spec())
     assert m["phase_margin_deg"] == pytest.approx(
@@ -517,8 +528,8 @@ def test_single_stage_psrr_takes_the_k_fs_single_ended_penalty():
 
 
 def test_a_miller_cap_still_wins_when_a_mirror_pole_is_present():
-    """Multi-stage chains keep the Miller model: the single-stage mirror pole
-    does not enter it (issue #221)."""
+    """Multi-stage chains keep the Miller model: both stages of a two-stage
+    chain invert, so no mirror pole enters it (issue #221)."""
     chain = _chain((1e-3, 1e6), (2e-3, 5e5), cc_pf=2.0, mirror_pole_hz=1e8)
     m, _ = evaluate_metrics(chain, _spec())
     gbw, pm = two_stage_loop((S(1e-3, 1e-6), S(2e-3, 2e-6)), 2e-12, 20e-12)
@@ -1062,6 +1073,48 @@ def test_mirror_load_gets_the_nodal_rejection(monkeypatch):
         "tail_current": "current_mirror_tail_pmos"})
     assert chain.se_rejection_db is not None
     assert (m["cmrr_db"], m["psrr_db"]) == chain.se_rejection_db
+
+
+@pytest.mark.parametrize("template,variants,share", [
+    ("one_stage_opamp", {"load": "active_load_nmos"}, 1.0),
+    ("one_stage_opamp", {"load": "resistor_load_gnd"}, 0.5),
+    ("two_stage_opamp_fully_differential", {}, 0.5),
+])
+def test_first_stage_ids_is_the_tail_current_the_pair_can_steer(
+        monkeypatch, template, variants, share):
+    """The input pair slews its output node with the part of its 20 µA tail
+    it can steer there: all of it when a mirror load collects both halves,
+    half of it without a mirror or per side of a fully-differential pair."""
+    _, chain = _sized_chain(monkeypatch, template, variants)
+    assert chain.stages[0].ids == pytest.approx(share * 20e-6)
+
+
+def test_the_mirror_pole_is_read_off_the_stage_the_compensation_names():
+    """One current mirror enters a chain's phase margin: a single-stage OTA's
+    load, and on a compensated chain the scheme's non-inverting stage -- the
+    second under nested Miller, the third under reversed nested Miller, and
+    none on a two-stage chain, where every stage inverts."""
+    from circuitgenome.sizer.physics.extract.stage_chain import _mirror_stage_devices
+    load, second, third = [_mos("ml", "vdd!")], [_mos("m2", "gnd!")], [_mos("m3", "gnd!")]
+    slots = {"load": load}
+    assert _mirror_stage_devices(slots, [], None) is load
+    assert _mirror_stage_devices(slots, [second], None) == []
+    assert _mirror_stage_devices(slots, [second, third], "nested_miller") is second
+    assert _mirror_stage_devices(slots, [second, third], RNMC) is third
+
+
+@pytest.mark.parametrize("template,variants,placed", [
+    ("one_stage_opamp", {"load": "active_load_nmos"}, True),
+    ("two_stage_opamp_single_ended", {"load": "active_load_nmos"}, False),
+    ("three_stage_opamp_nmc_single_ended", {}, True),
+    ("three_stage_opamp_rnmc_single_ended", {}, True),
+])
+def test_a_sized_chain_carries_only_the_mirror_pole_it_reads(
+        monkeypatch, template, variants, placed):
+    """A two-stage chain carries no mirror pole even over a mirror load: its
+    stages both invert, so its phase margin reads none."""
+    _, chain = _sized_chain(monkeypatch, template, variants)
+    assert (chain.mirror_pole_hz is not None) == placed
 
 
 # --------------------------------------------------------------------------- #

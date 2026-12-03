@@ -52,12 +52,10 @@ def two_stage_replan(chain: StageChain, spec: SizingSpec,
             or not chain.gain_measurable):
         return None, None
     cc_f = chain.cc_pf * 1e-12
-    caps = list(chain.node_caps_f or (0.0, 0.0))
 
     def loop(gm1: float, gm2: float) -> tuple[float, float]:
-        caps[0] = c1_at(gm2)
-        trial = replace(chain, stages=(replace(s[0], gm=gm1), replace(s[1], gm=gm2)),
-                        node_caps_f=tuple(caps))
+        trial = replace(chain, stages=(replace(s[0], gm=gm1, node_cap_f=c1_at(gm2)),
+                                       replace(s[1], gm=gm2)))
         gbw, pm = open_loop_gbw_pm(trial, chain.k_fs * gm1, cc_f, None, spec.cl)
         return (gbw or 0.0), (-math.inf if pm is None else pm)
 

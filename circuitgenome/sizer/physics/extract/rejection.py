@@ -16,6 +16,7 @@ import math
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec
+from ..devices.device_model import clamped_gm
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import RAILS, is_fully_differential
 from ..structure.recognition import telescopic_cascode_load
@@ -167,8 +168,7 @@ def circuit_rejection_db(view: CircuitView, mosfets: list[Device],
         vds, vsb = device_bias(d, levels)
         gmb = (model.gmb(d.type, s.w_um, s.l_um, s.ids_a, vsb or 0.0)
                if d.terminals.get("b") != d.terminals.get("s") else 0.0)
-        params[d.ref] = (min(model.gm(d.type, s.w_um, s.l_um, s.ids_a),
-                             model.gm_ceiling(d.type, s.ids_a, s.l_um)),
+        params[d.ref] = (clamped_gm(model, d.type, s),
                          model.gds(d.type, s.w_um, s.l_um, s.ids_a, vds=vds), gmb)
     resistors = []
     for ref, (slot, r) in by_ref.items():
