@@ -343,8 +343,11 @@ Every :math:`g_{m2}` is tried before :math:`C_{c2}` moves, and every
   ``max(second.gm, floor)`` never lowers :math:`g_{m2}`.  Behind an output
   buffer the formula does not apply, so the climb starts from the current
   :math:`g_{m2}`.
-* **Start above the ceiling.**  The search scores the ceiling once and moves
-  on to the next :math:`C_{c2}`.  Even a passing setting here is not returned
+* **Start above the ceiling.**  The start is capped at ``gm2_max``, so the
+  ceiling is scored once, and returned if it passes.  The formula leaves out
+  the leaks, the first-stage parasitic, the mirror pole and the series
+  resistors, which the full model counts, so it can ask for more than the
+  ceiling when the ceiling already passes
   (`issue #314 <https://github.com/analog-ml/CircuitGenome/issues/314>`_).
 * **Normal climb.**  :math:`g_{m2}` rises 15 % per step, the last step clamped
   exactly to the ceiling.  The first setting that passes is returned at once.
@@ -528,9 +531,7 @@ Things worth knowing
   applies it: ``compute_requirements`` updates the gm requirements and
   :math:`C_{c2}`, and ``refine_rnmc_plan`` returns a new plan, which its
   caller re-sizes when anything changed.
-* **Two open questions.**
-  `Issue #314 <https://github.com/analog-ml/CircuitGenome/issues/314>`_: the
-  start-above-the-ceiling branch of step 6 skips settings that already pass.
+* **An open question.**
   `Issue #315 <https://github.com/analog-ml/CircuitGenome/issues/315>`_: a
   fully-differential amplifier is scored on its worse half here, while the
   two-stage and nested-Miller schemes solve both halves together, coupled by

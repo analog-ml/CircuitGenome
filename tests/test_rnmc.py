@@ -427,6 +427,25 @@ def test_stabilize_caps_gm3_only_when_gm2_and_cc2_run_out():
     assert candidate.phase_margin_deg is not None and candidate.phase_margin_deg > 45
 
 
+def test_stabilize_returns_the_gm2_ceiling_when_it_passes():
+    """Issue #314: the closed-form floor asks for more than the 277 µS
+    ceiling, but the open-loop model says the ceiling already passes at
+    gm3 = 314.5 µS, so gm3 must not be capped any further."""
+    start = rnmc.RnmcAmplifier(
+        (olr.SmallSignalStage(gm=37.2e-6, g=105e-9, c=116e-15),
+         olr.SmallSignalStage(gm=109e-6, g=338e-9, c=30.2e-15),
+         olr.SmallSignalStage(gm=370e-6, g=949e-9, c=22.5e-15)),
+        (1.2e-12, 0.895e-12), 2.41e-12,
+        mirror_pole_hz=240e6, comp_resistors=((False, True),))
+    candidate = rnmc.stabilize_rnmc(start, gm2_max=277e-6, phase_margin_min_deg=54.6)
+    assert candidate.meets_targets
+    assert candidate.gm2 == pytest.approx(277e-6)
+    assert candidate.cc2_f == pytest.approx(1.2e-12)
+    assert candidate.gm3 == pytest.approx(314.5e-6, rel=1e-3)
+    assert candidate.damping == pytest.approx(0.813, abs=0.005)
+    assert candidate.phase_margin_deg == pytest.approx(69.4, abs=0.06)
+
+
 def test_stabilize_scores_parasitics_at_the_chosen_gm():
     """Raising gm2 widens the second stage's gate on the Cc node: the search
     must score its PM with that wider gate, not the one it started with."""
