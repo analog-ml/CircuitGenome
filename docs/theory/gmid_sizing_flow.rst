@@ -484,7 +484,9 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    **Reversed nested Miller (RNMC) templates** get one more step here.  The tail
    repair above can push the input pair deep into weak inversion, so the loop's
    real ``gm1`` can be many times what Phase 3 planned, and only the sized
-   circuit shows the third stage's input gate capacitance.
+   circuit shows the third stage's input gate capacitance.  Phase 3 therefore
+   leaves the RNMC row's inner-pair search off
+   (``compute_requirements(..., search_on_estimates=False)``), and
    :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan` re-plans the
    inner loop on those real values — raise ``gm2``, then ``Cc2``, cap ``gm3``
    last — and Phases 4a–4b re-run against the new requirements (a ``gm2`` raise
@@ -492,7 +494,8 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    :ref:`the RNMC section of the analytical flow <rnmc-inner-pair>`.
 
    **Two-stage templates** get the same treatment against the open-loop model the
-   metrics read (issue #274):
+   metrics read (issue #274); :data:`~circuitgenome.sizer.gmid.refine.REFINERS`
+   picks each template's re-plan by its compensation rules:
    :func:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage_plan`
    raises ``gm1`` to the least that meets GBW at the real 0 dB crossing, then
    ``gm2`` to the least that meets the phase margin (the closed form misses

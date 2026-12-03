@@ -936,8 +936,9 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
     """RNMC re-plans gm2 so the inner pair is damped, not left in the RHP.
 
     The generic three-stage rules push gm3 to its ceiling on the gain spec and
-    leave gm2 tiny — gm3 far above gm2·(1 + CL/Cc1).  With the scheme
-    threaded, gm2 is raised (the preferred knob) and the pair is stable.
+    leave gm2 tiny — gm3 far above gm2·(1 + CL/Cc1).  With the RNMC row's
+    search run on the estimates, gm2 is raised (the preferred knob) and the
+    pair is stable.
     """
     from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
     from circuitgenome.sizer.physics.loop import compensation
@@ -950,10 +951,11 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
     view = analyze_circuit(fbr_result, topology)
     assert view.compensation_scheme == "reversed_nested_miller"
 
-    def gms(scheme):
+    def gms(search):
         gm, _v, cc, cc2, _w = compute_requirements(
             view.slot_transistors, view.all_transistors, tech, spec,
-            SquareLawModel(tech), compensation_scheme=scheme)
+            SquareLawModel(tech), compensation=view.compensation,
+            search_on_estimates=search)
         sig = {slot: max(gm[d.ref] for d in view.slot_transistors[slot]
                          if is_signal_device(d))
                for slot in ("second_stage", "third_stage")}
@@ -962,8 +964,8 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
                                               view.slot_transistors["second_stage"]})
         return sig["second_stage"], gm[ts_in.ref], cc * 1e-12, cc2 * 1e-12
 
-    gm2_old, gm3_old, cc1, _ = gms(None)
-    gm2_new, gm3_new, _, cc2_new = gms("reversed_nested_miller")
+    gm2_old, gm3_old, cc1, _ = gms(False)
+    gm2_new, gm3_new, _, cc2_new = gms(True)
     assert gm3_old > gm2_old * (1 + spec.cl / cc1)       # pole pair in the RHP
     assert gm2_new > gm2_old
     assert gm3_new < gm2_new * (1 + spec.cl / cc1)       # pole pair stable

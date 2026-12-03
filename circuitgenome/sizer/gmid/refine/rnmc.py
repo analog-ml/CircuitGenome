@@ -13,6 +13,7 @@ can then sit in the right half plane.
 :func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc` on the sized circuit's real
 small-signal values and, when it asks for a different gm2/Cc2/gm3, returns a
 plan with the new requirements for the caller to re-size against.
+:func:`refine_rnmc` runs those re-plans and re-sizes for the pipeline.
 """
 from __future__ import annotations
 
@@ -37,6 +38,11 @@ from ..structure import GmIdCircuitView
 
 _ADVISORY_PREFIX = "RNMC compensation:"
 _CAP_PREFIX = _ADVISORY_PREFIX + " third-stage gm capped"
+
+#: Re-plan/re-size rounds for an RNMC inner loop: a second round settles what
+#: the first moved.  :func:`refine_rnmc` allows one more for a retry with gm2
+#: held.
+_PASSES = 2
 
 
 def _node_cap_at(model: GmIdModel, dev: Device, s: TransistorSizing,
@@ -78,14 +84,14 @@ def refine_rnmc_plan(
     plan's ``wide_refs``: the geometry then builds it past the widest single
     PDK device, so it delivers the gm2 the design was scored with (issue
     #266).  Without one it stays capped.
-    The plan's RNMC advisories are updated for this design.  A
-    non-RNMC circuit, or one without three live stages, comes back unchanged.
+    The plan's RNMC advisories are updated for this design.  A plan
+    without both caps, or a circuit without three live stages, comes back
+    unchanged.
     ``hold_gm2`` caps gm2 at its sized value — for when raising it has broken
     the bias (the second stage's input also sets the first-stage output
     level), leaving Cc2 and gm3 as the knobs.
     """
-    if (view.compensation_scheme != rnmc.RNMC or not plan.cc_pf
-            or not plan.cc2_pf):
+    if not plan.cc_pf or not plan.cc2_pf:
         return plan, False
     chain = build_stage_chain(view, sizing, plan.model, spec, cc_pf=plan.cc_pf,
                               cc2_pf=plan.cc2_pf, gd_load_r=currents.gd_load_r)
@@ -164,3 +170,42 @@ def refine_rnmc_plan(
             gm_req[ref] = candidate.gm3
     return replace(plan, gm_req_map=gm_req, cc2_pf=candidate.cc2_f * 1e12,
                    warnings=warnings, wide_refs=frozenset(wide)), changed
+
+
+def refine_rnmc(
+    view: GmIdCircuitView,
+    currents: CurrentPlan,
+    plan: SizingPlan,
+    sized: tuple[dict[str, TransistorSizing], list[str], bool],
+    spec: SizingSpec,
+    size: Callable[[SizingPlan], tuple[dict[str, TransistorSizing], list[str], bool]],
+) -> tuple[SizingPlan, tuple[dict[str, TransistorSizing], list[str], bool]]:
+    """Re-plan an RNMC inner loop on the sized circuit and re-size against it.
+
+    Each round re-plans with :func:`refine_rnmc_plan` and re-sizes when the
+    plan changed, for at most :data:`_PASSES` rounds.  A gm2 raise that
+    breaks a sound bias (the stage-interface window) is undone once: the
+    round is retried with gm2 held where the bias works, and Cc2 and gm3 do
+    the damping.
+
+    :param view: the circuit.
+    :param currents: its bias currents.
+    :param plan: the plan ``sized`` was sized against.
+    :param sized: ``(sizing, warnings, feasible)`` of ``plan``, as ``size``
+        returns it.
+    :param spec: the performance spec.
+    :param size: sizes a plan, returning ``(sizing, warnings, feasible)``.
+    :returns: ``(plan, sized)``: the last plan kept, and its sizing.
+    """
+    hold_gm2 = False
+    for _ in range(_PASSES + 1):
+        refined, changed = refine_rnmc_plan(view, currents, plan, sized[0], spec,
+                                            hold_gm2=hold_gm2)
+        if not changed:
+            return refined, sized
+        resized = size(refined)
+        if sized[2] and not resized[2] and not hold_gm2:
+            hold_gm2 = True
+            continue
+        plan, sized = refined, resized
+    return plan, sized

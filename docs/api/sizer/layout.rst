@@ -195,11 +195,12 @@ indented lines are the shared physics each one reaches.
       ├─ check_dc_operating_point                gmid/size/headroom.py
       ├─ check_stage_interface                   gmid/size/stage_interface.py
       │
-      ├─ refine_two_stage_plan                   gmid/refine/two_stage.py  5 refine
-      │    ├─ build_stage_chain                  physics/extract/stage_chain.py
-      │    ├─ two_stage_replan                   physics/refine/two_stage.py
-      │    └─ raise_two_stage_gm                 physics/refine/two_stage.py
-      │         then geometry, bias and stage interface run again
+      ├─ refine_two_stage                        gmid/refine/two_stage.py  5 refine
+      │    └─ refine_two_stage_plan              gmid/refine/two_stage.py
+      │         ├─ build_stage_chain             physics/extract/stage_chain.py
+      │         ├─ two_stage_replan              physics/refine/two_stage.py
+      │         └─ raise_two_stage_gm            physics/refine/two_stage.py
+      │    then geometry, bias and stage interface run again
       │
       ├─ size_resistors                          gmid/size/resistors.py    size
       ├─ tune_bias_levels                        gmid/size/bias_levels.py
@@ -221,10 +222,14 @@ that wants it checked passes it to
 :func:`~circuitgenome.sizer.verify.simulate.simulate_metrics`, which runs
 one ngspice testbench per metric (:mod:`~circuitgenome.sizer.verify.benches`).
 
-Two variations use the same folders.  A three-stage reversed-nested-Miller
-amplifier takes :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`
-before the two-stage step, which runs
-:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`.  A CMRR target
+Two variations use the same folders.  The refine step is picked by the
+circuit's compensation rules
+(:data:`~circuitgenome.sizer.gmid.refine.REFINERS`): a three-stage
+reversed-nested-Miller amplifier takes
+:func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc` in place of the
+two-stage step, which runs
+:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`, and a nested
+Miller one takes none.  A CMRR target
 on a single-ended amplifier wraps everything after the currents in
 :func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`, which sizes,
 reads the CMRR the circuit reports, and sizes again.

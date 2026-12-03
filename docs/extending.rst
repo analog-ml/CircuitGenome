@@ -221,11 +221,15 @@ phase margin.  To model a new scheme, add:
    :class:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules`
    row, listed in
    :data:`~circuitgenome.sizer.physics.loop.compensation._THREE_STAGE_RULES`
-   so ``rules_for`` finds it by name.
-3. Its sizing rules, if it needs its own:
-   :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`
-   plans the caps and each stage's gm, and gives a scheme it has no rules for
-   ``Cc2 = Cc1/4``.
+   so ``rules_for`` finds it by name.  Every sizing step reads the row, not
+   the name.  Its fields default to the plain rules: ``Cc2 = Cc1/4``, a swing
+   floor on both later stages, gate caps read at each device's inversion
+   level, no inner-pair search.  Set a field to reuse a rule another scheme
+   uses, such as nested Miller's damped inner loop (``inner_gm_ratio``,
+   ``inner_zeta``).
+3. A re-plan on the sized circuit, if the gm/Id sizer needs one: a function
+   in ``gmid/refine/``, listed in
+   :data:`~circuitgenome.sizer.gmid.refine.REFINERS` under the scheme's row.
 
 Using custom files at runtime
 ------------------------------

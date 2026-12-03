@@ -29,7 +29,6 @@ from ...models import SizingSpec, TransistorSizing
 from ..devices.device_model import DeviceModel, clamped_gm
 from ..loop.compensation import CompensationRules, rules_for
 from ..loop.open_loop_response import Buffer
-from ..loop.rnmc import RNMC
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import (
     RAILS,
@@ -237,7 +236,7 @@ def _stage_rout(net: str | None, mosfets: list[Device], model: DeviceModel,
 def _node_caps(first_out: str | None, signal_devs: list[Device | None],
                follower: Device | None, mosfets: list[Device],
                sizing: dict[str, TransistorSizing], model: DeviceModel,
-               scheme: str | None) -> tuple[float, ...]:
+               gate_caps_from_cox: bool) -> tuple[float, ...]:
     """The capacitance on each gain stage's output node
     (:attr:`Stage.node_cap_f`).
 
@@ -246,8 +245,8 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
     gain stage's output is the follower's gate.
 
     A gate is read at its inversion level, which a weak-inversion second
-    stage needs.  RNMC keeps the Cox estimate its compensation sizing was
-    validated against (issues #266-#270).
+    stage needs, unless the compensation scheme keeps the ``Cox`` estimate
+    (:attr:`~.compensation.CompensationRules.gate_caps_from_cox`).
 
     :param first_out: the first stage's output net.
     :param signal_devs: each later gain stage's signal device, ``None`` for a
@@ -256,7 +255,8 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
     :param mosfets: every MOSFET of the circuit.
     :param sizing: ref -> the device's solved sizing.
     :param model: the device model.
-    :param scheme: the template's ``compensation_scheme``, or ``None``.
+    :param gate_caps_from_cox: read each gate as ``(2/3)·W·L·Cox``
+        (``model.cgs``) instead of at its inversion level (``model.cgg``).
     :returns: one capacitance in F per gain stage, input pair first; ``0.0``
         throughout a single-stage amplifier.
     """
@@ -271,7 +271,7 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
                    and not (terminal == "g" and d is follower))
 
     def gate(d, sd):
-        if scheme == RNMC:
+        if gate_caps_from_cox:
             return model.cgs(d.type, sd.w_um, sd.l_um)
         return model.cgg(d.type, sd.w_um, sd.l_um, sd.ids_a)
 
@@ -317,23 +317,21 @@ def _comp_resistors(view: CircuitView,
 
 def _mirror_stage_devices(slot_transistors: dict[str, list[Device]],
                           later_devs: list[list[Device]],
-                          scheme: str | None) -> list[Device]:
+                          rules: CompensationRules) -> list[Device]:
     """The devices of the stage whose current mirror the chain's phase margin
     depends on (:attr:`StageChain.mirror_pole_hz`).
 
     :param slot_transistors: FBR slot name -> MOSFETs in that slot.
     :param later_devs: the devices of each gain stage after the input pair.
-    :param scheme: the template's ``compensation_scheme``, or ``None``.
+    :param rules: the rules of the chain's compensation scheme.
     :returns: the ``load`` slot's devices on a single-stage amplifier; on a
         compensated one the devices of the scheme's non-inverting stage
         (:attr:`~.compensation.CompensationRules.mirror_stage`), or ``[]``
         when every stage inverts.
-    :raises ValueError: for a three-stage amplifier whose scheme is missing
-        or unknown (:func:`~.compensation.rules_for`).
     """
     if not later_devs:
         return slot_transistors.get("load", [])
-    stage = rules_for(scheme, len(later_devs) + 1).mirror_stage
+    stage = rules.mirror_stage
     return later_devs[stage - 1] if stage is not None else []
 
 
@@ -479,13 +477,14 @@ def build_stage_chain(
     follower, follower_bias = output_follower(slot_transistors)
     fully_differential = is_fully_differential(slot_transistors)
     k_fs = first_stage_gain_factor(slot_transistors)
+    rules = rules_for(view.compensation_scheme, len(later_devs) + 1)
 
     stop, degen, levels = first_stage_walk(view, sizing, model, spec,
                                            resistor_ohms, bias_aware)
     out1, _signal_nets = first_stage_output(slot_transistors, ip_devs,
                                             signal_devs, mosfets)
     node_caps = _node_caps(out1, signal_devs, follower, mosfets, sizing, model,
-                           view.compensation_scheme)
+                           rules.gate_caps_from_cox)
     # The pair's two drain currents add up to the tail current; this share of
     # it is what the pair can steer into its output node (``Stage.ids``).
     tail_share = 0.5 if fully_differential else k_fs
@@ -517,8 +516,7 @@ def build_stage_chain(
         cmfb_coupling=(cmfb_coupling(view, mosfets, model, sizing, resistor_ohms)
                        if fully_differential else None),
         mirror_pole_hz=_mirror_pole_hz(
-            _mirror_stage_devices(slot_transistors, later_devs,
-                                  view.compensation_scheme),
+            _mirror_stage_devices(slot_transistors, later_devs, rules),
             mosfets, model, sizing),
         output_buffer=_output_buffer(follower, follower_bias, model, sizing, spec),
         buffer_ids=_sized_ids(follower, sizing) if follower is not None else None,

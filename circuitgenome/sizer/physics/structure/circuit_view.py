@@ -40,9 +40,8 @@ class CircuitView:
     :param compensation_scheme: the template's three-stage compensation
         (``"nested_miller"`` / ``"reversed_nested_miller"``), ``None`` when
         the template does not declare one, which only a circuit with fewer
-        than three gain stages may do.  Selects the RNMC sizing rules and
-        phase-margin model (PR #249); :attr:`compensation` turns it into the
-        scheme's rules.
+        than three gain stages may do.  :attr:`compensation` turns it into
+        the scheme's rules, which the sizing steps read instead of the name.
     """
     slot_transistors: dict[str, list[Device]] = field(default_factory=dict)
     slot_resistors: dict[str, list[Device]] = field(default_factory=dict)

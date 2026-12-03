@@ -20,7 +20,6 @@ from circuitgenome.sizer.physics.evaluate.metrics import (
     evaluate_metrics,
     rejection_db,
 )
-from circuitgenome.sizer.physics.loop.rnmc import RNMC
 from circuitgenome.synthesizer.models import Device
 from circuitgenome.sizer.physics.extract.rejection import (
     _se_rejection_db,
@@ -409,7 +408,7 @@ def test_rnmc_output_node_carries_only_the_outer_cap():
     """Reversed nested Miller hangs Cc2 between stages 1 and 2, off the output,
     and the second stage then drives no Miller cap of its own."""
     chain = _chain((1e-3, 1e6, 1e-3), (2e-3, 5e5, 10e-6), (3e-3, 2e5, 40e-6),
-                   cc_pf=1.25, cc2_pf=1.0, compensation_scheme=RNMC)
+                   cc_pf=1.25, cc2_pf=1.0, compensation_scheme=compensation.REVERSED_NESTED_MILLER.name)
     assert _slew(chain) == pytest.approx(40e-6 / (_CL + 1.25e-12))
 
 
@@ -1140,10 +1139,12 @@ def test_the_mirror_pole_is_read_off_the_stage_the_compensation_names():
     from circuitgenome.sizer.physics.extract.stage_chain import _mirror_stage_devices
     load, second, third = [_mos("ml", "vdd!")], [_mos("m2", "gnd!")], [_mos("m3", "gnd!")]
     slots = {"load": load}
-    assert _mirror_stage_devices(slots, [], None) is load
-    assert _mirror_stage_devices(slots, [second], None) == []
-    assert _mirror_stage_devices(slots, [second, third], "nested_miller") is second
-    assert _mirror_stage_devices(slots, [second, third], RNMC) is third
+    assert _mirror_stage_devices(slots, [], compensation.TWO_STAGE_MILLER) is load
+    assert _mirror_stage_devices(slots, [second], compensation.TWO_STAGE_MILLER) == []
+    assert _mirror_stage_devices(slots, [second, third],
+                                 compensation.NESTED_MILLER) is second
+    assert _mirror_stage_devices(slots, [second, third],
+                                 compensation.REVERSED_NESTED_MILLER) is third
 
 
 @pytest.mark.parametrize("template,variants,placed", [

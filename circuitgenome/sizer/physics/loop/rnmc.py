@@ -35,9 +35,6 @@ from dataclasses import dataclass, replace
 
 from .compensation import REVERSED_NESTED_MILLER, Amplifier, rnmc_min_gm2_for_damping
 
-#: ``compensation_scheme`` value (topology config) that selects this module.
-RNMC = REVERSED_NESTED_MILLER.name
-
 #: Target damping ζ of the non-dominant pole pair ("roughly critical").
 DAMPING_TARGET = 0.7
 
