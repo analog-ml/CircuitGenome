@@ -15,8 +15,8 @@ from circuitgenome.sizer.verify import netlist
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
 from circuitgenome.synthesizer.loader import load_topologies
 
-_CKT_DIR = (Path(__file__).resolve().parent.parent / "circuits"
-            / "two_stage_opamp_single_ended")
+from tests.synthesized import ACTIVE_LOAD_TWO_STAGE, two_stage_netlist
+
 _TOPO = "two_stage_opamp_single_ended"
 
 
@@ -110,28 +110,21 @@ def test_gf180_pdk_netlist_keeps_si_units():
             "pmos_3p3 w=10.00000u l=0.56000u") in out
 
 
-def _first_feasible_size():
-    """Size a couple of active-load circuits at GF180; return the gm/Id result."""
+def _active_load_size():
+    """Size an active-load two-stage circuit at GF180; return the gm/Id result."""
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=40e-6, cl=2e-12,
                       second_stage_current_ratio=2.0, gain_min_db=45,
                       gbw_min_hz=8e5, phase_margin_min_deg=60, slew_rate_min_vps=2e5)
     topo = next(t for t in load_topologies() if t.name == _TOPO)
     tech = load_tech("gf180mcu")
-    for name in ("circuit_0082_flat.ckt", "circuit_0090_flat.ckt"):
-        ckt = _CKT_DIR / name
-        if not ckt.exists():
-            continue
-        parsed = parse(ckt.read_text())
-        fbr = assign_slots(recognize(parsed), topo)
-        return size_circuit(parsed, recognize(parsed), fbr, topo, tech, spec)
-    return None
+    parsed = parse(two_stage_netlist(ACTIVE_LOAD_TWO_STAGE))
+    fbr = assign_slots(recognize(parsed), topo)
+    return size_circuit(parsed, recognize(parsed), fbr, topo, tech, spec)
 
 
 def test_gf180_sizes_via_gmid_path():
     """GF180 sizing runs the gm/Id pipeline (pure — no ngspice) and picks L on grid."""
-    r = _first_feasible_size()
-    if r is None:
-        pytest.skip("gf180 active-load fixtures not present")
+    r = _active_load_size()
     assert r.solver_status == "GMID"
     assert r.transistors
     # Lengths land on the GF180 grid (Lmin 0.28 µm).
@@ -168,9 +161,7 @@ def test_wide_device_is_emitted_as_parallel_fingers():
 def test_gf180_sizing_marks_devices_wider_than_one_pdk_device():
     """Every device keeps its total width; one past ``width.max`` is split
     into the fewest fingers that each fit."""
-    r = _first_feasible_size()
-    if r is None:
-        pytest.skip("gf180 active-load fixtures not present")
+    r = _active_load_size()
     w_max = load_tech("gf180mcu").width.max
     for s in r.transistors.values():
         assert s.w_um / s.fingers <= w_max + 1e-9

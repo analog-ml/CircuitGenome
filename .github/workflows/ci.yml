@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Without ngspice the tests marked `spice` skip, and the run proves little.
+      - name: Install ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ngspice
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+      # Every group: `dev` has pytest, `docs-data` the matplotlib one test needs.
+      - name: Install the project and every dependency group
+        run: uv sync --locked --all-groups
+      - name: Run the test suite
+        run: uv run --no-sync pytest tests/ -rs
+
+  wheel:
+    name: Wheel ships every tech file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+      - name: Build the sdist, and the wheel from it
+        run: uv build
+      - name: Install the wheel into a clean environment
+        run: |
+          uv venv "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env" dist/*.whl
+      - name: Check the installed package has every built-in tech's files
+        run: |
+          "$RUNNER_TEMP/wheel-env/bin/python" tools/check_installed_tech_files.py
