@@ -1,6 +1,6 @@
 """Post-geometry RNMC compensation refinement for the gm/Id pipeline.
 
-:func:`~circuitgenome.sizer.physics.preprocess.compute_requirements` sizes a
+:func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements` sizes a
 reversed-nested-Miller loop from *estimates*: the input pair's gm is the one
 the GBW spec asks for, and the third stage's input gate capacitance is a guess
 from its gm.  Geometry then moves both — the DC-bias repair can push the input
@@ -10,7 +10,7 @@ table puts a floor under every gm.  The inner pole pair sized on the estimates
 can then sit in the right half plane.
 
 :func:`refine_rnmc_plan` re-runs
-:func:`~..physics.rnmc.stabilize_rnmc` on the sized circuit's real
+:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc` on the sized circuit's real
 small-signal values and, when it asks for a different gm2/Cc2/gm3, returns a
 plan with the new requirements for the caller to re-size against.
 """
@@ -22,11 +22,16 @@ from dataclasses import replace
 from circuitgenome.synthesizer.models import Device
 
 from ..models import SizingSpec, TransistorSizing
-from ..physics import rnmc
-from ..physics.device_model import SIGNAL, GmIdModel
-from ..physics.open_loop_response import SmallSignalStage
-from ..physics.stage_chain import build_stage_chain
-from ..physics.taxonomy import SECOND_STAGE_SLOTS, THIRD_STAGE_SLOTS, is_signal_device
+from ..physics import build_stage_chain
+from ..physics.devices.device_model import SIGNAL
+from ..physics.devices.gmid_model import GmIdModel
+from ..physics.loop import rnmc
+from ..physics.loop.open_loop_response import SmallSignalStage
+from ..physics.structure.conventions import (
+    SECOND_STAGE_SLOTS,
+    THIRD_STAGE_SLOTS,
+    is_signal_device,
+)
 from .analyze import GmIdCircuitView
 from .plan import CurrentPlan, SizingPlan
 

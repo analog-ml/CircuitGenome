@@ -256,7 +256,7 @@ class SizingResult:
         bound** — the naive per-stage cascade product with no efficiency derate
         — so it over-estimates multi-stage DC gain and is not open-loop-measurable
         above the ceiling flagged by ``open_loop_gain_measurable`` (see
-        :data:`~circuitgenome.sizer.physics.equations.OPEN_LOOP_GAIN_CEILING_DB`).
+        :data:`~circuitgenome.sizer.physics.evaluate.closed_forms.OPEN_LOOP_GAIN_CEILING_DB`).
     :param margins: Safety margin for each constrained spec, keyed like
         ``metrics`` and in the metric's own unit: ``predicted − limit`` for a
         minimum spec, ``limit − predicted`` for a maximum spec (e.g. a 65° phase
@@ -278,7 +278,7 @@ class SizingResult:
     :param open_loop_gain_measurable: ``False`` when the predicted ``gain_db``
         exceeds the open-loop-bench ceiling, ``20·log10(GBW / 1 mHz)`` of the
         predicted GBW capped at the bench's ≈ 212 dB DC-loop limit (see
-        :func:`~circuitgenome.sizer.physics.equations.open_loop_gain_measurable`)
+        :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.open_loop_gain_measurable`)
         — the open-loop AC bench cannot read a DC gain that high (its first
         sweep point no longer sits below the dominant pole), so the measured
         gain/GBW/PM are not comparable with the prediction. This

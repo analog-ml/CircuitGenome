@@ -266,7 +266,7 @@ Each amp (`resistive_sense_cmfb_*`, `dda_cmfb_*`) therefore comes in a
 (`_output_diode_type`: `d == g == out`) matches the load devices gated by
 `bias_cmfb` (`_gated_device_types`) — structural, no tags. The gate swap in
 `orient_cmfb` is form-independent (stock: sense up → out up in both). The
-sizer plans CMFB currents by KCL (`physics/preprocess._cmfb_current_plan`)
+sizer plans CMFB currents by KCL (`physics/plan/currents._cmfb_current_plan`)
 so the gm/Id mirror pass sizes the load as a ratio copy of the diode, and
 repairs the CMFB tail's headroom like the input tail's (`gmid/bias.py`).
 Recognizer note: `current_source_load_*` patterns expose `out1`/`out2`

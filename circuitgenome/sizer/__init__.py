@@ -1,8 +1,10 @@
 """
 Initial Sizing module (Layer 3).
 
-Computes transistor W/L values that satisfy a performance specification
-using OR-Tools CP-SAT over the discrete geometry grid.
+Computes transistor W/L values that satisfy a performance specification:
+from a gm/Id lookup table for a technology that ships one, and with OR-Tools
+CP-SAT over the discrete geometry grid for the built-in ``generic`` one.
+:doc:`/api/sizer/layout` shows how the package is laid out.
 
 Typical usage::
 

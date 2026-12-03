@@ -1,12 +1,16 @@
 """Compensation rules: one row per scheme, picked by name and stage count."""
 import pytest
 
-from circuitgenome.sizer.physics import equations as eq
-from circuitgenome.sizer.physics import open_loop_response as olr
-from circuitgenome.sizer.physics.circuit_view import CircuitView
-from circuitgenome.sizer.physics.compensation import (
-    NESTED_MILLER, REVERSED_NESTED_MILLER, TWO_STAGE_MILLER, Amplifier, rules_for)
-from circuitgenome.sizer.physics.stage_chain import Stage, StageChain
+from circuitgenome.sizer.physics.loop import compensation, open_loop_response as olr
+from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
+from circuitgenome.sizer.physics.loop.compensation import (
+    NESTED_MILLER,
+    REVERSED_NESTED_MILLER,
+    TWO_STAGE_MILLER,
+    Amplifier,
+    rules_for,
+)
+from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
 
 S = olr.SmallSignalStage
 STAGES = (S(100e-6, 1e-7, 50e-15), S(1e-3, 2e-6, 100e-15), S(1e-3, 5e-6, 30e-15))
@@ -64,7 +68,7 @@ def test_nested_miller_solves_both_halves_together_against_cl():
     """The Miller schemes size each resistor against CL and couple the
     halves through the CMFB in one network."""
     cmfb = (1e-4, 50e6)
-    r1, r2 = (eq.nulling_resistor_ohm(c, CL_F, STAGES[-1].gm) for c in CAPS_F)
+    r1, r2 = (compensation.nulling_resistor_ohm(c, CL_F, STAGES[-1].gm) for c in CAPS_F)
     halves = NESTED_MILLER.solve(Amplifier(STAGES, CAPS_F, CL_F, buffer=BUFFER,
                                            comp_resistors=MISMATCHED, cmfb=cmfb))
     expected = by_hand(olr.NESTED_MILLER, ((0.0, r2), (r1, 0.0)), cmfb=cmfb)
@@ -74,7 +78,7 @@ def test_nested_miller_solves_both_halves_together_against_cl():
 def test_reversed_nested_miller_solves_each_half_alone_against_the_buffer_gate():
     """RNMC sizes each resistor against the buffer's gate and solves every
     distinct half on its own, ignoring the CMFB."""
-    r1, r2 = (eq.nulling_resistor_ohm(c, BUFFER.cgs, STAGES[-1].gm) for c in CAPS_F)
+    r1, r2 = (compensation.nulling_resistor_ohm(c, BUFFER.cgs, STAGES[-1].gm) for c in CAPS_F)
 
     def solved(comp_resistors):
         return readings(REVERSED_NESTED_MILLER.solve(Amplifier(

@@ -313,9 +313,11 @@ Further reading
 
    ../api/sizer/theory
    ../prediction_error
+   ../api/sizer/layout
    ../api/sizer/sizer
    ../api/sizer/models
    ../api/sizer/loader
+   ../api/sizer/bench_limits
    ../api/sizer/physics
    ../api/sizer/analytical
    ../api/sizer/gmid

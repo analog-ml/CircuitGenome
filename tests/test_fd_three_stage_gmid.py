@@ -98,7 +98,10 @@ def test_nmc_plan_damps_inner_loop():
     from circuitgenome.sizer.gmid.analyze import analyze_circuit
     from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
     from circuitgenome.sizer.gmid.plan import assign_currents, plan_devices
-    from circuitgenome.sizer.physics.preprocess import _NMC_GM3_OVER_GM2, _NMC_INNER_ZETA
+    from circuitgenome.sizer.physics.plan.requirements import (
+        _NMC_GM3_OVER_GM2,
+        _NMC_INNER_ZETA,
+    )
 
     topo = next(t for t in load_topologies()
                 if t.name == "three_stage_opamp_nmc_fully_differential")

@@ -36,7 +36,7 @@ square-law equations below (see `Post-sizing performance metrics`_).
                           Stage 1 dominant pole: ωp1 = 1/(Rout1·Cc)
                           Non-dominant pole (neglected): ωp2 ≈ gm2/CL
 
-The five-step sizing flow in :func:`~circuitgenome.sizer.physics.preprocess.compute_requirements`
+The five-step sizing flow in :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`
 derives performance requirements in this order:
 
 .. list-table::
@@ -70,7 +70,7 @@ Device model
 ------------
 
 Three square-law equations underpin the constraints below.  All are implemented
-in :mod:`circuitgenome.sizer.physics.equations`.
+in :mod:`circuitgenome.sizer.physics.devices.square_law_model`.
 
 Transconductance
 ~~~~~~~~~~~~~~~~
@@ -79,7 +79,7 @@ Transconductance
 
    g_m = \sqrt{2\,\mu C_{ox}\,\frac{W}{L}\,|I_{DS}|}
 
-:func:`~circuitgenome.sizer.physics.equations.gm` — ``mu_cox`` in A/V², ``w_um``
+:func:`~circuitgenome.sizer.physics.devices.square_law_model.gm` — ``mu_cox`` in A/V², ``w_um``
 and ``l_um`` in µm, ``ids_a`` in A.
 
 :math:`g_m` grows as the square root of gate area at a fixed :math:`I_{DS}`:
@@ -95,7 +95,7 @@ Output conductance
 
    g_d = \lambda\,|I_{DS}|
 
-:func:`~circuitgenome.sizer.physics.equations.gd` — λ (``lam``) in V\ :sup:`-1`.
+:func:`~circuitgenome.sizer.physics.devices.square_law_model.gd` — λ (``lam``) in V\ :sup:`-1`.
 
 λ is treated as a **constant**, independent of :math:`V_{DS}`.  In real
 silicon λ falls with channel length and rises with :math:`|V_{DS}|`, so
@@ -109,7 +109,7 @@ Stage output resistance
 
    R_{out} = \frac{1}{g_{d,\text{top}} + g_{d,\text{bot}}}
 
-:func:`~circuitgenome.sizer.physics.equations.rout` — parallel combination of the
+:func:`~circuitgenome.sizer.physics.plan.requirements.rout` — parallel combination of the
 upper (load) and lower (drive) transistors' output conductances.
 
 For a PMOS input pair with NMOS active load (generic tech, λ\ :sub:`p`\ =0.05, λ\ :sub:`n`\ =0.04)
@@ -143,10 +143,10 @@ ratios.
 
 The model is selected per-tech by
 :func:`~circuitgenome.sizer.sizer.size_circuit`, which routes a LUT-bearing tech to
-the gm/Id pipeline (:class:`~circuitgenome.sizer.physics.device_model.GmIdModel`) and
+the gm/Id pipeline (:class:`~circuitgenome.sizer.physics.devices.gmid_model.GmIdModel`) and
 the card-less ``generic`` tech to square-law
-(:class:`~circuitgenome.sizer.physics.device_model.SquareLawModel`); the table interface is
-:class:`~circuitgenome.sizer.physics.gmid_lut.GmIdLut` and the geometry pass is
+(:class:`~circuitgenome.sizer.physics.devices.square_law_model.SquareLawModel`); the table interface is
+:class:`~circuitgenome.sizer.physics.devices.gmid_lut.GmIdLut` and the geometry pass is
 :func:`~circuitgenome.sizer.gmid.geometry.assign_geometry_gmid`.  The square-law
 flow described below is unchanged for the card-less generic tech.
 
@@ -155,7 +155,7 @@ flow described below is unchanged for the card-less generic tech.
 Operating-point assignment
 --------------------------
 
-Reference: :func:`~circuitgenome.sizer.physics.preprocess.assign_ids`
+Reference: :func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`
 
 :math:`I_{DS}` for every transistor is determined by **KCL and the external
 bias current** before any W/L is chosen.  This is the critical insight that
@@ -196,7 +196,7 @@ linearises in W and L (see `CP-SAT integer linearisation`_).
 Five-step constraint derivation
 --------------------------------
 
-Reference: :func:`~circuitgenome.sizer.physics.preprocess.compute_requirements`
+Reference: :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`
 
 Each step below follows the same structure: **equation → derivation →
 intuition → why this position in the ordering → numerical example** using
@@ -239,7 +239,7 @@ evaluated after :math:`C_c`, the GBW step might fix :math:`g_{m1}` too low
 to satisfy CMRR, forcing a retroactive change to :math:`C_c` that could
 violate SR.
 
-Implementing function: :func:`~circuitgenome.sizer.physics.equations.cmrr_db`
+Implementing function: :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.cmrr_db`
 
 **Numerical example** (CMRR = 50 dB, not specified in the example spec
 but shown here for illustration):
@@ -276,7 +276,7 @@ the tail current is the only drive available to charge or discharge
 subsequent steps can only grow :math:`C_c` (never shrink it), so setting
 the SR ceiling first guarantees SR is never violated by later adjustments.
 
-Implementing function: :func:`~circuitgenome.sizer.physics.equations.slew_rate_vps`
+Implementing function: :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.slew_rate_vps`
 
 **Numerical example** — :math:`I_{bias}` = 10 µA, SR\ :sub:`min` = 3.5 V/µs:
 
@@ -320,7 +320,7 @@ GBW \cdot C_c`.  Without the SR constraint the sizer would pick the smallest
 :math:`C_c` (cheapest in power), but that would violate SR.  Step 2 pins
 :math:`C_c` from above; Step 3 reads that value to derive :math:`g_{m1}`.
 
-Implementing function: :func:`~circuitgenome.sizer.physics.equations.unity_gain_bw`
+Implementing function: :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.unity_gain_bw`
 
 **Numerical example** — GBW\ :sub:`min` = 2.5 MHz, :math:`C_c` = 2.857 pF from Step 2:
 
@@ -347,7 +347,7 @@ With :math:`g_{m1}` now known, solve for the minimum :math:`g_{m2}`:
 where :math:`R_{out1} = 1/(g_{d,ip} + g_{d,ld})` and
 :math:`R_{out2} = 1/(g_{d,n2} + g_{d,p2})` are computed from
 :math:`g_d = \lambda\,|I_{DS}|` at the bias point
-(see :func:`~circuitgenome.sizer.physics.equations.rout`).
+(see :func:`~circuitgenome.sizer.physics.plan.requirements.rout`).
 
 **Intuition:** The total gain is the product of two stage gains.  Stage 1's
 gain is :math:`g_{m1}\,R_{out1}` — fixed once :math:`g_{m1}` is known and
@@ -360,7 +360,7 @@ equation would require a proportionally larger :math:`C_c` (since
 Step 2.  Assigning the gain responsibility to :math:`g_{m2}` decouples gain
 from the SR-limited :math:`C_c`.
 
-Implementing function: :func:`~circuitgenome.sizer.physics.equations.open_loop_gain_db`
+Implementing function: :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.open_loop_gain_db`
 
 **Numerical example** — gain\ :sub:`min` = 80 dB, :math:`g_{m1}` = 44.88 µA/V:
 
@@ -431,7 +431,7 @@ frequency upward relative to :math:`g_{m2}`, degrading PM.  Sizing
 :math:`g_{m2}` against :math:`g_{m1,\text{worst}}` — the actual
 post-rounding value — ensures PM is satisfied on the integer grid.
 
-Implementing function: :func:`~circuitgenome.sizer.physics.equations.phase_margin_two_stage_deg`
+Implementing function: :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_two_stage_deg`
 (derived step by step in :doc:`two_stage_phase_margin`)
 
 The closed form leaves out the bare Miller cap's right-half-plane zero at
@@ -558,7 +558,7 @@ Open-loop-model re-plan (two-stage)
 
 The requirements above come from closed forms.  Once the circuit is sized, a
 two-stage amplifier is re-planned against the open-loop model the metrics read
-(:func:`~circuitgenome.sizer.physics.metrics.two_stage_replan`, issue #274):
+(:func:`~circuitgenome.sizer.physics.refine.two_stage.two_stage_replan`, issue #274):
 
 1. :math:`g_{m1}` rises to the least that meets the GBW spec at the 0 dB
    crossing, which the output pole pulls ~10–15 % under
@@ -573,7 +573,7 @@ rounding (0.5 % GBW, 0.5°), and is searched up to the device's weak-inversion
 :math:`g_m` ceiling; a spec no value below it meets is left alone, and the
 metric reports the shortfall.  Both sizers write the raised values into the
 input pair's and second stage's requirements the same way
-(:func:`~circuitgenome.sizer.physics.preprocess.raise_two_stage_gm`).  The
+(:func:`~circuitgenome.sizer.physics.refine.two_stage.raise_two_stage_gm`).  The
 square-law sizer then re-solves CP-SAT, the gm/Id sizer re-sizes
 (:mod:`~circuitgenome.sizer.gmid.two_stage_refine`); a second pass re-plans
 against what the first delivered.
@@ -582,10 +582,10 @@ CMRR re-size (single-ended)
 ---------------------------
 
 A single-ended chain that reports the nodal CMRR
-(:func:`~circuitgenome.sizer.physics.stage_chain.reports_nodal_rejection`:
+(:func:`~circuitgenome.sizer.physics.extract.rejection.reports_nodal_rejection`:
 any pair whose load is not a telescopic cascode) is sized for
 ``cmrr_min_db`` against that same CMRR
-(:func:`~circuitgenome.sizer.physics.preprocess.lift_nodal_cmrr`,
+(:func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`,
 issue #296).  On a mirror load the tail's common-mode current is cancelled,
 and the pair's drain imbalance sets the rejection,
 
@@ -622,10 +622,12 @@ Without a CMRR target, sizing is unchanged.
 Post-sizing performance metrics
 --------------------------------
 
-After the solver returns W/L values, :func:`~circuitgenome.sizer.physics.metrics._evaluate_metrics`
+After the solver returns W/L values,
+:func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`
 computes all performance metrics and their margins against spec.  The
-implementing function for each is in :mod:`circuitgenome.sizer.physics.equations`
-(closed forms) or :mod:`circuitgenome.sizer.physics.open_loop_response` (the
+implementing function for each is in
+:mod:`circuitgenome.sizer.physics.evaluate.closed_forms`
+(closed forms) or :mod:`circuitgenome.sizer.physics.loop.open_loop_response` (the
 open-loop model).
 These are **analytical (model-based) estimates**; the gm/Id pipeline computes the
 same table from LUT-accurate small-signal parameters.  For PTM / foundry-PDK techs
@@ -642,7 +644,7 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
      - Margin sign
    * - Open-loop gain
      - :math:`A_0 = \prod_j g_{m,j}\,R_{out,j}`, converted to dB
-     - :func:`~circuitgenome.sizer.physics.equations.open_loop_gain_db`
+     - :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.open_loop_gain_db`
      - actual − spec
    * - GBW
      - The first 0 dB crossing of the amplifier's open-loop model:
@@ -655,7 +657,7 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
        give the current it feeds back into each first-stage node per volt of
        output common mode, and its pole.  :math:`g_{m1}/(2\pi C_c)` without
        a model
-     - :attr:`OpenLoopResponse.gbw_hz <circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.gbw_hz>`
+     - :attr:`OpenLoopResponse.gbw_hz <circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.gbw_hz>`
      - actual − spec
    * - Phase margin
      - The worst margin over every 0 dB crossing of the same open-loop model,
@@ -663,13 +665,13 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
        first crossing -- a resonance the model cannot tell from a crossing
        (the closed form :math:`90° - \arctan(g_{m1}\,C_L\,/\,(g_{m2}\,C_c))`
        sizes the circuit, not the metric)
-     - :attr:`OpenLoopResponse.phase_margin_deg <circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.phase_margin_deg>`
+     - :attr:`OpenLoopResponse.phase_margin_deg <circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg>`
      - actual − spec
    * - Slew rate
      - :math:`SR = \min\big(k\,I_{tail}/C_c,\; I_2/(C_L + C_c)\big)` --
        the slowest current-limited node (``k`` = 1 with a mirror load, ½
        without); three-stage and buffered chains add their own nodes
-     - :func:`~circuitgenome.sizer.physics.equations.slew_rate_vps`
+     - :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.slew_rate_vps`
      - actual − spec
    * - CMRR
      - Single-ended: :math:`A_{dm}/A_{cm}` from a DC nodal solve of the whole
@@ -678,27 +680,27 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
        tail, sets it.  Fully differential, and single-ended telescopic cascode
        loads (kept on the closed form, see the follow-up in issue #290):
        :math:`g_{m1}\,/\,(2\,g_{d,\text{tail}})`, dB
-     - :func:`~circuitgenome.sizer.physics.stage_chain._se_rejection_db`,
-       :func:`~circuitgenome.sizer.physics.equations.cmrr_db`
+     - :func:`~circuitgenome.sizer.physics.extract.rejection._se_rejection_db`,
+       :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.cmrr_db`
      - actual − spec
    * - PSRR\ :sup:`+`
      - Single-ended: :math:`A_{dm}/A_{vdd}` from the same nodal solve.
        Fully differential and telescopic cascode loads (approx):
        :math:`g_{m2}\,/\,g_{d,\text{bias}}`, dB
-     - :func:`~circuitgenome.sizer.physics.stage_chain._se_rejection_db`,
-       :func:`~circuitgenome.sizer.physics.equations.psrr_db_approx`
+     - :func:`~circuitgenome.sizer.physics.extract.rejection._se_rejection_db`,
+       :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.psrr_db_approx`
      - actual − spec
    * - Quiescent power
      - :math:`P = (V_{DD} - V_{SS})\sum|I_{supply}|`
-     - :func:`~circuitgenome.sizer.physics.equations.quiescent_power`
+     - :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.quiescent_power`
      - spec − actual
    * - Output swing max
      - :math:`V_{out,\max} = V_{DD} - V_{DS,sat}(\text{PMOS}_2)`
-     - :func:`~circuitgenome.sizer.physics.stage_chain.output_swing_headroom`
+     - :func:`~circuitgenome.sizer.physics.extract.swing.output_swing_headroom`
      - actual − spec
    * - Output swing min
      - :math:`V_{out,\min} = V_{SS} + V_{DS,sat}(\text{NMOS}_2)`
-     - :func:`~circuitgenome.sizer.physics.stage_chain.output_swing_headroom`
+     - :func:`~circuitgenome.sizer.physics.extract.swing.output_swing_headroom`
      - spec − actual
 
 A positive margin value means the spec is met with headroom; a negative
@@ -725,7 +727,7 @@ gate toward that rail.  When the follower's bulk is not tied to its source
 swing edge itself (the tech's ``gamma``/``phi``).  The gm/Id sizer rejects a
 buffered sizing whose level-shifted edge misses the swing spec by more than
 0.2 V (``bias_feasible = False``,
-:func:`~circuitgenome.sizer.physics.stage_chain.check_follower_swing`): a
+:func:`~circuitgenome.sizer.physics.extract.swing.check_follower_swing`): a
 follower's :math:`|V_{GS}|` cannot drop much below :math:`V_{th}` even in weak
 inversion, so no other sizing choice recovers it.
 
@@ -765,7 +767,7 @@ so each output stays CM-regulated only within
    \qquad V_{ocm} = \tfrac{1}{2}(V_{DD} + V_{SS}),
 
 with :math:`V_{DS,sat}` at the sense device's quiescent half-tail current
-(:func:`~circuitgenome.sizer.physics.stage_chain.cmfb_sense_range`).  Each
+(:func:`~circuitgenome.sizer.physics.extract.swing.cmfb_sense_range`).  Each
 swing edge is the tighter of this and the output-stage limit above.  On gf180
 the default sizing gives ±0.24 V, i.e. 1.41–1.89 V; over 24 sampled DDA
 designs SPICE puts the low edge at 1.32–1.52 V and the high edge at
@@ -774,7 +776,7 @@ the output CM drifts by up to ~0.7 V.  A
 resistive-sense CMFB averages the outputs through resistors before its pair
 and has no such limit.  The gm/Id sizer rejects a DDA sizing whose edge misses
 the swing spec by more than 0.15 V (``bias_feasible = False``,
-:func:`~circuitgenome.sizer.physics.stage_chain.check_cmfb_sense_swing`).
+:func:`~circuitgenome.sizer.physics.extract.swing.check_cmfb_sense_swing`).
 A larger sense-pair overdrive would widen the range, but only to about
 :math:`V_{ocm} - V_{th} - V_{DS,sat}(\text{tail})` (≈ ±0.75 V on gf180), and
 the sizer does not trade it against the CM loop's gain.
@@ -846,7 +848,7 @@ Assumptions and where they break down
 
 .. note::
 
-   **PSRR approximation.**  :func:`~circuitgenome.sizer.physics.equations.psrr_db_approx`
+   **PSRR approximation.**  :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.psrr_db_approx`
    (fully differential and telescopic cascode loads) returns a first-order
    estimate of PSRR\ :sup:`+`.  The other single-ended CMRR and PSRR\ :sup:`+`
    come from a DC nodal solve of the whole circuit, so every DC path is in
@@ -968,10 +970,10 @@ With two non-dominant poles, the phase margin is:
        - \arctan\!\left(\frac{\omega_t \cdot C_L}{g_{m3}}\right)
 
 where :math:`\omega_t = g_{m1}/C_{c1}` is the unity-gain frequency
-(implemented in :func:`~circuitgenome.sizer.physics.equations.phase_margin_three_stage_deg`,
+(implemented in :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_three_stage_deg`,
 derived step by step in :doc:`three_stage_phase_margin`).
 It sizes the circuit; the reported margin comes off the full nested-Miller
-model (:data:`~circuitgenome.sizer.physics.open_loop_response.NESTED_MILLER`),
+model (:data:`~circuitgenome.sizer.physics.loop.open_loop_response.NESTED_MILLER`),
 where this estimate ran 15–35° pessimistic in SPICE (issue #274).
 
 For a target :math:`\text{PM}_{\min}`, the sizer **splits the phase budget
@@ -1116,12 +1118,12 @@ left half plane only while :math:`a_1 > 0`:
 The NMC rules above violate this routinely: they push :math:`g_{m3}` to its
 ceiling for gain and leave :math:`g_{m2}` small, and the two-separate-poles PM
 formula cannot see the problem.  For RNMC the sizer instead
-(:func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc`):
+(:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`):
 
 1. **raises** :math:`g_{m2}` from the damping floor :math:`\zeta \ge 0.7`
-   (closed form, :func:`~circuitgenome.sizer.physics.equations.rnmc_min_gm2_for_damping`)
+   (closed form, :func:`~circuitgenome.sizer.physics.loop.compensation.rnmc_min_gm2_for_damping`)
    until the open-loop model's poles are damped to 0.7
-   (:attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.damping`) and the
+   (:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.damping`) and the
    phase-margin spec holds, up to the second stage's weak-inversion ceiling
    (behind an output buffer the gm/Id pipeline builds a raised second stage
    wider than one PDK device from parallel fingers, so the gm it plans with is
@@ -1135,7 +1137,7 @@ When no choice meets both :math:`\zeta \ge 0.7` and the PM spec, the PM spec
 best-damped choice that meets it, else the highest-PM one; an advisory is
 emitted either way.  The phase
 margin itself comes from the full transfer function evaluated on a frequency
-sweep (:attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.phase_margin_deg`),
+sweep (:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg`),
 including the stage-output parasitics, the third stage's mirror pole, each
 compensation branch's series resistor and — on the ``*_buffered_*`` templates
 — the source-follower output buffer and the drains on the third stage's output
@@ -1171,7 +1173,7 @@ For FD topologies, the sizer applies the same equations to each output path
 independently (using ``second_stage_p``/``third_stage_p`` as the representative
 path).  Power needs no special case: like every topology's, it is the
 current the planned devices draw from ``vdd!``, by KCL at the rail
-(:func:`~circuitgenome.sizer.physics.stage_chain.vdd_supply_currents`), so
+(:func:`~circuitgenome.sizer.physics.extract.supply.vdd_supply_currents`), so
 both output paths, both branches of a non-inverting stage, the CMFB and each
 bias leg count once (issue #285):
 

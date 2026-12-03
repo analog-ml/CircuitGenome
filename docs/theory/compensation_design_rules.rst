@@ -4,7 +4,7 @@ Compensation Design Rules: RNMC Damping and the Nulling Resistor
 *How strong must the second stage of a reversed-nested-Miller (RNMC) op-amp
 be, and what resistor goes in series with a compensation capacitor?*
 
-Two short functions in :mod:`~circuitgenome.sizer.physics.equations` answer
+Two short functions in :mod:`~circuitgenome.sizer.physics.loop.compensation` answer
 those questions:
 
 .. list-table::
@@ -14,11 +14,11 @@ those questions:
    * - Function
      - Question it answers
      - Applies to
-   * - :func:`~circuitgenome.sizer.physics.equations.rnmc_min_gm2_for_damping`
+   * - :func:`~circuitgenome.sizer.physics.loop.compensation.rnmc_min_gm2_for_damping`
      - What is the smallest :math:`g_{m2}` that stops the two extra poles from
        ringing?
      - RNMC, no output buffer
-   * - :func:`~circuitgenome.sizer.physics.equations.nulling_resistor_ohm`
+   * - :func:`~circuitgenome.sizer.physics.loop.compensation.nulling_resistor_ohm`
      - What resistor stops the signal sneaking forward through a compensation
        cap?
      - Every compensation branch that has a resistor
@@ -276,7 +276,7 @@ With :math:`g_{m3}` = 1 mS, :math:`C_{c1}` = 2 pF, :math:`C_{c2}` = 1 pF,
 
 
 The floor is a starting point, not the final answer.
-:func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc` starts its
+:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc` starts its
 :math:`g_{m2}` search there and raises :math:`g_{m2}` until the open-loop
 model, which includes everything left out here, reaches the same
 :math:`\zeta` and meets the phase-margin spec.  Behind an output buffer the
@@ -492,22 +492,22 @@ Where these methods sit in the code
 
 Sizing and metrics share one resistor formula, and one rule for what it is
 sized against
-(:attr:`~circuitgenome.sizer.physics.compensation.CompensationRules.resistor_against_buffer_gate`),
+(:attr:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules.resistor_against_buffer_gate`),
 so the reported phase margin belongs to the resistor that is built.
 
 Reference
 ---------
 
-.. autofunction:: circuitgenome.sizer.physics.equations.rnmc_min_gm2_for_damping
+.. autofunction:: circuitgenome.sizer.physics.loop.compensation.rnmc_min_gm2_for_damping
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.equations.nulling_resistor_ohm
+.. autofunction:: circuitgenome.sizer.physics.loop.compensation.nulling_resistor_ohm
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.rnmc.stabilize_rnmc
+.. autofunction:: circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.rnmc.RnmcAmplifier
+.. autoclass:: circuitgenome.sizer.physics.loop.rnmc.RnmcAmplifier
    :no-index:
 
 Scope

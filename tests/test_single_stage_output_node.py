@@ -14,9 +14,9 @@ import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
-from circuitgenome.sizer.physics.stage_chain import (
-    _signal_path_nets,
-    _single_ended_output_net,
+from circuitgenome.sizer.physics.structure.recognition import (
+    signal_path_nets,
+    single_ended_output_net,
 )
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
@@ -50,27 +50,27 @@ _MIRROR_LOAD = [
 
 
 def test_signal_path_climbs_the_cascodes_above_the_pair():
-    nets = _signal_path_nets(_PAIR, _PAIR + _CASCODE_LOAD)
+    nets = signal_path_nets(_PAIR, _PAIR + _CASCODE_LOAD)
     assert nets == frozenset({"d1", "d2", "ref", "out"})
 
 
 def test_signal_path_stops_at_the_pair_drains_with_no_cascode():
-    nets = _signal_path_nets(_PAIR, _PAIR + _MIRROR_LOAD)
+    nets = signal_path_nets(_PAIR, _PAIR + _MIRROR_LOAD)
     assert nets == frozenset({"d1", "d2"})
 
 
 def test_output_node_is_the_signal_path_end_that_is_not_the_reference():
     """Both legs of a cascode load terminate; only one of them is the output."""
-    out = _single_ended_output_net(_CASCODE_LOAD,
-                                   _signal_path_nets(_PAIR, _PAIR + _CASCODE_LOAD),
+    out = single_ended_output_net(_CASCODE_LOAD,
+                                   signal_path_nets(_PAIR, _PAIR + _CASCODE_LOAD),
                                    _PAIR + _CASCODE_LOAD)
     assert out == "out"
 
 
 def test_output_node_on_a_mirror_load_is_the_non_reference_drain():
     """The rule works one level down too: `d1` is the diode, `d2` the output."""
-    out = _single_ended_output_net(_MIRROR_LOAD,
-                                   _signal_path_nets(_PAIR, _PAIR + _MIRROR_LOAD),
+    out = single_ended_output_net(_MIRROR_LOAD,
+                                   signal_path_nets(_PAIR, _PAIR + _MIRROR_LOAD),
                                    _PAIR + _MIRROR_LOAD)
     assert out == "d2"
 
@@ -83,8 +83,8 @@ def test_output_node_is_none_for_a_resistor_load():
     the documented answer rather than a coin flip between two equal nets.
     """
     resistor_load: list[Device] = []                   # a resistor load slot
-    assert _single_ended_output_net(
-        resistor_load, _signal_path_nets(_PAIR, _PAIR), _PAIR) is None
+    assert single_ended_output_net(
+        resistor_load, signal_path_nets(_PAIR, _PAIR), _PAIR) is None
 
 
 # --------------------------------------------------------------------------- #

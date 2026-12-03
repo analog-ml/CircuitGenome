@@ -1,6 +1,6 @@
 """Tests for the structural questions answered from a slot map
-(circuitgenome/sizer/physics/taxonomy)."""
-from circuitgenome.sizer.physics.taxonomy import (
+(circuitgenome/sizer/physics/structure/conventions)."""
+from circuitgenome.sizer.physics.structure.conventions import (
     OUTPUT_STAGE_ORDER,
     SECOND_STAGE_ORDER,
     first_present_devices,

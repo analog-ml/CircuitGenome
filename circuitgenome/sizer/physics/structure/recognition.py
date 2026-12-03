@@ -1,0 +1,262 @@
+"""Questions about a circuit that its wiring answers.
+
+:mod:`.conventions` settles what the slot and net *names* settle.  The
+questions here need the connections between devices:
+
+* which device is a current-mirror load's reference, and whether the first
+  stage therefore delivers its full gain (:func:`mirror_reference`,
+  :func:`first_stage_gain_factor`);
+* where the input pair's signal goes: the net its tail really drains from, the
+  nets it drives, and the one that is the amplifier output
+  (:func:`tail_drain_net`, :func:`signal_path_nets`,
+  :func:`single_ended_output_net`);
+* what kind of load a slot holds, and which of its devices are cascodes
+  (:class:`LoadKind`, :func:`classify_load`, :func:`cascode_device_refs`,
+  :func:`telescopic_cascode_load`);
+* which device is the output buffer's follower (:func:`output_follower`).
+
+Each is answered once, here, for both sizers and every later phase.
+"""
+from __future__ import annotations
+
+from enum import Enum
+
+from circuitgenome.synthesizer.models import Device
+
+from .conventions import (
+    OUTPUT_STAGE_ORDER,
+    RAILS,
+    first_present_devices,
+    is_fully_differential,
+    is_signal_device,
+)
+
+# ---------------------------------------------------------------------------
+# Current-mirror loads
+# ---------------------------------------------------------------------------
+
+
+def mirror_reference(load_devs: list[Device]) -> tuple[Device, str] | None:
+    """The reference device of a current-mirror load, and its gate net.
+
+    The reference device is the one whose gate is closed back onto its own
+    current path, so its gate net sits at ``1/gm`` and every device on that net
+    copies its current.  Two shapes close that loop:
+
+    * **diode-connected** -- the device's gate is its own drain (``g == d``);
+    * **closed through a cascode** -- the device is gated by the *drain* of the
+      cascode stacked on it (the cascode's source is the device's drain).  This
+      is the wide-swing (Sooch) mirror, whose cascodes are gated from a level
+      rail instead of a second diode (issue #241).
+
+    A plain diode wins when both are present, so the loads that already had
+    one keep the device they were always measured from.
+
+    :param load_devs: the devices of the ``load`` slot.
+    :returns: ``(reference device, mirror gate net)``, or ``None`` when the
+        load is not a current mirror.
+    """
+    mos = [d for d in load_devs if d.type in ("nmos", "pmos")]
+    for d in mos:
+        g = d.terminals.get("g")
+        if g and g == d.terminals.get("d"):
+            return d, g
+    for d in mos:
+        g = d.terminals.get("g")
+        if g and any(c.terminals.get("d") == g
+                     and c.terminals.get("s") == d.terminals.get("d")
+                     for c in mos if c is not d):
+            return d, g
+    return None
+
+
+def first_stage_gain_factor(slot_transistors: dict[str, list[Device]]) -> float:
+    """First-stage transconductance/gain factor ``k_fs``.
+
+    A differential pair tapped **single-ended** only delivers ``gm1·Rout1/2``
+    (and a Miller loop transconductance of ``gm1/2``) unless an active
+    **current-mirror** load combines both branches to recover the full
+    ``gm1·Rout1``.  Applied to the first-stage gain and to ``gm1``'s role in
+    GBW/PM (not to the raw-device ``gm1`` used for CMRR).
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: ``1.0`` for a current-mirror load (see :func:`mirror_reference`,
+        which also recognises a diode closed through a cascode) or a
+        fully-differential output (both branches feed the next stage);
+        ``0.5`` for a single-ended output with a resistor or plain
+        current-source (non-mirror) load.
+    """
+    if is_fully_differential(slot_transistors):
+        return 1.0  # both branches drive the next stage
+    is_mirror = mirror_reference(slot_transistors.get("load", [])) is not None
+    return 1.0 if is_mirror else 0.5
+
+
+# ---------------------------------------------------------------------------
+# The input pair's signal path
+# ---------------------------------------------------------------------------
+
+
+def tail_drain_net(pair_source: str | None,
+                      ip_resistors: list[Device]) -> str | None:
+    """The net the tail current source's drain actually sits on.
+
+    For a plain differential pair that is the pair's own source net.  A
+    **source-degenerated** pair puts a resistor between each device's source
+    and the shared tail node, so the pair's source is one hop short of it:
+    nothing but a resistor touches that net, and a MOSFET-only walk like
+    :func:`~.rout.node_rout` finds no drain there and reports infinite resistance --
+    which read as "no tail" and withheld CMRR for every degenerated pair with
+    a transistor tail (issue #224).
+
+    Hopping the series resistor costs 0.02 dB of CMRR to ignore in the other
+    direction: the degeneration R is ~0.25% of a simple mirror tail's ``ro``
+    (5.1 kΩ against 2.05 MΩ on GF180) and ~0.0006% of a cascode tail's, so the
+    series term is dropped and only the node resolution is corrected.
+    """
+    if pair_source is None:
+        return None
+    for r in ip_resistors:
+        t1, t2 = r.terminals.get("t1"), r.terminals.get("t2")
+        if t1 == pair_source and t2:
+            return t2
+        if t2 == pair_source and t1:
+            return t1
+    return pair_source
+
+
+def signal_path_nets(ip_devs: list[Device],
+                      mosfets: list[Device]) -> frozenset[str]:
+    """Every net the input pair drives, walking up through cascodes above it.
+
+    Starts at the pair's own drains and repeatedly adds the drain of any MOSFET
+    *sourcing* from a net already in the set -- which is exactly what a cascode
+    device does.  The result is the signal path from the pair to wherever it
+    ends, and it is the one structural fact that separates the two branches
+    meeting on a single stage's output node: the branch that came up from the
+    pair, and the branch that came from a rail (issue #228).
+    """
+    nets = {d.terminals.get("d") for d in ip_devs} - {None}
+    for _ in range(len(mosfets)):          # bounded: each pass adds ≥1 net
+        grown = {d.terminals.get("d") for d in mosfets
+                 if d.terminals.get("s") in nets} - {None}
+        if grown <= nets:
+            break
+        nets |= grown
+    return frozenset(nets)
+
+
+def single_ended_output_net(load_devs: list[Device], signal_nets: frozenset[str],
+                             mosfets: list[Device]) -> str | None:
+    """The net a single-stage load presents as the amplifier output, or ``None``.
+
+    The output is where the input pair's signal path *ends*: a net in
+    ``signal_nets`` that no further device sources from, that gates nothing,
+    and whose devices are not diode-connected.  The last two exclusions drop
+    the mirror reference node, which also terminates a signal path -- on a
+    telescopic or folded cascode both legs terminate, and only one of them is
+    the output (issue #228).
+
+    ``None`` when the rule does not single one out.  That happens exactly for a
+    **resistor** load: with no load device there is no diode leg to exclude, so
+    both of the pair's drains terminate identically.  They are also
+    interchangeable -- the two halves are symmetric -- so the caller's fallback
+    to the pair's own drain is the right answer, and returning ``None`` keeps
+    it the documented one instead of a coin flip between two equal nets.
+    """
+    gates = {d.terminals.get("g") for d in mosfets}
+    sources = {d.terminals.get("s") for d in mosfets}
+    diodes = {d.terminals.get("d") for d in load_devs
+              if d.terminals.get("g") and d.terminals.get("g") == d.terminals.get("d")}
+    ends = [n for n in signal_nets
+            if n not in sources and n not in gates and n not in diodes]
+    return ends[0] if len(ends) == 1 else None
+
+
+# ---------------------------------------------------------------------------
+# Load kinds and cascodes
+# ---------------------------------------------------------------------------
+
+
+class LoadKind(Enum):
+    """How a stage load converts/combines current (sets gain & headroom)."""
+    MIRROR = "mirror"               # active current-mirror (diode-connected member)
+    CASCODE = "cascode"             # series-stacked devices
+    RESISTOR = "resistor"           # resistor load
+    CURRENT_SOURCE = "current_source"  # plain (non-mirror) current-source load
+    NONE = "none"
+
+
+def _has_diode(devs: list[Device]) -> bool:
+    return any(d.type in ("nmos", "pmos") and d.terminals.get("g") == d.terminals.get("d")
+               for d in devs)
+
+
+def has_cascode(devs: list[Device]) -> bool:
+    """True if any two same-type devices are series-stacked (source==drain)."""
+    mos = [d for d in devs if d.type in ("nmos", "pmos")]
+    drains = {d.terminals.get("d") for d in mos}
+    return any(d.terminals.get("s") in drains for d in mos)
+
+
+def cascode_device_refs(slot_transistors: dict[str, list[Device]]) -> set[str]:
+    """Refs of cascode devices: a non-signal device whose *source* sits on
+    another same-slot device's *drain* (i.e. it is stacked on a device below)."""
+    out: set[str] = set()
+    for devs in slot_transistors.values():
+        mos = [d for d in devs if d.type in ("nmos", "pmos")]
+        drains = {d.terminals.get("d") for d in mos}
+        for d in mos:
+            src = d.terminals.get("s")
+            if src not in RAILS and src in drains and not is_signal_device(d):
+                out.add(d.ref)
+    return out
+
+
+def classify_load(mosfets: list[Device], resistors: list[Device]) -> LoadKind:
+    """Classify a load slot by its devices."""
+    if has_cascode(mosfets):
+        return LoadKind.CASCODE
+    if _has_diode(mosfets):
+        return LoadKind.MIRROR
+    if resistors:
+        return LoadKind.RESISTOR
+    if mosfets:
+        return LoadKind.CURRENT_SOURCE
+    return LoadKind.NONE
+
+
+def telescopic_cascode_load(ip_devs: list[Device], load_devs: list[Device]) -> bool:
+    """Whether the load stacks a cascode of the pair's own type on a pair drain.
+
+    That is a telescopic cascode (wide-swing or not); a folded cascode hangs
+    an opposite-type device there, and a mirror or current source sits on a
+    rail.  Such a load keeps the closed-form CMRR/PSRR: its cascodes hold the
+    pair's drains within ~1 mV of each other, an imbalance the level estimate
+    cannot see, so :func:`~.rejection._se_rejection_db` over-predicts it (CMRR +47 dB,
+    PSRR+ +19 dB median on GF180) where the closed forms under-predict
+    (issue #290).
+    """
+    drains = {d.terminals.get("d") for d in ip_devs}
+    types = {d.type for d in ip_devs}
+    return any(d.terminals.get("s") in drains and d.type in types for d in load_devs)
+
+
+# ---------------------------------------------------------------------------
+# The output buffer
+# ---------------------------------------------------------------------------
+
+
+def output_follower(
+    slot_transistors: dict[str, list[Device]],
+) -> tuple[Device | None, list[Device]]:
+    """``(follower, its bias source(s))`` of the ``output_stage`` buffer.
+
+    The follower is the buffer's signal device (gate on the amplifier node);
+    its partner, gated from a bias net, is the current source biasing it.
+    ``(None, [])`` without a buffer.  FD circuits have one per output leg;
+    the legs are sized identically, so the ``_p`` leg represents both.
+    """
+    devs = first_present_devices(slot_transistors, OUTPUT_STAGE_ORDER)
+    fol = next((d for d in devs if is_signal_device(d)), None)
+    return fol, [d for d in devs if d is not fol]

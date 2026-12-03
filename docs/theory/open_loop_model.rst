@@ -5,11 +5,11 @@ The Open-Loop Model
 gain cross 0 dB, how much phase is left there, and do any poles ring?*
 
 That is the one question
-:mod:`circuitgenome.sizer.physics.open_loop_response` answers.  The sizer asks
+:mod:`circuitgenome.sizer.physics.loop.open_loop_response` answers.  The sizer asks
 it for the two-stage and three-stage op-amps it sizes, and reports the
 answers as the design's GBW and phase margin.
 
-The closed forms in :mod:`~circuitgenome.sizer.physics.equations` answer the
+The closed forms in :mod:`~circuitgenome.sizer.physics.evaluate.closed_forms` answer the
 same question with a formula per compensation scheme.  Each formula treats
 every extra pole as separate and real, and that leaves out what decides a
 multi-stage amplifier's stability:
@@ -23,13 +23,13 @@ multi-stage amplifier's stability:
      - What it misses
    * - Two-stage Miller
      - :math:`g_{m1}/(2\pi C_c)` and
-       :func:`~circuitgenome.sizer.physics.equations.phase_margin_two_stage_deg`
+       :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_two_stage_deg`
        (:doc:`two_stage_phase_margin`)
      - The output pole pulls the crossing down (~14 % at 55°); a series
        resistor's zero cancels that pole; an output follower adds its own
        gain and pole.
    * - Nested Miller (NMC)
-     - :func:`~circuitgenome.sizer.physics.equations.phase_margin_three_stage_deg`
+     - :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_three_stage_deg`
        (:doc:`three_stage_phase_margin`)
      - Ran 15–35° pessimistic against SPICE: behind a buffer the third stage
        drives only the follower's gate, and the series resistors' zeros move
@@ -92,7 +92,7 @@ The module works in three steps, and the rest of the page follows them:
      second half, CMFB ────────┘                                                   (first crossing)
 
 The caller only sees the two ends.  It builds one
-:class:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse` and
+:class:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse` and
 reads three attributes:
 
 .. code-block:: python
@@ -129,13 +129,13 @@ its own output node, where an output conductance :math:`g` and a capacitance
 
    * - Record
      - What it describes
-   * - :class:`~circuitgenome.sizer.physics.open_loop_response.SmallSignalStage`
+   * - :class:`~circuitgenome.sizer.physics.loop.open_loop_response.SmallSignalStage`
      - One gain stage: its ``gm``, the conductance ``g`` and the parasitic
        capacitance ``c`` on its output.
-   * - :class:`~circuitgenome.sizer.physics.open_loop_response.Buffer`
+   * - :class:`~circuitgenome.sizer.physics.loop.open_loop_response.Buffer`
      - An optional source follower between the last gain stage and
        :math:`C_L`.
-   * - :class:`~circuitgenome.sizer.physics.open_loop_response.CompensationScheme`
+   * - :class:`~circuitgenome.sizer.physics.loop.open_loop_response.CompensationScheme`
      - The wiring: which stages invert, and which two stage outputs each
        compensation cap joins.
 
@@ -188,15 +188,15 @@ The module has no circuit written out per scheme.  A scheme is one
      - Later stages
      - Outer cap
      - Inner cap
-   * - :data:`~circuitgenome.sizer.physics.open_loop_response.TWO_STAGE_MILLER`
+   * - :data:`~circuitgenome.sizer.physics.loop.open_loop_response.TWO_STAGE_MILLER`
      - 2nd inverts
      - n1 → n2, ``(0, 1)``
      - —
-   * - :data:`~circuitgenome.sizer.physics.open_loop_response.NESTED_MILLER`
+   * - :data:`~circuitgenome.sizer.physics.loop.open_loop_response.NESTED_MILLER`
      - 2nd does not, 3rd inverts
      - n1 → n3, ``(0, 2)``
      - n2 → n3, ``(1, 2)``
-   * - :data:`~circuitgenome.sizer.physics.open_loop_response.REVERSED_NESTED_MILLER`
+   * - :data:`~circuitgenome.sizer.physics.loop.open_loop_response.REVERSED_NESTED_MILLER`
      - 2nd inverts, 3rd does not
      - n1 → n3, ``(0, 2)``
      - n1 → n2, ``(0, 1)``
@@ -274,7 +274,7 @@ A conductance is a resistor described by how easily it passes current,
 labels for the two parts.  The unknowns are the two node voltages,
 :math:`V_0` and :math:`V_1`.  Ground is fixed at 0 V, so it is not an unknown
 and gets no equation.  Nodes, rows and columns are counted from 0 in this
-subsection, the way ``_Network.node()`` numbers them.
+subsection, the way ``Network.node()`` numbers them.
 
 Two rules are enough:
 
@@ -448,7 +448,7 @@ One element, one stamp
 ~~~~~~~~~~~~~~~~~~~~~~
 
 Nobody types these matrices.
-:class:`~circuitgenome.sizer.physics.open_loop_response._Network` holds them,
+:class:`~circuitgenome.sizer.physics.loop.nodal.Network` holds them,
 and each circuit element is one call that writes ("stamps") its value into
 the right cells:
 
@@ -473,7 +473,7 @@ mirrored: its current is in one equation (its output node's) and depends on
 one voltage (its control node's).
 
 **Entries are collected first and added at the end.**  While the circuit is
-being described nobody knows how many nodes it will have, so ``_Network``
+being described nobody knows how many nodes it will have, so ``Network``
 cannot fill a table yet.  It keeps two lists of ``(row, column, value)``
 entries instead, ``_g`` and ``_c``, and each call appends to one of them.
 They are separate lists because the entries of ``_c`` are multiplied by
@@ -481,7 +481,7 @@ They are separate lists because the entries of ``_c`` are multiplied by
 
 .. code-block:: python
 
-   net = _Network()
+   net = Network()
    node0, node1 = net.node(), net.node()
    net.conductance(node0, node1, 1e-3)   # g1: four entries
    net.conductance(node1, None, 1e-3)    # g2: one entry (None is ground)
@@ -505,7 +505,7 @@ two-stage example the builder's calls amount to:
 
 .. code-block:: python
 
-   net = _Network()
+   net = Network()
    n1 = net.input_stage(gm1, g1, c1)   # b[n1] = −gm1; g1 and c1 to ground
    n2 = net.stage(n1, gm2, g2, c2)     # G[n2, n1] = +gm2; g2 and c2 to ground
    net.branch(n1, n2, cc_f, 0.0)       # Cc between n1 and n2
@@ -516,7 +516,7 @@ The sign of a stage is the sign of its ``vccs``: drawing :math:`g_m v_{ctrl}`
 *out* of the output node pulls it down when the input goes up, so ``+gm``
 inverts and a non-inverting stage stamps ``−gm``.
 
-:func:`~circuitgenome.sizer.physics.open_loop_response._half_circuit` makes
+:func:`~circuitgenome.sizer.physics.loop.open_loop_response._half_circuit` makes
 these calls for any row.  It adds the input stage, then one ``stage`` per
 entry of ``scheme.inverting``, keeping each output node in a list; then one
 ``branch`` per entry of ``scheme.cap_nodes``, between the two listed nodes;
@@ -556,7 +556,7 @@ So a buffered RNMC half with a resistor in both branches and a mirror has
 
 In the two-stage example, a 12.7 kΩ resistor in series with :math:`C_c`
 (the value
-:func:`~circuitgenome.sizer.physics.equations.nulling_resistor_ohm` gives)
+:func:`~circuitgenome.sizer.physics.loop.compensation.nulling_resistor_ohm` gives)
 makes the system 3×3, and moves the result from 2.54 MHz / 59.5° to
 2.84 MHz / 90.4°: the resistor's zero lands on the output pole and cancels
 it.
@@ -584,7 +584,7 @@ Poles and damping
 The poles are the values of :math:`s` at which :math:`(G + sC)` cannot be
 solved, :math:`\det(G + sC) = 0`.  Numerically they are the eigenvalues of
 :math:`-C^{-1}G`
-(:func:`~circuitgenome.sizer.physics.open_loop_response._poles`).  For the
+(:func:`~circuitgenome.sizer.physics.loop.nodal.circuit_poles`).  For the
 two-stage example they are −432.5 Hz and −5.12 MHz, both real.
 
 A pole :math:`p = \sigma + j\omega` is a rate.  Left alone after a
@@ -623,7 +623,7 @@ poles and the phase margin answer two different questions.  The poles say
 whether the amplifier is already unstable on its own.  The phase margin says
 how much room is left once feedback is closed around it.
 
-:attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.damping`
+:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.damping`
 drops the slowest (dominant) pole and returns the lowest
 :math:`\zeta = -\mathrm{Re}(p)/|p|` among the rest: 1 for a real pole, between
 0 and 1 for a pair that rings, below 0 for a pole in the right half plane.
@@ -641,7 +641,7 @@ readings: its size is how much the signal grows, and its angle is how far it
 is delayed.  At 1 kHz the example gives :math:`A = 1031 - j2386`: a size of
 2599, which is 68.3 dB, at an angle of −66.6°.
 
-:func:`~circuitgenome.sizer.physics.open_loop_response._open_loop_gain` does
+:func:`~circuitgenome.sizer.physics.loop.open_loop_response._open_loop_gain` does
 this for every frequency in one call.  It stacks one copy of the system per
 frequency (4000 systems of 2×2 for the example), solves them together, and
 keeps the output entry of each solution: one node's voltage, or the
@@ -649,13 +649,13 @@ difference of two for a fully-differential amplifier.  It then multiplies by
 the sign of the DC gain so that :math:`A(0) > 0`, so the phase starts at 0°
 and falls from there.
 
-:func:`~circuitgenome.sizer.physics.open_loop_response._sweep` picks the
+:func:`~circuitgenome.sizer.physics.loop.open_loop_response._sweep` picks the
 frequencies: 4000 log-spaced points from two decades below the lowest corner
 to two decades above the highest.  The corners are the poles and the nominal
 crossover :math:`g_{m1}/C_c` (the outer cap).  For the example that is
 4.3 Hz to 512 MHz, each point 0.47 % above the one before.
 
-:func:`~circuitgenome.sizer.physics.open_loop_response._crossings` then finds
+:func:`~circuitgenome.sizer.physics.loop.open_loop_response._crossings` then finds
 every place the gain changes sign in dB between two neighbouring points, and
 pins each one down by re-solving between them (three false-position steps),
 so the answer does not depend on the sweep's spacing.  For the two-stage
@@ -667,7 +667,7 @@ example there is one crossing:
    100 kHz     29.0 dB    −91.0°
      2.543 MHz  0.0 dB   −120.5°   ← 0 dB crossing: PM = 180° − 120.5° = 59.5°
 
-:attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.gbw_hz`
+:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.gbw_hz`
 is the **first** crossing, the one an AC bench reports.
 
 The closed forms say 2.895 MHz and 60.0° for this amplifier.  The model's
@@ -682,7 +682,7 @@ nearly cancel in the phase margin; in general they do not.
 The phase margin, and its edge cases
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:attr:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse.phase_margin_deg`
+:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg`
 is the **worst** margin over every crossing, not the margin at the first one.
 A lightly damped pole pair can lift the gain back above 0 dB after the phase
 has passed −180°, and that later crossing has a negative margin.
@@ -719,7 +719,7 @@ The other flag, ``near_crossings_count``, is set on the two Miller rows.
 Past the first crossing, once the gain has dropped more than 0.5 dB under
 0 dB, any stretch where it climbs back to within 0.5 dB counts as a crossing
 too, and its sweep points join the "worst margin"
-(:func:`~circuitgenome.sizer.physics.open_loop_response._near_crossing_margins`).
+(:func:`~circuitgenome.sizer.physics.loop.open_loop_response._near_crossing_margins`).
 The reason is the model's accuracy: it and SPICE agree on the height of such
 a peak only to 0.07–0.45 dB, so a peak at −0.3 dB in the model can be a real
 second crossing in the circuit.
@@ -764,7 +764,7 @@ Four small rules keep the numerics from inventing or hiding a result:
    * - Rule
      - Why
    * - A stage's output conductance is floored at :math:`10^{-9} g_m`
-       (:func:`~circuitgenome.sizer.physics.open_loop_response._floored`).
+       (:func:`~circuitgenome.sizer.physics.loop.open_loop_response._floored`).
      - A zero conductance would make the DC gain infinite.  The floor keeps
        it finite without moving anything near the crossing.
    * - If :math:`C` cannot be inverted, every node gets :math:`10^{-9}` of
@@ -773,7 +773,7 @@ Four small rules keep the numerics from inventing or hiding a result:
        far above every real pole instead.
    * - The right-half-plane test ignores a pole below :math:`10^{-12}` of the
        fastest one
-       (:func:`~circuitgenome.sizer.physics.open_loop_response._has_rhp_pole`).
+       (:func:`~circuitgenome.sizer.physics.loop.nodal.has_rhp_pole`).
      - With floored conductances the dominant pole is so slow that its sign
        is round-off.  It would otherwise read as an unstable loop.  The next
        subsection works this through.
@@ -784,7 +784,7 @@ Four small rules keep the numerics from inventing or hiding a result:
 Why the right-half-plane test ignores the slowest poles
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.physics.open_loop_response._has_rhp_pole` counts a
+:func:`~circuitgenome.sizer.physics.loop.nodal.has_rhp_pole` counts a
 pole as unstable only if it passes two tests:
 
 .. list-table::
@@ -911,7 +911,7 @@ A weaker second stage damps the pair less: :math:`\zeta` falls from 0.29
 through 0.13 to below zero.  The phase margin does not fall smoothly with
 it.  It stays near 80° until the peak reaches 0 dB, and then drops to a
 negative value at once.  That is why the sizer's RNMC search
-(:func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc`) asks for
+(:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`) asks for
 a damping target as well as a phase margin.
 
 These numbers, and the two-stage ones above, are not from a sizing run.  They
@@ -929,7 +929,7 @@ Fully-differential amplifiers
 
 ``comp_r`` has one entry per half.  One entry builds a single-ended
 amplifier.  Two entries build both halves into the **same** network
-(:func:`~circuitgenome.sizer.physics.open_loop_response._amplifier_network`):
+(:func:`~circuitgenome.sizer.physics.loop.open_loop_response._amplifier_network`):
 the ``p`` half is driven by :math:`+g_{m1}/2`, the ``n`` half by
 :math:`-g_{m1}/2`, and the gain is read as the difference of the two outputs.
 
@@ -987,7 +987,7 @@ Three things to read from it:
 
 The CMFB values in this table are illustrative.  In the sizer they come from
 the CMFB devices, as ``cmfb_coupling`` on
-:class:`~circuitgenome.sizer.physics.stage_chain.StageChain`.
+:class:`~circuitgenome.sizer.physics.extract.stage_chain.StageChain`.
 
 ----
 
@@ -1001,28 +1001,28 @@ Where the sizer uses it
    * - Caller
      - Row
      - What it does
-   * - :meth:`~circuitgenome.sizer.physics.compensation.CompensationRules.solve`
+   * - :meth:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules.solve`
      - all three
      - Builds the model the way each scheme is read, for the metrics and the
        RNMC search.  The Miller rows solve both halves in one network,
        coupled by the CMFB; ``REVERSED_NESTED_MILLER`` solves each half on
        its own, and the caller keeps the worse one.
-   * - :func:`~circuitgenome.sizer.physics.metrics.evaluate_metrics`
+   * - :func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`
      - all three
      - Reports the sized design's GBW and phase margin, through
        ``CompensationRules.solve``.
-   * - :func:`~circuitgenome.sizer.physics.metrics.two_stage_replan`
+   * - :func:`~circuitgenome.sizer.physics.refine.two_stage.two_stage_replan`
      - ``TWO_STAGE_MILLER``
      - Raises :math:`g_{m1}`, then :math:`g_{m2}`, until the model meets the
        GBW and phase-margin specs the closed forms were sized for.
-   * - :func:`~circuitgenome.sizer.physics.rnmc.stabilize_rnmc`
+   * - :func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`
      - ``REVERSED_NESTED_MILLER``
      - Raises :math:`g_{m2}` until ``damping`` reaches its target and the
        phase margin meets the spec.
 
 Where the numbers in a ``SmallSignalStage`` come from — each stage's ``gm``,
 output conductance and node capacitance on the sized circuit — is the job of
-:mod:`~circuitgenome.sizer.physics.stage_chain`, not of this module.
+:mod:`~circuitgenome.sizer.physics.extract.stage_chain`, not of this module.
 
 How the pieces call each other
 ------------------------------
@@ -1035,9 +1035,9 @@ How the pieces call each other
    │    ├─ _floored                   floor each output conductance
    │    ├─ _amplifier_network         one half, or two halves plus the CMFB node
    │    │    └─ _half_circuit         wire one half as the row says
-   │    │         └─ _Network         input_stage, stage, branch, load
+   │    │         └─ Network          input_stage, stage, branch, load
    │    │              └─ cap, conductance, vccs  →  matrices()  →  G, C, b
-   │    └─ _poles                     eigenvalues of −C⁻¹G
+   │    └─ circuit_poles              eigenvalues of −C⁻¹G
    │
    ├─ .damping                        poles only
    │
@@ -1047,7 +1047,7 @@ How the pieces call each other
    │              └─ _open_loop_gain  solve (G + jω·C)·v = b
    │
    └─ .phase_margin_deg               worst crossing
-        ├─ _has_rhp_pole              unstable → 0.0
+        ├─ has_rhp_pole               unstable → 0.0
         ├─ _crossings                 (shared with .gbw_hz)
         └─ _near_crossing_margins     only when the row's near_crossings_count is set
 
@@ -1057,60 +1057,63 @@ Reference
 Describing the amplifier
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. autoclass:: circuitgenome.sizer.physics.open_loop_response.SmallSignalStage
+.. autoclass:: circuitgenome.sizer.physics.loop.open_loop_response.SmallSignalStage
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.open_loop_response.Buffer
+.. autoclass:: circuitgenome.sizer.physics.loop.open_loop_response.Buffer
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.open_loop_response.CompensationScheme
+.. autoclass:: circuitgenome.sizer.physics.loop.open_loop_response.CompensationScheme
    :no-index:
 
-.. autodata:: circuitgenome.sizer.physics.open_loop_response.TWO_STAGE_MILLER
+.. autodata:: circuitgenome.sizer.physics.loop.open_loop_response.TWO_STAGE_MILLER
    :no-index:
 
-.. autodata:: circuitgenome.sizer.physics.open_loop_response.NESTED_MILLER
+.. autodata:: circuitgenome.sizer.physics.loop.open_loop_response.NESTED_MILLER
    :no-index:
 
-.. autodata:: circuitgenome.sizer.physics.open_loop_response.REVERSED_NESTED_MILLER
+.. autodata:: circuitgenome.sizer.physics.loop.open_loop_response.REVERSED_NESTED_MILLER
    :no-index:
 
 The response
 ~~~~~~~~~~~~
 
-.. autoclass:: circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse
+.. autoclass:: circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse
    :members: gbw_hz, phase_margin_deg, damping
    :no-index:
 
 Internals: building the circuit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. autoclass:: circuitgenome.sizer.physics.open_loop_response._Network
+.. autoclass:: circuitgenome.sizer.physics.loop.nodal.Network
    :members:
    :private-members: _stamp
+   :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._floored
+.. autofunction:: circuitgenome.sizer.physics.loop.open_loop_response._floored
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._half_circuit
+.. autofunction:: circuitgenome.sizer.physics.loop.open_loop_response._half_circuit
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._amplifier_network
+.. autofunction:: circuitgenome.sizer.physics.loop.open_loop_response._amplifier_network
 
 Internals: reading the loop
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._poles
+.. autofunction:: circuitgenome.sizer.physics.loop.nodal.circuit_poles
+   :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._has_rhp_pole
+.. autofunction:: circuitgenome.sizer.physics.loop.nodal.has_rhp_pole
+   :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._open_loop_gain
+.. autofunction:: circuitgenome.sizer.physics.loop.open_loop_response._open_loop_gain
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._sweep
+.. autofunction:: circuitgenome.sizer.physics.loop.open_loop_response._sweep
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._crossings
+.. autofunction:: circuitgenome.sizer.physics.loop.open_loop_response._crossings
 
-.. autodata:: circuitgenome.sizer.physics.open_loop_response._NEAR_CROSSING_DB
+.. autodata:: circuitgenome.sizer.physics.loop.open_loop_response._NEAR_CROSSING_DB
 
-.. autofunction:: circuitgenome.sizer.physics.open_loop_response._near_crossing_margins
+.. autofunction:: circuitgenome.sizer.physics.loop.open_loop_response._near_crossing_margins
 
 Scope
 -----
@@ -1125,7 +1128,7 @@ Scope
   optional series resistors, between their outputs.  A feedforward path, or a
   cap that lands on a cascode node, needs the row format extended.
 - **Not the DC gain.**  The reported gain comes from
-  :func:`~circuitgenome.sizer.physics.equations.open_loop_gain_db`; this
+  :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.open_loop_gain_db`; this
   module reports GBW, phase margin and damping.
 - **Not the verdict.**  SPICE verifies the final design.  The model is what
   the sizer can afford inside its search; :doc:`../prediction_error` shows

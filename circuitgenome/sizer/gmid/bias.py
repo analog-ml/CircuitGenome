@@ -30,8 +30,8 @@ when the tail can't actually bias.
 """
 from __future__ import annotations
 
-from ..physics.device_model import GmIdModel
-from ..physics.stage_chain import _tail_current_net
+from ..physics.devices.gmid_model import GmIdModel
+from ..physics.structure.recognition import tail_drain_net
 from ..models import SizingSpec, TechParams, TransistorSizing
 from .analyze import OpAmpBlocks
 
@@ -78,7 +78,7 @@ def _apply_headroom(
     """Check/repair tail saturation headroom; return ``(sizing, warnings)``.
 
     Part of the gm/Id pipeline, so ``model`` is always a
-    :class:`~.device_model.GmIdModel`.  Never mutates the input ``sizing`` — a
+    :class:`~.gmid_model.GmIdModel`.  Never mutates the input ``sizing`` — a
     repaired tail mirror group (and, when needed, a weaker-inversion input pair)
     comes back in a new mapping (kept even when the snapped repair leaves a
     small residual, so the tail sits as close to fitting as the table allows).
@@ -244,7 +244,7 @@ def check_dc_operating_point(
     tail = blocks.tail
     if ip and tail and ip.mosfets and tail.is_cascode:
         ip_dev = ip.mosfets[0]
-        net_tail = _tail_current_net(ip_dev.terminals.get("s"), ip.resistors)
+        net_tail = tail_drain_net(ip_dev.terminals.get("s"), ip.resistors)
         s_ip = sizing.get(ip_dev.ref)
         if net_tail and s_ip:
             vcm = spec.vcm

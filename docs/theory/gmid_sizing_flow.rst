@@ -258,7 +258,7 @@ topology-mismatch warning when a gain-stage slot holds no signal transistor.
 
    The slot names and bias-net conventions the whole sizer assumes about a
    template live in one place:
-   :mod:`circuitgenome.sizer.physics.taxonomy`.  A new topology whose slots
+   :mod:`circuitgenome.sizer.physics.structure.conventions`.  A new topology whose slots
    follow those conventions needs no sizer changes; one that introduces new
    slot names is supported by extending the groups there.
 
@@ -268,9 +268,9 @@ Phase 2 — Bias currents: Ids by KCL + load resistors
 :func:`~circuitgenome.sizer.gmid.plan.assign_currents` fixes what *cannot* be
 chosen.  It walks the bias current (``spec.ibias``) and the per-stage current
 ratios to give every device its ``Id``
-(:func:`~circuitgenome.sizer.physics.preprocess.assign_ids`), and sets
+(:func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`), and sets
 rail-referenced load resistors so the first-stage output biases correctly
-(:func:`~circuitgenome.sizer.physics.preprocess.size_load_resistors`): one
+(:func:`~circuitgenome.sizer.physics.plan.passives.size_load_resistors`): one
 ``|Vgs|`` of the driven second-stage device from its rail or, on a single
 stage, where that node is the amplifier output, at the input common mode.  This is
 what makes the rest deterministic: with ``Id`` fixed, the LUT turns a chosen
@@ -302,12 +302,12 @@ Phase 3 — Plan: requirements + per-device intent
 *achieved* and what is *chosen*, into a
 :class:`~circuitgenome.sizer.gmid.plan.SizingPlan`:
 
-* It builds the :class:`~circuitgenome.sizer.physics.device_model.GmIdModel`
-  (wrapping the :class:`~circuitgenome.sizer.physics.gmid_lut.GmIdLut` ``.npz``
+* It builds the :class:`~circuitgenome.sizer.physics.devices.gmid_model.GmIdModel`
+  (wrapping the :class:`~circuitgenome.sizer.physics.devices.gmid_lut.GmIdLut` ``.npz``
   table) with a ``GmIdPolicy`` translated from the role-level fallbacks in
   :class:`~circuitgenome.sizer.gmid.intent.GmIdIntent`.  This is the only place
   the model is instantiated.
-* :func:`~circuitgenome.sizer.physics.preprocess.compute_requirements` computes,
+* :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements` computes,
   from the spec (GBW, gain, phase margin, load cap), each signal device's
   required gm and the compensation caps ``cc_pf`` / ``cc2_pf``, emitting ceiling
   warnings if a required gm/Id exceeds the weak-inversion limit.
@@ -503,7 +503,7 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    On a ``*_buffered_*`` template one more check joins the verdict after the
    resistor phase: the source-follower output stage shifts one edge of the
    output swing a whole ``|Vgs|`` away from its rail, and
-   :func:`~circuitgenome.sizer.physics.stage_chain.check_follower_swing` sets
+   :func:`~circuitgenome.sizer.physics.extract.swing.check_follower_swing` sets
    ``bias_feasible = False`` (warning *"…source-follower output stage cannot
    meet the swing spec…"*) when that edge misses the swing spec by more than
    0.2 V.  On gf180 at 3.3 V a PMOS follower cannot pull the output below
@@ -514,7 +514,7 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    check covers both.
    A fully-differential design with a difference-difference CMFB gets the
    same kind of check:
-   :func:`~circuitgenome.sizer.physics.stage_chain.check_cmfb_sense_swing`
+   :func:`~circuitgenome.sizer.physics.extract.swing.check_cmfb_sense_swing`
    rejects it (warning *"…difference-difference CMFB holds the output common
    mode only within ±…"*) when ``Vocm ± √2·Vdsat`` of its sense pairs misses
    the swing spec by more than 0.15 V.  On gf180 that range is
@@ -552,7 +552,7 @@ Phase 5 — Evaluate: analytical metrics
 :func:`~circuitgenome.sizer.gmid.evaluate.evaluate_circuit` produces the
 analytical, ngspice-free estimate of gain / GBW / PM / etc.  When the first-stage
 load is a cascode it first computes the output resistance cascode-aware
-(:func:`~circuitgenome.sizer.physics.stage_chain.node_rout` — the ``gm·ro·ro`` boost a
+(:func:`~circuitgenome.sizer.physics.extract.rout.node_rout` — the ``gm·ro·ro`` boost a
 single-``gds`` estimate misses, treating the input-pair tail node as AC ground),
 and it applies the Phase-4c :class:`~circuitgenome.sizer.gmid.resistors.MetricModifiers`.
 The Phase-4c resistor *values* go in alongside them: a source-degeneration
@@ -563,7 +563,7 @@ first stage's parallel combination rather than on top of it.
 
 The first stage's walk reads each device at its **own** bias
 rather than at the lookup table's single sweep point (``Vds = Vdd/2``,
-``Vsb = 0``): :func:`~circuitgenome.sizer.physics.node_levels.estimate_node_levels`
+``Vsb = 0``): :func:`~circuitgenome.sizer.physics.extract.node_levels.estimate_node_levels`
 carries the rails and the input common mode through every device's planned
 ``|Vgs|`` and every sized resistor's ``I·R`` to a DC level per net, and the walk
 reads ``gds`` at each device's ``Vds`` and adds ``gmb`` to a cascode's boost when
@@ -624,6 +624,6 @@ See also
   used for the card-less ``generic`` technology.
 * :mod:`circuitgenome.sizer.gmid.intent` — the design-intent hierarchy
   (``GmIdIntent``, ``BlockIntent``, ``TransistorIntent``).
-* :mod:`circuitgenome.sizer.physics.taxonomy` — the slot/net naming conventions a
+* :mod:`circuitgenome.sizer.physics.structure.conventions` — the slot/net naming conventions a
   circuit template must follow (the single point of extension for new templates).
 * :func:`circuitgenome.sizer.sizer.size_circuit` — the technology-routing entry point.

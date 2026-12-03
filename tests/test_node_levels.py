@@ -2,7 +2,10 @@
 import pytest
 
 from circuitgenome.sizer import TransistorSizing
-from circuitgenome.sizer.physics.node_levels import device_bias, estimate_node_levels
+from circuitgenome.sizer.physics.extract.node_levels import (
+    device_bias,
+    estimate_node_levels,
+)
 from circuitgenome.synthesizer.models import Device
 
 _RAILS = {"vdd!": 3.3, "gnd!": 0.0}

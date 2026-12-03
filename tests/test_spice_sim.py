@@ -1359,7 +1359,7 @@ def test_follower_swing_model_tracks_spice(template, follower):
     each rail where gf180 SPICE measures ~0.85 V / ~1.0 V).  The level-shifted
     edge must now land within the follower gate's tolerance of the bench, and
     the gf180 0.3–3.0 V swing spec must be flagged by the sizer before SPICE."""
-    from circuitgenome.sizer.physics.stage_chain import _FOLLOWER_SWING_TOL_V
+    from circuitgenome.sizer.physics.extract.swing import _FOLLOWER_SWING_TOL_V
     topo = next(t for t in load_topologies() if t.name == template)
     circ = next(c for c in enumerate_circuits(topo, load_modules())
                 if any(v is not None and v.name == follower
@@ -1406,7 +1406,7 @@ def test_dda_cmfb_swing_model_tracks_spice(load, cmfb):
     used to predict ~0.2-3.1 V.  The ``Vocm ± √2·Vdsat`` edges must land
     within the gate's tolerance of the bench, and the 0.3-3.0 V spec must be
     flagged by the sizer before SPICE."""
-    from circuitgenome.sizer.physics.stage_chain import _CMFB_SENSE_SWING_TOL_V
+    from circuitgenome.sizer.physics.extract.swing import _CMFB_SENSE_SWING_TOL_V
     text, parsed, fbr, topo = _fd_circuit({
         "input_pair": "differential_pair_pmos", "load": load,
         "tail_current": "current_mirror_tail_pmos", "cmfb": cmfb})
