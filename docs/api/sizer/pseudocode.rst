@@ -825,8 +825,8 @@ a mirror ratio.
        **for each** device with a gm target:    its gm ≥ the target
        **for each** device with a Vdsat limit:  its Vdsat ≤ the limit
        # matched: same slot, type and current, or the two halves of a differential stage
-       **for each** matched pair:               the same W and the same L
-       **for each** current mirror:             the reference's L; W in the ratio of the currents
+       **for each** set of :obj:`~circuitgenome.sizer.physics.plan.matching.matched_groups`\ (view, ids):  the same W and the same L
+       **for each** output of :obj:`~circuitgenome.sizer.physics.plan.matching.mirror_ratios`\ (view, ids):  the reference's L; W in the ratio of the currents
        minimise the sum of every W
        **return** the program and its unknowns
 

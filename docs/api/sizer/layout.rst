@@ -53,6 +53,7 @@ design in ngspice.
    │   │   └── recognition.py       questions the wiring answers: mirror, signal path, load kind
    │   ├── plan/                    PHASE 2: before W/L exists, spec -> targets
    │   │   ├── currents.py          the quiescent current of every transistor
+   │   │   ├── matching.py          matched devices and current-mirror ratios
    │   │   ├── passives.py          load resistors and compensation caps
    │   │   └── requirements.py      a gm target and a Vdsat limit per device
    │   ├── extract/                 PHASE 3: after W/L exists, circuit -> small-signal model

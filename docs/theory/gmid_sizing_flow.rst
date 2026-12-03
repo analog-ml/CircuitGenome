@@ -365,7 +365,9 @@ ratio × the diode reference's W, *not* capped
 (:meth:`~circuitgenome.sizer.models.GridSpec.snap_total`): a mirror output's
 current is its width ratio, so one wider than a single PDK device is built from
 parallel fingers (``TransistorSizing.fingers``) rather than clamped to carry
-less than planned.  Returns
+less than planned.  Both sets come from
+:mod:`~circuitgenome.sizer.physics.plan.matching`, which the square-law sizer's
+CP-SAT constraints read too.  Returns
 :class:`~circuitgenome.sizer.models.TransistorSizing` (W, L, Vgs, Vdsat).
 
 .. code-block:: python
