@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from circuitgenome.sizer.verify import deck
-from circuitgenome.sizer.physics.gmid_lut import GmIdLut
+from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer import load_tech
 
 

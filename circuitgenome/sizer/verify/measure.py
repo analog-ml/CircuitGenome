@@ -27,26 +27,14 @@ import re
 
 import numpy as np
 
+from ..bench_limits import AC_START_HZ, LOOP_C_F, LOOP_L_H
 from .deck import _run, _run_capture
 from .rig import _POLARITIES, _deck, _fb_netmap
 
 # Feedback L must be AC-OPEN even at the lowest sweep frequency (1 Hz):
 # ωL = 2π·1·1e12 ≈ 6e12 Ω. C is an AC-short that grounds/couples at AC.
-_LH, _CH = "1e12", "1e3"
+_LH, _CH = LOOP_L_H, LOOP_C_F
 _RH = "1e9"   # FD input-anchor resistors (zero DC drop into MOS gates)
-
-#: First point of the open-loop AC sweep (Hz), where the gain bench reads DC
-#: gain.  The sizer's open-loop-measurability ceiling derives from it
-#: (:func:`~circuitgenome.sizer.physics.equations.open_loop_gain_measurable`).
-AC_START_HZ = 1e-3
-
-#: Open-loop gain (dB) at which the single-ended bench's DC feedback loop
-#: closes at :data:`AC_START_HZ`.  ``Lfb`` and ``Cfb`` feed back a fraction
-#: ``β = 1/(ω²·Lfb·Cfb)`` of the output there (2.5e-11 at 1 mHz), so the loop
-#: gain ``A0·β`` reaches 1 at ``A0 = ω²·Lfb·Cfb``: ≈ 212 dB.  The sizer caps its
-#: measurability ceiling here.
-AC_LOOP_LIMIT_DB = float(20.0 * np.log10(
-    (2.0 * np.pi * AC_START_HZ) ** 2 * float(_LH) * float(_CH)))
 
 
 def _pols(polarity):

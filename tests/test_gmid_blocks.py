@@ -1,12 +1,7 @@
 """Tests for the gm/Id functional-block view (circuitgenome/sizer/gmid/analyze)."""
-from circuitgenome.sizer.gmid.analyze import (
-    GmIdCircuitView,
-    LoadKind,
-    OpAmpBlocks,
-    build_blocks,
-    classify_load,
-)
-from circuitgenome.sizer.physics.taxonomy import is_signal_device
+from circuitgenome.sizer.gmid.analyze import GmIdCircuitView, OpAmpBlocks, build_blocks
+from circuitgenome.sizer.physics.structure.conventions import is_signal_device
+from circuitgenome.sizer.physics.structure.recognition import LoadKind, classify_load
 from circuitgenome.synthesizer.models import Device
 
 

@@ -10,27 +10,29 @@ import pytest
 
 from circuitgenome.sizer import SizingSpec
 from circuitgenome.sizer.models import TransistorSizing
-from circuitgenome.sizer.physics import equations as eq
-from circuitgenome.sizer.physics import open_loop_response as olr
-from circuitgenome.sizer.physics.open_loop_response import SmallSignalStage as S
-from circuitgenome.sizer.physics.circuit_view import CircuitView
-from circuitgenome.sizer.physics.metrics import evaluate_metrics
-from circuitgenome.sizer.physics.rnmc import RNMC
+from circuitgenome.sizer.physics.devices import device_model
+from circuitgenome.sizer.physics.evaluate import closed_forms
+from circuitgenome.sizer.physics.loop import compensation, open_loop_response as olr
+from circuitgenome.sizer.physics.loop.open_loop_response import SmallSignalStage as S
+from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
+from circuitgenome.sizer.physics.evaluate.metrics import evaluate_metrics
+from circuitgenome.sizer.physics.loop.rnmc import RNMC
 from circuitgenome.synthesizer.models import Device
-from circuitgenome.sizer.physics.stage_chain import (
-    Stage,
-    StageChain,
+from circuitgenome.sizer.physics.extract.rejection import _se_rejection_db
+from circuitgenome.sizer.physics.extract.rout import source_degeneration_r
+from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
+from circuitgenome.sizer.physics.extract.supply import vdd_supply_currents
+from circuitgenome.sizer.physics.extract.swing import (
     _CMFB_SENSE_SWING_TOL_V,
     _FOLLOWER_SWING_TOL_V,
     check_cmfb_sense_swing,
     check_follower_swing,
     cmfb_sense_range,
     output_swing_headroom,
-    _se_rejection_db,
-    vdd_supply_currents,
-    _source_degeneration_r,
-    _telescopic_cascode_load,
-    _tail_current_net,
+)
+from circuitgenome.sizer.physics.structure.recognition import (
+    tail_drain_net,
+    telescopic_cascode_load,
 )
 
 INF = float("inf")
@@ -67,13 +69,13 @@ def _chain(*stages, **kw):
 def test_two_stage_gain_is_the_cascade_product():
     chain = _chain((1e-3, 1e6), (2e-3, 5e5))
     m, _ = evaluate_metrics(chain, _spec())
-    assert m["gain_db"] == pytest.approx(eq.open_loop_gain_db([1e-3 * 1e6, 2e-3 * 5e5]))
+    assert m["gain_db"] == pytest.approx(closed_forms.open_loop_gain_db([1e-3 * 1e6, 2e-3 * 5e5]))
 
 
 def test_three_stage_gain_includes_every_stage():
     chain = _chain((1e-3, 1e6), (2e-3, 5e5), (3e-3, 2e5))
     m, _ = evaluate_metrics(chain, _spec())
-    expected = eq.open_loop_gain_db([1e-3 * 1e6, 2e-3 * 5e5, 3e-3 * 2e5])
+    expected = closed_forms.open_loop_gain_db([1e-3 * 1e6, 2e-3 * 5e5, 3e-3 * 2e5])
     assert m["gain_db"] == pytest.approx(expected)
 
 
@@ -89,7 +91,7 @@ def test_gain_truncates_at_the_first_infinite_rout():
     """A stage with no finite output resistance ends the cascade product."""
     chain = _chain((1e-3, 1e6), (2e-3, INF), (3e-3, 2e5))
     m, _ = evaluate_metrics(chain, _spec())
-    assert m["gain_db"] == pytest.approx(eq.open_loop_gain_db([1e-3 * 1e6]))
+    assert m["gain_db"] == pytest.approx(closed_forms.open_loop_gain_db([1e-3 * 1e6]))
 
 
 def test_no_gain_reported_when_the_first_stage_is_open():
@@ -108,7 +110,7 @@ def test_gbw_and_slew_need_the_miller_cap():
                                    cc_pf=2.0), _spec())[0]
     assert comp["gbw_hz"] == pytest.approx(
         two_stage_loop((S(1e-3, 1e-6), S(2e-3, 2e-6)), 2e-12, 20e-12)[0])
-    assert comp["slew_rate_vps"] == pytest.approx(eq.slew_rate_vps(10e-6, 2e-12))
+    assert comp["slew_rate_vps"] == pytest.approx(closed_forms.slew_rate_vps(10e-6, 2e-12))
 
 
 def _two_stage(gm2, *, resistor, buffer=None):
@@ -122,7 +124,7 @@ def test_a_bare_miller_cap_pulls_the_crossing_under_its_output_pole():
     ~14 % under gm1/(2π·Cc) -- SPICE measured −13 % and ~51°."""
     m, _ = evaluate_metrics(_two_stage(14e-3, resistor=False), _spec())
     assert 45 < m["phase_margin_deg"] < 60
-    assert 0.8 < m["gbw_hz"] / eq.unity_gain_bw(1e-3, 2e-12) < 0.9
+    assert 0.8 < m["gbw_hz"] / closed_forms.unity_gain_bw(1e-3, 2e-12) < 0.9
 
 
 def test_a_nulling_resistor_cancels_the_output_pole():
@@ -130,7 +132,7 @@ def test_a_nulling_resistor_cancels_the_output_pole():
     zero on the output pole -- SPICE measured ~89° and no pull on GBW."""
     m, _ = evaluate_metrics(_two_stage(14e-3, resistor=True), _spec())
     assert m["phase_margin_deg"] > 85
-    assert m["gbw_hz"] / eq.unity_gain_bw(1e-3, 2e-12) == pytest.approx(1.0, abs=0.02)
+    assert m["gbw_hz"] / closed_forms.unity_gain_bw(1e-3, 2e-12) == pytest.approx(1.0, abs=0.02)
 
 
 def test_gbw_scales_with_the_output_followers_gain():
@@ -138,14 +140,15 @@ def test_gbw_scales_with_the_output_followers_gain():
     gate's swing, and the 0 dB crossing moves down with it."""
     buffer = (0.1, 10e-15, 12.5e-3)              # gain 1/1.125, pole 11x crossover
     m, _ = evaluate_metrics(_two_stage(14e-3, resistor=False, buffer=buffer), _spec())
-    assert m["gbw_hz"] / eq.unity_gain_bw(1e-3, 2e-12) == pytest.approx(1 / 1.125, abs=0.02)
+    assert m["gbw_hz"] / closed_forms.unity_gain_bw(1e-3, 2e-12) == pytest.approx(
+        1 / 1.125, abs=0.02)
 
 
 def test_nested_miller_recovers_the_textbook_crossing_with_fast_stages():
     """Stages far faster than the crossover leave gm1/(2π·Cc1) and ~90°."""
     gbw, pm = nested_miller_loop((S(1e-3, 1e-6), S(1.0, 1e-4), S(10.0, 1e-3)),
                                 2e-12, 1e-12, 20e-12)
-    assert gbw == pytest.approx(eq.unity_gain_bw(1e-3, 2e-12), rel=0.02)
+    assert gbw == pytest.approx(closed_forms.unity_gain_bw(1e-3, 2e-12), rel=0.02)
     assert pm > 85
 
 
@@ -184,7 +187,7 @@ def test_the_cmfb_couples_mismatched_halves_only():
     ones are pulled from their average toward the halves' harmonic mean,
     still above the worse half."""
     args = ((S(1e-3, 1e-6), S(14e-3, 2e-6)), 2e-12, 20e-12)
-    r = eq.nulling_resistor_ohm(2e-12, 20e-12, 14e-3)
+    r = compensation.nulling_resistor_ohm(2e-12, 20e-12, 14e-3)
     strong = (10e-3, None)
     assert two_stage_loop(*args, r_ohm=(0.0, 0.0), cmfb=strong) == \
         pytest.approx(two_stage_loop(*args))
@@ -197,7 +200,7 @@ def test_the_cmfb_couples_mismatched_halves_only():
 def test_two_stage_replan_raises_gm2_for_the_phase_margin():
     """Issue #274: the closed-form PM rule ignores the bare Miller cap's
     right-half-plane zero; the re-plan finds the gm2 the open-loop model needs."""
-    from circuitgenome.sizer.physics.metrics import two_stage_replan
+    from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
     chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
     spec = _spec(phase_margin_min_deg=60)
     assert evaluate_metrics(chain, spec)[0]["phase_margin_deg"] < 60
@@ -210,7 +213,7 @@ def test_two_stage_replan_raises_gm2_for_the_phase_margin():
 def test_two_stage_replan_raises_gm1_for_gbw_first():
     """GBW is met first, through gm1; the phase margin then through gm2,
     which only lifts GBW further."""
-    from circuitgenome.sizer.physics.metrics import two_stage_replan
+    from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
     chain = _chain((1e-3, 1e6), (14e-3, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
     gbw = evaluate_metrics(chain, _spec())[0]["gbw_hz"]
     spec = _spec(gbw_min_hz=1.2 * gbw, phase_margin_min_deg=50)
@@ -222,7 +225,7 @@ def test_two_stage_replan_raises_gm1_for_gbw_first():
 
 def test_two_stage_replan_leaves_an_unreachable_spec():
     """No gm2 under the ceiling reaches the margin: nothing to re-size."""
-    from circuitgenome.sizer.physics.metrics import two_stage_replan
+    from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
     chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0, node_caps_f=(0.0, 0.0))
     assert two_stage_replan(chain, _spec(phase_margin_min_deg=89), lambda gm: 0.0,
                             1.0, 9e-3) == (None, None)
@@ -233,7 +236,7 @@ def test_raise_two_stage_gm_lifts_only_the_signal_devices():
     stage's signal device; its current-source load keeps no requirement, a
     requirement already above the new gm is kept, and the raised
     second-stage refs come back for the caller to build wide."""
-    from circuitgenome.sizer.physics.preprocess import raise_two_stage_gm
+    from circuitgenome.sizer.physics.refine.two_stage import raise_two_stage_gm
     devs = {
         "m1": (Device(ref="m1", type="nmos", terminals={"g": "inp", "d": "o1", "s": "t"}),
                "input_pair"),
@@ -256,7 +259,8 @@ def test_widest_gm_is_capped_at_the_ceiling():
     """gm at the widest single PDK device, but never past the weak-inversion
     ceiling a wider device only approaches."""
     from circuitgenome.sizer import load_tech
-    from circuitgenome.sizer.physics.device_model import SquareLawModel, widest_gm
+    from circuitgenome.sizer.physics.devices.device_model import widest_gm
+    from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
     model = SquareLawModel(load_tech())
     w_max = model.tech.width.max
     low = TransistorSizing(ref="m", w_um=1.0, l_um=1.0, ids_a=50e-6,
@@ -304,7 +308,7 @@ def _follower_slot(bulk):
 def test_output_buffer_counts_the_followers_body_effect():
     """Issue #274: a follower whose bulk sits on a rail loses gmb at its
     output, read at the output's quiescent level spec.vcm."""
-    from circuitgenome.sizer.physics.stage_chain import _output_buffer
+    from circuitgenome.sizer.physics.extract.stage_chain import _output_buffer
     model = _FollowerModel()
     slots, sizing = _follower_slot(bulk="gnd!")
     gm, cgs, g_out = _output_buffer(slots, model, sizing, _spec(vdd=3.3))
@@ -314,7 +318,7 @@ def test_output_buffer_counts_the_followers_body_effect():
 
 
 def test_output_buffer_has_no_body_effect_with_bulk_on_source():
-    from circuitgenome.sizer.physics.stage_chain import _output_buffer
+    from circuitgenome.sizer.physics.extract.stage_chain import _output_buffer
     model = _FollowerModel()
     slots, sizing = _follower_slot(bulk="out")
     assert _output_buffer(slots, model, sizing, _spec())[2] == pytest.approx(2e-5)
@@ -411,28 +415,28 @@ def _res(ref, t1, t2):
 
 def test_plain_pair_tail_node_is_the_pair_source():
     """No degeneration resistors -- the source net *is* the tail node."""
-    assert _tail_current_net("net_tail", []) == "net_tail"
+    assert tail_drain_net("net_tail", []) == "net_tail"
 
 
 def test_degenerated_pair_tail_node_hops_the_resistor():
     """r1 bridges the pair source to the shared tail the mirror drains onto."""
     rs = [_res("r1", "s1", "net_tail"), _res("r2", "s2", "net_tail")]
-    assert _tail_current_net("s1", rs) == "net_tail"
-    assert _tail_current_net("s2", rs) == "net_tail"
+    assert tail_drain_net("s1", rs) == "net_tail"
+    assert tail_drain_net("s2", rs) == "net_tail"
 
 
 def test_tail_node_hop_is_terminal_order_independent():
     """t1/t2 order is a netlist detail, not a direction."""
-    assert _tail_current_net("s1", [_res("r1", "net_tail", "s1")]) == "net_tail"
+    assert tail_drain_net("s1", [_res("r1", "net_tail", "s1")]) == "net_tail"
 
 
 def test_tail_node_ignores_resistors_not_on_the_pair_source():
     """A degeneration resistor on the *other* leg must not redirect this one."""
-    assert _tail_current_net("s1", [_res("r2", "s2", "net_tail")]) == "s1"
+    assert tail_drain_net("s1", [_res("r2", "s2", "net_tail")]) == "s1"
 
 
 def test_tail_node_of_a_pairless_chain_is_none():
-    assert _tail_current_net(None, []) is None
+    assert tail_drain_net(None, []) is None
 
 
 # The load-compensated single-stage path (issue #221)
@@ -456,8 +460,8 @@ def test_single_stage_reports_every_performance_metric():
 def test_single_stage_gbw_and_slew_are_set_by_cl_not_cc():
     """With no Miller cap, CL is what gm1 drives and what the tail charges."""
     m, _ = evaluate_metrics(_one_stage(), _spec(cl=20e-12))
-    assert m["gbw_hz"] == pytest.approx(eq.unity_gain_bw(1e-3, 20e-12))
-    assert m["slew_rate_vps"] == pytest.approx(eq.slew_rate_vps(10e-6, 20e-12))
+    assert m["gbw_hz"] == pytest.approx(closed_forms.unity_gain_bw(1e-3, 20e-12))
+    assert m["slew_rate_vps"] == pytest.approx(closed_forms.slew_rate_vps(10e-6, 20e-12))
 
 
 def test_single_stage_gbw_and_slew_scale_inversely_with_cl():
@@ -475,13 +479,13 @@ def test_single_stage_slew_scales_with_the_tail_current():
 
 def test_single_stage_k_slew_halves_the_tail_current_into_cl():
     m = evaluate_metrics(_one_stage(k_slew=0.5), _spec(cl=20e-12))[0]
-    assert m["slew_rate_vps"] == pytest.approx(eq.slew_rate_vps(5e-6, 20e-12))
+    assert m["slew_rate_vps"] == pytest.approx(closed_forms.slew_rate_vps(5e-6, 20e-12))
 
 
 def test_single_stage_phase_margin_comes_from_the_mirror_pole():
     m, _ = evaluate_metrics(_one_stage(mirror_pole_hz=1e8), _spec())
     assert m["phase_margin_deg"] == pytest.approx(
-        eq.phase_margin_single_stage_deg(eq.unity_gain_bw(1e-3, 20e-12), 1e8))
+        closed_forms.phase_margin_single_stage_deg(closed_forms.unity_gain_bw(1e-3, 20e-12), 1e8))
 
 
 def test_single_stage_phase_margin_falls_as_the_mirror_pole_closes_in():
@@ -501,7 +505,7 @@ def test_single_stage_phase_margin_withheld_without_a_mirror_pole():
 
 def test_single_stage_psrr_uses_the_input_pair_against_its_own_load():
     m, _ = evaluate_metrics(_one_stage(gd_output_load=1e-7), _spec())
-    assert m["psrr_db"] == pytest.approx(eq.psrr_db_approx(1e-3, 1e-7))
+    assert m["psrr_db"] == pytest.approx(closed_forms.psrr_db_approx(1e-3, 1e-7))
 
 
 def test_single_stage_psrr_takes_the_k_fs_single_ended_penalty():
@@ -533,7 +537,7 @@ def test_each_leg_gets_its_own_degeneration_resistance():
     leg sees its own R -- not the 2R across both."""
     devs = [_mos("m1", "s1"), _mos("m2", "s2")]
     rs = [_res("r1", "s1", "net_tail"), _res("r2", "net_tail", "s2")]
-    assert _source_degeneration_r(devs, rs, {"r1": 500.0, "r2": 500.0}) == {
+    assert source_degeneration_r(devs, rs, {"r1": 500.0, "r2": 500.0}) == {
         "s1": 500.0, "s2": 500.0}
 
 
@@ -545,14 +549,14 @@ def test_unsized_degeneration_resistors_boost_nothing():
     for a pair that is not actually degenerated.
     """
     devs = [_mos("m1", "s1")]
-    assert _source_degeneration_r(devs, [_res("r1", "s1", "net_tail")], {}) == {}
+    assert source_degeneration_r(devs, [_res("r1", "s1", "net_tail")], {}) == {}
 
 
 def test_degeneration_ignores_resistors_off_the_pair_sources():
     """A compensation or bias resistor in the slot is not source degeneration."""
     devs = [_mos("m1", "s1")]
     rs = [_res("rc", "net_a", "net_b")]
-    assert _source_degeneration_r(devs, rs, {"rc": 500.0}) == {}
+    assert source_degeneration_r(devs, rs, {"rc": 500.0}) == {}
 
 
 # --------------------------------------------------------------------------- #
@@ -634,7 +638,7 @@ class _BodyModel:
         self.gamma, self.phi = gamma, phi
 
     def body_vth_shift(self, dtype, vsb):
-        return eq.body_vth_shift(self.gamma, self.phi, vsb)
+        return device_model.body_vth_shift(self.gamma, self.phi, vsb)
 
 
 def _dev(ref, dtype, d, g, s, b=None):
@@ -910,9 +914,9 @@ def test_evaluate_metrics_reads_the_headroom_off_each_rail():
 
 
 def test_body_vth_shift():
-    assert eq.body_vth_shift(0.0, 0.7, 1.0) == 0.0
-    assert eq.body_vth_shift(0.5, 0.7, -0.3) == 0.0          # forward bias clamped
-    assert eq.body_vth_shift(0.5, 0.7, 1.0) == pytest.approx(
+    assert device_model.body_vth_shift(0.0, 0.7, 1.0) == 0.0
+    assert device_model.body_vth_shift(0.5, 0.7, -0.3) == 0.0          # forward bias clamped
+    assert device_model.body_vth_shift(0.5, 0.7, 1.0) == pytest.approx(
         0.5 * (math.sqrt(1.7) - math.sqrt(0.7)))
 
 
@@ -984,8 +988,8 @@ def test_evaluate_metrics_reports_the_nodal_rejection_when_the_chain_has_it():
     m = evaluate_metrics(se, _spec())[0]
     assert (m["cmrr_db"], m["psrr_db"]) == (83.0, 91.0)
     fd = evaluate_metrics(_chain((1e-3, 1e6), (2e-3, 5e5), **kw), _spec())[0]
-    assert fd["cmrr_db"] == pytest.approx(eq.cmrr_db(1e-3, 1e-7))
-    assert fd["psrr_db"] == pytest.approx(eq.psrr_db_approx(2e-3, 1e-6))
+    assert fd["cmrr_db"] == pytest.approx(closed_forms.cmrr_db(1e-3, 1e-7))
+    assert fd["psrr_db"] == pytest.approx(closed_forms.psrr_db_approx(2e-3, 1e-6))
     withheld = evaluate_metrics(se.withheld(), _spec())[0]
     assert "cmrr_db" not in withheld and "psrr_db" not in withheld
 
@@ -1004,7 +1008,7 @@ _MIRROR = [Device("ml1", "pmos", {"d": "d1", "g": "d1", "s": "vdd!", "b": "vdd!"
 @pytest.mark.parametrize("load,telescopic", [
     (_TELESCOPIC, True), (_FOLDED, False), (_MIRROR, False), ([], False)])
 def test_telescopic_cascode_load_is_a_same_type_cascode_on_the_pair_drain(load, telescopic):
-    assert _telescopic_cascode_load(_NPAIR, load) is telescopic
+    assert telescopic_cascode_load(_NPAIR, load) is telescopic
 
 
 def _sized_chain(monkeypatch, template, variants):
@@ -1047,8 +1051,8 @@ def test_telescopic_load_keeps_the_closed_forms(monkeypatch, template, load):
     assert chain.se_rejection_db is None
     gm1 = chain.stages[0].gm
     gm_out = chain.stages[1].gm if len(chain.stages) > 1 else chain.k_fs * gm1
-    assert m["cmrr_db"] == pytest.approx(eq.cmrr_db(gm1, chain.gd_tail))
-    assert m["psrr_db"] == pytest.approx(eq.psrr_db_approx(gm_out, chain.gd_output_load))
+    assert m["cmrr_db"] == pytest.approx(closed_forms.cmrr_db(gm1, chain.gd_tail))
+    assert m["psrr_db"] == pytest.approx(closed_forms.psrr_db_approx(gm_out, chain.gd_output_load))
 
 
 def test_mirror_load_gets_the_nodal_rejection(monkeypatch):

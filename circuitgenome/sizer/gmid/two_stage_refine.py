@@ -1,15 +1,15 @@
 """Post-geometry two-stage GBW / phase-margin refinement for the gm/Id pipeline.
 
-:func:`~circuitgenome.sizer.physics.preprocess.compute_requirements` sizes a
+:func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements` sizes a
 two-stage Miller amplifier's gm1 and gm2 from closed forms that leave out the
 output pole's pull on the 0 dB crossing, the bare Miller cap's
 right-half-plane zero and the first-stage node's capacitance.  The metrics
 read the open-loop model instead
-(:class:`~..physics.open_loop_response.OpenLoopResponse`),
+(:class:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse`),
 where such a design can fall short of the specs it was sized for (issue #274).
 
 :func:`refine_two_stage_plan` finds the gm1 and gm2 the open-loop model needs on the
-sized circuit (:func:`~..physics.metrics.two_stage_replan`) and returns a plan
+sized circuit (:func:`~.two_stage.two_stage_replan`) and returns a plan
 with them for the caller to re-size against.
 """
 from __future__ import annotations
@@ -17,11 +17,9 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..models import SizingSpec, TransistorSizing
-from ..physics.device_model import SIGNAL, widest_gm
-from ..physics.metrics import two_stage_replan
-from ..physics.preprocess import raise_two_stage_gm
-from ..physics.stage_chain import build_stage_chain
-from ..physics.taxonomy import SECOND_STAGE_SLOTS, is_signal_device
+from ..physics import build_stage_chain, raise_two_stage_gm, two_stage_replan
+from ..physics.devices.device_model import SIGNAL, widest_gm
+from ..physics.structure.conventions import SECOND_STAGE_SLOTS, is_signal_device
 from .analyze import GmIdCircuitView
 from .plan import CurrentPlan, SizingPlan
 

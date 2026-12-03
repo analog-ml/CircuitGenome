@@ -5,9 +5,9 @@ sizer, as five phases with explicit hand-offs:
 
 1. **Analyze** (:mod:`.analyze`) — structural view: slots, blocks, cascodes,
    topology-mismatch warnings → :class:`~.analyze.GmIdCircuitView`.
-2. **Bias currents** (:mod:`.plan`) — per-device IDS from KCL + ``spec.ibias``
+2. **Bias currents** (:mod:`~.gmid.plan`) — per-device IDS from KCL + ``spec.ibias``
    and the rail-referenced load resistors → :class:`~.plan.CurrentPlan`.
-3. **Plan** (:mod:`.plan`) — per-stage gm requirements and compensation caps
+3. **Plan** (:mod:`~.gmid.plan`) — per-stage gm requirements and compensation caps
    from the spec, per-device design intent from the functional-block registry
    → :class:`~.plan.SizingPlan`.
 4. **Size** — deterministic geometry from the LUT (:mod:`.geometry`), the DC
@@ -18,14 +18,14 @@ sizer, as five phases with explicit hand-offs:
    resistor network (:mod:`.resistors`), the constructed-bias level
    tuning (:mod:`.bias_levels`), and the swing checks the sizing cannot fix:
    a follower output stage's level shift
-   (:func:`~circuitgenome.sizer.physics.stage_chain.check_follower_swing`) and
+   (:func:`~circuitgenome.sizer.physics.extract.swing.check_follower_swing`) and
    a DDA CMFB's sense range
-   (:func:`~circuitgenome.sizer.physics.stage_chain.check_cmfb_sense_swing`).
-5. **Evaluate** (:mod:`.evaluate`) — cascode-aware analytical metrics.
+   (:func:`~circuitgenome.sizer.physics.extract.swing.check_cmfb_sense_swing`).
+5. **Evaluate** (:mod:`~.gmid.evaluate`) — cascode-aware analytical metrics.
 
 A CMRR target on a chain that reports the nodal CMRR re-runs phases 3-5 with
 a raised gm1 floor while the evaluated CMRR is short
-(:func:`~circuitgenome.sizer.physics.preprocess.lift_nodal_cmrr`).
+(:func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`).
 
 The model-independent topology math is reused from the
 ``circuitgenome.sizer.physics`` package rather than duplicated.
@@ -42,13 +42,14 @@ from circuitgenome.recognizer.models import (
 )
 from circuitgenome.synthesizer.models import TopologyTemplate
 
-from ..physics import equations as eq
-from ..physics.circuit_view import adoption_warnings
-from ..physics.preprocess import lift_nodal_cmrr, size_compensation_caps
-from ..physics.stage_chain import (
+from ..physics import (
+    adoption_warnings,
     check_cmfb_sense_swing,
     check_follower_swing,
+    lift_nodal_cmrr,
+    open_loop_gain_measurable,
     reports_nodal_rejection,
+    size_compensation_caps,
 )
 from ..models import SizingResult, SizingSpec, TechParams, TransistorSizing
 from .analyze import GmIdCircuitView, analyze_circuit
@@ -82,7 +83,7 @@ def size_gmid(
     """Size a circuit via the gm/Id pipeline.  Requires ``tech.gmid_lut``.
 
     A CMRR target on a chain that reports the nodal CMRR is sized against
-    that CMRR by re-sizing (:func:`~..physics.preprocess.lift_nodal_cmrr`,
+    that CMRR by re-sizing (:func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`,
     issue #296); any other chain takes it at plan time.
     """
     # Phase 1 — Analyze: structural view of the recognised circuit.
@@ -182,7 +183,7 @@ def _size_planned(
         margins=margins,
         solver_status="GMID",
         bias_feasible=bias_feasible,
-        open_loop_gain_measurable=eq.open_loop_gain_measurable(
+        open_loop_gain_measurable=open_loop_gain_measurable(
             metrics.get("gain_db"), gbw_hz=metrics.get("gbw_hz")),
         # The swing verdicts lead: each is decisive on its own, and the
         # designer reports a bias rejection by the first warning.

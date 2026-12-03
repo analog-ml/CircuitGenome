@@ -69,8 +69,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ..physics.device_model import CASCODE, CURRENT_SOURCE, SIGNAL
-from ..physics.taxonomy import is_signal_device
+from ..physics.devices.device_model import CASCODE, CURRENT_SOURCE, SIGNAL
+from ..physics.structure.conventions import is_signal_device
 
 # --- gm/Id inversion regions used as the block defaults (1/V) ----------------
 _MODERATE = 14.0        # signal nominal (pre-geometry estimate); real gm/Id is solved

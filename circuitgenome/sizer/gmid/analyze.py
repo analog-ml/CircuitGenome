@@ -1,77 +1,37 @@
 """Phase 1 — Analyze: the gm/Id pipeline's structural view.
 
-Extends the shared :class:`~circuitgenome.sizer.physics.circuit_view.CircuitView`
+Extends the shared :class:`~circuitgenome.sizer.physics.structure.circuit_view.CircuitView`
 with the two things only this pipeline needs: the typed block decomposition and
 the cascode device refs.  All of it is read-only from here on.
 
 The decomposition groups the FBR slot devices into typed blocks (input pair,
 first-stage load, gain stages, tail, bias, compensation) and classifies the
-*kind* of each load (current-mirror, cascode, resistor, plain current-source).
+*kind* of each load (current-mirror, cascode, resistor, plain current-source;
+:class:`~circuitgenome.sizer.physics.structure.recognition.LoadKind`).
 The cascode detection feeds the DC headroom budget (:mod:`.bias`) and the
 per-device design intent (:mod:`.intent`), and the shared
-:func:`~..physics.stage_chain.node_rout` gives the evaluation phase its
+:func:`~circuitgenome.sizer.physics.extract.rout.node_rout` gives the evaluation phase its
 cascode-aware output resistance.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
 
 from circuitgenome.recognizer.models import FunctionalBlockRecognitionResult
 from circuitgenome.synthesizer.models import Device, TopologyTemplate
 
-from ..physics.circuit_view import CircuitView
-from ..physics.circuit_view import analyze_circuit as _analyze_structure
-from ..physics.taxonomy import (
-    RAILS, is_fully_differential, is_signal_device, next_stage_signal_device)
-
-
-class LoadKind(Enum):
-    """How a stage load converts/combines current (sets gain & headroom)."""
-    MIRROR = "mirror"               # active current-mirror (diode-connected member)
-    CASCODE = "cascode"             # series-stacked devices
-    RESISTOR = "resistor"           # resistor load
-    CURRENT_SOURCE = "current_source"  # plain (non-mirror) current-source load
-    NONE = "none"
-
-
-def _has_diode(devs: list[Device]) -> bool:
-    return any(d.type in ("nmos", "pmos") and d.terminals.get("g") == d.terminals.get("d")
-               for d in devs)
-
-
-def _has_cascode(devs: list[Device]) -> bool:
-    """True if any two same-type devices are series-stacked (source==drain)."""
-    mos = [d for d in devs if d.type in ("nmos", "pmos")]
-    drains = {d.terminals.get("d") for d in mos}
-    return any(d.terminals.get("s") in drains for d in mos)
-
-
-def cascode_device_refs(slot_transistors: dict[str, list[Device]]) -> set[str]:
-    """Refs of cascode devices: a non-signal device whose *source* sits on
-    another same-slot device's *drain* (i.e. it is stacked on a device below)."""
-    out: set[str] = set()
-    for devs in slot_transistors.values():
-        mos = [d for d in devs if d.type in ("nmos", "pmos")]
-        drains = {d.terminals.get("d") for d in mos}
-        for d in mos:
-            src = d.terminals.get("s")
-            if src not in RAILS and src in drains and not is_signal_device(d):
-                out.add(d.ref)
-    return out
-
-
-def classify_load(mosfets: list[Device], resistors: list[Device]) -> LoadKind:
-    """Classify a load slot by its devices."""
-    if _has_cascode(mosfets):
-        return LoadKind.CASCODE
-    if _has_diode(mosfets):
-        return LoadKind.MIRROR
-    if resistors:
-        return LoadKind.RESISTOR
-    if mosfets:
-        return LoadKind.CURRENT_SOURCE
-    return LoadKind.NONE
+from ..physics import CircuitView, analyze_circuit as _analyze_structure
+from ..physics.structure.conventions import (
+    is_fully_differential,
+    is_signal_device,
+    next_stage_signal_device,
+)
+from ..physics.structure.recognition import (
+    LoadKind,
+    cascode_device_refs,
+    classify_load,
+    has_cascode,
+)
 
 
 @dataclass
@@ -91,11 +51,12 @@ class Block:
     def is_cascode(self) -> bool:
         """True for a series-stacked block.
 
-        Only the ``load`` slot is run through :func:`classify_load`, so for
-        every other slot (the tail especially) this relies on the structural
-        :func:`_has_cascode` fallback rather than ``load_kind``.
+        Only the ``load`` slot is run through :func:`~.recognition.classify_load`,
+        so for every other slot (the tail especially) this relies on the
+        structural :func:`~.recognition.has_cascode` fallback rather than
+        ``load_kind``.
         """
-        return self.load_kind == LoadKind.CASCODE or _has_cascode(self.mosfets)
+        return self.load_kind == LoadKind.CASCODE or has_cascode(self.mosfets)
 
 
 @dataclass
@@ -128,7 +89,7 @@ class OpAmpBlocks:
     def next_stage_signal_device(self) -> Device | None:
         """The next stage's signal device, whose gate is the first-stage output.
 
-        :returns: the device (:func:`~..physics.taxonomy.next_stage_signal_device`),
+        :returns: the device (:func:`~.conventions.next_stage_signal_device`),
             or ``None`` for a one-stage opamp.
         """
         return next_stage_signal_device(

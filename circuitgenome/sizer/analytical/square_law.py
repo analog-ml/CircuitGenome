@@ -1,9 +1,9 @@
 """Square-law sizing pipeline: discrete W/L via OR-Tools CP-SAT.
 
-Used for the card-less ``generic`` technology.  Reuses the shared preprocessing
-(:mod:`circuitgenome.sizer.physics.preprocess`) and metric evaluation
-(:mod:`circuitgenome.sizer.physics.metrics`); the discrete geometry search is built
-in :mod:`.constraints`.
+Used for the card-less ``generic`` technology.  Reuses the shared planning
+(:mod:`circuitgenome.sizer.physics.plan`) and metric evaluation
+(:mod:`circuitgenome.sizer.physics.evaluate.metrics`); the discrete geometry
+search is built in :mod:`.constraints`.
 """
 from __future__ import annotations
 
@@ -16,21 +16,30 @@ from circuitgenome.recognizer.models import (
 )
 from circuitgenome.synthesizer.models import TopologyTemplate
 
-from ..physics import equations as eq
-from ..physics.device_model import SquareLawModel, widest_gm
-from ..physics.metrics import evaluate_metrics, two_stage_replan
-from ..models import SizingResult, SizingSpec, TechParams, TransistorSizing
-from ..physics.circuit_view import CircuitView, adoption_warnings, analyze_circuit
-from ..physics.preprocess import (
+from ..physics import (
+    CircuitView,
+    adoption_warnings,
+    analyze_circuit,
     assign_ids,
+    build_stage_chain,
     compute_requirements,
+    evaluate_metrics,
     lift_nodal_cmrr,
+    open_loop_gain_measurable,
     raise_two_stage_gm,
+    reports_nodal_rejection,
     size_compensation_caps,
     size_load_resistors,
+    two_stage_replan,
 )
-from ..physics.stage_chain import build_stage_chain, reports_nodal_rejection
-from ..physics.taxonomy import SECOND_STAGE_SLOTS, gain_stage_count, is_signal_device
+from ..physics.devices.device_model import widest_gm
+from ..physics.devices.square_law_model import SquareLawModel
+from ..models import SizingResult, SizingSpec, TechParams, TransistorSizing
+from ..physics.structure.conventions import (
+    SECOND_STAGE_SLOTS,
+    gain_stage_count,
+    is_signal_device,
+)
 from .constraints import build_model
 
 
@@ -51,7 +60,7 @@ def size_square_law(
     """Size a circuit with the square-law model + CP-SAT geometry search.
 
     A CMRR target on a chain that reports the nodal CMRR is sized against
-    that CMRR by re-solving (:func:`~..physics.preprocess.lift_nodal_cmrr`,
+    that CMRR by re-solving (:func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`,
     issue #296); any other chain takes it in the gm requirements.
     """
     view = analyze_circuit(fbr_result, topology)
@@ -86,7 +95,7 @@ def _size_planned(
 ) -> SizingResult:
     """gm requirements, the CP-SAT geometry and its two-stage re-solve, and
     the metrics; ``cmrr_gm1`` replaces the CMRR target's tail-only gm1 floor
-    (:func:`~..physics.preprocess.compute_requirements`)."""
+    (:func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`)."""
     slot_transistors = view.slot_transistors
     all_transistors = view.all_transistors
     gm_req_map, vod_max_map, cc_pf, cc2_pf, gm_ceiling_warnings = compute_requirements(
@@ -178,7 +187,7 @@ def _size_planned(
         metrics=metrics,
         margins=margins,
         solver_status=status_name,
-        open_loop_gain_measurable=eq.open_loop_gain_measurable(
+        open_loop_gain_measurable=open_loop_gain_measurable(
             metrics.get("gain_db"), gbw_hz=metrics.get("gbw_hz")),
         warnings=all_warnings,
     )

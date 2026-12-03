@@ -2,7 +2,10 @@
 
 from types import SimpleNamespace
 
-from circuitgenome.sizer.physics.circuit_view import adoption_warnings, analyze_circuit
+from circuitgenome.sizer.physics.structure.circuit_view import (
+    adoption_warnings,
+    analyze_circuit,
+)
 from circuitgenome.synthesizer.models import Device
 
 

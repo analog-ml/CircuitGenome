@@ -15,12 +15,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..physics.device_model import GmIdModel, GmIdPolicy
-from ..physics.gmid_lut import GmIdLut
+from ..physics.devices.gmid_lut import GmIdLut
+from ..physics.devices.gmid_model import GmIdModel, GmIdPolicy
 from ..models import SizingSpec, TechParams
-from ..physics.preprocess import assign_ids, compute_requirements, size_load_resistors
-from ..physics.rnmc import RNMC
-from ..physics.taxonomy import gain_stage_count
+from ..physics import assign_ids, compute_requirements, size_load_resistors
+from ..physics.loop.rnmc import RNMC
+from ..physics.structure.conventions import gain_stage_count
 from .analyze import GmIdCircuitView
 from .intent import GmIdIntent, TransistorIntent, resolve_transistor_intents
 
@@ -116,7 +116,7 @@ def plan_devices(
     """Derive gm requirements, compensation caps and per-device intent.
 
     The view's three-stage ``compensation_scheme`` selects the NMC rules of
-    :func:`~circuitgenome.sizer.physics.preprocess.compute_requirements`.  An
+    :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`.  An
     RNMC template is planned with the default rules here and re-planned on
     the sized circuit (:mod:`.rnmc_refine`): its requirement-time gm1 and
     third-stage gate capacitance are estimates the geometry moves far from.

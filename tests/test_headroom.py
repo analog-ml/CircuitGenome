@@ -1,12 +1,9 @@
 """Tests for the DC headroom / saturation-budget pass (issue #76, cause A)."""
 import pytest
 
-from circuitgenome.sizer.physics.device_model import (
-    CURRENT_SOURCE,
-    SIGNAL,
-    GmIdModel,
-)
-from circuitgenome.sizer.physics.gmid_lut import GmIdLut
+from circuitgenome.sizer.physics.devices.device_model import CURRENT_SOURCE, SIGNAL
+from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
+from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer.gmid.bias import _apply_headroom, _tail_gm_id_for_headroom
 from circuitgenome.sizer import load_tech, SizingSpec, TransistorSizing
 from circuitgenome.synthesizer.models import Device

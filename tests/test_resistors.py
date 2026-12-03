@@ -7,10 +7,13 @@ from circuitgenome.recognizer import assign_slots, parse, recognize
 from circuitgenome.sizer.gmid.analyze import build_blocks
 from circuitgenome.sizer.gmid.intent import GmIdIntent
 from circuitgenome.sizer.gmid.resistors import size_resistors
-from circuitgenome.sizer.physics.circuit_view import analyze_circuit
-from circuitgenome.sizer.physics.compensation import (
-    NESTED_MILLER, REVERSED_NESTED_MILLER, TWO_STAGE_MILLER)
-from circuitgenome.sizer.physics.stage_chain import _tail_current_net
+from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+from circuitgenome.sizer.physics.loop.compensation import (
+    NESTED_MILLER,
+    REVERSED_NESTED_MILLER,
+    TWO_STAGE_MILLER,
+)
+from circuitgenome.sizer.physics.structure.recognition import tail_drain_net
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec, TransistorSizing
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
@@ -197,7 +200,7 @@ def test_tail_node_resolves_onto_a_tail_device_for_every_pair_variant():
     """Coverage guard for the node `gd_tail` is measured at (issue #224).
 
     Structural, not numeric: for every (input_pair, tail_current) combination
-    the catalog enumerates, the net `_tail_current_net` resolves to must be a
+    the catalog enumerates, the net `tail_drain_net` resolves to must be a
     net some tail-slot device actually drains onto. A degenerated pair failed
     this for every transistor tail -- the resolved net held only resistors, so
     the MOSFET-only `node_rout` walk returned inf and CMRR was withheld.
@@ -222,7 +225,7 @@ def test_tail_node_resolves_onto_a_tail_device_for_every_pair_variant():
             if not tail_devs or not ip_devs:
                 continue          # resistor tail: gd_tail comes from 1/R instead
             combos += 1
-            net = _tail_current_net(ip_devs[0].terminals.get("s"),
+            net = tail_drain_net(ip_devs[0].terminals.get("s"),
                                     view.slot_resistors.get("input_pair", []))
             if net not in {d.terminals.get("d") for d in tail_devs}:
                 failures.append(f"{tname}/{ip.name}/{tail.name} -> {net}")

@@ -6,7 +6,7 @@ Two-Stage Phase Margin
 
 A two-stage op-amp is compensated with a **Miller capacitor** :math:`C_c`
 connected across its second stage.  The sizer judges its stability with
-:func:`~circuitgenome.sizer.physics.equations.phase_margin_two_stage_deg`.
+:func:`~circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_two_stage_deg`.
 
 When an op-amp has two poles, we usually assume the main (dominant) pole has
 already used up 90° of phase lag by the unity-gain frequency, so what remains
@@ -91,7 +91,7 @@ change the size.)  **Unity gain** means :math:`|A(j\omega)| = 1`, so
    \qquad\text{or}\qquad
    f_t = \frac{g_{m1}}{2\pi\, C_c} = \text{GBW}
 
-This is :func:`~circuitgenome.sizer.physics.equations.unity_gain_bw`.
+This is :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.unity_gain_bw`.
 
 2. Find the second pole ωp2
 ---------------------------
@@ -144,7 +144,7 @@ the smallest second-stage :math:`g_{m2}`:
    g_{m2} \ge \frac{g_{m1}\, C_L}{C_c\, \tan(90° - \text{PM}_{min})}
 
 That is the gm2 rule in
-:func:`~circuitgenome.sizer.physics.preprocess.compute_requirements`;
+:func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`;
 :doc:`sizing_flow`, *Step 5*, works through it with numbers.
 
 Worked examples
@@ -205,7 +205,7 @@ It leaves out:
 Together they cost a design sized to this formula 2–5° (issue #274).  So for
 a two-stage op-amp the sizer reports the phase margin read off the
 open-loop model,
-:class:`~circuitgenome.sizer.physics.open_loop_response.OpenLoopResponse`, and its
+:class:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse`, and its
 post-sizing re-plan raises :math:`g_{m2}` to win those degrees back.  The
 closed form still sets the first :math:`g_{m2}`, and is the fallback metric
 for a three-stage chain that has no second Miller capacitor.
@@ -213,10 +213,10 @@ for a three-stage chain that has no second Miller capacitor.
 Reference
 ---------
 
-.. autofunction:: circuitgenome.sizer.physics.equations.phase_margin_two_stage_deg
+.. autofunction:: circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_two_stage_deg
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.equations.unity_gain_bw
+.. autofunction:: circuitgenome.sizer.physics.evaluate.closed_forms.unity_gain_bw
    :no-index:
 
 Scope

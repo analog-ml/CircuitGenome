@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 
 import circuitgenome.sizer as _sz
-from circuitgenome.sizer.physics import equations as eq
-from circuitgenome.sizer.physics.device_model import SquareLawModel
-from circuitgenome.sizer.physics.gmid_lut import GmIdLut
+from circuitgenome.sizer.physics.devices import square_law_model
+from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
+from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer import load_tech
 
 _LUT_PATH = Path(_sz.__file__).parent / "config" / "models" / "ptm45_gmid.npz"
@@ -85,19 +85,19 @@ def test_docs_gmid_lut_module_docstring():
 
 
 # --------------------------------------------------------------------------- #
-# SquareLawModel must reproduce equations.* exactly (generic-path regression guard)
+# SquareLawModel must reproduce the square-law formulas exactly (generic-path guard)
 # --------------------------------------------------------------------------- #
 def test_square_law_model_matches_equations():
     tech = load_tech("generic")
     m = SquareLawModel(tech)
     for dtype, p in (("nmos", tech.nmos), ("pmos", tech.pmos)):
         w, l, ids = 4.0, 0.5, 5e-6
-        assert m.gm(dtype, w, l, ids) == eq.gm(p.mu_cox, w, l, ids)
-        assert m.gds(dtype, w, l, ids) == eq.gd(p.lam, ids)
-        assert m.gds_estimate(dtype, ids, "signal") == eq.gd(p.lam, ids)
-        assert m.vds_sat(dtype, w, l, ids) == eq.vds_sat(p.mu_cox, w, l, ids)
-        assert m.vgs(dtype, w, l, ids) == eq.vgs_from_ids(p.mu_cox, w, l, ids, p.vth)
-        assert m.gm_ceiling(dtype, ids, l) == eq.gm_ceiling(ids)
+        assert m.gm(dtype, w, l, ids) == square_law_model.gm(p.mu_cox, w, l, ids)
+        assert m.gds(dtype, w, l, ids) == square_law_model.gd(p.lam, ids)
+        assert m.gds_estimate(dtype, ids, "signal") == square_law_model.gd(p.lam, ids)
+        assert m.vds_sat(dtype, w, l, ids) == square_law_model.vds_sat(p.mu_cox, w, l, ids)
+        assert m.vgs(dtype, w, l, ids) == square_law_model.vgs_from_ids(p.mu_cox, w, l, ids, p.vth)
+        assert m.gm_ceiling(dtype, ids, l) == square_law_model.gm_ceiling(ids)
 
 
 # --------------------------------------------------------------------------- #
@@ -140,7 +140,7 @@ def test_gmid_model_reads_gds_no_deeper_than_vdsat():
     """Below Vdsat the device is in triode, where the node-level estimate that
     supplied ``vds`` (every device saturated) has already failed: the read
     stops at the knee instead of extrapolating into triode."""
-    from circuitgenome.sizer.physics.device_model import GmIdModel
+    from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
     tech = load_tech("ptm45")
     m = GmIdModel(tech, GmIdLut(tech.gmid_lut))
     w, l, ids = 2.0, 0.09, 10e-6
@@ -155,7 +155,7 @@ def test_square_law_model_has_no_bias_dependence():
     """Square-law λ is Vds-independent and its SPICE card has gamma=0."""
     tech = load_tech("generic")
     m = SquareLawModel(tech)
-    assert m.gds("nmos", 4.0, 0.5, 5e-6, vds=0.1) == eq.gd(tech.nmos.lam, 5e-6)
+    assert m.gds("nmos", 4.0, 0.5, 5e-6, vds=0.1) == square_law_model.gd(tech.nmos.lam, 5e-6)
     assert m.gmb("nmos", 4.0, 0.5, 5e-6, 1.0) == 0.0
 
 
@@ -163,7 +163,7 @@ def test_gmid_gate_capacitance_follows_the_inversion_level():
     """Issue #274: a wide PTM45 device in weak inversion carries a fraction of
     (2/3)·W·L·Cox on its gate; the table's gm/(2π·fT) reads ~34 fF where the
     Cox estimate says 166 fF.  Narrow, in strong inversion, they converge."""
-    from circuitgenome.sizer.physics.device_model import GmIdModel
+    from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
     tech = load_tech("ptm45")
     m = GmIdModel(tech, GmIdLut(tech.gmid_lut))
     wide = m.cgg("nmos", 100.0, 0.09, 40e-6)

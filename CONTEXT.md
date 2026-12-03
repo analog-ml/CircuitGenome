@@ -100,7 +100,7 @@ _Avoid_: Damping factor (in prose — same quantity), stability margin.
 A multi-stage amplifier's open-loop response (two-stage Miller, nested Miller
 or RNMC) solved from its nodal equations — parasitics, stage output
 conductances, current mirrors and an output buffer included — as opposed to
-the **closed forms**, the textbook formulas in `equations.py`. It lives in
+the **closed forms**, the textbook formulas in `closed_forms.py`. It lives in
 `open_loop_response.py`. The open-loop model decides; the closed forms explain
 and seed the search.
 _Avoid_: Full model (its old name: "full" next to what?), exact model,

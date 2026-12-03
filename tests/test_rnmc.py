@@ -15,12 +15,15 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import SizingSpec
-from circuitgenome.sizer.physics import compensation
-from circuitgenome.sizer.physics import equations as eq
-from circuitgenome.sizer.physics import open_loop_response as olr
-from circuitgenome.sizer.physics import rnmc
-from circuitgenome.sizer.physics.metrics import evaluate_metrics
-from circuitgenome.sizer.physics.stage_chain import Stage, StageChain
+from circuitgenome.sizer.physics.loop import (
+    compensation,
+    nodal,
+    open_loop_response as olr,
+    rnmc,
+)
+from circuitgenome.sizer.physics.evaluate import closed_forms
+from circuitgenome.sizer.physics.evaluate.metrics import evaluate_metrics
+from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
 
 CC1, CC2, CL = 0.5e-12, 0.125e-12, 2e-12
 CAPS = (CC1, CC2, CL)
@@ -65,7 +68,7 @@ def test_stability_boundary_is_one_plus_cl_over_cc1():
 
 def test_min_gm2_hits_the_damping_target_exactly():
     """The closed form agrees with the open-loop model on the bare loop."""
-    gm2 = eq.rnmc_min_gm2_for_damping(GM3, CC1, CC2, CL, C2, zeta_target=0.7)
+    gm2 = compensation.rnmc_min_gm2_for_damping(GM3, CC1, CC2, CL, C2, zeta_target=0.7)
     assert damping(gm2, GM3, C2) == pytest.approx(0.7, abs=1e-6)
     # Damping needs more than bare stability.
     assert gm2 > GM3 * CC1 / (CL + CC1)
@@ -73,8 +76,8 @@ def test_min_gm2_hits_the_damping_target_exactly():
 
 def test_second_stage_output_parasitic_raises_the_gm2_floor():
     """The third stage's input gate on the Cc2 node slows the inner pair."""
-    assert (eq.rnmc_min_gm2_for_damping(GM3, CC1, CC2, CL, C2)
-            > eq.rnmc_min_gm2_for_damping(GM3, CC1, CC2, CL, 0.0))
+    assert (compensation.rnmc_min_gm2_for_damping(GM3, CC1, CC2, CL, C2)
+            > compensation.rnmc_min_gm2_for_damping(GM3, CC1, CC2, CL, 0.0))
 
 
 def test_docs_compensation_design_rules():
@@ -88,8 +91,8 @@ def test_docs_compensation_design_rules():
                 response(stages, *caps, comp_r=(r1, 0.0)).phase_margin_deg)
 
     # Section 2: the gm2 floor.
-    floor = eq.rnmc_min_gm2_for_damping(gm3, *caps)
-    floor_c2 = eq.rnmc_min_gm2_for_damping(gm3, *caps, c2_f=0.5e-12)
+    floor = compensation.rnmc_min_gm2_for_damping(gm3, *caps)
+    floor_c2 = compensation.rnmc_min_gm2_for_damping(gm3, *caps, c2_f=0.5e-12)
     assert floor == pytest.approx(0.987e-3, rel=1e-3)
     assert floor_c2 == pytest.approx(1.51e-3, rel=1e-3)
     for gm2, zeta, pm in ((0.1e-3, -0.28, 0.0), (0.4e-3, 0.28, 82.7),
@@ -98,8 +101,8 @@ def test_docs_compensation_design_rules():
                                      pytest.approx(pm, abs=0.06))
 
     # Section 3: the nulling resistor, two-stage then RNMC.
-    null = eq.nulling_resistor_ohm(cc1, 0.0, gm3)
-    cancel = eq.nulling_resistor_ohm(cc1, cl, gm3)
+    null = compensation.nulling_resistor_ohm(cc1, 0.0, gm3)
+    cancel = compensation.nulling_resistor_ohm(cc1, cl, gm3)
     assert (null, cancel) == (pytest.approx(1e3), pytest.approx(5e3))
     two_stage = (olr.SmallSignalStage(0.1e-3, 0.0, 0.1e-12),
                  olr.SmallSignalStage(gm3, 0.0, 0.0))
@@ -138,7 +141,7 @@ def test_docs_open_loop_model():
             olr.REVERSED_NESTED_MILLER.cap_nodes) == ((True, False), ((0, 2), (0, 1)))
 
     # Step 2: Kirchhoff's current law by hand, two conductances and 1 mA.
-    net = olr._Network()
+    net = nodal.Network()
     node0, node1 = net.node(), net.node()
     net.conductance(node0, node1, 1e-3)
     net.conductance(node1, None, 1e-3)
@@ -180,13 +183,14 @@ def test_docs_open_loop_model():
         pytest.approx([432.5, 5.124e6], rel=1e-3)
     assert readings(bare) == approx(2.543, 59.5, 1.0)
     assert gm1 / (2 * math.pi * cc) == pytest.approx(2.895e6, rel=1e-3)
-    assert eq.phase_margin_two_stage_deg(gm1, gm2, cc, cl) == pytest.approx(60.0, abs=0.06)
+    assert closed_forms.phase_margin_two_stage_deg(gm1, gm2, cc, cl) == pytest.approx(
+        60.0, abs=0.06)
     assert bare.gbw_hz / (gm1 / (2 * math.pi * cc)) == pytest.approx(0.88, abs=0.005)
     zero_hz = gm2 / (2 * math.pi * cc)
     assert zero_hz == pytest.approx(35.1e6, rel=1e-3)
     assert [math.degrees(math.atan(bare.gbw_hz / f)) for f in (5.124e6, zero_hz)] == \
         pytest.approx([26.4, 4.1], abs=0.06)
-    null = eq.nulling_resistor_ohm(cc, cl, gm2)
+    null = compensation.nulling_resistor_ohm(cc, cl, gm2)
     assert null == pytest.approx(12.7e3, rel=1e-3)
     assert len(miller(((null,),))._G) == 3
     assert readings(miller(((null,),))) == approx(2.842, 90.4, 1.0)
@@ -223,7 +227,7 @@ def test_docs_open_loop_model():
     assert np.finfo(float).eps * fastest == pytest.approx(1e-9, rel=0.15)
     assert 1e-12 * fastest == pytest.approx(5e-6, rel=1e-2)
     assert slowest < 1e-12 * fastest
-    assert not olr._has_rhp_pole(lossless._poles)
+    assert not nodal.has_rhp_pole(lossless._poles)
     assert readings(lossless) == approx(2.581, 58.6, 1.0)
 
     # The singular-C fallback's pole, and the same circuit with 5 fF on n1.
@@ -287,7 +291,7 @@ def test_docs_open_loop_model():
 # --------------------------------------------------------------------------- #
 def test_rhp_inner_pair_reports_zero_margin():
     """The fixture's as-built sizing: the old formula said ~59°, SPICE said RHP."""
-    assert eq.phase_margin_three_stage_deg(GM1, 0.23e-3, GM3, CC1, CC2, CL) > 55
+    assert closed_forms.phase_margin_three_stage_deg(GM1, 0.23e-3, GM3, CC1, CC2, CL) > 55
     assert response(loop(GM1, 0.23e-3, GM3, C_NODES, G), *CAPS,
                    **MIRROR).phase_margin_deg == 0.0
 
@@ -300,9 +304,9 @@ def test_round_off_on_the_dominant_pole_is_not_a_rhp_pole():
     LAPACK build), which used to read as an RHP pole and a 0° margin.  A
     real RHP pole, or a complex pair, still counts."""
     noise = [complex(6e-17, 0), complex(-1.76e9, 0), complex(-2.27e10, 0)]
-    assert not olr._has_rhp_pole(noise)
-    assert olr._has_rhp_pole([complex(1e3, 0), complex(-1e9, 0)])
-    assert olr._has_rhp_pole([complex(-1e3, 0), complex(2e8, 9e8),
+    assert not nodal.has_rhp_pole(noise)
+    assert nodal.has_rhp_pole([complex(1e3, 0), complex(-1e9, 0)])
+    assert nodal.has_rhp_pole([complex(-1e3, 0), complex(2e8, 9e8),
                              complex(2e8, -9e8)])
     for gm2 in (10e-3, 11.5e-3, 13.225e-3):
         assert response(loop(20e-6, gm2, 1e-3), *CAPS).phase_margin_deg > 85
@@ -486,7 +490,7 @@ def test_docs_rnmc_search(monkeypatch):
          0.471e-3, 0.450e-3], rel=5e-3)
     # Step 6: where gm2 starts climbing.
     def floor(gm3, cc2_f):
-        return eq.rnmc_min_gm2_for_damping(gm3, CC1, cc2_f, CL, C2 * gm3 / GM3)
+        return compensation.rnmc_min_gm2_for_damping(gm3, CC1, cc2_f, CL, C2 * gm3 / GM3)
     assert floor(GM3, CC2) == pytest.approx(6.49e-3, rel=1e-3)
     assert all(floor(GM3, c) > 0.9e-3 for c in cc2_steps)
     gm3_b = scored[20].gm3
@@ -572,8 +576,8 @@ def test_rnmc_solve_follows_the_sizing_rule_per_half():
     caps = (1.25e-12, 0.6e-12, 5e-12)
     cc1, cc2, _cl = caps
     gm3, cbuf = _BUF[2].gm, _BUF_KW["buffer"].cgs
-    r1 = eq.nulling_resistor_ohm(cc1, cbuf, gm3)
-    r2 = eq.nulling_resistor_ohm(cc2, cbuf, gm3)
+    r1 = compensation.nulling_resistor_ohm(cc1, cbuf, gm3)
+    r2 = compensation.nulling_resistor_ohm(cc2, cbuf, gm3)
     assert r1 == pytest.approx((cc1 + cbuf) / (gm3 * cc1))
 
     def readings(halves):
@@ -600,9 +604,9 @@ def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
     gm1, gm2, gm3 = (s.gm for s in _BUF)
     cc1 = _BUF_CAPS[0]
     gbw = response(_BUF, *_BUF_CAPS, **_BUF_KW, comp_r=(0.0, 1700.0)).gbw_hz
-    nominal = eq.unity_gain_bw(gm1, cc1)
+    nominal = closed_forms.unity_gain_bw(gm1, cc1)
     gm_f, _cgs, g_f = _BUF_KW["buffer"]
-    assert gbw < eq.unity_gain_bw(gm1, cc1, gain=gm_f / (gm_f + g_f)) < nominal
+    assert gbw < closed_forms.unity_gain_bw(gm1, cc1, gain=gm_f / (gm_f + g_f)) < nominal
     assert 0.6 * nominal < gbw
     fast = response(loop(gm1, 100 * gm2, 100 * gm3), *_BUF_CAPS).gbw_hz
     assert fast == pytest.approx(nominal, rel=0.01)

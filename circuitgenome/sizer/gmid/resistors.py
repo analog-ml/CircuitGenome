@@ -18,11 +18,19 @@ from dataclasses import dataclass
 from circuitgenome.synthesizer.models import Device
 
 from ..models import SizingSpec, TechParams, TransistorSizing
-from ..physics import equations as eq
-from ..physics.compensation import TWO_STAGE_MILLER, CompensationRules
-from ..physics.stage_chain import StageChain
-from ..physics.taxonomy import (
-    OUTPUT_STAGE_ORDER, RAILS, SECOND_STAGE_ORDER, THIRD_STAGE_ORDER, is_signal_device)
+from ..physics import StageChain
+from ..physics.loop.compensation import (
+    TWO_STAGE_MILLER,
+    CompensationRules,
+    nulling_resistor_ohm,
+)
+from ..physics.structure.conventions import (
+    OUTPUT_STAGE_ORDER,
+    RAILS,
+    SECOND_STAGE_ORDER,
+    THIRD_STAGE_ORDER,
+    is_signal_device,
+)
 from .analyze import OpAmpBlocks
 from .intent import GmIdIntent
 
@@ -78,7 +86,7 @@ def size_resistors(
     metric effects into the evaluation phase.  ``cc_pf``/``cc2_pf`` are the
     planned compensation cap(s) the compensation-slot resistors pair with;
     ``compensation`` is the rules of the circuit's compensation scheme
-    (:attr:`~..physics.circuit_view.CircuitView.compensation`), which decide
+    (:attr:`~.circuit_view.CircuitView.compensation`), which decide
     the load a compensation resistor is sized against.
     """
     out: dict[str, float] = {}
@@ -165,7 +173,7 @@ def size_resistors(
                 c_out = _output_buffer_cgs(blocks, sizing, model) or 0.0
             for name, rs in comp_slots:
                 slot_cc_f = (cc2_pf if "comp2" in name and cc2_pf else cc_pf) * 1e-12
-                r_val = eq.nulling_resistor_ohm(slot_cc_f, c_out, gm_out)
+                r_val = nulling_resistor_ohm(slot_cc_f, c_out, gm_out)
                 for r in rs:
                     out[r.ref] = r_val
 
