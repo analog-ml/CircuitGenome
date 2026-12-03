@@ -5,7 +5,8 @@ questions here need the connections between devices:
 
 * which device is a current-mirror load's reference, and whether the first
   stage therefore delivers its full gain (:func:`mirror_reference`,
-  :func:`first_stage_gain_factor`);
+  :func:`first_stage_gain_factor`); which devices copy which reference's
+  current anywhere in the circuit (:func:`mirror_groups`);
 * where the input pair's signal goes: the net its tail really drains from, the
   nets it drives, and the one that is the amplifier output
   (:func:`tail_drain_net`, :func:`signal_path_nets`,
@@ -68,6 +69,34 @@ def mirror_reference(load_devs: list[Device]) -> tuple[Device, str] | None:
                      for c in mos if c is not d):
             return d, g
     return None
+
+
+def mirror_groups(mosfets: list[Device]) -> list[tuple[Device, list[Device]]]:
+    """Every current mirror among ``mosfets``: a reference and the devices
+    that copy its current.
+
+    Devices of one type on one gate net form a group.  A group with a
+    diode-connected member (``g == d``) is a mirror: that member sets the
+    gate voltage, and every other member carries its current scaled by its
+    width.  The first diode in the group is the reference.
+
+    :param mosfets: the devices to group; one that is not a MOSFET, or has no
+        gate net, is skipped.
+    :returns: ``(reference, outputs)`` per mirror, in the order the groups'
+        first members appear; ``outputs`` keeps the members' order and is
+        empty for a diode alone on its net.
+    """
+    groups: dict[tuple[str, str], list[Device]] = {}
+    for d in mosfets:
+        gate = d.terminals.get("g")
+        if d.type in ("nmos", "pmos") and gate:
+            groups.setdefault((gate, d.type), []).append(d)
+    mirrors = []
+    for (gate, _dtype), members in groups.items():
+        reference = next((d for d in members if d.terminals.get("d") == gate), None)
+        if reference is not None:
+            mirrors.append((reference, [d for d in members if d is not reference]))
+    return mirrors
 
 
 def first_stage_gain_factor(slot_transistors: dict[str, list[Device]]) -> float:

@@ -60,7 +60,7 @@ from ...physics.structure.conventions import (
     is_signal_device,
     next_stage_signal_device,
 )
-from ...physics.structure.recognition import has_cascode
+from ...physics.structure.recognition import has_cascode, mirror_groups
 
 __all__ = ["check_stage_interface"]
 
@@ -160,15 +160,15 @@ def _resize_at(model: GmIdModel, tech: TechParams, dev,
 
 
 def _mirror_group_devs(load_devs: list, dtype: str) -> list:
-    """Load devices of ``dtype`` in gate groups that contain a diode member."""
-    groups: dict[str, list] = {}
-    for d in load_devs:
-        gate = d.terminals.get("g")
-        if d.type == dtype and gate:
-            groups.setdefault(gate, []).append(d)
-    return [d for gate, devs in groups.items()
-            if any(m.terminals.get("d") == gate for m in devs)
-            for d in devs]
+    """The load's current mirrors of one type, references and outputs alike.
+
+    :param load_devs: the ``load`` slot's MOSFETs.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :returns: every device of each ``dtype`` mirror
+        (:func:`~.recognition.mirror_groups`) among ``load_devs``.
+    """
+    return [d for reference, outputs in mirror_groups(load_devs)
+            if reference.type == dtype for d in (reference, *outputs)]
 
 
 def _fd_ss_devices(slot_transistors: dict[str, list]) -> list:
