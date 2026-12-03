@@ -230,19 +230,23 @@ def test_docs_open_loop_model():
     assert not nodal.has_rhp_pole(lossless._poles)
     assert readings(lossless) == approx(2.581, 58.6, 1.0)
 
-    # The singular-C fallback's pole, and the same circuit with 5 fF on n1.
+    # When C cannot be inverted: rows n1 and the junction, then 5 fF on n1.
     with_resistor = miller(((null,),))
+    assert (with_resistor._C[0] == -with_resistor._C[2]).all()
     with pytest.raises(np.linalg.LinAlgError):
         np.linalg.solve(with_resistor._C, with_resistor._G)
-    for r_ohm, fallback_pole_hz, cut_off_hz in ((null, 3.2e14, 315), (100.0, 4.0e16, 40e3)):
-        fastest = hz(max(abs(p) for p in miller(((r_ohm,),))._poles))
-        assert fastest == pytest.approx(fallback_pole_hz, rel=2e-2)
-        assert 1e-12 * fastest == pytest.approx(cut_off_hz, rel=1e-2)
+    assert sorted(-hz(with_resistor._poles.real)) == \
+        pytest.approx([432.5, 5.09e6], rel=1e-3)
     with_c1 = miller(((null,),), stages=(olr.SmallSignalStage(gm1, 0.5e-6, 5e-15),
                                          two_stage[1]))
     assert sorted(-hz(with_c1._poles.real)) == \
         pytest.approx([432.5, 5.09e6, 2.52e9], rel=1e-3)
-    assert readings(with_c1) == approx(2.842, 90.3, 1.0)
+    assert hz(1 / (null * 5e-15)) == pytest.approx(2.5e9, rel=1e-2)
+    both_resistors = response(loop(GM1, 1.5e-3, GM3, (0.0, C2, 0.0), G), *CAPS,
+                              comp_r=(578.0, 578.0))
+    assert np.linalg.cond(both_resistors._C) > 1e15
+    assert np.finfo(float).eps / (2 * math.pi * cc * 1e-12 * fastest) == \
+        pytest.approx(2.5, rel=2e-2)
 
     # What the optional parts add: 3 + 2 + 1 + 1 unknowns.
     full = response(loop(GM1, 1.5e-3, GM3, C_NODES, G), *CAPS, comp_r=(578.0, 578.0),
@@ -310,6 +314,37 @@ def test_round_off_on_the_dominant_pole_is_not_a_rhp_pole():
                              complex(2e8, -9e8)])
     for gm2 in (10e-3, 11.5e-3, 13.225e-3):
         assert response(loop(20e-6, gm2, 1e-3), *CAPS).phase_margin_deg > 85
+
+
+def test_a_node_without_capacitance_leaves_the_slow_poles_exact():
+    """A series resistor with no capacitance on the node its cap hangs from
+    leaves ``C`` singular (#308).  Padding every node with a tiny capacitance
+    made a pole at ~1e16 Hz, beside which the slow poles came back as
+    round-off: a positive one read as unstable (PM 0.0 at 10 Ω and 100 Ω on
+    one macOS build, at 1 Ω and 50 Ω on one Linux build).  The poles must be
+    the circuit's own at every resistor, the same as with 5 fF on that node.
+    With resistors on both RNMC caps ``C`` is singular only to round-off, so
+    it inverts, and the damping read ~0 where the circuit has 0.28."""
+    gm1, gm2, cc, cl = 51.96e-6, 630e-6, 2.857e-12, 20e-12
+
+    def miller(r_ohm, c1_f, g=(0.5e-6, 10e-6)):
+        stages = (olr.SmallSignalStage(gm1, g[0], c1_f), olr.SmallSignalStage(gm2, g[1]))
+        return olr.OpenLoopResponse(olr.TWO_STAGE_MILLER, stages, (cc,), cl,
+                                    comp_r=((r_ohm,),))
+
+    for r_ohm in (1.0, 10.0, 50.0, 100.0, 300.0, 1e3, 12.7e3):
+        bare = miller(r_ohm, 0.0)
+        assert sorted(-bare._poles.real / (2 * math.pi)) == \
+            pytest.approx([432.5, 5.1e6], rel=1e-2)
+        assert bare.phase_margin_deg == \
+            pytest.approx(miller(r_ohm, 5e-15).phase_margin_deg, abs=0.1)
+    assert not nodal.has_rhp_pole(miller(100.0, 0.0, g=(0.0, 0.0))._poles)
+
+    def rnmc_example(c1_f):
+        return response(loop(GM1, 1.5e-3, GM3, (c1_f, C2, 0.0), G), *CAPS,
+                        comp_r=(578.0, 578.0))
+    assert rnmc_example(0.0).damping == pytest.approx(rnmc_example(1e-15).damping,
+                                                      abs=0.005)
 
 
 def test_second_zero_db_crossing_is_a_negative_margin():

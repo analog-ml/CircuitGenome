@@ -584,8 +584,10 @@ Poles and damping
 The poles are the values of :math:`s` at which :math:`(G + sC)` cannot be
 solved, :math:`\det(G + sC) = 0`.  Numerically they are the eigenvalues of
 :math:`-C^{-1}G`
-(:func:`~circuitgenome.sizer.physics.loop.nodal.circuit_poles`).  For the
-two-stage example they are −432.5 Hz and −5.12 MHz, both real.
+(:func:`~circuitgenome.sizer.physics.loop.nodal.circuit_poles`).  A
+:math:`C` that cannot be inverted first has the directions in which it is
+zero solved out (:ref:`open-loop-singular-c`).  For the two-stage example
+the poles are −432.5 Hz and −5.12 MHz, both real.
 
 A pole :math:`p = \sigma + j\omega` is a rate.  Left alone after a
 disturbance, the circuit's voltages move as a sum of :math:`e^{pt}` terms, one
@@ -767,10 +769,12 @@ Four small rules keep the numerics from inventing or hiding a result:
        (:func:`~circuitgenome.sizer.physics.loop.open_loop_response._floored`).
      - A zero conductance would make the DC gain infinite.  The floor keeps
        it finite without moving anything near the crossing.
-   * - If :math:`C` cannot be inverted, every node gets :math:`10^{-9}` of
-       the largest capacitance.
-     - A node with no capacitance is a pole at infinity.  The floor puts it
-       far above every real pole instead.
+   * - Each direction in which :math:`C` is zero is solved out before the
+       eigenvalues are taken
+       (:func:`~circuitgenome.sizer.physics.loop.nodal.circuit_poles`).
+     - A node with no capacitance is a pole at infinity.  Solving it out
+       removes that pole exactly and leaves the others as they are
+       (:ref:`open-loop-singular-c`).
    * - The right-half-plane test ignores a pole below :math:`10^{-12}` of the
        fastest one
        (:func:`~circuitgenome.sizer.physics.loop.nodal.has_rhp_pole`).
@@ -835,22 +839,71 @@ is not called unstable on the strength of a rounding error.  Nothing else is
 affected: the pole is 18 decades below the crossing, and the loop reads
 2.581 MHz and 58.6°.
 
-**A limit of the singular-C fallback.**  The same arithmetic
-applies to the fallback in the table above.  With a series resistor and no
-capacitance on ``n1``, :math:`C` cannot be inverted, and the floor that fixes
-it creates a real but enormous pole: −3.2 × 10¹⁴ Hz for the 12.7 kΩ example,
-and −4.0 × 10¹⁶ Hz for a 100 Ω resistor (the smaller the resistor, the faster
-the pole).  Test B's cut-off moves up with it, to 315 Hz and 40 kHz, and so
-does the error on every slower pole.  In that corner the slow poles the
-routine returns are round-off, and neither their sign nor the
-right-half-plane test can be relied on.
+.. _open-loop-singular-c:
 
-Giving the node its real capacitance avoids the fallback altogether.  With
-5 fF on ``n1`` the 12.7 kΩ example's poles are −432.5 Hz, −5.09 MHz and
-−2.52 GHz, and it reads 2.842 MHz and 90.3°.  A chain read from a sized
-circuit always carries those capacitances (the gates on each stage output),
-so the sizer does not take this path; a hand-written call with a resistor and
-no ``c`` on the first stage does.
+When :math:`C` cannot be inverted
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The two-stage example with its 12.7 kΩ resistor, as Step 2 built it, has no
+capacitance on ``n1``.  The only capacitor touching ``n1`` is then
+:math:`C_c`, whose other end is the junction.  So the rows of ``n1`` and the
+junction in :math:`C` are exact negatives of each other, :math:`C` cannot be
+inverted, and :math:`-C^{-1}G` does not exist.
+
+The circuit reason is simple.  Move ``n1`` and the junction up together by
+the same voltage: nothing changes across :math:`C_c`, so no capacitor current
+flows anywhere.  In that direction the circuit has no capacitance at all, and
+the sum of the two nodes' current equations has no :math:`s` in it.  It holds
+at every instant, like an equation of a resistor network.
+
+:func:`~circuitgenome.sizer.physics.loop.nodal.circuit_poles` finds such
+directions without knowing the circuit.  It splits :math:`C` by its singular
+values, :math:`C = U \Sigma V^T` (:math:`U` and :math:`V` turn the
+coordinates, :math:`\Sigma` is diagonal), and counts a singular value as zero
+when it is below numpy's rank tolerance: the matrix size times
+:math:`\epsilon` times the largest one.  In the turned coordinates the
+equations split in two, the second block row being the zero directions:
+
+.. math::
+
+   \begin{bmatrix} G_{11} + s\Sigma_1 & G_{12} \\ G_{21} & G_{22} \end{bmatrix}
+   \begin{bmatrix} w_1 \\ w_2 \end{bmatrix} = 0
+
+The second block row has no :math:`s`, so :math:`w_2 = -G_{22}^{-1}G_{21}w_1`.
+Putting that into the first row leaves
+:math:`(G_{11} - G_{12}G_{22}^{-1}G_{21} + s\Sigma_1)\,w_1 = 0`, and the poles
+are the eigenvalues of :math:`-\Sigma_1^{-1}(G_{11} - G_{12}G_{22}^{-1}G_{21})`.
+For the example that is a 2×2 system with poles −432.5 Hz and −5.09 MHz.
+
+The pole at infinity is real, just out of reach.  With 5 fF on ``n1`` the
+poles are −432.5 Hz, −5.09 MHz and −2.52 GHz.  The third is the 5 fF charging
+through the resistor, near :math:`1/(2\pi R \cdot 5\,\text{fF})` = 2.5 GHz,
+and it moves out without limit as the 5 fF shrinks, while the other two stay
+put.  Solving the direction out loses nothing the amplifier's response can
+show.
+
+Two other ways in would go wrong:
+
+- **Padding** :math:`C` with a tiny capacitance on every node makes it
+  invertible, but turns the pole at infinity into a real pole at about
+  :math:`1/(R \times \text{the tiny cap})`, many decades above the rest.
+  Test B's arithmetic then applies to it: next to that pole the slow ones
+  come back as round-off, with either sign, and a positive one reads as a
+  right-half-plane pole and a 0.0 margin.  The model did this before
+  issue #308.
+- **Waiting for the inverse to fail** misses some cases.  With resistors on
+  both caps of an RNMC loop and no capacitance on ``n1``, the zero direction
+  spans ``n1`` and both junctions, their entries do not cancel exactly, and
+  :math:`C` can come out invertible by round-off, with a condition number
+  above 10¹⁵ instead of infinity.  The singular values still show the zero.
+
+One corner is left.  Solving out the junction subtracts terms of size
+:math:`1/R` that cancel, which leaves an error of about
+:math:`\epsilon/(R\,C_c)` on the poles.  With both output conductances
+floored, as in the previous subsection, that error passes test B's cut-off
+for a resistor under about 2.5 Ω, and the dominant pole's sign is round-off
+again.  A compensation resistor is sized near :math:`1/g_m`, hundreds of ohms
+or more.
 
 ----
 
@@ -1037,7 +1090,7 @@ How the pieces call each other
    │    │    └─ _half_circuit         wire one half as the row says
    │    │         └─ Network          input_stage, stage, branch, load
    │    │              └─ cap, conductance, vccs  →  matrices()  →  G, C, b
-   │    └─ circuit_poles              eigenvalues of −C⁻¹G
+   │    └─ circuit_poles              eigenvalues of −C⁻¹G, C's zero directions solved out
    │
    ├─ .damping                        poles only
    │
