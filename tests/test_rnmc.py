@@ -386,7 +386,7 @@ def test_metrics_use_the_rnmc_model_for_rnmc_chains():
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=CL,
                       phase_margin_min_deg=60)
     kw = dict(stages=stages, cc_pf=0.5, cc2_pf=0.125)
-    nmc = evaluate_metrics(StageChain(**kw), spec)[0]
+    nmc = evaluate_metrics(StageChain(**kw, compensation_scheme="nested_miller"), spec)[0]
     rn = evaluate_metrics(StageChain(**kw, compensation_scheme=rnmc.RNMC,
                                      node_caps_f=(1e-15, C2, 0.0)), spec)[0]
     assert nmc["phase_margin_deg"] > 55          # the optimistic two-pole model

@@ -30,6 +30,8 @@ def test_adoption_warning_groups_by_slot():
 def _recognised(slots):
     """Stand-ins for an FBR result and its topology that hold ``slots`` only.
 
+    The topology declares nested Miller, which a ``third_stage`` slot needs.
+
     :param slots: Slot name -> the devices the recogniser placed in it.
     :returns: ``(fbr_result, topology)`` as :func:`analyze_circuit` reads them.
     """
@@ -37,7 +39,8 @@ def _recognised(slots):
         slot_assignments={name: SimpleNamespace(structure=SimpleNamespace(devices=devices))
                           for name, devices in slots.items()},
         unassigned_structures=[], unrecognized_devices=[])
-    topology = SimpleNamespace(name="stand_in", config={},
+    topology = SimpleNamespace(name="stand_in",
+                               config={"compensation_scheme": "nested_miller"},
                                slots=[SimpleNamespace(name=name) for name in slots])
     return fbr_result, topology
 

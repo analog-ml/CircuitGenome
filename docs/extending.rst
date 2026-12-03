@@ -152,7 +152,9 @@ Required fields:
    * - ``config``
      - Dict with ``stages`` (int), ``output_type`` (str), and optionally
        ``compensation_scheme`` (str).  Used for filtering via
-       ``synthesize(config=...)``.
+       ``synthesize(config=...)``.  The sizer needs a three-stage template
+       to declare a ``compensation_scheme`` it models (see
+       :ref:`sizing-a-new-scheme`).
    * - ``external_ports``
      - Ordered list of top-level subcircuit port names (SPICE order).
    * - ``slots``
@@ -177,60 +179,53 @@ Supply ports (``vdd`` / ``gnd``) on every slot auto-connect to ``vdd!`` /
 Example — 3-stage op-amp with cascade (single-Miller-per-stage) compensation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. code-block:: yaml
+The template is in ``examples/custom_topologies/cascade_miller.yaml``:
 
-   - name: three_stage_opamp_cascade_miller
-     config:
-       output_type: single_ended
-       stages: 3
-       compensation_scheme: cascade_miller
-     external_ports: [ibias, in1, in2, out, vdd!, gnd!]
-     slots:
-       - {name: input_pair,    category: input_pair}
-       - {name: load,          category: load}
-       - {name: tail_current,  category: tail_current}
-       - {name: bias_gen,      category: bias_generation}
-       - {name: comp_1,        category: compensation}
-       - {name: second_stage,  category: amplification_stage}
-       - {name: comp_2,        category: compensation}
-       - {name: third_stage,   category: amplification_stage}
-     connections:
-       - {slot: input_pair,   port: in1,  net: in1}
-       - {slot: input_pair,   port: in2,  net: in2}
-       - {slot: input_pair,   port: out1, net: net_diff1}
-       - {slot: input_pair,   port: out2, net: net_mid1}
-       - {slot: input_pair,   port: tail, net: net_tail}
-       - {slot: load,         port: in1,       net: net_diff1}
-       - {slot: load,         port: in2,       net: net_mid1}
-       - {slot: load,         port: out1,      net: net_diff1}
-       - {slot: load,         port: out2,      net: net_mid1}
-       - {slot: load,         port: out,       net: net_mid1}
-       - {slot: load,         port: bias1,     net: net_bias1}
-       - {slot: load,         port: bias2,     net: net_bias2}
-       - {slot: load,         port: bias3,     net: net_bias3}
-       - {slot: load,         port: bias_cmfb, net: net_bias4}
-       - {slot: tail_current, port: out,  net: net_tail}
-       - {slot: tail_current, port: bias, net: net_bias7}
-       - {slot: tail_current, port: bias_casc, net: net_bias8}
-       - {slot: bias_gen,     port: ibias, net: ibias}
-       - {slot: bias_gen,     port: out1,  net: net_bias1}
-       - {slot: bias_gen,     port: out2,  net: net_bias2}
-       - {slot: bias_gen,     port: out3,  net: net_bias3}
-       - {slot: bias_gen,     port: out4,  net: net_bias4}
-       - {slot: bias_gen,     port: out5,  net: net_bias5}
-       - {slot: bias_gen,     port: out6,  net: net_bias6}
-       - {slot: bias_gen,     port: out7,  net: net_bias7}
-       - {slot: bias_gen,     port: out8,  net: net_bias8}
-       - {slot: second_stage, port: in,   net: net_mid1}
-       - {slot: second_stage, port: out,  net: net_mid2}
-       - {slot: second_stage, port: bias, net: net_bias5}
-       - {slot: comp_1,       port: in,   net: net_mid1}
-       - {slot: comp_1,       port: out,  net: net_mid2}
-       - {slot: third_stage,  port: in,   net: net_mid2}
-       - {slot: third_stage,  port: out,  net: out}
-       - {slot: third_stage,  port: bias, net: net_bias6}
-       - {slot: comp_2,       port: in,   net: net_mid2}
-       - {slot: comp_2,       port: out,  net: out}
+.. literalinclude:: ../examples/custom_topologies/cascade_miller.yaml
+   :language: yaml
+
+It synthesizes like a built-in template, but the sizer refuses to size it
+until the scheme has its rows (:ref:`sizing-a-new-scheme`).
+
+Compensation slot names
+~~~~~~~~~~~~~~~~~~~~~~~
+
+The sizer tells a three-stage amplifier's two caps apart by slot name, not by
+the nets they join: a slot whose name starts with ``comp1`` holds ``Cc1``, the
+first cap of the scheme's ``cap_nodes``, and one starting with ``comp2`` holds
+``Cc2``, the second
+(:func:`~circuitgenome.sizer.physics.plan.passives.size_compensation_caps`).
+A fully-differential template adds ``_p`` / ``_n`` for its halves
+(``comp1_p``, ``comp2_n``, …).  Under other names the sizer does not tell the
+caps apart.
+
+.. _sizing-a-new-scheme:
+
+Sizing a new compensation scheme
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A three-stage template must declare a ``compensation_scheme`` the sizer
+models.  Any other name, or none, makes
+:func:`~circuitgenome.sizer.sizer.size_circuit` raise ``ValueError`` before it
+sizes anything
+(:func:`~circuitgenome.sizer.physics.loop.compensation.rules_for`): sized as a
+scheme it is not, the circuit would be reported with that scheme's wiring and
+phase margin.  To model a new scheme, add:
+
+1. Its wiring: a
+   :class:`~circuitgenome.sizer.physics.loop.open_loop_response.CompensationScheme`
+   row, which says which stages invert and which stage outputs each cap
+   joins.  The open-loop model reads GBW and phase margin off it, and the slew
+   limit reads which cap loads which stage.
+2. Its rules: a
+   :class:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules`
+   row, listed in
+   :data:`~circuitgenome.sizer.physics.loop.compensation._THREE_STAGE_RULES`
+   so ``rules_for`` finds it by name.
+3. Its sizing rules, if it needs its own:
+   :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`
+   plans the caps and each stage's gm, and gives a scheme it has no rules for
+   ``Cc2 = Cc1/4``.
 
 Using custom files at runtime
 ------------------------------

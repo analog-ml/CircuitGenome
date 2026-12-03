@@ -156,24 +156,33 @@ REVERSED_NESTED_MILLER = CompensationRules(
     resistor_against_buffer_gate=True, solve_halves_alone=True)
 
 
+#: The three-stage rows, by their ``compensation_scheme`` name.
+_THREE_STAGE_RULES = {rules.name: rules for rules in (NESTED_MILLER, REVERSED_NESTED_MILLER)}
+
+
 def rules_for(scheme: str | None, gain_stages: int) -> CompensationRules:
     """The compensation rules of an amplifier.
 
     Fewer than three gain stages give two-stage Miller, whatever the name.
-    Three give reversed nested Miller for ``"reversed_nested_miller"`` and
-    nested Miller for any other name, ``None`` included.  A name the sizer
-    does not know also gets nested Miller, with no warning (#316).
+    Three give the row ``scheme`` names.
 
     :param scheme: the template's ``compensation_scheme``, or ``None``.
     :param gain_stages: the amplifier's number of gain stages, input pair
         included.
     :returns: the rules row.
+    :raises ValueError: when three stages come with ``None`` or a name no
+        row has.  Sized as another scheme, the amplifier would be reported
+        with that scheme's wiring and phase margin (#316).
     """
     if gain_stages < 3:
         return TWO_STAGE_MILLER
-    if scheme == REVERSED_NESTED_MILLER.name:
-        return REVERSED_NESTED_MILLER
-    return NESTED_MILLER
+    if scheme not in _THREE_STAGE_RULES:
+        raise ValueError(
+            f"compensation_scheme {scheme!r} is not a three-stage scheme the "
+            f"sizer can model; declare one of {sorted(_THREE_STAGE_RULES)} in "
+            f"the topology config, or add the scheme's rows (see 'Sizing a new "
+            f"compensation scheme' in docs/extending.rst)")
+    return _THREE_STAGE_RULES[scheme]
 
 
 # ---------------------------------------------------------------------------
