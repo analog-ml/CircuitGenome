@@ -93,7 +93,8 @@ def assign_currents(view: GmIdCircuitView, spec: SizingSpec, tech: TechParams,
 
 
 def _model_for(tech: TechParams, intent: GmIdIntent) -> GmIdModel:
-    """Build a :class:`GmIdModel` whose L/region policy comes from ``intent``."""
+    """Build a :class:`~circuitgenome.sizer.physics.devices.gmid_model.GmIdModel`
+    whose L/region policy comes from ``intent``."""
     policy = GmIdPolicy(
         signal_l_mult=intent.signal_l_mult,
         cs_l_mult=intent.current_source_l_mult,

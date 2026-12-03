@@ -172,7 +172,8 @@ def _apply_mirror_ratios(
     matched L (no ``Fraction`` rounding).  ``snap`` must not cap the result: a
     mirror output's current *is* its width ratio, so one clamped to the widest
     single device carries less than planned -- a total width is built from
-    parallel fingers instead (:meth:`~..models.GridSpec.snap_total`).
+    parallel fingers instead
+    (:meth:`~circuitgenome.sizer.models.GridSpec.snap_total`).
     """
     groups: dict[tuple, list[str]] = {}
     for ref, (device, _slot) in all_transistors.items():

@@ -213,6 +213,9 @@ indented lines are the shared physics each one reaches.
            ├─ rejection_db                       physics/evaluate/metrics.py   4 evaluate
            └─ evaluate_metrics                   physics/evaluate/metrics.py
 
+The trace lists the calls.  :doc:`pseudocode` shows the logic between them:
+the branches, the loops and what each step decides.
+
 The result is a :class:`~circuitgenome.sizer.models.SizingResult`.  A caller
 that wants it checked passes it to
 :func:`~circuitgenome.sizer.verify.simulate.simulate_metrics`, which runs

@@ -34,11 +34,11 @@ from ..structure import OpAmpBlocks
 from ..intent import GmIdIntent
 
 
-# Saturation margin (V) added per device when a cascode-rail walk budgets the
-# stack's Vdsat sum.  Placing a node exactly at the planned saturation edge is
-# a knife edge: the LUT's Vgs/Vdsat are characterized at Vds=Vdd/2, so the
-# realized operating point lands a few tens of mV off and the SPICE bias check
-# reads the device as triode.
+#: Saturation margin (V) added per device when a cascode-rail walk budgets the
+#: stack's Vdsat sum.  Placing a node exactly at the planned saturation edge is
+#: a knife edge: the LUT's Vgs/Vdsat are characterized at Vds=Vdd/2, so the
+#: realized operating point lands a few tens of mV off and the SPICE bias check
+#: reads the device as triode.
 _CASCODE_SAT_MARGIN_V = 0.1
 
 
@@ -296,7 +296,7 @@ def _stack_node_v(node: str, consumer: Device, mosfets: list[Device],
 
 def _representative_bias_vgs(blocks: OpAmpBlocks,
                              sizing: dict[str, TransistorSizing]) -> float | None:
-    """A current-source |Vgs| to bias the resistor-bias rails to (approximate)."""
+    """A current-source ``|Vgs|`` to bias the resistor-bias rails to (approximate)."""
     bg = blocks.blocks.get("bias_gen")
     devs = bg.mosfets if bg else []
     for d in devs:
