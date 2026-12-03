@@ -11,7 +11,13 @@ tests/programmatic callers.  The CLI measures PTM performance with ngspice
 """
 from __future__ import annotations
 
-from ..physics import build_stage_chain, evaluate_metrics
+from ..physics import (
+    build_stage_chain,
+    evaluate_metrics,
+    output_swing_headroom,
+    rejection_db,
+    vdd_supply_currents,
+)
 from ..models import SizingSpec, TechParams, TransistorSizing
 from ..physics.structure.conventions import RAILS
 from .structure import GmIdCircuitView
@@ -101,16 +107,25 @@ def evaluate_circuit(
     inside ``Rout1``'s parallel combination rather than on top of it, and the
     bias-leg floor resistors the quiescent node levels drop across.  The
     chain is built ``bias_aware``: the first stage's devices are read at
-    their own ``Vds``/``Vsb`` (issue #273).
+    their own ``Vds``/``Vsb`` (issue #273).  Of the ``modifiers``, the
+    degeneration factor and the CMFB loading go into the chain, and the
+    resistor tail's conductance into the rejection reading.
     """
     chain = build_stage_chain(
         view, sizing, plan.model, spec,
         cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf, gd_load_r=currents.gd_load_r,
         resistor_ohms=resistor_ohms, bias_aware=True,
+        gm1_factor=modifiers.gm1_factor, gd_out_extra=modifiers.gd_out_extra,
     )
-    chain = modifiers.apply(chain)
     invalid, notes = _resistor_load_bias(view, currents, sizing, spec)
-    if invalid:
-        chain = chain.withheld()
-    metrics, margins = evaluate_metrics(chain, spec)
+    metrics, margins = evaluate_metrics(
+        chain, spec,
+        supply_currents=vdd_supply_currents(view, sizing),
+        swing_headroom=output_swing_headroom(view, sizing, plan.model, spec),
+        rejection=rejection_db(
+            view, sizing, plan.model, spec, chain,
+            gd_load_r=currents.gd_load_r, resistor_ohms=resistor_ohms,
+            bias_aware=True, gd_tail_override=modifiers.gd_tail_override),
+        gain_measurable=not invalid,
+    )
     return metrics, margins, notes

@@ -202,6 +202,38 @@ class LoadKind(Enum):
     NONE = "none"
 
 
+def first_stage_output(
+    slot_transistors: dict[str, list[Device]], ip_devs: list[Device],
+    signal_devs: list[Device | None], mosfets: list[Device],
+) -> tuple[str | None, frozenset[str]]:
+    """The first stage's output node.
+
+    It is the *next* stage's signal gate, not the pair's drain: on a folded
+    cascode those are different nets.  With no next stage the amplifier's
+    output node is resolved structurally instead, as where the pair's signal
+    path ends.  On a mirror or resistor load that is the pair's own drain (the
+    fallback); on a folded or telescopic cascode load it is one cascode
+    further up, and measuring at the pair's drain would report the cascode
+    *source* -- a low-impedance node -- as the output (issue #228).
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param ip_devs: the input pair's devices.
+    :param signal_devs: each later gain stage's signal device, ``None`` for a
+        stage without one; empty on a single-stage amplifier.
+    :param mosfets: every MOSFET of the circuit.
+    :returns: ``(net, signal_nets)``: the output net, ``None`` when it cannot
+        be found, and the nets on the pair's signal path -- filled in only
+        for a single-stage amplifier, the one case that walks that path.
+    """
+    net = next((d.terminals.get("g") for d in signal_devs if d is not None), None)
+    if net is not None or not ip_devs:
+        return net, frozenset()
+    signal_nets = signal_path_nets(ip_devs, mosfets)
+    return (single_ended_output_net(slot_transistors.get("load", []),
+                                    signal_nets, mosfets)
+            or ip_devs[0].terminals.get("d")), signal_nets
+
+
 def _has_diode(devs: list[Device]) -> bool:
     return any(d.type in ("nmos", "pmos") and d.terminals.get("g") == d.terminals.get("d")
                for d in devs)

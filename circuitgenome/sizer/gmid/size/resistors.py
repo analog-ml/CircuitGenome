@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TechParams, TransistorSizing
-from ...physics import StageChain
 from ...physics.loop.compensation import (
     TWO_STAGE_MILLER,
     CompensationRules,
@@ -47,6 +46,10 @@ _CASCODE_SAT_MARGIN_V = 0.1
 class MetricModifiers:
     """How the sized resistor network alters the metric evaluation (Phase 5).
 
+    :func:`~circuitgenome.sizer.gmid.evaluate.evaluate_circuit` hands the
+    first and last to :func:`~.stage_chain.build_stage_chain` and the second
+    to :func:`~.metrics.rejection_db`.
+
     :param gm1_factor: multiplies the input-pair gm for source degeneration
         (``1/(1+gm1·R)`` = ``1/(1+factor)``); ``1.0`` when none.
     :param gd_tail_override: ``1/R`` of a resistor tail (finite output
@@ -57,13 +60,6 @@ class MetricModifiers:
     gm1_factor: float = 1.0
     gd_tail_override: float | None = None
     gd_out_extra: float = 0.0
-
-    def apply(self, chain: StageChain) -> StageChain:
-        """Return ``chain`` with the resistor network's effects folded in."""
-        return (chain
-                .with_first_stage_gm(self.gm1_factor)
-                .with_tail_conductance(self.gd_tail_override or 0.0)
-                .with_output_loading(self.gd_out_extra))
 
 
 def size_resistors(

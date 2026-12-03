@@ -1672,9 +1672,9 @@ def test_fd_cmfb_couples_mismatched_compensation_halves():
     captured = {}
     orig = ev.evaluate_metrics
 
-    def capture(chain, spec):
+    def capture(chain, spec, **readings):
         captured["chain"] = chain
-        return orig(chain, spec)
+        return orig(chain, spec, **readings)
     variants = {"input_pair": "differential_pair_pmos",
                 "load": "current_source_load_nmos",
                 "tail_current": "current_mirror_tail_pmos",
