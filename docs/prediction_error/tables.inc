@@ -15,8 +15,8 @@ Run
 * **Sample:** 100 circuits per template, drawn at
   random (seed 0) from each template's full enumeration;
   a smaller template is taken whole
-* **Run:** commit ``604f1a6``, ngspice-44.2,
-  2026-10-31
+* **Run:** commit ``00880fc``, ngspice-44.2,
+  2026-12-03
 
 Which pairs count
 -----------------
@@ -208,12 +208,12 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - +0.0
      - -2.2
      - +1.8
-     - +51.5
+     - +51.4
    * - :ref:`Slew rate <pe-slew_rate_vps>`
      - %
      - 933
      - +2.1
-     - -7.3
+     - -7.0
      - +10.8
      - +49.7
    * - :ref:`Quiescent power <pe-power_w>`
@@ -532,7 +532,7 @@ Phase margin (°)
      - -0.7
      - -2.2
      - +0.4
-     - +51.5
+     - +51.4
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 45
      - +1.4
@@ -556,13 +556,13 @@ Phase margin (°)
      - -0.6
      - -2.2
      - +0.3
-     - -6.0
+     - -6.1
    * - **All templates**
      - **930**
      - **+0.0**
      - **-2.2**
      - **+1.8**
-     - **+51.5**
+     - **+51.4**
 
 .. _pe-slew_rate_vps:
 
@@ -653,18 +653,18 @@ Slew rate (%)
      - 52
      - -4.1
      - -6.0
-     - +4.5
-     - +25.6
+     - +4.4
+     - +24.5
    * - ``three_stage_opamp_rnmc_single_ended``
      - 100
-     - -6.4
+     - -5.8
      - -11.6
-     - +0.1
+     - +0.2
      - -16.3
    * - **All templates**
      - **933**
      - **+2.1**
-     - **-7.3**
+     - **-7.0**
      - **+10.8**
      - **+49.7**
 
