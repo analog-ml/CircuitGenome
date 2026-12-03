@@ -2043,8 +2043,8 @@ L 470.283574 256.77236
    <g id="patch_12">
     <path d="M 408.725163 298.008573 
 L 408.725163 281.951995 
-L 419.145406 281.951995 
-L 419.145406 298.008573 
+L 419.139332 281.951995 
+L 419.139332 298.008573 
 L 408.725163 298.008573 
 z
 " clip-path="url(#pe8c03dd1ea)" style="fill: #cde2fb; stroke: #2a78d6; stroke-linejoin: miter"/>
@@ -2055,7 +2055,7 @@ L 408.127756 289.980284
 " clip-path="url(#pe8c03dd1ea)" style="fill: none; stroke: #2a78d6; stroke-linecap: square"/>
    </g>
    <g id="line2d_59">
-    <path d="M 419.145406 289.980284 
+    <path d="M 419.139332 289.980284 
 L 419.49443 289.980284 
 " clip-path="url(#pe8c03dd1ea)" style="fill: none; stroke: #2a78d6; stroke-linecap: square"/>
    </g>
@@ -2932,11 +2932,11 @@ z
      <use xlink:href="#m990bbda6f0" x="419.419331" y="293.174754" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="408.108617" y="288.885252" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="418.787429" y="288.261939" style="fill: #52514e; fill-opacity: 0.45"/>
-     <use xlink:href="#m990bbda6f0" x="419.163619" y="291.872235" style="fill: #52514e; fill-opacity: 0.45"/>
+     <use xlink:href="#m990bbda6f0" x="419.139332" y="291.872235" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="408.93462" y="294.547276" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="418.952744" y="285.575955" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="409.009885" y="291.460413" style="fill: #52514e; fill-opacity: 0.45"/>
-     <use xlink:href="#m990bbda6f0" x="421.242439" y="288.666445" style="fill: #52514e; fill-opacity: 0.45"/>
+     <use xlink:href="#m990bbda6f0" x="421.296641" y="288.666445" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="421.249124" y="289.829307" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="408.231471" y="291.223956" style="fill: #52514e; fill-opacity: 0.45"/>
      <use xlink:href="#m990bbda6f0" x="418.991816" y="288.599491" style="fill: #52514e; fill-opacity: 0.45"/>
