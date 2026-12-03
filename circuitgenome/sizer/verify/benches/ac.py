@@ -1,9 +1,11 @@
 """The open-loop AC bench: DC gain, GBW and phase margin.
 
-A huge inductor closes the loop at DC so the amplifier biases itself, and a
-huge capacitor opens it for the AC sweep (:func:`~.rig._loop_fb`).  The bench
-also finds which input is the non-inverting one, for the other benches to
-reuse.
+On a single-ended amplifier a huge inductor closes the loop at DC, so the
+amplifier biases itself, and leaves it open for the AC sweep, where a huge
+capacitor grounds the inverting input.  A fully-differential one has its
+inputs anchored at Vcm instead, and its CMFB sets the output level
+(:func:`~.rig._loop_fb`).  The bench also finds which input is the
+non-inverting one, for the other benches to reuse.
 """
 from __future__ import annotations
 

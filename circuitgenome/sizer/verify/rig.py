@@ -20,12 +20,14 @@ huge L/C so the loop only sets the DC operating point):
   AC-grounds the inverting input to the ``cm`` node.
 * **FD loop** (AC): inputs resistor-anchored at Vcm, the CMFB owns the output
   CM (:func:`_loop_fb`).
-* **Unity buffer** (slew/swing): out→inn direct — the large-signal rigs.
 * **FD gain −1** (slew/swing): behavioural sources feed back only the
   differential output, pinning the input CM at Vcm (:func:`_fd_inverting_fb`).
 
-The FD servo of the CMRR/PSRR benches is used by them alone and lives with
-them (:func:`~.rejection._fd_servo_fb`).
+The single-ended large-signal rigs are one line each and are written in
+their own bench: a unity buffer (out→inn direct) in :mod:`~.benches.slew`,
+an inverting resistor network in :mod:`~.benches.swing`.  The FD servo of the
+CMRR/PSRR benches is used by them alone and lives with them
+(:func:`~.rejection._fd_servo_fb`).
 """
 from __future__ import annotations
 

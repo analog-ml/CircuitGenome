@@ -163,7 +163,7 @@ def _measure_fd_rejection(name, ports, mc_bodies, topo, vdd, ibias, cl, vcm,
     A perfectly matched FD circuit turns neither input common mode nor supply
     ripple into a differential output — both halves move together — so its
     rejection is set by device mismatch alone.  Each body in ``mc_bodies`` is
-    the DUT with one seeded PDK mismatch draw (``deck._dut(mismatch_seed=…)``).
+    the DUT with one seeded PDK mismatch draw (``netlist._dut(mismatch_seed=…)``).
     Per draw, the servo rig (:func:`_fd_servo_fb`) reads the 1 mHz differential
     output for a differential (Adm), common-mode (Acm) and supply (Avdd) 1 V
     stimulus at that draw's own operating point: ``CMRR = Adm/Acm`` and
