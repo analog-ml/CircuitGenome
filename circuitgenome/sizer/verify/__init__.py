@@ -19,13 +19,15 @@ reach it through the sizer's own interface (``from circuitgenome.sizer import
 simulate_metrics``).
 
 Package layout:
-    :mod:`.deck` — model emission, netlist parsing/sizing, ngspice runners
-    :mod:`.rig` — port classification and the shared testbench rig
-    :mod:`.measure` — per-metric testbenches
+    :mod:`.netlist` — model emission, netlist parsing and sizing
+    :mod:`.ngspice` — the ngspice runners
+    :mod:`.rig` — port classification, the shared testbench rig and feedback networks
+    :mod:`.benches` — per-metric testbenches, one module each
     :mod:`.op` — operating-point reading + DC bias-soundness verdict
     :mod:`.simulate` — the :func:`simulate_metrics` entry point
 """
-from .deck import ngspice_available, pdk_netlist, sized_netlist
+from .netlist import pdk_netlist, sized_netlist
+from .ngspice import ngspice_available
 from .op import check_bias_soundness, read_op_operating_point
 from .simulate import simulate_metrics
 

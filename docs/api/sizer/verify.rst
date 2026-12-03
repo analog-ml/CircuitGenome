@@ -15,10 +15,18 @@ one, and neither pipeline imports it.  Its entry points are re-exported from
    :undoc-members:
    :show-inheritance:
 
-Deck building
--------------
+Netlist
+-------
 
-.. automodule:: circuitgenome.sizer.verify.deck
+.. automodule:: circuitgenome.sizer.verify.netlist
+   :members:
+   :private-members:
+   :undoc-members:
+
+Running ngspice
+---------------
+
+.. automodule:: circuitgenome.sizer.verify.ngspice
    :members:
    :private-members:
    :undoc-members:
@@ -34,7 +42,44 @@ Testbench rig
 Metric testbenches
 ------------------
 
-.. automodule:: circuitgenome.sizer.verify.measure
+.. automodule:: circuitgenome.sizer.verify.benches
+
+AC: gain, GBW and phase margin
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: circuitgenome.sizer.verify.benches.ac
+   :members:
+   :private-members:
+   :undoc-members:
+
+Quiescent power
+~~~~~~~~~~~~~~~
+
+.. automodule:: circuitgenome.sizer.verify.benches.power
+   :members:
+   :private-members:
+   :undoc-members:
+
+Slew rate
+~~~~~~~~~
+
+.. automodule:: circuitgenome.sizer.verify.benches.slew
+   :members:
+   :private-members:
+   :undoc-members:
+
+Output swing
+~~~~~~~~~~~~
+
+.. automodule:: circuitgenome.sizer.verify.benches.swing
+   :members:
+   :private-members:
+   :undoc-members:
+
+CMRR and PSRR
+~~~~~~~~~~~~~
+
+.. automodule:: circuitgenome.sizer.verify.benches.rejection
    :members:
    :private-members:
    :undoc-members:

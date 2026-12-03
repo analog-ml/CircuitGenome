@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 from ..models import SizingResult, SizingSpec, TechParams
-from .deck import _dut, _inject_sizes, _parse_subckt, unsized_mos_refs
-from .measure import (
+from .benches.ac import _measure_ac
+from .benches.power import _measure_power
+from .benches.rejection import (
     _MISMATCH_SEEDS,
-    _measure_ac,
     _measure_cmrr,
     _measure_fd_rejection,
-    _measure_power,
     _measure_psrr,
-    _measure_sr,
-    _measure_swing,
 )
+from .benches.slew import _measure_sr
+from .benches.swing import _measure_swing
+from .netlist import _dut, _inject_sizes, _parse_subckt, unsized_mos_refs
 from .op import _bias_diagnostic
 from .rig import _Topo
 

@@ -12,8 +12,26 @@ The bias-current source direction is not fixed: it follows the DUT's ``ibias``
 reference-diode orientation (:func:`_iref_sink`), because an NMOS-referenced
 bias generator needs the reference current pushed *into* the pin while a
 PMOS-referenced one needs it pulled *out*.
+
+The feedback networks the benches share are here too (all AC-coupled through
+huge L/C so the loop only sets the DC operating point):
+
+* **SE loop** (power/AC/CMRR/PSRR): ``Lfb`` closes out→inn at DC, ``Cfb``
+  AC-grounds the inverting input to the ``cm`` node.
+* **FD loop** (AC): inputs resistor-anchored at Vcm, the CMFB owns the output
+  CM (:func:`_loop_fb`).
+* **FD gain −1** (slew/swing): behavioural sources feed back only the
+  differential output, pinning the input CM at Vcm (:func:`_fd_inverting_fb`).
+
+The single-ended large-signal rigs are one line each and are written in
+their own bench: a unity buffer (out→inn direct) in :mod:`~.benches.slew`,
+an inverting resistor network in :mod:`~.benches.swing`.  The FD servo of the
+CMRR/PSRR benches is used by them alone and lives with them
+(:func:`~.rejection._fd_servo_fb`).
 """
 from __future__ import annotations
+
+from ..bench_limits import LOOP_C_F, LOOP_L_H
 
 # Both input-polarity assignments: (non-inverting, inverting).
 _POLARITIES = (("in1", "in2"), ("in2", "in1"))
@@ -106,3 +124,71 @@ def _deck(name: str, ports: list[str], body_dut: str, vdd: float, ibias: float,
             + _rig(vdd, ibias, sup_ac, sink=_iref_sink(body_dut.splitlines()))
             + loads + fb + _xline(name, ports, netmap) + "\n"
             + f".control\n{control}\n.endc\n.end\n")
+
+
+# Feedback L must be AC-OPEN even at the lowest sweep frequency (1 Hz):
+# ωL = 2π·1·1e12 ≈ 6e12 Ω. C is an AC-short that grounds/couples at AC.
+_LH, _CH = LOOP_L_H, LOOP_C_F
+_RH = "1e9"   # FD input-anchor resistors (zero DC drop into MOS gates)
+
+
+def _pols(polarity):
+    """Polarities to try, the AC-detected one first.
+
+    The AC polarity is only a **hint**: ngspice's ``.op`` also converges on the
+    *unstable* equilibrium of a positive-feedback loop, so the AC bench cannot
+    always tell the two assignments apart (their small-signal magnitudes are
+    symmetric for a differential pair).  The large-signal benches keep their
+    own validity check and fall back to the other polarity when the hint rails.
+    """
+    if polarity is None:
+        return _POLARITIES
+    return (polarity, *(p for p in _POLARITIES if p != polarity))
+
+
+def _loop_fb(topo, vcm, drive: str) -> tuple[str, str]:
+    """The DC-bias network + output expression, with ``drive`` lines.
+
+    SE: ``Lfb`` (DC feedback) + ``Cfb`` (AC ground to ``cm``).  FD (issue
+    #165): inputs DC-anchored at Vcm through huge inductors (DC shorts, AC
+    opens) with the CMFB owning the output CM — the standard FD bench.  The
+    old cross-feedback ties (``outp``→``inn``/``outn``→``inp``) were a
+    pre-#165 crutch that invented an output CM for unregulated circuits;
+    against a real CM loop they form a bistable DC network whose degenerate
+    all-off solution ngspice picks at tight headroom (sky130: healthy
+    circuits measured −79 dB), and they made the FD DC sanity check vacuous
+    (ties force ``outp == outn``).  With free outputs that check is
+    meaningful again.
+    """
+    if topo.fd:
+        # Resistor anchors, not inductors: L anchors + the 0 V differential
+        # drive would form a singular L–V loop (two DC shorts plus a source),
+        # which ngspice regularizes into garbage bias.  MOS gates draw no DC
+        # current, so the R drop is zero and the inputs sit exactly at Vcm.
+        fb = (f"Vocm ocm 0 {vcm}\nVicm icm 0 {vcm}\n"
+              f"R1 icm inp {_RH}\nR2 icm inn {_RH}\n" + drive)
+        return fb, "v(outp)-v(outn)"
+    fb = (f"Vcm cm 0 {vcm}\n"
+          f"Lfb out inn {_LH}\nCfb inn cm {_CH}\n" + drive)
+    return fb, "v(out)"
+
+
+def _fd_inverting_fb(vcm, drive: str) -> str:
+    """FD inverting gain −1 feedback around the DUT (the swing/slew rig).
+
+    Ideal behavioural sources close the loop on the **differential** signal
+    only: each input sits at ``Vcm ± (v(vd) + v(outp) − v(outn))/4`` — the
+    summing-node voltages of a resistive −1 network (β = ½), so
+    ``v(outp) − v(outn) → −v(vd)`` while the CMFB holds the output CM at
+    ``ocm``.  The input CM stays pinned at Vcm, so the rig measures
+    **output** limits, never ICMR (the FD twin of :func:`~.swing._measure_swing`'s
+    inverting sweep, issue #126).  A real resistor network would instead tie
+    the input CM to the output CM: an output pair stuck at a rail drags the
+    inputs out of range, which turns the pair off and holds the outputs there
+    — a latched operating point ngspice finds (issue #208).  The sources also
+    draw no current, so the outputs carry only ``cl``.  ``drive`` must define
+    the differential source node ``vd``.
+    """
+    fb = "(v(vd)+v(outp)-v(outn))/4"
+    return (f"Vocm ocm 0 {vcm}\n" + drive
+            + f"Binn inn 0 v={vcm}+{fb}\nBinp inp 0 v={vcm}-{fb}\n")

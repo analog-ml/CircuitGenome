@@ -21,7 +21,9 @@ from circuitgenome.sizer import (
     size_circuit,
     SizingSpec,
 )
-from circuitgenome.sizer.verify import deck, measure, read_op_operating_point, rig
+from circuitgenome.sizer.verify import netlist, read_op_operating_point, rig
+from circuitgenome.sizer.verify import ngspice as ngspice_runner
+from circuitgenome.sizer.verify.benches import ac, power, rejection, slew, swing
 
 
 def _active_load_two_stage_se(tech_name, vdd, gain_min, sr_min):
@@ -47,12 +49,12 @@ def _active_load_two_stage_se(tech_name, vdd, gain_min, sr_min):
 # --- model emission (no ngspice needed) ------------------------------------
 
 def test_emit_square_law_for_generic():
-    model = deck._emit_model(load_tech("generic"))
+    model = netlist._emit_model(load_tech("generic"))
     assert "level=1" in model and "kp=" in model and ".model nmos" in model
 
 
 def test_emit_include_for_ptm():
-    model = deck._emit_model(load_tech("ptm45"))
+    model = netlist._emit_model(load_tech("ptm45"))
     assert ".include" in model and "ptm_45nm_HP.pm" in model
 
 
@@ -342,7 +344,7 @@ def test_sky130_width_max_device_is_modelable():
         f"xM d g 0 0 sky130_fd_pr__pfet_01v8 w={tech.width.max} l=0.3 nf=1\n"
         "vg g 0 -0.9\nvdd d 0 -1.0\n"
         ".control\nop\nprint @m.xM.msky130_fd_pr__pfet_01v8[id]\n.endc\n.end\n")
-    out = deck._run_capture(deck_text)
+    out = ngspice_runner._run_capture(deck_text)
     assert out and re.search(r"\[id\]\s*=\s*[-\d.eE+]+", out), (
         f"a device at sky130 width.max={tech.width.max}µm found no PDK model bin "
         f"(ngspice aborted before the .op):\n{out}")
@@ -805,9 +807,9 @@ def test_predicted_power_matches_the_supply_current(build):
     tail diode twice, and the off-chip reference) and to miss the CMFB:
     +93 % on the one-stage OTA, +44 % on the FD two-stage."""
     text, result, tech, spec = build()
-    name, ports, body = deck._parse_subckt(text)
-    body_dut = deck._dut(tech, name, deck._inject_sizes(body, result))
-    measured = measure._measure_power(name, ports, body_dut, rig._Topo(ports),
+    name, ports, body = netlist._parse_subckt(text)
+    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
+    measured = power._measure_power(name, ports, body_dut, rig._Topo(ports),
                                       spec.vdd, spec.ibias, spec.cl, spec.vdd / 2)
     assert measured is not None
     assert result.metrics["power_w"] == pytest.approx(measured, rel=0.1)
@@ -830,7 +832,7 @@ def test_fd_swing_and_slew_measured():
 
 # --- FD open-loop AC metrics (issue #61) ------------------------------------
 #
-# The FD AC bench (measure._loop_fb / _measure_ac, FD branch) drives vcm_ref to
+# The FD AC bench (rig._loop_fb / _measure_ac, FD branch) drives vcm_ref to
 # the output CM and lets the on-chip CMFB regulate it, anchors the inputs at Vcm
 # through huge resistors for the differential operating point, and measures
 # v(outp)-v(outn) open-loop.  These reported n/a before the #165/#167 CMFB
@@ -1140,8 +1142,8 @@ def test_fd_cmrr_psrr_from_mismatch_draws(tech_name, spec):
 def test_fd_servo_fb_clamps_its_correction():
     """The offset servo's correction is limited per input, so it cannot push
     the inputs out of range into a latched operating point."""
-    fb = measure._fd_servo_fb(1.65, -1)
-    lim = measure._SERVO_CLAMP_V
+    fb = rejection._fd_servo_fb(1.65, -1)
+    lim = rejection._SERVO_CLAMP_V
     assert f"max(min(-1*v(lp)/2,{lim}),-{lim})" in fb
     assert "Vdi di 0 dc 0 ac 1" in fb and "Vci ci 0 dc 0\n" in fb
 
@@ -1155,22 +1157,22 @@ def test_fd_draw_settled_needs_a_live_output_common_mode():
     healthy = {"vchk": -6e-3, "vocm": 0.87}
     railed = {"vchk": 1.58, "vocm": 0.79}
     all_off = {"vchk": 1e-5, "vocm": 6e-4}
-    assert measure._draw_settled(healthy, vdd)
-    assert not measure._draw_settled(railed, vdd)
-    assert not measure._draw_settled(all_off, vdd)
-    assert not measure._draw_settled(None, vdd)
+    assert rejection._draw_settled(healthy, vdd)
+    assert not rejection._draw_settled(railed, vdd)
+    assert not rejection._draw_settled(all_off, vdd)
+    assert not rejection._draw_settled(None, vdd)
 
 
 # --- phase-margin plausibility guard ----------------------------------------
 
 def test_pm_plausible_range():
     """PM is physical only in (0°, 180°]; None (no crossing) is not evidence."""
-    assert measure._pm_plausible(None)
-    assert measure._pm_plausible(60.0)
-    assert measure._pm_plausible(180.0)
-    assert not measure._pm_plausible(0.0)
-    assert not measure._pm_plausible(-10.0)
-    assert not measure._pm_plausible(285.0)
+    assert ac._pm_plausible(None)
+    assert ac._pm_plausible(60.0)
+    assert ac._pm_plausible(180.0)
+    assert not ac._pm_plausible(0.0)
+    assert not ac._pm_plausible(-10.0)
+    assert not ac._pm_plausible(285.0)
 
 
 # Miller compensation wrapped around differential_ota_second_stage (two
@@ -1377,9 +1379,9 @@ def test_follower_swing_model_tracks_spice(template, follower):
     assert not result.bias_feasible
     assert any("source-follower" in w for w in result.warnings)
 
-    name, ports, body = deck._parse_subckt(text)
-    body_dut = deck._dut(tech, name, deck._inject_sizes(body, result))
-    hi, lo = measure._measure_swing(name, ports, body_dut, rig._Topo(ports),
+    name, ports, body = netlist._parse_subckt(text)
+    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
+    hi, lo = swing._measure_swing(name, ports, body_dut, rig._Topo(ports),
                                     spec.vdd, spec.ibias, spec.cl, spec.vdd / 2)
     if hi is None or lo is None:
         pytest.skip("swing bench did not complete in this environment")
@@ -1420,9 +1422,9 @@ def test_dda_cmfb_swing_model_tracks_spice(load, cmfb):
     assert not result.bias_feasible
     assert "difference-difference CMFB" in result.warnings[0]
 
-    name, ports, body = deck._parse_subckt(text)
-    body_dut = deck._dut(tech, name, deck._inject_sizes(body, result))
-    hi, lo = measure._measure_swing(name, ports, body_dut, rig._Topo(ports),
+    name, ports, body = netlist._parse_subckt(text)
+    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
+    hi, lo = swing._measure_swing(name, ports, body_dut, rig._Topo(ports),
                                     spec.vdd, spec.ibias, spec.cl, spec.vdd / 2)
     if hi is None or lo is None:
         pytest.skip("swing bench did not complete in this environment")
@@ -1628,9 +1630,9 @@ def test_ngspice_runs_single_threaded():
     """The bench runs ngspice with ``num_threads=1``: the system spinit may ask
     for one OpenMP thread per core, and parallel benches then oversubscribe
     the machine until healthy simulations time out."""
-    a = deck._run(_TINY_DECK.format(step="10n", stop="4u"), ["v(out)"])
+    a = ngspice_runner._run(_TINY_DECK.format(step="10n", stop="4u"), ["v(out)"])
     assert a is not None and a.shape[0] > 10
-    out = deck._run_capture("* echo\n.control\necho threads=$num_threads\n.endc\n.end\n")
+    out = ngspice_runner._run_capture("* echo\n.control\necho threads=$num_threads\n.endc\n.end\n")
     assert "threads=1" in out
 
 
@@ -1639,9 +1641,9 @@ def test_ngspice_cpu_limit_stops_a_runaway_simulation(monkeypatch):
     """A simulation is stopped by CPU time, not wall-clock time, so a busy
     machine cannot turn a healthy run into a missing measurement."""
     import time
-    monkeypatch.setattr(deck, "_CPU_LIMIT_S", 1)
+    monkeypatch.setattr(ngspice_runner, "_CPU_LIMIT_S", 1)
     t0 = time.monotonic()
-    a = deck._run(_TINY_DECK.format(step="1f", stop="1"), ["v(out)"])
+    a = ngspice_runner._run(_TINY_DECK.format(step="1f", stop="1"), ["v(out)"])
     assert a is None
     assert time.monotonic() - t0 < 30
 
@@ -1655,10 +1657,10 @@ def test_slew_bench_rejects_an_output_that_does_not_follow_the_pulse():
     ramp_up = np.linspace(2.5, 4.0, 50)
     ramp_down = np.linspace(4.0, 2.5, 50)
     latched = np.linspace(2.5, 0.0, 50)
-    assert measure._follows_pulse(ramp_up, ramp_down, step)
-    assert not measure._follows_pulse(latched, np.zeros(50), step)
+    assert slew._follows_pulse(ramp_up, ramp_down, step)
+    assert not slew._follows_pulse(latched, np.zeros(50), step)
     # Rising, but stuck high instead of returning on the falling half.
-    assert not measure._follows_pulse(ramp_up, np.full(50, 4.0), step)
+    assert not slew._follows_pulse(ramp_up, np.full(50, 4.0), step)
 
 
 def test_edge_slew_ignores_overshoot_past_the_final_level():
@@ -1671,7 +1673,7 @@ def test_edge_slew_ignores_overshoot_past_the_final_level():
                     * np.exp(-(t - 200e-9) / 60e-9), 0.0)
     vo = ramp + ring
     vo[-1] = 2.0
-    assert measure._edge_slew(t, vo, 3.3) == pytest.approx(5e6, rel=0.05)
+    assert slew._edge_slew(t, vo, 3.3) == pytest.approx(5e6, rel=0.05)
 
 
 def _piecewise_edge(points, dt=1e-9):
@@ -1686,7 +1688,7 @@ def test_edge_slew_ignores_a_jump_in_the_first_tenth_of_the_swing():
     near-instant jump at the start of the edge is feed-through, not slew."""
     # 0.15 V jump in 1 ns, then 5 V/µs up to the 1 V final level.
     t, vo = _piecewise_edge([(0, 1.0), (1e-9, 1.15), (171e-9, 2.0), (300e-9, 2.0)])
-    assert measure._edge_slew(t, vo, 3.3) == pytest.approx(5e6, rel=0.05)
+    assert slew._edge_slew(t, vo, 3.3) == pytest.approx(5e6, rel=0.05)
 
 
 def test_edge_slew_ignores_the_pull_in_above_ninety_percent():
@@ -1694,7 +1696,7 @@ def test_edge_slew_ignores_the_pull_in_above_ninety_percent():
     output in -- often faster than the current-limited ramp before it."""
     # 5 V/µs to 90 % of the swing, then 20 V/µs for the rest.
     t, vo = _piecewise_edge([(0, 1.0), (180e-9, 1.9), (185e-9, 2.0), (300e-9, 2.0)])
-    assert measure._edge_slew(t, vo, 3.3) == pytest.approx(5e6, rel=0.05)
+    assert slew._edge_slew(t, vo, 3.3) == pytest.approx(5e6, rel=0.05)
 
 
 @ngspice
@@ -1734,9 +1736,9 @@ def test_slew_bench_flags_a_pulse_half_that_ends_oscillating():
     settled = 1.0 + step * (1.0 - np.exp(-t / 0.05))
     ringing = settled + 0.4 * np.sin(2 * np.pi * 40 * t)
     creeping = 1.0 + step * (1.0 - np.exp(-t / 0.5))
-    assert not measure._oscillates(settled, step)
-    assert measure._oscillates(ringing, step)
-    assert not measure._oscillates(creeping, step)
+    assert not slew._oscillates(settled, step)
+    assert slew._oscillates(ringing, step)
+    assert not slew._oscillates(creeping, step)
 
 
 def _nmc_se_slew(variants: dict) -> tuple[float, float | None]:
@@ -1863,13 +1865,13 @@ def test_se_cmrr_psrr_model_tracks_spice(template, want):
                       slew_rate_min_vps=2e5)
     result = size_circuit(parsed, sr, assign_slots(sr, topo), topo, tech, spec)
 
-    name, ports, body = deck._parse_subckt(text)
-    body_dut = deck._dut(tech, name, deck._inject_sizes(body, result))
+    name, ports, body = netlist._parse_subckt(text)
+    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
     args = (name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias,
             spec.cl, spec.vdd / 2)
-    gain, *_, polarity = measure._measure_ac(*args)
-    cmrr = measure._measure_cmrr(*args, polarity=polarity, adm_db=gain)
-    psrr = measure._measure_psrr(*args, polarity=polarity, adm_db=gain)
+    gain, *_, polarity = ac._measure_ac(*args)
+    cmrr = rejection._measure_cmrr(*args, polarity=polarity, adm_db=gain)
+    psrr = rejection._measure_psrr(*args, polarity=polarity, adm_db=gain)
     assert cmrr is not None and psrr is not None
     assert result.metrics["cmrr_db"] == pytest.approx(cmrr, abs=4.0)
     assert result.metrics["psrr_db"] == pytest.approx(psrr, abs=4.0)

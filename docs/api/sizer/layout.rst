@@ -94,10 +94,16 @@ design in ngspice.
    └── verify/                      ngspice check of a sized design
        ├── __init__.py              simulate_metrics, check_bias_soundness, sized_netlist
        ├── simulate.py              simulate_metrics: runs every testbench
-       ├── deck.py                  model cards, netlist sizing, running ngspice
-       ├── rig.py                   supplies, the device under test, feedback wiring
-       ├── measure.py               one testbench per metric
-       └── op.py                    operating point and the bias-soundness verdict
+       ├── netlist.py               model cards, the DUT subcircuit, the sizes written in
+       ├── ngspice.py               running ngspice under a CPU limit
+       ├── rig.py                   supplies, the device under test, feedback networks
+       ├── op.py                    operating point and the bias-soundness verdict
+       └── benches/                 one testbench per measurement
+           ├── ac.py                gain, GBW and phase margin
+           ├── power.py             quiescent power
+           ├── slew.py              slew rate
+           ├── swing.py             output swing
+           └── rejection.py         CMRR and PSRR
 
 Package ``__init__.py`` files that hold only a docstring are left out.
 
@@ -206,8 +212,8 @@ indented lines are the shared physics each one reaches.
 
 The result is a :class:`~circuitgenome.sizer.models.SizingResult`.  A caller
 that wants it checked passes it to
-:func:`~circuitgenome.sizer.verify.simulate.simulate_metrics`, which builds
-one ngspice testbench per metric.
+:func:`~circuitgenome.sizer.verify.simulate.simulate_metrics`, which runs
+one ngspice testbench per metric (:mod:`~circuitgenome.sizer.verify.benches`).
 
 Two variations use the same folders.  A three-stage reversed-nested-Miller
 amplifier takes :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`
@@ -300,7 +306,7 @@ Where to look
    * - the gm/Id or channel length a kind of block is designed at
      - :mod:`~circuitgenome.sizer.gmid.intent`
    * - how a metric is measured in ngspice
-     - :mod:`~circuitgenome.sizer.verify.measure`
+     - its module in :mod:`~circuitgenome.sizer.verify.benches`
    * - a technology's parameters
      - its ``tech_*.yaml`` in ``config/``, read by
        :func:`~circuitgenome.sizer.loader.load_tech`

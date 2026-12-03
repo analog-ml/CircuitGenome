@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
-from circuitgenome.sizer.verify import deck, measure
+from circuitgenome.sizer.verify import netlist
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
 from circuitgenome.synthesizer.loader import load_topologies
 
@@ -35,13 +35,13 @@ def test_gf180_tech_loads_lib_and_device_map():
 
 def test_gf180_emit_model_selects_corner():
     tech = load_tech("gf180mcu")
-    nominal = deck._emit_model(tech)
+    nominal = netlist._emit_model(tech)
     assert ".include" in nominal and "design.ngspice" in nominal
     assert '.lib "' in nominal and "sm141064.ngspice" in nominal
     assert nominal.rstrip().endswith("typical")
-    assert deck._emit_model(tech, "ff").rstrip().endswith("ff")
+    assert netlist._emit_model(tech, "ff").rstrip().endswith("ff")
     # PTM stays a flat .include (no .lib).
-    assert ".lib" not in deck._emit_model(load_tech("ptm45"))
+    assert ".lib" not in netlist._emit_model(load_tech("ptm45"))
     assert "sw_stat_mismatch" not in nominal   # matched by default
 
 
@@ -49,29 +49,29 @@ def test_gf180_emit_model_mismatch_seed():
     """A mismatch seed turns the PDK's per-device mismatch on — after the
     design file that sets it to 0 — and fixes ngspice's seed (repeatable
     draws).  PTM has no mismatch model to turn on."""
-    lines = deck._emit_model(load_tech("gf180mcu"),
+    lines = netlist._emit_model(load_tech("gf180mcu"),
                              mismatch_seed=3).strip().splitlines()
     assert lines[-2:] == [".param sw_stat_mismatch=1", ".option seed=3"]
     assert "design.ngspice" in lines[0] and lines[1].startswith(".lib")
     with pytest.raises(ValueError, match="no mismatch model"):
-        deck._emit_model(load_tech("ptm45"), mismatch_seed=3)
+        netlist._emit_model(load_tech("ptm45"), mismatch_seed=3)
 
 
 def test_gf180_device_translation_m_to_x():
     tech = load_tech("gf180mcu")
     body = ["m1_input_pair net1 in1 net2 net2 pmos W=10.0u L=0.56u",
             "c1_compensation net2 out 1p"]
-    out = deck._emit_body(tech, body)
+    out = netlist._emit_body(tech, body)
     assert out[0] == "x1_input_pair net1 in1 net2 net2 pmos_3p3 w=10.0u l=0.56u"
     assert out[1] == "c1_compensation net2 out 1p"  # non-MOS untouched
     # PTM (no device_map) leaves the M-device line unchanged.
-    assert deck._emit_body(load_tech("ptm45"), body) == body
+    assert netlist._emit_body(load_tech("ptm45"), body) == body
 
 
 def test_gf180_op_handle_is_nested():
     tech = load_tech("gf180mcu")
-    assert deck._dev_prefix(tech, "m1_input_pair", "pmos") == "@m.xdut.x1_input_pair.m0"
-    assert deck._dev_prefix(load_tech("ptm45"), "m1_input_pair", "pmos") == "@m.xdut.m1_input_pair"
+    assert netlist._dev_prefix(tech, "m1_input_pair", "pmos") == "@m.xdut.x1_input_pair.m0"
+    assert netlist._dev_prefix(load_tech("ptm45"), "m1_input_pair", "pmos") == "@m.xdut.m1_input_pair"
 
 
 def test_device_handle_and_um_units():
@@ -83,15 +83,15 @@ def test_device_handle_and_um_units():
         device_handle={"nmos": "msky130_fd_pr__nfet_01v8", "pmos": "msky130_fd_pr__pfet_01v8"},
         wl_units="um",
     )
-    assert (deck._dev_prefix(tech, "m1_input_pair", "pmos")
+    assert (netlist._dev_prefix(tech, "m1_input_pair", "pmos")
             == "@m.xdut.x1_input_pair.msky130_fd_pr__pfet_01v8")
-    assert (deck._dev_prefix(tech, "m5_tail", "nmos")
+    assert (netlist._dev_prefix(tech, "m5_tail", "nmos")
             == "@m.xdut.x5_tail.msky130_fd_pr__nfet_01v8")
     # µm units: the SI micro suffix is dropped (bare numbers = microns under
     # the library's `.option scale=1.0u`); non-MOS lines untouched.
     body = ["m1_input_pair net1 in1 net2 net2 pmos W=10.00000u L=0.56000u",
             "c1_compensation net2 out 1p"]
-    out = deck._emit_body(tech, body)
+    out = netlist._emit_body(tech, body)
     assert out[0] == ("x1_input_pair net1 in1 net2 net2 "
                       "sky130_fd_pr__pfet_01v8 w=10.00000 l=0.56000")
     assert out[1] == "c1_compensation net2 out 1p"
@@ -103,7 +103,7 @@ def test_gf180_pdk_netlist_keeps_si_units():
     sized = (".subckt c1 in1 out vdd! gnd!\n"
              "m1_input_pair net1 in1 net2 net2 pmos W=10.00000u L=0.56000u\n"
              ".ends\n")
-    out = deck.pdk_netlist(sized, tech)
+    out = netlist.pdk_netlist(sized, tech)
     assert ".include" in out and "design.ngspice" in out
     assert '.lib "' in out and '" typical' in out
     assert ("x1_input_pair net1 in1 net2 net2 "
@@ -158,7 +158,7 @@ def test_wide_device_is_emitted_as_parallel_fingers():
                           capacitors={}, metrics={}, margins={},
                           solver_status="GMID")
     body = ["mp1_third_stage out bias vdd vdd pmos"]
-    lines = deck._inject_sizes(body, result)
+    lines = netlist._inject_sizes(body, result)
     assert lines == [
         "mp1_third_stage out bias vdd vdd pmos W=100.00000u L=1.12000u",
         "mp1_third_stage__f2 out bias vdd vdd pmos W=100.00000u L=1.12000u",

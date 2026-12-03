@@ -108,7 +108,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         return str(p)
 
     # Resolve relative to the config file's directory, as absolute paths:
-    # ngspice runs from its own temporary directory (verify.deck._ngspice).
+    # ngspice runs from its own temporary directory (verify.ngspice._ngspice).
     spice_model = _resolve(data.get("spice_model"))
     gmid_lut = _resolve(data.get("gmid_lut"))
 
