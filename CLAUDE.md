@@ -97,9 +97,9 @@ Assisted-by: Claude:claude-3-opus coccinelle sparse
 
 When adding or editing an entry in `CHANGELOG.md`:
 
-- **One line per entry:** one sentence on a single line, 25 words or fewer (not counting the link).
+- **One line per entry:** one short sentence. The whole line, counting the full link, is at most 150 characters, so it does not wrap when viewed. That leaves about 80 characters (roughly 12 words) for the text.
 - **Plain language:** say what changed for the reader, in everyday words. Leave out the root-cause story, benchmark numbers and file-by-file lists; those belong in the pull request.
-- **Keep the format:** `- <emoji> <what changed> ([#PR](link)).`, using the emoji legend at the top of the file, and start a breaking change with `**Breaking:**`.
+- **Keep the format:** `- <emoji> <what changed> ([#PR](link)).`, using the emoji legend at the top of the file, and start a breaking change with `**Breaking:**`. Give one link only: the pull request, or the issue when there is no pull request.
 
 # Code Drift Prevention Guidelines
 
