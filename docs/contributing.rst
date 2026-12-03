@@ -44,30 +44,3 @@ CircuitGenome is developed on GitHub:
 
 Not sure where something fits, or want to discuss a larger change before building
 it?  Open an issue first — early discussion saves rework.
-
-Releasing a version
--------------------
-
-Maintainers publish a release by pushing a version tag; the CI workflow
-(``.github/workflows/ci.yml``) does the rest.
-
-1. Set the new version in ``pyproject.toml`` and run ``uv lock``: the lock file
-   records the project's own version, and CI installs with ``--locked``.  Move
-   the ``[Unreleased]`` entries of ``CHANGELOG.md`` under the new version.
-2. Merge that to ``main``.
-3. Tag the merge commit and push the tag:
-
-   .. code-block:: bash
-
-      git tag -a v0.4.0 -m "v0.4.0"
-      git push origin v0.4.0
-
-The tag runs the full test suite and the wheel check.  When both pass, the
-``publish`` job uploads the sdist and the wheel to PyPI through `Trusted
-Publishing <https://docs.pypi.org/trusted-publishers/>`_: PyPI hands that job a
-short-lived token, and no PyPI token is stored anywhere.  The job refuses a tag
-that does not match the version in ``pyproject.toml``.
-
-This relies on a one-time setting on PyPI: the ``circuitgenome`` project lists
-owner ``analog-ml``, repository ``CircuitGenome``, workflow ``ci.yml`` and
-environment ``pypi`` as a trusted publisher.
