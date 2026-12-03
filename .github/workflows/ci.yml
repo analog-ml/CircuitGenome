@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    # A version tag also publishes to PyPI, once both checks pass on it.
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Without ngspice the tests marked `spice` skip, and the run proves little.
+      - name: Install ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ngspice
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      # Every group: `dev` has pytest, `docs-data` the matplotlib one test needs.
+      - name: Install the project and every dependency group
+        run: uv sync --locked --all-groups
+      - name: Run the test suite
+        run: uv run --no-sync pytest tests/ -rs
+
+  wheel:
+    name: Wheel ships every tech file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      - name: Build the sdist, and the wheel from it
+        run: uv build
+      - name: Install the wheel into a clean environment
+        run: |
+          uv venv "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env" dist/*.whl
+      - name: Check the installed package has every built-in tech's files
+        run: |
+          "$RUNNER_TEMP/wheel-env/bin/python" tools/check_installed_tech_files.py
+      - name: Keep the checked files for the publish job
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  # PyPI Trusted Publishing: PyPI trusts this workflow file in the `pypi`
+  # environment and hands it a short-lived upload token, so no PyPI token is
+  # stored in the repository.
+  publish:
+    name: Publish to PyPI
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [tests, wheel]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/circuitgenome/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      # Tag v0.4.0 must publish version 0.4.0: fail if pyproject.toml says otherwise.
+      - name: Check the tag matches the package version
+        run: ls "dist/circuitgenome-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+      - uses: pypa/gh-action-pypi-publish@release/v1

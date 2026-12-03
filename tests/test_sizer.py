@@ -25,11 +25,12 @@ from circuitgenome.sizer.physics.evaluate.closed_forms import (
 )
 from circuitgenome.sizer.physics.plan.requirements import rout
 from circuitgenome.sizer.physics.plan.passives import size_compensation_caps
-from circuitgenome.synthesizer.loader import load_modules, load_topologies
-from circuitgenome.synthesizer.synthesizer import enumerate_circuits
+from circuitgenome.synthesizer.loader import load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.models import Device
 from circuitgenome.recognizer import parse, recognize, assign_slots
+
+from tests.synthesized import make_circuit as _make_circuit
 
 
 # ---------------------------------------------------------------------------
@@ -38,25 +39,6 @@ from circuitgenome.recognizer import parse, recognize, assign_slots
 
 def _tech():
     return load_tech()  # built-in generic (0.25µm-like params)
-
-
-def _make_circuit(topology_name: str, variant_filter: dict[str, str] | None = None,
-                  include_unsupported: bool = False, include_infeasible: bool = False):
-    # include_unsupported opts parked variants (inverter_based_input #113,
-    # differential_ota_second_stage #114) back into the pool;
-    # include_infeasible does the same for bias-infeasible ones (e.g. the FD
-    # cmfb_absent combinations, #208).
-    modules = load_modules()
-    topologies = load_topologies()
-    topology = next(t for t in topologies if t.name == topology_name)
-    config = {"include_unsupported": include_unsupported,
-              "include_infeasible": include_infeasible}
-    for circuit in enumerate_circuits(topology, modules, config=config):
-        if variant_filter is None:
-            return topology, circuit
-        if all(circuit.variant_map.get(k, {}).name == v for k, v in variant_filter.items()):
-            return topology, circuit
-    raise ValueError(f"No matching circuit found for {topology_name} with {variant_filter}")
 
 
 def _fbr(topology_name: str, variant_filter: dict[str, str] | None = None,

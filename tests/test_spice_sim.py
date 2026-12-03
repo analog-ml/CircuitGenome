@@ -25,6 +25,8 @@ from circuitgenome.sizer.verify import netlist, read_op_operating_point, rig
 from circuitgenome.sizer.verify import ngspice as ngspice_runner
 from circuitgenome.sizer.verify.benches import ac, power, rejection, slew, swing
 
+from tests.synthesized import RAILS_IN_SPICE_TWO_STAGE, two_stage_netlist
+
 
 def _active_load_two_stage_se(tech_name, vdd, gain_min, sr_min):
     """Size an active-load two-stage SE op-amp; return (netlist, result, tech, spec)."""
@@ -164,23 +166,25 @@ def test_resistor_load_biases_in_spice():
     assert sim["gain_db"] is not None  # circuit biases → AC measurable
 
 
-@ngspice
-def test_misbiased_circuit_reports_measured_gain_and_reason():
-    """A circuit that can't bias at low supply reports its measured (≤ 0 dB) gain
-    and a diagnostic note, instead of a bare ``n/a``.
+def _simulate_without_gain(monkeypatch):
+    """Size the rails-in-SPICE circuit at 1.0 V and simulate it with the AC
+    bench reading a gain of -3 dB, as it does for a circuit that settles but
+    does not amplify.
 
-    circuit_0244: diode-connected (NMOS-referenced) bias, folded-cascode load —
-    at 1.0 V it settles but does not amplify.  (The previous fixture,
-    circuit_1201, had a PMOS-referenced bias generator that only produced this
-    outcome because the rig drove its ``ibias`` pin backwards; with the
-    direction-aware rig it rails honestly instead.)"""
-    from pathlib import Path
+    No circuit the synthesizer makes today settles at 1.0 V with a gain at or
+    under 0 dB (the earlier ``circuit_0244`` fixture did, #213), so the AC
+    reading is stood in for.  The circuit's operating point is real: SPICE
+    puts its load and bias devices in triode, which the notes must report.
 
-    ckt = (Path(__file__).resolve().parent.parent / "circuits"
-           / "two_stage_opamp_single_ended" / "circuit_0244_flat.ckt")
-    if not ckt.exists():
-        pytest.skip("circuit_0244 fixture not present")
-    text = ckt.read_text()
+    :param monkeypatch: The test's ``monkeypatch`` fixture.
+    :returns: What :func:`simulate_metrics` reports.
+    """
+    from circuitgenome.sizer.verify import simulate
+
+    monkeypatch.setattr(simulate, "_measure_ac", lambda *args, **kwargs: (
+        -3.0, None, None, "measured gain ≤ 0 dB — circuit does not amplify as biased",
+        None))
+    text = two_stage_netlist(RAILS_IN_SPICE_TWO_STAGE)
     parsed = parse(text)
     topo = next(t for t in load_topologies()
                 if t.name == "two_stage_opamp_single_ended")
@@ -190,10 +194,17 @@ def test_misbiased_circuit_reports_measured_gain_and_reason():
                       second_stage_current_ratio=2.5, gain_min_db=60,
                       gbw_min_hz=2.5e6, phase_margin_min_deg=60, slew_rate_min_vps=5e5)
     result = size_circuit(parsed, recognize(parsed), fbr, topo, tech, spec)
-    sim = simulate_metrics(text, result, tech, spec)
+    return simulate_metrics(text, result, tech, spec)
 
-    # The folded-cascode stage can't bias at 1.0 V → measured gain ≤ 0 dB
-    # (reported, not n/a); GBW/PM remain n/a; notes explain why.
+
+@ngspice
+def test_misbiased_circuit_reports_measured_gain_and_reason(monkeypatch):
+    """A circuit that can't bias at low supply reports its measured (≤ 0 dB) gain
+    and a diagnostic note, instead of a bare ``n/a``."""
+    sim = _simulate_without_gain(monkeypatch)
+
+    # Measured gain ≤ 0 dB (reported, not n/a); GBW/PM remain n/a; notes
+    # explain why.
     assert sim["gain_db"] is not None and sim["gain_db"] <= 0
     assert sim["gbw_hz"] is None and sim["phase_margin_deg"] is None
     notes = sim.get("notes")
@@ -265,11 +276,8 @@ def test_wideswing_telescopic_loads_bias_in_spice(input_pair, load):
 @ngspice
 def test_check_bias_soundness_distinguishes_biasing_from_railed():
     """The SPICE DC verdict: a genuinely biasing design is sound; a circuit whose
-    operating point rails (circuit_0019 at 1.0 V) is flagged not-sound.
-    (circuit_0010, the previous specimen, biases fine since the issue-#108 Cc /
-    headroom-repair fixes.)"""
-    from pathlib import Path
-
+    operating point rails (a wide-swing telescopic load at 1.0 V) is flagged
+    not-sound."""
     topo = next(t for t in load_topologies()
                 if t.name == "two_stage_opamp_single_ended")
 
@@ -278,12 +286,8 @@ def test_check_bias_soundness_distinguishes_biasing_from_railed():
     ok, reason = check_bias_soundness(text, result, tech, spec)
     assert ok and reason is None
 
-    # circuit_0019: output stage current-mismatched → operating point rails
-    ckt = (Path(__file__).resolve().parent.parent / "circuits"
-           / "two_stage_opamp_single_ended" / "circuit_0019_flat.ckt")
-    if not ckt.exists():
-        pytest.skip("circuit_0019 fixture not present")
-    text = ckt.read_text()
+    # load and bias devices in triode → operating point rails
+    text = two_stage_netlist(RAILS_IN_SPICE_TWO_STAGE)
     parsed = parse(text)
     fbr = assign_slots(recognize(parsed), topo)
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=10e-6, cl=2e-12,
@@ -1546,30 +1550,11 @@ def test_measured_ac_responds_to_load_capacitance():
 
 
 @ngspice
-def test_cmrr_psrr_none_without_clean_gain():
+def test_cmrr_psrr_none_without_clean_gain(monkeypatch):
     """CMRR/PSRR are ratios against the differential gain: a circuit whose AC
     measurement is not a clean positive gain must report them as None (a
-    non-amplifying circuit once measured 'CMRR 242 dB' from numerical noise).
-
-    circuit_0244 measures a ≤ 0 dB gain at 1.0 V (see
-    test_misbiased_circuit_reports_measured_gain_and_reason)."""
-    from pathlib import Path
-
-    ckt = (Path(__file__).resolve().parent.parent / "circuits"
-           / "two_stage_opamp_single_ended" / "circuit_0244_flat.ckt")
-    if not ckt.exists():
-        pytest.skip("circuit_0244 fixture not present")
-    text = ckt.read_text()
-    parsed = parse(text)
-    topo = next(t for t in load_topologies()
-                if t.name == "two_stage_opamp_single_ended")
-    fbr = assign_slots(recognize(parsed), topo)
-    tech = load_tech("ptm45")
-    spec = SizingSpec(vdd=1.0, vss=0.0, ibias=10e-6, cl=2e-12,
-                      second_stage_current_ratio=2.5, gain_min_db=60,
-                      gbw_min_hz=2.5e6, phase_margin_min_deg=60, slew_rate_min_vps=5e5)
-    result = size_circuit(parsed, recognize(parsed), fbr, topo, tech, spec)
-    sim = simulate_metrics(text, result, tech, spec)
+    non-amplifying circuit once measured 'CMRR 242 dB' from numerical noise)."""
+    sim = _simulate_without_gain(monkeypatch)
 
     assert sim["gain_db"] is not None and sim["gain_db"] <= 0
     assert sim["cmrr_db"] is None

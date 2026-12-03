@@ -1,6 +1,4 @@
 """Tests for the gm/Id DC operating-point / cascode-aware headroom check."""
-from pathlib import Path
-
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
@@ -9,8 +7,8 @@ from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits
 
-_CKT_DIR = (Path(__file__).resolve().parent.parent / "circuits"
-            / "two_stage_opamp_single_ended")
+from tests.synthesized import CASCODE_TAIL_TWO_STAGE, two_stage_netlist
+
 _TOPO = "two_stage_opamp_single_ended"
 
 
@@ -29,11 +27,8 @@ def _size(netlist):
 
 
 def test_cascode_tail_flagged_not_feasible():
-    """circuit_0110's cascode tail can't bias at 1.0 V → bias_feasible=False."""
-    ckt = _CKT_DIR / "circuit_0110_flat.ckt"
-    if not ckt.exists():
-        pytest.skip("circuit_0110 fixture not present")
-    r = _size(ckt.read_text())
+    """A cascode tail can't bias at 1.0 V → bias_feasible=False."""
+    r = _size(two_stage_netlist(CASCODE_TAIL_TWO_STAGE))
     assert r.solver_status == "GMID"
     assert r.bias_feasible is False
     assert any("cascode tail" in w for w in r.warnings)

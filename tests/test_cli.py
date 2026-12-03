@@ -6,6 +6,13 @@ from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits
 from circuitgenome.synthesizer.netlist import to_flat_spice
 
+from tests.synthesized import (
+    CASCODE_TAIL_TWO_STAGE,
+    PLAIN_TWO_STAGE,
+    RAILS_IN_SPICE_TWO_STAGE,
+    two_stage_netlist,
+)
+
 
 @pytest.fixture(scope="module")
 def sample_netlist(tmp_path_factory):
@@ -49,21 +56,26 @@ def test_recognize_unknown_topology(sample_netlist):
 
 
 _ROOT = Path(__file__).resolve().parent.parent
-_C0110 = _ROOT / "circuits" / "two_stage_opamp_single_ended" / "circuit_0110_flat.ckt"
 _PTM_SPEC = _ROOT / "examples" / "two_stage_se_specs" / "spec_ptm45.yaml"
 
 
-_C0001 = _ROOT / "circuits" / "two_stage_opamp_single_ended" / "circuit_0001_flat.ckt"
-_C0019 = _ROOT / "circuits" / "two_stage_opamp_single_ended" / "circuit_0019_flat.ckt"
+def _netlist_file(tmp_path, variants):
+    """Write the two-stage circuit built from ``variants`` to a netlist file.
+
+    :param tmp_path: The test's temporary directory.
+    :param variants: Slot name to variant name.
+    :returns: The file's path, for the CLI to read.
+    """
+    path = tmp_path / "circuit_flat.ckt"
+    path.write_text(two_stage_netlist(variants))
+    return path
 
 from circuitgenome.sizer import ngspice_available
 
 
-@pytest.mark.skipif(not (_C0110.exists() and _PTM_SPEC.exists()),
-                    reason="ptm45 two-stage fixtures not present")
-def test_size_ptm45_infeasible_verdict(capsys):
-    """circuit_0110's cascode tail can't bias → INFEASIBLE verdict, no table."""
-    main(["size", str(_C0110), "--topology", "two_stage_opamp_single_ended",
+def test_size_ptm45_infeasible_verdict(capsys, tmp_path):
+    """A cascode tail can't bias at 1.0 V → INFEASIBLE verdict, no table."""
+    main(["size", str(_netlist_file(tmp_path, CASCODE_TAIL_TWO_STAGE)), "--topology", "two_stage_opamp_single_ended",
           "--spec", str(_PTM_SPEC), "--tech", "ptm45"])
     out = capsys.readouterr().out
     assert "INFEASIBLE" in out
@@ -80,7 +92,6 @@ def _no_spice(monkeypatch):
     monkeypatch.setattr("circuitgenome.sizer.ngspice_available", lambda: False)
 
 
-@pytest.mark.skipif(not _C0001.exists(), reason="two-stage fixture not present")
 def test_size_marginal_verdict(capsys, tmp_path, monkeypatch):
     """Biases but misses spec → MARGINAL with real metrics + ✗ (analytical verdict)."""
     _no_spice(monkeypatch)
@@ -89,7 +100,8 @@ def test_size_marginal_verdict(capsys, tmp_path, monkeypatch):
         "vdd: 5.0\nvss: 0.0\nibias: 20.0e-6\ncl: 5.0e-12\n"
         "second_stage_current_ratio: 2.5\ngain_min_db: 80\ngbw_min_hz: 5.0e+6\n"
         "phase_margin_min_deg: 45\nslew_rate_min_vps: 1.0e+5\n")
-    main(["size", str(_C0001), "--topology", "two_stage_opamp_single_ended",
+    main(["size", str(_netlist_file(tmp_path, PLAIN_TWO_STAGE)),
+          "--topology", "two_stage_opamp_single_ended",
           "--spec", str(spec), "--tech", "generic"])
     out = capsys.readouterr().out
     assert "MARGINAL" in out
@@ -98,7 +110,6 @@ def test_size_marginal_verdict(capsys, tmp_path, monkeypatch):
     assert "✗" in out                     # at least one failing margin
 
 
-@pytest.mark.skipif(not _C0001.exists(), reason="two-stage fixture not present")
 def test_size_feasible_verdict(capsys, tmp_path, monkeypatch):
     """A relaxed spec the design meets → FEASIBLE with the ✓ table (analytical)."""
     _no_spice(monkeypatch)
@@ -107,7 +118,8 @@ def test_size_feasible_verdict(capsys, tmp_path, monkeypatch):
         "vdd: 5.0\nvss: 0.0\nibias: 20.0e-6\ncl: 5.0e-12\n"
         "second_stage_current_ratio: 2.5\ngain_min_db: 20\ngbw_min_hz: 3.0e+5\n"
         "phase_margin_min_deg: 45\nslew_rate_min_vps: 1.0e+5\n")
-    main(["size", str(_C0001), "--topology", "two_stage_opamp_single_ended",
+    main(["size", str(_netlist_file(tmp_path, PLAIN_TWO_STAGE)),
+          "--topology", "two_stage_opamp_single_ended",
           "--spec", str(spec), "--tech", "generic"])
     out = capsys.readouterr().out
     assert "Feasibility: FEASIBLE" in out
@@ -115,15 +127,13 @@ def test_size_feasible_verdict(capsys, tmp_path, monkeypatch):
     assert "Performance metrics:" in out
 
 
-@pytest.mark.skipif(not (_C0019.exists() and _PTM_SPEC.exists() and ngspice_available()),
-                    reason="needs ngspice + ptm45 two-stage fixtures")
+@pytest.mark.skipif(not ngspice_available(), reason="needs ngspice")
 @pytest.mark.spice
-def test_size_spice_bias_infeasible(capsys):
-    """circuit_0019 passes the analytical (tail-only) check but rails in SPICE →
-    the SPICE DC verdict downgrades it to INFEASIBLE (optimistic table suppressed).
-    (circuit_0010, the previous specimen, biases fine since the issue-#108 Cc /
-    headroom-repair fixes.)"""
-    main(["size", str(_C0019), "--topology", "two_stage_opamp_single_ended",
+def test_size_spice_bias_infeasible(capsys, tmp_path):
+    """A wide-swing telescopic load passes the analytical bias checks but rails
+    in SPICE → the SPICE DC verdict downgrades it to INFEASIBLE (optimistic
+    table suppressed)."""
+    main(["size", str(_netlist_file(tmp_path, RAILS_IN_SPICE_TWO_STAGE)), "--topology", "two_stage_opamp_single_ended",
           "--spec", str(_PTM_SPEC), "--tech", "ptm45"])
     out = capsys.readouterr().out
     assert "INFEASIBLE" in out
@@ -131,14 +141,14 @@ def test_size_spice_bias_infeasible(capsys):
     assert "Performance metrics:" not in out
 
 
-@pytest.mark.skipif(not (_C0001.exists() and _PTM_SPEC.exists() and ngspice_available()),
-                    reason="needs ngspice + ptm45 two-stage fixtures")
+@pytest.mark.skipif(not ngspice_available(), reason="needs ngspice")
 @pytest.mark.spice
-def test_size_ptm45_metrics_from_spice(capsys):
+def test_size_ptm45_metrics_from_spice(capsys, tmp_path):
     """A PTM (BSIM4) tech reports the metrics measured by ngspice, not
     analytical: the table is titled as SPICE-sourced and includes the
     CMRR/PSRR/output-swing rows (n/a when a bench could not extract them)."""
-    main(["size", str(_C0001), "--topology", "two_stage_opamp_single_ended",
+    main(["size", str(_netlist_file(tmp_path, PLAIN_TWO_STAGE)),
+          "--topology", "two_stage_opamp_single_ended",
           "--spec", str(_PTM_SPEC), "--tech", "ptm45"])
     out = capsys.readouterr().out
     assert "Performance metrics (ngspice / BSIM4):" in out
@@ -149,21 +159,18 @@ def test_size_ptm45_metrics_from_spice(capsys):
     assert "Output swing" in table
 
 
-@pytest.mark.skipif(not (_C0001.exists() and _PTM_SPEC.exists()),
-                    reason="ptm45 two-stage fixtures not present")
-def test_size_ptm45_requires_ngspice(capsys, monkeypatch):
+def test_size_ptm45_requires_ngspice(capsys, monkeypatch, tmp_path):
     """A feasible PTM size hard-errors when ngspice is unavailable rather than
     falling back to (mismatched) analytical metrics."""
     _no_spice(monkeypatch)
     with pytest.raises(SystemExit) as exc:
-        main(["size", str(_C0001), "--topology", "two_stage_opamp_single_ended",
+        main(["size", str(_netlist_file(tmp_path, PLAIN_TWO_STAGE)),
+              "--topology", "two_stage_opamp_single_ended",
               "--spec", str(_PTM_SPEC), "--tech", "ptm45"])
     assert exc.value.code == 1
     assert "ngspice" in capsys.readouterr().err
 
 
-@pytest.mark.skipif(not (_C0110.exists() and _PTM_SPEC.exists()),
-                    reason="ptm45 two-stage fixtures not present")
 def test_size_spice_model_without_lut_errors(capsys, tmp_path):
     """A SPICE-model tech with no gm/Id LUT exits cleanly instead of using
     the square-law sizer. Synthesised from tech_ptm45.yaml with the gmid_lut
@@ -174,7 +181,8 @@ def test_size_spice_model_without_lut_errors(capsys, tmp_path):
     nolut = tmp_path / "tech_nolut.yaml"
     nolut.write_text("\n".join(lines) + "\n")
     with pytest.raises(SystemExit) as exc:
-        main(["size", str(_C0110), "--topology", "two_stage_opamp_single_ended",
+        main(["size", str(_netlist_file(tmp_path, CASCODE_TAIL_TWO_STAGE)),
+              "--topology", "two_stage_opamp_single_ended",
               "--spec", str(_PTM_SPEC), "--tech", str(nolut)])
     assert exc.value.code == 1
     assert "gm/Id LUT" in capsys.readouterr().err

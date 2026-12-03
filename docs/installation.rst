@@ -52,6 +52,15 @@ while you work, and run everything before opening a PR:
    uv run pytest tests/ -m "not slow"      # quick check
    uv run pytest tests/ -m "not spice"     # without ngspice tests
 
+Every pull request and every push to ``main`` runs the full suite on GitHub
+Actions with ngspice and every dependency group installed
+(``.github/workflows/ci.yml``); ``uv run --all-groups pytest tests/`` runs the
+same set locally.  The workflow also builds the wheel, installs it into a
+clean environment, and runs ``tools/check_installed_tech_files.py``.  That check fails when the wheel
+leaves out a file a built-in technology needs: its gm/Id table, its SPICE
+models, or a file those models include.  The test suite cannot catch this,
+because it imports the source tree, where every file is present.
+
 Building the documentation
 --------------------------
 
