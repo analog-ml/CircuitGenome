@@ -127,7 +127,7 @@ class SquareLawModel:
 
     def gmb(self, dtype, w_um, l_um, ids, vsb):
         """``0.0``: the square-law card this backend is verified against is
-        emitted with ``gamma=0`` (see ``verify.deck._emit_model``)."""
+        emitted with ``gamma=0`` (see ``verify.netlist._emit_model``)."""
         return 0.0
 
     def vds_sat(self, dtype, w_um, l_um, ids):

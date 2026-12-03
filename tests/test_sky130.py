@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from circuitgenome.sizer.verify import deck
+from circuitgenome.sizer.verify import netlist
 from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer import load_tech
 
@@ -42,17 +42,17 @@ def test_sky130_tech_loads_lib_and_maps():
 
 def test_sky130_emit_model_selects_corner():
     tech = load_tech("sky130")
-    nominal = deck._emit_model(tech)
+    nominal = netlist._emit_model(tech)
     assert '.lib "' in nominal and "sky130.lib.spice" in nominal
     assert nominal.rstrip().endswith("tt")
     assert ".include" not in nominal  # no separate design file
-    assert deck._emit_model(tech, "ss").rstrip().endswith("ss")
+    assert netlist._emit_model(tech, "ss").rstrip().endswith("ss")
 
 
 def test_sky130_emit_model_mismatch_seed():
     """The switch is set inside each corner section, so the override must
     follow the ``.lib`` line."""
-    lines = deck._emit_model(load_tech("sky130"), "ff",
+    lines = netlist._emit_model(load_tech("sky130"), "ff",
                              mismatch_seed=5).strip().splitlines()
     assert lines[0].startswith(".lib") and lines[0].endswith("ff")
     assert lines[1:] == [".param mc_mm_switch=1", ".option seed=5"]
@@ -62,7 +62,7 @@ def test_sky130_device_translation_um_units():
     tech = load_tech("sky130")
     body = ["m1_input_pair net1 in1 net2 net2 pmos W=10.00000u L=0.56000u",
             "c1_compensation net2 out 1p"]
-    out = deck._emit_body(tech, body)
+    out = netlist._emit_body(tech, body)
     # Subckt instance with bare micron numbers (scale=1.0u in the library).
     assert out[0] == ("x1_input_pair net1 in1 net2 net2 "
                       "sky130_fd_pr__pfet_01v8 w=10.00000 l=0.56000")
@@ -92,7 +92,7 @@ def test_sky130_pdk_netlist_export():
              "c1_compensation net1 out 1.2500p\n"
              "r1_load net1 gnd! 4496.2975\n"
              ".ends\n")
-    out = deck.pdk_netlist(sized, tech)
+    out = netlist.pdk_netlist(sized, tech)
     assert f'.lib "{tech.spice_lib.file}" tt' in out
     assert ("x1_input_pair net1 in1 net2 net2 "
             "sky130_fd_pr__pfet_01v8 w=10.00000 l=0.56000") in out
@@ -101,18 +101,18 @@ def test_sky130_pdk_netlist_export():
     assert "r1_load net1 gnd! 4496.2975" in out
     assert out.rstrip().endswith(".ends")
     # base_dir relativizes the header path.
-    rel = deck.pdk_netlist(sized, tech, base_dir=Path(tech.spice_lib.file).parent)
+    rel = netlist.pdk_netlist(sized, tech, base_dir=Path(tech.spice_lib.file).parent)
     assert '.lib "sky130.lib.spice" tt' in rel
     # No PDK form exists for a flat-model tech.
     with pytest.raises(ValueError):
-        deck.pdk_netlist(sized, load_tech("ptm45"))
+        netlist.pdk_netlist(sized, load_tech("ptm45"))
 
 
 def test_sky130_op_handle_is_per_polarity():
     tech = load_tech("sky130")
-    assert (deck._dev_prefix(tech, "m1_input_pair", "pmos")
+    assert (netlist._dev_prefix(tech, "m1_input_pair", "pmos")
             == "@m.xdut.x1_input_pair.msky130_fd_pr__pfet_01v8")
-    assert (deck._dev_prefix(tech, "m5_tail", "nmos")
+    assert (netlist._dev_prefix(tech, "m5_tail", "nmos")
             == "@m.xdut.x5_tail.msky130_fd_pr__nfet_01v8")
 
 

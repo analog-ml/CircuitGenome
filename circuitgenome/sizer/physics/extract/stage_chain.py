@@ -12,8 +12,9 @@ the chain.
 
 :func:`build_stage_chain` reads each part of the chain through the module that
 knows it: output resistances from :func:`~.rout.node_rout`, CMRR and PSRR from
-:mod:`.rejection`, the common-mode feedback from :mod:`.cmfb_coupling`, the
-output swing from :mod:`.swing`, the supply current from :mod:`.supply`.
+:mod:`~.extract.rejection`, the common-mode feedback from :mod:`.cmfb_coupling`,
+the output swing from :mod:`~.extract.swing`, the supply current from
+:mod:`.supply`.
 """
 from __future__ import annotations
 

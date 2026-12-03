@@ -1,6 +1,6 @@
 """Two limits of the open-loop AC bench that the sizer's predictions also need.
 
-The SPICE bench (:mod:`~circuitgenome.sizer.verify.measure`) reads DC gain at
+The SPICE bench (:mod:`~circuitgenome.sizer.verify.benches.ac`) reads DC gain at
 the first point of its AC sweep, through a feedback loop that holds the
 operating point.  Both set how much gain the bench can read, and the sizer
 flags a prediction beyond that

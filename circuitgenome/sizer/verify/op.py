@@ -6,16 +6,8 @@ import re
 import numpy as np
 
 from ..models import SizingResult, SizingSpec, TechParams
-from .deck import (
-    _MOS_MODELS,
-    _dev_prefix,
-    _dut,
-    _inject_sizes,
-    _parse_subckt,
-    _run,
-    _run_capture,
-    ngspice_available,
-)
+from .netlist import _MOS_MODELS, _dev_prefix, _dut, _inject_sizes, _parse_subckt
+from .ngspice import _run, _run_capture, ngspice_available
 from .rig import _Topo, _iref_sink, _rig, _xline
 
 
@@ -208,7 +200,7 @@ def _fd_ringing(netlist_text: str, result: SizingResult, tech: TechParams,
     crosses near GBW), at a step of at most :data:`_SETTLE_MAX_STEP_S` so a
     fast local oscillation is not damped away numerically.  ``None`` when the
     transient cannot run — including the CPU limit
-    (:data:`~.deck._CPU_LIMIT_S`), which a rail-to-rail oscillator can hit by
+    (:data:`~.ngspice._CPU_LIMIT_S`), which a rail-to-rail oscillator can hit by
     stalling ngspice; ``None`` is no evidence, so such a circuit passes here
     and is caught by the AC bench's RHP check instead.
     The limit is on CPU, not wall-clock, time, so machine load alone cannot
