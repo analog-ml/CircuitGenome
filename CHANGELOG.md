@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ Both sizers now share one rule for matched devices and current mirrors ([#352](https://github.com/analog-ml/CircuitGenome/pull/352)).
 - ♻️ **Breaking:** the gm/Id sizer reads the slot maps; its block view is removed ([#351](https://github.com/analog-ml/CircuitGenome/pull/351)).
 - ♻️ **Breaking:** sizing steps read each compensation scheme's rules, not its name ([#350](https://github.com/analog-ml/CircuitGenome/pull/350)).
 - ♻️ `StageChain` now holds only the gain stages and the loop around them ([#329](https://github.com/analog-ml/CircuitGenome/pull/329)).
