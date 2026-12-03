@@ -385,10 +385,12 @@ def test_metrics_use_the_rnmc_model_for_rnmc_chains():
     stages = (Stage(GM1, 2e6), Stage(0.23e-3, 7e4), Stage(GM3, 3e4))
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=CL,
                       phase_margin_min_deg=60)
-    kw = dict(stages=stages, cc_pf=0.5, cc2_pf=0.125)
-    nmc = evaluate_metrics(StageChain(**kw, compensation_scheme="nested_miller"), spec)[0]
-    rn = evaluate_metrics(StageChain(**kw, compensation_scheme=rnmc.RNMC,
-                                     node_caps_f=(1e-15, C2, 0.0)), spec)[0]
+    loaded = tuple(replace(s, node_cap_f=c) for s, c in zip(stages, (1e-15, C2, 0.0)))
+    kw = dict(cc_pf=0.5, cc2_pf=0.125)
+    nmc = evaluate_metrics(StageChain(stages=stages, **kw,
+                                      compensation_scheme="nested_miller"), spec)[0]
+    rn = evaluate_metrics(StageChain(stages=loaded, **kw,
+                                     compensation_scheme=rnmc.RNMC), spec)[0]
     assert nmc["phase_margin_deg"] > 55          # the optimistic two-pole model
     assert rn["phase_margin_deg"] == 0.0         # the RHP pair, reported honestly
 
@@ -635,12 +637,11 @@ def test_metrics_report_the_worse_half():
     """The halves of an FD amplifier can carry different compensation
     variants; one ringing half makes the whole amplifier ring."""
     cc1, cc2, cl = _BUF_CAPS
-    stages = tuple(Stage(s.gm, 1 / s.g) for s in _BUF)
+    stages = tuple(Stage(s.gm, 1 / s.g, node_cap_f=s.c) for s in _BUF)
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=cl)
     chain = StageChain(stages=stages, cc_pf=cc1 * 1e12, cc2_pf=cc2 * 1e12,
                        compensation_scheme=rnmc.RNMC,
-                       node_caps_f=tuple(s.c for s in _BUF),
-                       third_stage_mirror_pole_hz=_BUF_KW["mirror_pole_hz"],
+                       mirror_pole_hz=_BUF_KW["mirror_pole_hz"],
                        output_buffer=_BUF_KW["buffer"])
 
     def pm(halves):
@@ -660,11 +661,11 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
         compensation.Amplifier(bare, (CC1, CC2), CL, comp_resistors=((True, True),)))
     assert half.phase_margin_deg == pytest.approx(
         response(bare, *CAPS, comp_r=(1 / gm3, 1 / gm3)).phase_margin_deg)
-    stages = (Stage(GM1, 2e6), Stage(1.5e-3, 7e4), Stage(gm3, 3e4))
+    stages = (Stage(GM1, 2e6, node_cap_f=1e-15), Stage(1.5e-3, 7e4, node_cap_f=C2),
+              Stage(gm3, 3e4))
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=CL)
     chain = StageChain(stages=stages, cc_pf=CC1 * 1e12, cc2_pf=CC2 * 1e12,
-                       compensation_scheme=rnmc.RNMC,
-                       node_caps_f=(1e-15, C2, 0.0))
+                       compensation_scheme=rnmc.RNMC)
 
     pm = evaluate_metrics(replace(chain, comp_resistors=((True, False),)),
                           spec)[0]["phase_margin_deg"]

@@ -161,11 +161,11 @@ def _size_planned(
     for _ in range(_TWO_STAGE_PASSES):
         ss = signal(transistor_sizing, lambda sl: sl in SECOND_STAGE_SLOTS)
         ip = signal(transistor_sizing, lambda sl: sl == "input_pair")
-        if ss is None or ip is None or len(chain.stages) != 2 or not chain.node_caps_f:
+        if ss is None or ip is None or len(chain.stages) != 2:
             break
         gm_now = chain.stages[1].gm
         c_own = dev_model.cgs(ss[0].type, ss[1].w_um, ss[1].l_um)
-        c1_now = chain.node_caps_f[0]
+        c1_now = chain.stages[0].node_cap_f
         gm1, gm2 = two_stage_replan(
             chain, spec, lambda gm: c1_now + c_own * ((gm / gm_now) ** 2 - 1.0),
             widest_gm(dev_model, ip[0].type, ip[1]),

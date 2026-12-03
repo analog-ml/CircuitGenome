@@ -20,27 +20,15 @@ def _loop_stages(chain: StageChain, gm1_loop: float,
     stage's gm (``gm1_loop`` for the input pair), output conductance and
     output-node capacitance."""
     s = chain.stages[:n]
-    caps = chain.node_caps_f or (0.0,) * n
     gms = (gm1_loop, *(st.gm for st in s[1:]))
-    return tuple(olr.SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0, c)
-                 for gm, st, c in zip(gms, s, caps))
+    return tuple(olr.SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0,
+                                      st.node_cap_f)
+                 for gm, st in zip(gms, s))
 
 
 def _lowest(values: list[float | None]) -> float | None:
     """The lowest of ``values``, or ``None`` when any of them is ``None``."""
     return None if None in values else min(values)
-
-
-def _mirror_pole_hz(chain: StageChain, stage: int | None) -> float | None:
-    """The current-mirror pole of one gain stage.
-
-    :param chain: The stage chain.
-    :param stage: The gain stage, numbered from the input pair's ``0``, or
-        ``None``.
-    :returns: The pole in Hz, or ``None`` when that stage has no mirror.
-    """
-    return {1: chain.second_stage_mirror_pole_hz,
-            2: chain.third_stage_mirror_pole_hz}.get(stage)
 
 
 def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
@@ -69,7 +57,7 @@ def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
     caps_f = (cc_f, cc2_f)[:len(rules.loop.cap_nodes)]
     halves = rules.solve(Amplifier(
         stages=_loop_stages(chain, gm1_loop, len(caps_f) + 1), caps_f=caps_f,
-        cl_f=cl_f, mirror_pole_hz=_mirror_pole_hz(chain, rules.mirror_stage),
+        cl_f=cl_f, mirror_pole_hz=chain.mirror_pole_hz,
         buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
         cmfb=chain.cmfb_coupling))
     return (_lowest([h.gbw_hz for h in halves]),
@@ -86,8 +74,8 @@ def _slew_rate(chain: StageChain, cc_f: float, cc2_f: float | None,
     from the scheme's wiring (``compensation.loop.cap_nodes``, from
     :attr:`~.stage_chain.StageChain.compensation`):
 
-    * the first stage steering ``k_slew`` of its tail current into the outer
-      Miller cap;
+    * the first stage steering its share of the tail current (its ``ids``)
+      into the outer Miller cap;
     * the last gain stage's quiescent current into every cap on its output
       node -- the Miller caps whose far end is there, plus ``CL`` unless a
       follower sits behind it;
@@ -114,7 +102,7 @@ def _slew_rate(chain: StageChain, cc_f: float, cc2_f: float | None,
     c_out = sum(c_f for _start, end, c_f in caps if end == output_stage)
     if chain.buffer_ids is None:
         c_out += cl_f
-    limits = [(chain.k_slew * s[0].ids, cc_f), (s[-1].ids, c_out)]
+    limits = [(s[0].ids, cc_f), (s[-1].ids, c_out)]
     limits += [(s[start].ids, c_f) for start, _end, c_f in caps if start > 0]
     if chain.buffer_ids is not None:
         limits.append((chain.buffer_ids, cl_f))
@@ -190,7 +178,7 @@ def evaluate_metrics(
             # that never reaches 0 dB, falls back to gm1/(2π·Cc) behind the
             # output follower's gain.
             buffer = chain.output_buffer
-            fol_gain = buffer[0] / (buffer[0] + buffer[2]) if buffer else 1.0
+            fol_gain = buffer.gm / (buffer.gm + buffer.g) if buffer else 1.0
             gm2 = stages[1].gm
             gbw = pm = None
             if len(stages) > 2 and gm2 > 0 and stages[2].gm > 0 and cc2_f:
@@ -226,7 +214,7 @@ def evaluate_metrics(
 
         if stages[0].ids > 0:
             _record("slew_rate_vps",
-                    closed_forms.slew_rate_vps(chain.k_slew * stages[0].ids, spec.cl),
+                    closed_forms.slew_rate_vps(stages[0].ids, spec.cl),
                     spec.slew_rate_min_vps)
 
     # --- Power (always available; a railed output still burns current) ---

@@ -144,6 +144,18 @@ def mosfet_params(tech: TechParams, dtype: str) -> MosfetParams:
     return tech.nmos if dtype == "nmos" else tech.pmos
 
 
+def clamped_gm(model: DeviceModel, dtype: str, s: TransistorSizing) -> float:
+    """The gm of a sized device, capped at the weak-inversion ceiling.
+
+    :param model: the device model.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param s: the device's sizing, read for its width, length and current.
+    :returns: gm in A/V.
+    """
+    return min(model.gm(dtype, s.w_um, s.l_um, s.ids_a),
+               model.gm_ceiling(dtype, s.ids_a, s.l_um))
+
+
 def widest_gm(model: DeviceModel, dtype: str, s: TransistorSizing) -> float:
     """The most gm a device can reach at its length and current.
 

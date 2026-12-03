@@ -13,9 +13,10 @@ the row instead of testing for a scheme's name:
   the one an amplifier uses.
 * :meth:`CompensationRules.solve` solves an :class:`Amplifier`'s open loop
   the way its scheme is read.
-* :attr:`CompensationRules.mirror_stage` and the wiring row itself
-  (:attr:`CompensationRules.loop`) tell the metrics which stage's current
-  mirror adds a pole and which caps load which stage.
+* :attr:`CompensationRules.mirror_stage` tells the stage-chain extraction
+  which stage's current mirror adds a pole, and the wiring row itself
+  (:attr:`CompensationRules.loop`) tells the metrics which caps load which
+  stage.
 * :func:`nulling_resistor_ohm` and :func:`rnmc_min_gm2_for_damping` are the
   closed-form design rules: the value a compensation part should take.
 """
