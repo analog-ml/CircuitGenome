@@ -97,7 +97,7 @@ reads three attributes:
 
 .. code-block:: python
 
-   from circuitgenome.sizer.physics import open_loop_response as olr
+   from circuitgenome.sizer.physics.loop import open_loop_response as olr
 
    loop = olr.OpenLoopResponse(
        olr.TWO_STAGE_MILLER,

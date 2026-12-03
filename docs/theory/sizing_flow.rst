@@ -69,8 +69,10 @@ derives performance requirements in this order:
 Device model
 ------------
 
-Three square-law equations underpin the constraints below.  All are implemented
-in :mod:`circuitgenome.sizer.physics.devices.square_law_model`.
+Three square-law equations underpin the constraints below.  The first two are
+implemented in :mod:`circuitgenome.sizer.physics.devices.square_law_model`, the
+third in :mod:`circuitgenome.sizer.physics.plan.requirements`, beside the one
+function that uses it.
 
 Transconductance
 ~~~~~~~~~~~~~~~~
