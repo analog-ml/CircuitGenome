@@ -1,14 +1,25 @@
-"""Performance metrics and spec margins from a :class:`~.stage_chain.StageChain`.
+"""Performance metrics and spec margins of a sized circuit.
 
-Pure algebra: every small-signal quantity has already been extracted by
-:func:`~.stage_chain.build_stage_chain`, so nothing here touches a device, a
-technology or a device model.  Both sizers reach this through the same two
-arguments — the chain they built and the spec they were asked to meet.
+:func:`evaluate_metrics` is pure algebra: it touches no device, technology or
+device model.  Gain, GBW, phase margin and slew rate come from the
+:class:`~.stage_chain.StageChain` a sizer built
+(:func:`~.stage_chain.build_stage_chain`); CMRR and PSRR, power and output
+swing from three readings the sizer takes off the sized circuit and passes in
+-- :func:`~.supply.vdd_supply_currents`,
+:func:`~.swing.output_swing_headroom` and :func:`rejection_db`.  Both sizers
+reach it the same way.
 """
 from __future__ import annotations
 
-from ...models import SizingSpec
+from ...models import SizingSpec, TransistorSizing
+from ..devices.device_model import DeviceModel
+from ..extract.rejection import (
+    circuit_rejection_db,
+    closed_form_conductances,
+    reports_nodal_rejection,
+)
 from ..extract.stage_chain import StageChain
+from ..structure.circuit_view import CircuitView
 from ..loop import open_loop_response as olr
 from ..loop.compensation import Amplifier
 from . import closed_forms
@@ -110,25 +121,136 @@ def _slew_rate(chain: StageChain, cc_f: float, cc2_f: float | None,
     return min(rates) if rates else None
 
 
+def _closed_form_rejection_db(
+    chain: StageChain, gd_tail: float, gd_output_load: float,
+) -> tuple[float | None, float | None]:
+    """Closed-form ``(CMRR, PSRR+)`` in dB.
+
+    CMRR is the raw pair ``gm`` against the tail's finite conductance
+    (:func:`~.closed_forms.cmrr_db`).  PSRR+ is the output-driving stage's
+    ``gm`` against its load's (:func:`~.closed_forms.psrr_db_approx`): the
+    second stage's, or on a single-stage chain the pair's as the loop sees it
+    (``k_fs`` applied).
+
+    :param chain: the stage chain, read for those two ``gm``.
+    :param gd_tail: tail-source output conductance in A/V.
+    :param gd_output_load: output conductance in A/V of the load branch on the
+        output-driving stage's output node.
+    :returns: ``(cmrr_db, psrr_db)``; an entry is ``None`` when its ``gm`` or
+        its conductance is not positive.
+    """
+    stages = chain.stages
+    gm1 = stages[0].gm if stages else 0.0
+    gm_out = stages[1].gm if len(stages) > 1 else chain.k_fs * gm1
+    return (closed_forms.cmrr_db(gm1, gd_tail)
+            if gm1 > 0 and gd_tail > 0 else None,
+            closed_forms.psrr_db_approx(gm_out, gd_output_load)
+            if gm_out > 0 and gd_output_load > 0 else None)
+
+
+def rejection_db(
+    view: CircuitView,
+    sizing: dict[str, TransistorSizing],
+    model: DeviceModel,
+    spec: SizingSpec,
+    chain: StageChain,
+    *,
+    gd_load_r: float = 0.0,
+    resistor_ohms: dict[str, float] | None = None,
+    bias_aware: bool = False,
+    gd_tail_override: float | None = None,
+) -> tuple[float | None, float | None]:
+    """``(CMRR, PSRR+)`` of a sized circuit in dB.
+
+    Most single-ended amplifiers (:func:`~.rejection.reports_nodal_rejection`)
+    get a DC nodal solve of the whole circuit, which follows each topology's
+    own common-mode and supply paths (:func:`~.rejection.circuit_rejection_db`,
+    issue #290).  It always reads every device at its own bias, with the
+    output pinned at Vcm: the only sizing decision it feeds is a CMRR
+    target's, which judges each re-size on this same reported CMRR
+    (:func:`~.cmrr.lift_nodal_cmrr`, issue #296), and the output-side drain's
+    level is what sets a mirror-loaded pair's rejection.
+
+    The others keep the closed forms (:func:`_closed_form_rejection_db`): a
+    fully-differential amplifier, whose rejection is set by device mismatch,
+    and a telescopic cascode load, until the level estimate can see its drain
+    imbalance (the follow-up in issue #290).
+
+    :param view: the circuit, by slot.
+    :param sizing: ref -> the device's solved sizing.
+    :param model: the device model.
+    :param spec: the spec, read for the rail voltages and the input common
+        mode.
+    :param chain: the circuit's stage chain; the closed forms read their
+        ``gm`` from it.
+    :param gd_load_r: the first-stage load resistor's conductance in A/V,
+        ``0.0`` without one.
+    :param resistor_ohms: the sized ``{ref: Ω}`` map, or ``None``.
+    :param bias_aware: read a single stage's load for the closed-form PSRR+ at
+        each device's own bias; pass what the chain was built with.
+    :param gd_tail_override: ``1/R`` of a resistor tail in A/V, or ``None``.
+        It stands in for the tail conductance of the closed-form CMRR only
+        when the circuit has no transistor tail: the two are mutually
+        exclusive.
+    :returns: ``(cmrr_db, psrr_db)``; an entry is ``None`` when it cannot be
+        read.
+    """
+    slot_transistors = view.slot_transistors
+    if reports_nodal_rejection(slot_transistors):
+        return circuit_rejection_db(
+            view, [d for d, _slot in view.all_transistors.values()],
+            slot_transistors.get("input_pair", []), sizing, model, spec,
+            resistor_ohms or {}, gd_load_r)
+    gd_tail, gd_output_load = closed_form_conductances(
+        view, sizing, model, spec, gd_load_r=gd_load_r,
+        resistor_ohms=resistor_ohms, bias_aware=bias_aware)
+    if not gd_tail > 0.0 and gd_tail_override and gd_tail_override > 0.0:
+        gd_tail = gd_tail_override
+    return _closed_form_rejection_db(chain, gd_tail, gd_output_load)
+
+
 def evaluate_metrics(
-    chain: StageChain, spec: SizingSpec
+    chain: StageChain,
+    spec: SizingSpec,
+    *,
+    supply_currents: tuple[float, ...] = (),
+    swing_headroom: tuple[float | None, float | None] = (None, None),
+    rejection: tuple[float | None, float | None] = (None, None),
+    gain_measurable: bool = True,
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """Return ``(metrics, margins)`` for ``chain`` against ``spec``.
+    """Return ``(metrics, margins)`` for a sized circuit against ``spec``.
 
     A margin is present only when the spec constrains that metric, and is
-    always signed so **positive means the spec is met**.  A metric the chain
-    cannot support (no compensation cap, a railed operating point, an absent
-    stage, a mirror pole that cannot be placed) is omitted rather than reported
-    as zero.
+    always signed so **positive means the spec is met**.  A metric that
+    cannot be supported (no compensation cap, a railed operating point, an
+    absent stage, a mirror pole that cannot be placed, a reading that is
+    ``None``) is omitted rather than reported as zero.
 
     Stage count picks the compensation regime, not the metric set: single- and
-    multi-stage chains alike report gain, GBW, phase margin, slew rate, CMRR
-    and PSRR (issue #221).
+    multi-stage chains alike report gain, GBW, phase margin and slew rate
+    (issue #221).
 
     One documented exception survives: a single stage whose load is a resistor
     reports no ``phase_margin_deg``, because in this model it has no
     non-dominant pole to place -- see :func:`~.stage_chain._mirror_pole_hz`
     for why that is a deliberate omission rather than a gap (issue #228).
+
+    :param chain: the stage chain: gain, GBW, phase margin and slew rate are
+        computed from it.
+    :param spec: the spec the margins are measured against.
+    :param supply_currents: quiescent current in A of each element drawing
+        from ``vdd!`` (:func:`~.supply.vdd_supply_currents`); power is their
+        sum across the supply.
+    :param swing_headroom: ``(below_vdd, above_vss)`` in V, how close the
+        output can get to each rail (:func:`~.swing.output_swing_headroom`);
+        an entry that is ``None`` is not reported.
+    :param rejection: ``(cmrr_db, psrr_db)`` of the sized circuit
+        (:func:`rejection_db`); an entry that is ``None`` is not reported.
+    :param gain_measurable: ``False`` when the DC operating point the
+        small-signal formulas sit on does not exist, so every gain-derived
+        metric (gain, GBW, phase margin, CMRR, PSRR) is withheld rather than
+        reported optimistically (issue #148).
+    :returns: ``(metrics, margins)``, each keyed by metric name.
     """
     metrics: dict[str, float] = {}
     margins: dict[str, float] = {}
@@ -143,7 +265,7 @@ def evaluate_metrics(
     k_fs = chain.k_fs
     gm1 = stages[0].gm if stages else 0.0
     # k_fs is the transconductance the Miller loop and the first stage's gain
-    # actually see; CMRR uses the raw device gm.
+    # actually see.
     gm1_loop = k_fs * gm1
     # Stages contribute gain only up to the first one with no finite output
     # resistance — beyond that the cascade product is not defined.
@@ -156,7 +278,7 @@ def evaluate_metrics(
     # product with no efficiency derate (#155).  It over-estimates multi-stage
     # DC gain and is not open-loop-measurable above closed_forms.OPEN_LOOP_GAIN_CEILING_DB;
     # callers surface that via SizingResult.open_loop_gain_measurable.
-    if chain.gain_measurable and usable:
+    if gain_measurable and usable:
         stage_gains = [s.gm * s.rout for s in stages[:usable]]
         stage_gains[0] *= k_fs
         if all(g > 0 for g in stage_gains):
@@ -172,7 +294,7 @@ def evaluate_metrics(
     cc_f = (chain.cc_pf * 1e-12) if chain.cc_pf else None
     cc2_f = (chain.cc2_pf * 1e-12) if chain.cc2_pf else None
     if cc_f and len(stages) > 1 and gm1 > 0:
-        if chain.gain_measurable:
+        if gain_measurable:
             # GBW and phase margin both come off the amplifier's open-loop
             # model (issue #274); a chain without one, or a loop
             # that never reaches 0 dB, falls back to gm1/(2π·Cc) behind the
@@ -203,7 +325,7 @@ def evaluate_metrics(
         # place of Cc, because CL is what the tail current drives and what sets
         # the dominant pole.  Phase margin is the exception -- it needs the
         # mirror pole, which the chain reports only when it can be placed.
-        if chain.gain_measurable:
+        if gain_measurable:
             gbw = closed_forms.unity_gain_bw(gm1_loop, spec.cl)
             _record("gbw_hz", gbw, spec.gbw_min_hz)
             if chain.mirror_pole_hz:
@@ -219,11 +341,11 @@ def evaluate_metrics(
 
     # --- Power (always available; a railed output still burns current) ---
     _record("power_w",
-            closed_forms.quiescent_power(spec.vdd, spec.vss, list(chain.supply_currents)),
+            closed_forms.quiescent_power(spec.vdd, spec.vss, list(supply_currents)),
             spec.power_max_w, is_max=True)
 
     # --- Output swing: each rail minus the output's headroom to it ---
-    head_hi, head_lo = chain.swing_headroom
+    head_hi, head_lo = swing_headroom
     if spec.output_swing_max_v is not None and head_hi is not None:
         _record("output_swing_max_v", spec.vdd - head_hi, spec.output_swing_max_v)
     if spec.output_swing_min_v is not None and head_lo is not None:
@@ -231,24 +353,10 @@ def evaluate_metrics(
                 spec.output_swing_min_v, is_max=True)
 
     # --- CMRR and PSRR ---
-    # Single-ended: the DC nodal solve of the whole circuit the chain carries,
-    # which follows each topology's own common-mode and supply paths (#290).
-    # Fully differential, and telescopic cascode loads (kept on the closed
-    # form until the level estimate can see their drain imbalance, #290):
-    # closed forms.  CMRR is the raw pair gm against the tail's finite
-    # conductance; PSRR+ the output-driving stage's gm against its load's.
-    gm_out = stages[1].gm if len(stages) > 1 else gm1_loop
-    if chain.se_rejection_db is not None:
-        if chain.gain_measurable:
-            for key, value, limit in zip(("cmrr_db", "psrr_db"), chain.se_rejection_db,
-                                         (spec.cmrr_min_db, spec.psrr_min_db)):
-                if value is not None:
-                    _record(key, value, limit)
-    elif chain.gain_measurable:
-        if gm1 > 0 and chain.gd_tail > 0:
-            _record("cmrr_db", closed_forms.cmrr_db(gm1, chain.gd_tail), spec.cmrr_min_db)
-        if gm_out > 0 and chain.gd_output_load > 0:
-            _record("psrr_db", closed_forms.psrr_db_approx(gm_out, chain.gd_output_load),
-                    spec.psrr_min_db)
+    if gain_measurable:
+        for key, value, limit in zip(("cmrr_db", "psrr_db"), rejection,
+                                     (spec.cmrr_min_db, spec.psrr_min_db)):
+            if value is not None:
+                _record(key, value, limit)
 
     return metrics, margins

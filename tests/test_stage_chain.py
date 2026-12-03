@@ -15,10 +15,19 @@ from circuitgenome.sizer.physics.evaluate import closed_forms
 from circuitgenome.sizer.physics.loop import compensation, open_loop_response as olr
 from circuitgenome.sizer.physics.loop.open_loop_response import SmallSignalStage as S
 from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
-from circuitgenome.sizer.physics.evaluate.metrics import evaluate_metrics
+from circuitgenome.sizer.physics.evaluate.metrics import (
+    _closed_form_rejection_db,
+    evaluate_metrics,
+    rejection_db,
+)
 from circuitgenome.sizer.physics.loop.rnmc import RNMC
 from circuitgenome.synthesizer.models import Device
-from circuitgenome.sizer.physics.extract.rejection import _se_rejection_db
+from circuitgenome.sizer.physics.extract.rejection import (
+    _se_rejection_db,
+    circuit_rejection_db,
+    closed_form_conductances,
+    reports_nodal_rejection,
+)
 from circuitgenome.sizer.physics.extract.rout import source_degeneration_r
 from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
 from circuitgenome.sizer.physics.extract.supply import vdd_supply_currents
@@ -406,12 +415,12 @@ def test_rnmc_output_node_carries_only_the_outer_cap():
 
 def test_k_fs_scales_gbw_but_not_cmrr():
     """k_fs is the loop transconductance; CMRR sees the raw device gm."""
-    kw = dict(cc_pf=2.0, gd_tail=1e-7)
-    full = evaluate_metrics(_chain((1e-3, 1e6), (2e-3, 5e5), **kw), _spec())[0]
-    half = evaluate_metrics(_chain((1e-3, 1e6), (2e-3, 5e5), k_fs=0.5, **kw), _spec())[0]
-    assert half["gbw_hz"] == pytest.approx(
+    full = _chain((1e-3, 1e6), (2e-3, 5e5), cc_pf=2.0)
+    half = _chain((1e-3, 1e6), (2e-3, 5e5), cc_pf=2.0, k_fs=0.5)
+    assert evaluate_metrics(half, _spec())[0]["gbw_hz"] == pytest.approx(
         two_stage_loop((S(0.5e-3, 1e-6), S(2e-3, 2e-6)), 2e-12, 20e-12)[0])
-    assert half["cmrr_db"] == pytest.approx(full["cmrr_db"])
+    assert _closed_form_rejection_db(half, 1e-7, 0.0)[0] == pytest.approx(
+        _closed_form_rejection_db(full, 1e-7, 0.0)[0])
 
 
 def test_three_stage_uses_the_nested_miller_model():
@@ -460,8 +469,7 @@ def test_tail_node_of_a_pairless_chain_is_none():
 # --------------------------------------------------------------------------- #
 def _one_stage(**kw):
     """A single-stage chain with a placeable mirror pole well past the GBW."""
-    base = dict(mirror_pole_hz=1e9, gd_output_load=1e-7, gd_tail=1e-7,
-                supply_currents=(10e-6,))
+    base = dict(mirror_pole_hz=1e9)
     ids = kw.pop("ids", 10e-6)
     base.update(kw)
     return _chain((1e-3, 1e6, ids), **base)
@@ -469,7 +477,9 @@ def _one_stage(**kw):
 
 def test_single_stage_reports_every_performance_metric():
     """A one-stage OTA is load-compensated, not unmodellable (issue #221)."""
-    m, _ = evaluate_metrics(_one_stage(), _spec())
+    chain = _one_stage()
+    m, _ = evaluate_metrics(
+        chain, _spec(), rejection=_closed_form_rejection_db(chain, 1e-7, 1e-7))
     assert set(m) >= {"gain_db", "gbw_hz", "phase_margin_deg",
                       "slew_rate_vps", "cmrr_db", "psrr_db"}
 
@@ -516,15 +526,15 @@ def test_single_stage_phase_margin_withheld_without_a_mirror_pole():
 
 
 def test_single_stage_psrr_uses_the_input_pair_against_its_own_load():
-    m, _ = evaluate_metrics(_one_stage(gd_output_load=1e-7), _spec())
-    assert m["psrr_db"] == pytest.approx(closed_forms.psrr_db_approx(1e-3, 1e-7))
+    _, psrr = _closed_form_rejection_db(_one_stage(), 1e-7, 1e-7)
+    assert psrr == pytest.approx(closed_forms.psrr_db_approx(1e-3, 1e-7))
 
 
 def test_single_stage_psrr_takes_the_k_fs_single_ended_penalty():
     """PSRR rides the same loop transconductance the gain does."""
-    full = evaluate_metrics(_one_stage(), _spec())[0]
-    half = evaluate_metrics(_one_stage(k_fs=0.5), _spec())[0]
-    assert half["psrr_db"] == pytest.approx(full["psrr_db"] - 20 * math.log10(2.0))
+    _, full = _closed_form_rejection_db(_one_stage(), 1e-7, 1e-7)
+    _, half = _closed_form_rejection_db(_one_stage(k_fs=0.5), 1e-7, 1e-7)
+    assert half == pytest.approx(full - 20 * math.log10(2.0))
 
 
 def test_a_miller_cap_still_wins_when_a_mirror_pole_is_present():
@@ -575,11 +585,10 @@ def test_degeneration_ignores_resistors_off_the_pair_sources():
 # Withholding a non-existent operating point (issue #148)
 # --------------------------------------------------------------------------- #
 def test_withheld_drops_gain_derived_metrics_only():
-    kw = dict(cc_pf=2.0, gd_tail=1e-7, gd_output_load=1e-7,
-              supply_currents=(10e-6, 25e-6))
-    chain = _chain((1e-3, 1e6, 10e-6), (2e-3, 5e5, 25e-6), **kw)
-    live, _ = evaluate_metrics(chain, _spec())
-    dead, _ = evaluate_metrics(chain.withheld(), _spec())
+    chain = _chain((1e-3, 1e6, 10e-6), (2e-3, 5e5, 25e-6), cc_pf=2.0)
+    readings = dict(rejection=(83.0, 91.0), supply_currents=(10e-6, 25e-6))
+    live, _ = evaluate_metrics(chain, _spec(), **readings)
+    dead, _ = evaluate_metrics(chain, _spec(), gain_measurable=False, **readings)
 
     for k in ("gain_db", "gbw_hz", "phase_margin_deg", "cmrr_db", "psrr_db"):
         assert k in live and k not in dead
@@ -592,10 +601,10 @@ def test_withheld_drops_gain_derived_metrics_only():
 # Margins: positive always means "spec met"
 # --------------------------------------------------------------------------- #
 def test_margin_sign_is_positive_when_met_for_min_and_max_specs():
-    chain = _chain((1e-3, 1e6), (2e-3, 5e5), cc_pf=2.0,
-                   supply_currents=(10e-6,), swing_headroom=(0.2, 0.2))
+    chain = _chain((1e-3, 1e6), (2e-3, 5e5), cc_pf=2.0)
     spec = _spec(gain_min_db=40, power_max_w=1.0, output_swing_min_v=1.0)
-    m, margins = evaluate_metrics(chain, spec)
+    m, margins = evaluate_metrics(chain, spec, supply_currents=(10e-6,),
+                                  swing_headroom=(0.2, 0.2))
 
     assert margins["gain_db"] == pytest.approx(m["gain_db"] - 40)     # min spec
     assert margins["power_w"] == pytest.approx(1.0 - m["power_w"])    # max spec
@@ -604,40 +613,10 @@ def test_margin_sign_is_positive_when_met_for_min_and_max_specs():
 
 
 def test_unconstrained_metrics_get_no_margin():
-    chain = _chain((1e-3, 1e6), (2e-3, 5e5), supply_currents=(10e-6,))
-    m, margins = evaluate_metrics(chain, _spec())
+    chain = _chain((1e-3, 1e6), (2e-3, 5e5))
+    m, margins = evaluate_metrics(chain, _spec(), supply_currents=(10e-6,))
     assert "gain_db" in m and "power_w" in m
     assert margins == {}
-
-
-# --------------------------------------------------------------------------- #
-# The chain transforms the resistor network applies
-# --------------------------------------------------------------------------- #
-def test_degeneration_scales_the_input_pair_only():
-    chain = _chain((1e-3, 1e6), (2e-3, 5e5)).with_first_stage_gm(0.5)
-    assert chain.stages[0].gm == pytest.approx(5e-4)
-    assert chain.stages[1].gm == pytest.approx(2e-3)
-
-
-def test_output_loading_lowers_the_last_stage_rout():
-    chain = _chain((1e-3, 1e6), (2e-3, 1e6)).with_output_loading(1e-6)
-    assert chain.stages[0].rout == pytest.approx(1e6)      # untouched
-    assert chain.stages[1].rout == pytest.approx(5e5)      # 1e6 ∥ 1e6
-
-
-def test_resistor_tail_only_applies_when_no_device_stack_was_found():
-    """A resistor tail and a transistor tail are mutually exclusive."""
-    assert _chain((1e-3, 1e6)).with_tail_conductance(1e-6).gd_tail == pytest.approx(1e-6)
-    found = _chain((1e-3, 1e6), gd_tail=1e-9)
-    assert found.with_tail_conductance(1e-6).gd_tail == pytest.approx(1e-9)
-
-
-def test_transforms_do_not_mutate_the_original():
-    chain = _chain((1e-3, 1e6), (2e-3, 5e5))
-    chain.with_first_stage_gm(0.5).with_output_loading(1e-6).withheld()
-    assert chain.stages[0].gm == pytest.approx(1e-3)
-    assert chain.stages[1].rout == pytest.approx(5e5)
-    assert chain.gain_measurable
 
 
 # --------------------------------------------------------------------------- #
@@ -918,9 +897,9 @@ def test_fd_follower_swing_gate_names_both_missed_edges():
 
 
 def test_evaluate_metrics_reads_the_headroom_off_each_rail():
-    chain = _chain((1e-3, 1e6), (2e-3, 5e5), swing_headroom=(0.85, 0.25))
+    chain = _chain((1e-3, 1e6), (2e-3, 5e5))
     spec = _spec(output_swing_max_v=4.5, output_swing_min_v=0.3)
-    m, _ = evaluate_metrics(chain, spec)
+    m, _ = evaluate_metrics(chain, spec, swing_headroom=(0.85, 0.25))
     assert m["output_swing_max_v"] == pytest.approx(5.0 - 0.85)
     assert m["output_swing_min_v"] == pytest.approx(0.25)
 
@@ -992,18 +971,27 @@ def test_se_rejection_is_none_without_the_output_or_a_solution():
     assert _se_rejection_db(mosfets, params, [], ("in1", "in2"), "out") == (None, None)
 
 
-def test_evaluate_metrics_reports_the_nodal_rejection_when_the_chain_has_it():
-    """A single-ended chain carries the nodal (CMRR, PSRR+); a chain without it
-    (fully differential) keeps the closed forms; a withheld one reports neither."""
-    kw = dict(cc_pf=2.0, gd_tail=1e-7, gd_output_load=1e-6)
-    se = _chain((1e-3, 1e6), (2e-3, 5e5), se_rejection_db=(83.0, 91.0), **kw)
-    m = evaluate_metrics(se, _spec())[0]
+def test_evaluate_metrics_reports_the_rejection_it_is_given():
+    """The (CMRR, PSRR+) reading is reported as given; an entry that is
+    ``None`` is left out, and a withheld operating point reports neither."""
+    chain = _chain((1e-3, 1e6), (2e-3, 5e5), cc_pf=2.0)
+    m = evaluate_metrics(chain, _spec(), rejection=(83.0, 91.0))[0]
     assert (m["cmrr_db"], m["psrr_db"]) == (83.0, 91.0)
-    fd = evaluate_metrics(_chain((1e-3, 1e6), (2e-3, 5e5), **kw), _spec())[0]
-    assert fd["cmrr_db"] == pytest.approx(closed_forms.cmrr_db(1e-3, 1e-7))
-    assert fd["psrr_db"] == pytest.approx(closed_forms.psrr_db_approx(2e-3, 1e-6))
-    withheld = evaluate_metrics(se.withheld(), _spec())[0]
+    cmrr_only = evaluate_metrics(chain, _spec(), rejection=(83.0, None))[0]
+    assert cmrr_only["cmrr_db"] == 83.0 and "psrr_db" not in cmrr_only
+    withheld = evaluate_metrics(chain, _spec(), rejection=(83.0, 91.0),
+                                gain_measurable=False)[0]
     assert "cmrr_db" not in withheld and "psrr_db" not in withheld
+
+
+def test_closed_form_rejection_divides_each_gm_by_its_conductance():
+    """CMRR is the pair's gm against the tail's conductance, PSRR+ the second
+    stage's against its load's; without a conductance there is no reading."""
+    chain = _chain((1e-3, 1e6), (2e-3, 5e5), cc_pf=2.0)
+    cmrr, psrr = _closed_form_rejection_db(chain, 1e-7, 1e-6)
+    assert cmrr == pytest.approx(closed_forms.cmrr_db(1e-3, 1e-7))
+    assert psrr == pytest.approx(closed_forms.psrr_db_approx(2e-3, 1e-6))
+    assert _closed_form_rejection_db(chain, 0.0, 0.0) == (None, None)
 
 
 # A telescopic cascode stacks a same-type cascode on each pair drain; a folded
@@ -1023,8 +1011,10 @@ def test_telescopic_cascode_load_is_a_same_type_cascode_on_the_pair_drain(load, 
     assert telescopic_cascode_load(_NPAIR, load) is telescopic
 
 
-def _sized_chain(monkeypatch, template, variants):
-    """``(metrics, chain)`` of a GF180 sizing, the chain the evaluator built."""
+def _sized_build(monkeypatch, template, variants):
+    """``(metrics, chain, args, kwargs)`` of a GF180 sizing: the chain the
+    evaluator built, and what it called ``build_stage_chain`` with --
+    ``(view, sizing, model, spec)`` and the keyword arguments."""
     import circuitgenome.sizer.gmid.evaluate as evaluate
     from circuitgenome.recognizer import assign_slots, parse, recognize
     from circuitgenome.sizer import load_tech, size_circuit
@@ -1034,8 +1024,11 @@ def _sized_chain(monkeypatch, template, variants):
 
     built = []
     real = evaluate.build_stage_chain
-    monkeypatch.setattr(evaluate, "build_stage_chain",
-                        lambda *a, **kw: built.append(real(*a, **kw)) or built[-1])
+
+    def record(*args, **kwargs):
+        built.append((real(*args, **kwargs), args, kwargs))
+        return built[-1][0]
+    monkeypatch.setattr(evaluate, "build_stage_chain", record)
     topo = next(t for t in load_topologies() if t.name == template)
     circ = next(c for c in enumerate_circuits(topo, load_modules())
                 if all(c.variant_map.get(k) and c.variant_map[k].name == v
@@ -1046,7 +1039,12 @@ def _sized_chain(monkeypatch, template, variants):
                       gbw_min_hz=1e6, phase_margin_min_deg=55)
     result = size_circuit(parsed, sr, assign_slots(sr, topo), topo,
                           load_tech("gf180mcu"), spec)
-    return result.metrics, built[-1]
+    return (result.metrics, *built[-1])
+
+
+def _sized_chain(monkeypatch, template, variants):
+    """``(metrics, chain)`` of a GF180 sizing, the chain the evaluator built."""
+    return _sized_build(monkeypatch, template, variants)[:2]
 
 
 @pytest.mark.parametrize("template,load", [
@@ -1059,20 +1057,65 @@ def test_telescopic_load_keeps_the_closed_forms(monkeypatch, template, load):
     telescopic cascode's rejection floor and over-predicts it (CMRR +47 dB,
     PSRR+ +19 dB median on GF180), so these keep the under-predicting closed
     forms until the level estimate can (issue #290)."""
-    m, chain = _sized_chain(monkeypatch, template, {"load": load})
-    assert chain.se_rejection_db is None
-    gm1 = chain.stages[0].gm
-    gm_out = chain.stages[1].gm if len(chain.stages) > 1 else chain.k_fs * gm1
-    assert m["cmrr_db"] == pytest.approx(closed_forms.cmrr_db(gm1, chain.gd_tail))
-    assert m["psrr_db"] == pytest.approx(closed_forms.psrr_db_approx(gm_out, chain.gd_output_load))
+    m, chain, (view, sizing, model, spec), kw = _sized_build(
+        monkeypatch, template, {"load": load})
+    assert not reports_nodal_rejection(view.slot_transistors)
+    gd_tail, gd_output_load = closed_form_conductances(
+        view, sizing, model, spec, gd_load_r=kw["gd_load_r"],
+        resistor_ohms=kw["resistor_ohms"], bias_aware=kw["bias_aware"])
+    assert gd_tail > 0 and gd_output_load > 0
+    assert (m["cmrr_db"], m["psrr_db"]) == pytest.approx(
+        _closed_form_rejection_db(chain, gd_tail, gd_output_load))
 
 
 def test_mirror_load_gets_the_nodal_rejection(monkeypatch):
-    m, chain = _sized_chain(monkeypatch, "one_stage_opamp", {
-        "input_pair": "differential_pair_pmos", "load": "active_load_nmos",
-        "tail_current": "current_mirror_tail_pmos"})
-    assert chain.se_rejection_db is not None
-    assert (m["cmrr_db"], m["psrr_db"]) == chain.se_rejection_db
+    m, _, (view, sizing, model, spec), kw = _sized_build(
+        monkeypatch, "one_stage_opamp", {
+            "input_pair": "differential_pair_pmos", "load": "active_load_nmos",
+            "tail_current": "current_mirror_tail_pmos"})
+    assert reports_nodal_rejection(view.slot_transistors)
+    assert (m["cmrr_db"], m["psrr_db"]) == circuit_rejection_db(
+        view, [d for d, _slot in view.all_transistors.values()],
+        view.slot_transistors["input_pair"], sizing, model, spec,
+        kw["resistor_ohms"], kw["gd_load_r"])
+
+
+def test_degeneration_scales_the_input_pair_only(monkeypatch):
+    """A source-degeneration resistor leaves ``gm1_factor`` of the pair's gm
+    and touches no other stage."""
+    from circuitgenome.sizer.physics.extract.stage_chain import build_stage_chain
+    _, _, args, kw = _sized_build(monkeypatch, "two_stage_opamp_single_ended", {})
+    bare = build_stage_chain(*args, **{**kw, "gm1_factor": 1.0})
+    half = build_stage_chain(*args, **{**kw, "gm1_factor": 0.5})
+    assert half.stages[0].gm == pytest.approx(0.5 * bare.stages[0].gm)
+    assert half.stages[1] == bare.stages[1]
+
+
+def test_output_loading_lowers_the_last_stage_rout(monkeypatch):
+    """A resistive-sense CMFB averager loads the output node: the last gain
+    stage's rout drops to its parallel with ``1/gd_out_extra``."""
+    from circuitgenome.sizer.physics.extract.stage_chain import build_stage_chain
+    _, _, args, kw = _sized_build(monkeypatch, "two_stage_opamp_fully_differential", {})
+    bare = build_stage_chain(*args, **{**kw, "gd_out_extra": 0.0})
+    loaded = build_stage_chain(*args, **{**kw, "gd_out_extra": 1e-6})
+    assert loaded.stages[0] == bare.stages[0]
+    assert loaded.stages[1].rout == pytest.approx(
+        1.0 / (1.0 / bare.stages[1].rout + 1e-6))
+
+
+def test_a_resistor_tail_stands_in_only_without_a_transistor_tail(monkeypatch):
+    """A resistor tail and a transistor tail are mutually exclusive: the
+    resistor's 1/R sets the closed-form CMRR only when the circuit has no
+    tail device."""
+    fd = "two_stage_opamp_fully_differential"
+    _, chain, args, _ = _sized_build(
+        monkeypatch, fd, {"tail_current": "current_mirror_tail_pmos"})
+    assert rejection_db(*args, chain, gd_tail_override=1e-3) == rejection_db(*args, chain)
+    _, chain, args, _ = _sized_build(
+        monkeypatch, fd, {"tail_current": "resistor_tail_vdd"})
+    assert rejection_db(*args, chain)[0] is None
+    assert rejection_db(*args, chain, gd_tail_override=1e-6)[0] == pytest.approx(
+        closed_forms.cmrr_db(chain.stages[0].gm, 1e-6))
 
 
 @pytest.mark.parametrize("template,variants,share", [

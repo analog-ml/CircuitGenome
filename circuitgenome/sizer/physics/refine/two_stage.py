@@ -48,8 +48,7 @@ def two_stage_replan(chain: StageChain, spec: SizingSpec,
         two-stage one.
     """
     s = chain.stages
-    if (len(s) != 2 or not chain.cc_pf or s[0].gm <= 0 or s[1].gm <= 0
-            or not chain.gain_measurable):
+    if len(s) != 2 or not chain.cc_pf or s[0].gm <= 0 or s[1].gm <= 0:
         return None, None
     cc_f = chain.cc_pf * 1e-12
 

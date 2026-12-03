@@ -40,9 +40,14 @@ from .plan.passives import size_compensation_caps, size_load_resistors
 from .plan.requirements import compute_requirements
 from .extract.rejection import reports_nodal_rejection
 from .extract.stage_chain import StageChain, build_stage_chain
-from .extract.swing import check_cmfb_sense_swing, check_follower_swing
+from .extract.supply import vdd_supply_currents
+from .extract.swing import (
+    check_cmfb_sense_swing,
+    check_follower_swing,
+    output_swing_headroom,
+)
 from .evaluate.closed_forms import open_loop_gain_measurable
-from .evaluate.metrics import evaluate_metrics
+from .evaluate.metrics import evaluate_metrics, rejection_db
 from .loop.rnmc import stabilize_rnmc
 from .refine.cmrr import lift_nodal_cmrr
 from .refine.two_stage import raise_two_stage_gm, two_stage_replan
@@ -61,9 +66,12 @@ __all__ = [
     "StageChain",
     "build_stage_chain",
     "reports_nodal_rejection",
+    "vdd_supply_currents",
+    "output_swing_headroom",
     "check_follower_swing",
     "check_cmfb_sense_swing",
     # 4. evaluate
+    "rejection_db",
     "evaluate_metrics",
     "open_loop_gain_measurable",
     # 5. refine

@@ -26,11 +26,14 @@ from ..physics import (
     evaluate_metrics,
     lift_nodal_cmrr,
     open_loop_gain_measurable,
+    output_swing_headroom,
     raise_two_stage_gm,
+    rejection_db,
     reports_nodal_rejection,
     size_compensation_caps,
     size_load_resistors,
     two_stage_replan,
+    vdd_supply_currents,
 )
 from ..physics.devices.device_model import widest_gm
 from ..physics.devices.square_law_model import SquareLawModel
@@ -179,7 +182,13 @@ def _size_planned(
         status_name, transistor_sizing = status2, sizing2
         chain = _chain(sizing2)
 
-    metrics, margins = evaluate_metrics(chain, spec)
+    metrics, margins = evaluate_metrics(
+        chain, spec,
+        supply_currents=vdd_supply_currents(view, transistor_sizing),
+        swing_headroom=output_swing_headroom(view, transistor_sizing,
+                                             dev_model, spec),
+        rejection=rejection_db(view, transistor_sizing, dev_model, spec, chain,
+                               gd_load_r=gd_load_r))
     return SizingResult(
         transistors=transistor_sizing,
         resistors=resistors,

@@ -59,7 +59,7 @@ design in ngspice.
    │   │   ├── stage_chain.py       StageChain, and build_stage_chain that fills it
    │   │   ├── rout.py              cascode-aware output resistance
    │   │   ├── node_levels.py       the DC level of each net
-   │   │   ├── rejection.py         CMRR and PSRR from a DC solve of the circuit
+   │   │   ├── rejection.py         CMRR and PSRR: a DC solve, or two conductances
    │   │   ├── cmfb_coupling.py     the common-mode feedback loop's gain and pole
    │   │   ├── swing.py             output swing, and the two swing checks
    │   │   └── supply.py            the current drawn from the supply
@@ -208,7 +208,10 @@ indented lines are the shared physics each one reaches.
       │
       └─ evaluate_circuit                        gmid/evaluate.py          3 extract
            ├─ build_stage_chain                  physics/extract/stage_chain.py
-           └─ evaluate_metrics                   physics/evaluate/metrics.py   4 evaluate
+           ├─ vdd_supply_currents                physics/extract/supply.py
+           ├─ output_swing_headroom              physics/extract/swing.py
+           ├─ rejection_db                       physics/evaluate/metrics.py   4 evaluate
+           └─ evaluate_metrics                   physics/evaluate/metrics.py
 
 The result is a :class:`~circuitgenome.sizer.models.SizingResult`.  A caller
 that wants it checked passes it to
@@ -227,6 +230,7 @@ The built-in ``generic`` technology has no table, so ``size_circuit`` sends it
 to :func:`~circuitgenome.sizer.square_law.pipeline.size_square_law`
 instead.  That function makes the same physics calls -- ``analyze_circuit``,
 ``assign_ids``, ``compute_requirements``, ``build_stage_chain``,
+``vdd_supply_currents``, ``output_swing_headroom``, ``rejection_db``,
 ``evaluate_metrics`` -- and replaces the whole Size block with one CP-SAT
 solve (:func:`~circuitgenome.sizer.square_law.constraints.build_model`).
 
