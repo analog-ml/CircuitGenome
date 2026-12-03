@@ -118,23 +118,33 @@ class Network:
 
 
 def circuit_poles(G, C):
-    """Poles of the circuit in rad/s: the roots of ``det(G + s·C) = 0``,
-    found as the eigenvalues of ``−C⁻¹G``.
+    """Poles of the circuit in rad/s: the finite roots of
+    ``det(G + s·C) = 0``.  When ``C`` can be inverted they are the
+    eigenvalues of ``−C⁻¹G``.
 
-    A node with no capacitance (a compensation cap's junction with its
-    resistor, when no parasitic is given) makes ``C`` singular: a pole at
-    infinity.  Adding ``1e-9`` of the largest capacitance to every node then
-    puts it far past everything else instead.
+    A node with no capacitance of its own -- a compensation cap's junction
+    with its resistor, when no parasitic is given on the node the cap hangs
+    from -- leaves ``C`` singular, or invertible only through round-off: a
+    pole at infinity.  So ``C`` is first split as ``U·Σ·Vᵀ`` (its singular
+    values).  Along each direction where ``C`` is zero (to round-off) the
+    equations have no ``s`` in them; they are solved for those voltages and
+    substituted into the rest, and the eigenvalues are taken of what is
+    left.  That removes the pole at infinity exactly.  Padding ``C`` with a
+    tiny capacitance instead makes a real pole so fast that the slow poles
+    beside it come back as round-off, with either sign (#308).
 
     :param G: the conductance matrix, in A/V.
     :param C: the capacitance matrix, in F.
-    :returns: the poles as an array of complex numbers, in rad/s.
+    :returns: the finite poles as an array of complex numbers, in rad/s.
     """
-    try:
-        return np.linalg.eigvals(-np.linalg.solve(C, G))
-    except np.linalg.LinAlgError:
-        floor = 1e-9 * np.abs(C).max() * np.eye(len(C))
-        return np.linalg.eigvals(-np.linalg.solve(C + floor, G))
+    u, sigma, vt = np.linalg.svd(C)
+    # np.linalg.matrix_rank's tolerance: below it a singular value is round-off.
+    rank = int(np.sum(sigma > len(C) * np.finfo(float).eps * sigma[0]))
+    g = u.T @ G @ vt.T
+    dynamic, static = slice(0, rank), slice(rank, None)
+    reduced = g[dynamic, dynamic] - g[dynamic, static] @ np.linalg.solve(
+        g[static, static], g[static, dynamic])
+    return np.linalg.eigvals(-reduced / sigma[dynamic, None])
 
 
 def has_rhp_pole(poles) -> bool:
