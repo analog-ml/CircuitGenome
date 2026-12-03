@@ -39,7 +39,8 @@ class CircuitView:
         recognition gap, not an explanation for anything downstream.
     :param compensation_scheme: the template's three-stage compensation
         (``"nested_miller"`` / ``"reversed_nested_miller"``), ``None`` when
-        the template does not declare one.  Selects the RNMC sizing rules and
+        the template does not declare one, which only a circuit with fewer
+        than three gain stages may do.  Selects the RNMC sizing rules and
         phase-margin model (PR #249); :attr:`compensation` turns it into the
         scheme's rules.
     """
@@ -56,7 +57,10 @@ class CircuitView:
         """The rules of the circuit's compensation scheme, from its
         ``compensation_scheme`` and whether it has a third gain stage
         (:func:`~.compensation.rules_for`).  A one-stage circuit gets the
-        two-stage Miller rules, which nothing reads without a Miller cap."""
+        two-stage Miller rules, which nothing reads without a Miller cap.
+
+        :raises ValueError: for a three-stage circuit whose scheme is
+            missing or unknown."""
         three_stage = gain_stage_count(self.slot_transistors) == 3
         return rules_for(self.compensation_scheme, 3 if three_stage else 2)
 
@@ -194,10 +198,18 @@ def analyze_circuit(
 
     Orphan adoption runs before deduplication, so a device the FBR could not
     place still reaches the sizer that will size it.
+
+    :param fbr_result: the functional-block recognition result, in topology
+        mode.
+    :param topology: the template ``fbr_result`` was assigned against.
+    :returns: the circuit's structural view.
+    :raises ValueError: when the circuit has three gain stages and the
+        template's ``compensation_scheme`` is missing or unknown
+        (:func:`~.compensation.rules_for`), so sizing stops before it starts.
     """
     slot_transistors = _extract_slot_devices(fbr_result, ("nmos", "pmos"))
     adopted = _adopt_orphan_mosfets(slot_transistors, fbr_result, topology)
-    return CircuitView(
+    view = CircuitView(
         slot_transistors=slot_transistors,
         slot_resistors=_extract_slot_devices(fbr_result, ("resistor",)),
         slot_capacitors=_extract_slot_devices(fbr_result, ("capacitor",)),
@@ -206,3 +218,5 @@ def analyze_circuit(
         adopted=adopted,
         compensation_scheme=topology.config.get("compensation_scheme"),
     )
+    view.compensation  # raises on a scheme the sizer cannot model (#316)
+    return view

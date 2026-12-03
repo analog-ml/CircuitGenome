@@ -370,13 +370,13 @@ def test_buffered_gain_stage_drives_only_the_miller_cap():
 def test_nmc_slew_includes_the_inner_miller_loop():
     """Nested Miller: the second stage alone charges the inner cap Cc2."""
     chain = _chain((1e-3, 1e6, 1e-3), (2e-3, 5e5, 10e-6), (3e-3, 2e5, 1e-3),
-                   cc_pf=1.25, cc2_pf=1.0)
+                   cc_pf=1.25, cc2_pf=1.0, compensation_scheme="nested_miller")
     assert _slew(chain) == pytest.approx(10e-6 / 1.0e-12)
 
 
 def test_nmc_output_node_carries_both_miller_caps():
     chain = _chain((1e-3, 1e6, 1e-3), (2e-3, 5e5, 1e-3), (3e-3, 2e5, 40e-6),
-                   cc_pf=1.25, cc2_pf=1.0)
+                   cc_pf=1.25, cc2_pf=1.0, compensation_scheme="nested_miller")
     assert _slew(chain) == pytest.approx(40e-6 / (_CL + 1.25e-12 + 1.0e-12))
 
 
@@ -399,7 +399,8 @@ def test_k_fs_scales_gbw_but_not_cmrr():
 
 
 def test_three_stage_uses_the_nested_miller_model():
-    chain = _chain((1e-3, 1e6), (2e-3, 5e5), (3e-3, 2e5), cc_pf=2.0, cc2_pf=0.5)
+    chain = _chain((1e-3, 1e6), (2e-3, 5e5), (3e-3, 2e5), cc_pf=2.0, cc2_pf=0.5,
+                   compensation_scheme="nested_miller")
     m, _ = evaluate_metrics(chain, _spec())
     gbw, pm = nested_miller_loop((S(1e-3, 1e-6), S(2e-3, 2e-6), S(3e-3, 5e-6)),
                                 2e-12, 0.5e-12, 20e-12)
