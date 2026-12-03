@@ -260,7 +260,9 @@ Four rules follow from it.
 4. **Inside physics, a phase imports only what comes before it.**  The order
    is ``devices``, ``loop``, ``structure``, ``plan``, ``extract``,
    ``evaluate``, ``refine``.  ``plan`` may read the structure;
-   ``structure`` may not read a plan.
+   ``structure`` may not read a plan.  A physics module names the folder it
+   imports from; it never imports from the ``physics`` front door, which
+   holds every phase at once.
 
 The fourth rule is why
 :mod:`~circuitgenome.sizer.physics.loop.rnmc` sits in ``loop/`` although it

@@ -22,7 +22,7 @@ from dataclasses import replace
 from circuitgenome.synthesizer.models import Device
 
 from ..models import SizingSpec, TransistorSizing
-from ..physics import build_stage_chain
+from ..physics import build_stage_chain, stabilize_rnmc
 from ..physics.devices.device_model import SIGNAL
 from ..physics.devices.gmid_model import GmIdModel
 from ..physics.loop import rnmc
@@ -132,7 +132,7 @@ def refine_rnmc_plan(
         c1_of_gm2=_node_cap_at(plan.model, *ss, chain.node_caps_f[0],
                                capped=not buffered),
         c2_of_gm3=_node_cap_at(plan.model, *ts, chain.node_caps_f[1]))
-    candidate = rnmc.stabilize_rnmc(
+    candidate = stabilize_rnmc(
         amplifier, gm2_max=gm2_max, gm3_min=min(gm3_min, gm3),
         phase_margin_min_deg=spec.phase_margin_min_deg)
 

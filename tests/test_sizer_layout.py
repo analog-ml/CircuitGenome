@@ -88,27 +88,36 @@ def _source_files() -> list[Path]:
         return [p.relative_to(SIZER) for p in SIZER.rglob("*.py")]
 
 
-def _sizer_imports(path: Path) -> set[tuple[str, ...]]:
+def _sizer_imports(path: Path) -> list[tuple[tuple[str, ...], set[str]]]:
     """What one sizer file imports from the sizer package.
 
+    Both ``from x import y`` and ``import x`` are read, relative or absolute.
+
     :param path: the file, relative to ``circuitgenome/sizer``.
-    :returns: each imported module as its path parts below
-        ``circuitgenome.sizer`` -- ``("physics", "plan", "currents")``.
+    :returns: one ``(module, names)`` pair per import: the module as its path
+        parts below ``circuitgenome.sizer`` -- ``("physics", "plan",
+        "currents")`` -- and the names taken from it, none for ``import x``.
+        A name taken from the sizer package itself (``from . import x``)
+        counts as the module ``x``.
     """
     package = ["circuitgenome", "sizer", *path.parts[:-1]]
-    found = set()
+    found = []
     for node in ast.walk(ast.parse((SIZER / path).read_text())):
-        if not isinstance(node, ast.ImportFrom):
-            continue
-        if node.level:
-            base = package[:len(package) - (node.level - 1)]
-            module = base + (node.module.split(".") if node.module else [])
+        if isinstance(node, ast.Import):
+            imports = [(alias.name.split("."), set()) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            base = package[:len(package) - (node.level - 1)] if node.level else []
+            imports = [(base + (node.module.split(".") if node.module else []),
+                        {alias.name for alias in node.names})]
         else:
-            module = (node.module or "").split(".")
-        if module[:2] == ["circuitgenome", "sizer"] and len(module) > 2:
-            found.add(tuple(module[2:]))
-        elif module == ["circuitgenome", "sizer"]:        # from . import x
-            found.update((alias.name,) for alias in node.names)
+            continue
+        for module, names in imports:
+            if module[:2] != ["circuitgenome", "sizer"]:
+                continue
+            if len(module) > 2:
+                found.append((tuple(module[2:]), names))
+            else:                                         # from . import x
+                found.extend(((name,), set()) for name in names)
     return found
 
 
@@ -169,22 +178,25 @@ def test_docs_sizer_import_rules():
         part = path.parts[0].removesuffix(".py")
         if part not in MAY_IMPORT:
             continue                          # the front door and the dispatcher
-        for module in _sizer_imports(path):
+        for module, _ in _sizer_imports(path):
             if module[0] != part:
                 assert module[0] in MAY_IMPORT[part], f"{path} imports {'.'.join(module)}"
 
 
 def test_docs_physics_phase_order():
     """Rule 4 of the page: inside physics a phase imports only what comes
-    before it -- and the page and the package docstring list that order."""
+    before it, and never through the front door, which holds every phase --
+    and the page and the package docstring list that order."""
     rank = {name: i for i, name in enumerate(PHYSICS_ORDER)}
     for path in _source_files():
         if path.parts[0] != "physics" or len(path.parts) < 3:
             continue
-        for module in _sizer_imports(path):
-            if module[0] == "physics" and len(module) > 1:
-                assert rank[module[1]] <= rank[path.parts[1]], (
-                    f"{path} imports {'.'.join(module)}")
+        for module, _ in _sizer_imports(path):
+            if module[0] != "physics":
+                continue
+            assert len(module) > 1, f"{path} imports the physics front door"
+            assert rank[module[1]] <= rank[path.parts[1]], (
+                f"{path} imports {'.'.join(module)}")
 
     in_tree = [p.split("/")[1] for p in _tree_paths()
                if re.fullmatch(r"physics/\w+/", p)]
@@ -196,14 +208,17 @@ def test_docs_physics_phase_order():
 
 
 def test_docs_pipelines_take_the_steps_from_the_physics_front_door():
-    """A name the physics package exports is imported from the package, not
-    from the module that defines it."""
+    """A name the physics package exports is imported from the package: not
+    from the module that defines it, and not reached as an attribute of that
+    module (``rnmc.stabilize_rnmc``)."""
     exported = set(importlib.import_module("circuitgenome.sizer.physics").__all__)
     for path in _source_files():
         if path.parts[0] not in ("gmid", "analytical"):
             continue
-        for node in ast.walk(ast.parse((SIZER / path).read_text())):
-            if (isinstance(node, ast.ImportFrom) and node.module
-                    and node.module.startswith("physics.")):
-                deep = exported & {alias.name for alias in node.names}
-                assert not deep, f"{path} imports {sorted(deep)} from {node.module}"
+        for module, names in _sizer_imports(path):
+            if module[0] == "physics" and len(module) > 1:
+                deep = exported & names
+                assert not deep, f"{path} imports {sorted(deep)} from {'.'.join(module)}"
+        reached = exported & {node.attr for node in ast.walk(ast.parse((SIZER / path).read_text()))
+                              if isinstance(node, ast.Attribute)}
+        assert not reached, f"{path} reaches {sorted(reached)} through a module"
