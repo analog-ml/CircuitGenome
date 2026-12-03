@@ -186,7 +186,10 @@ class StageChain:
     def compensation(self) -> CompensationRules:
         """The rules of the chain's compensation scheme, from its
         ``compensation_scheme`` and number of gain stages
-        (:func:`~.compensation.rules_for`)."""
+        (:func:`~.compensation.rules_for`).
+
+        :raises ValueError: for a three-stage chain whose scheme is missing
+            or unknown."""
         return rules_for(self.compensation_scheme, len(self.stages))
 
     def withheld(self) -> StageChain:
