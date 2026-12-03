@@ -226,18 +226,26 @@ Phase 1 — Analyze: the structural view
 :func:`~circuitgenome.sizer.gmid.structure.analyze_circuit` derives everything the
 later phases need to know about the circuit's *structure*, once, into a
 :class:`~circuitgenome.sizer.gmid.structure.GmIdCircuitView`: the per-slot MOSFET and
-resistor lists, the typed block view (:func:`~circuitgenome.sizer.gmid.structure.build_blocks`
-classifies each load's *kind* — MIRROR / CASCODE / RESISTOR / CURRENT_SOURCE),
-the deduplicated ``ref → (Device, slot)`` map (a device appearing in several
-slots is attributed to the highest-priority one), the cascode device refs, and a
-topology-mismatch warning when a gain-stage slot holds no signal transistor.
+resistor lists, the deduplicated ``ref → (Device, slot)`` map (a device
+appearing in several slots is attributed to the highest-priority one), the
+cascode device refs, and a topology-mismatch warning when a gain-stage slot
+holds no signal transistor.  Later phases ask structural questions of the slot
+lists through :mod:`~circuitgenome.sizer.physics.structure.conventions` and
+:mod:`~circuitgenome.sizer.physics.structure.recognition` -- for example a
+load's *kind* (MIRROR / CASCODE / RESISTOR / CURRENT_SOURCE,
+:func:`~circuitgenome.sizer.physics.structure.recognition.classify_load`).
 
 .. code-block:: python
 
    from circuitgenome.sizer.gmid.structure import analyze_circuit
+   from circuitgenome.sizer.physics.structure.conventions import (
+       gain_stage_count, is_fully_differential)
+   from circuitgenome.sizer.physics.structure.recognition import classify_load
    view = analyze_circuit(fbr, topo)
-   print({k: [d.ref for d in v] for k, v in view.slot_transistors.items()})
-   print(view.blocks.load.load_kind, view.blocks.n_stages, view.blocks.is_fully_differential)
+   slots = view.slot_transistors
+   print({k: [d.ref for d in v] for k, v in slots.items()})
+   print(classify_load(slots["load"], view.slot_resistors.get("load", [])),
+         gain_stage_count(slots), is_fully_differential(slots))
    print(view.warnings)
    print({r: (d.type, slot) for r, (d, slot) in view.all_transistors.items()})
 
@@ -398,8 +406,8 @@ verdict — the input sizing is never mutated.
 
    from circuitgenome.sizer.gmid.size.headroom import check_dc_operating_point
    sizing, dc_warn, bias_feasible = check_dc_operating_point(
-       plan.model, view.blocks, view.slot_transistors, view.all_transistors,
-       currents.ids_map, sizing, spec, tech)
+       plan.model, view.slot_transistors, view.slot_resistors,
+       view.all_transistors, currents.ids_map, sizing, spec, tech)
    print(bias_feasible, dc_warn)
 
 .. code-block:: text
@@ -538,7 +546,7 @@ returning their small-signal effects as a
 
    from circuitgenome.sizer.gmid.size.resistors import size_resistors
    extra_r, modifiers = size_resistors(
-       view.blocks, view.slot_resistors, currents.ids_map, sizing,
+       view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
        plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf)
    resistors = {**currents.load_resistors, **extra_r}
    print(extra_r, modifiers)

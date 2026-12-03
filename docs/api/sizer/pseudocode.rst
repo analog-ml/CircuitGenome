@@ -223,12 +223,9 @@ Structure
        # the devices of every slot, each transistor counted once; a three-stage
        # circuit whose compensation scheme is unknown is refused here
        view ← :obj:`physics.analyze_circuit <circuitgenome.sizer.physics.structure.circuit_view.analyze_circuit>`\ (circuit, topology)
-       # the slots as typed blocks, and what kind of load the first stage has:
-       # mirror, cascode, resistor or plain current source
-       blocks ← :obj:`~circuitgenome.sizer.gmid.structure.build_blocks`\ (view)
-       # the stacked devices: they get a lower gm/Id and count in the headroom budget
+       # the stacked devices: they get the cascode's gm/Id and length
        cascodes ← :obj:`~circuitgenome.sizer.physics.structure.recognition.cascode_device_refs`\ (view)
-       **return** :obj:`~circuitgenome.sizer.gmid.structure.GmIdCircuitView`\ (view, blocks, cascodes)
+       **return** :obj:`~circuitgenome.sizer.gmid.structure.GmIdCircuitView`\ (view, cascodes)
 
 Plan
 ~~~~
@@ -408,7 +405,7 @@ it, the tail leaves saturation and the pair gets less current than planned.
        feasible ← neither left a headroom warning
 
        # a stacked (cascode) tail needs room for every device of the stack
-       **if** the tail is a cascode **then**
+       **if** :obj:`~circuitgenome.sizer.physics.structure.recognition.has_cascode`\ (the tail's devices) **then**
            tail_net ← :obj:`~circuitgenome.sizer.physics.structure.recognition.tail_drain_net`\ (the pair's source, its degeneration resistors)
            stack ← :obj:`~circuitgenome.sizer.gmid.size.headroom._tail_stack_to_rail`\ (the tail's devices, tail_net)
            **if** the whole stack's Vdsat > the room from the rail to the pair's source **then**
@@ -450,17 +447,19 @@ that depend on the sizes.
 .. parsed-literal::
 
    **procedure** :obj:`~circuitgenome.sizer.gmid.size.stage_interface.check_stage_interface`\ (sizing, plan, view, spec, tech)
-       **if** the circuit is fully differential **then**
+       **if** :obj:`~circuitgenome.sizer.physics.structure.conventions.is_fully_differential`\ (view) **then**
            # there the CMFB sets the level: the gate voltage must match it
            **return** :obj:`~circuitgenome.sizer.gmid.size.stage_interface._check_fd_interface`\ (sizing, plan, view, spec, tech)
        # any other single-ended load has room to spare
-       **if** the load is not a cascode **then return** sizing, feasible
+       **if not** :obj:`~circuitgenome.sizer.physics.structure.recognition.has_cascode`\ (the load) **then return** sizing, feasible
+       # the second stage's signal device: its gate is the node in question
+       second ← :obj:`~circuitgenome.sizer.physics.structure.conventions.next_stage_signal_device`\ (view)
 
        # where the load's output leg stays saturated:
        # above its NMOS stack, below its PMOS stack
        window ← :obj:`~circuitgenome.sizer.gmid.size.stage_interface._stack_bound`\ (...) for each side
        # where the second stage's gate holds the node
-       pin ← :obj:`~circuitgenome.sizer.gmid.size.stage_interface._pin_level`\ (the second stage's signal device)
+       pin ← :obj:`~circuitgenome.sizer.gmid.size.stage_interface._pin_level`\ (second)
        **if** pin is inside the window by :obj:`~circuitgenome.sizer.gmid.size.stage_interface._MARGIN_V` **then return** sizing, feasible
 
        # repair: try other inversion levels, and take the first that fits

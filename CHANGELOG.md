@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ **Breaking:** the gm/Id sizer reads the slot maps; its block view is removed ([#351](https://github.com/analog-ml/CircuitGenome/pull/351)).
 - ♻️ **Breaking:** sizing steps read each compensation scheme's rules, not its name ([#350](https://github.com/analog-ml/CircuitGenome/pull/350)).
 - ♻️ `StageChain` now holds only the gain stages and the loop around them ([#329](https://github.com/analog-ml/CircuitGenome/pull/329)).
 - ♻️ `StageChain` has 16 fields instead of 20, and `build_stage_chain` is shorter ([#327](https://github.com/analog-ml/CircuitGenome/pull/327)).

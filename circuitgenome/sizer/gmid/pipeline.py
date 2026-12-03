@@ -3,7 +3,7 @@
 ``size_gmid`` runs the gm/Id path end-to-end, separate from the square-law CP-SAT
 sizer, as five phases with explicit hand-offs:
 
-1. **Analyze** (:mod:`~.gmid.structure`) — structural view: slots, blocks, cascodes,
+1. **Analyze** (:mod:`~.gmid.structure`) — structural view: slots, cascodes,
    topology-mismatch warnings → :class:`~.structure.GmIdCircuitView`.
 2. **Bias currents** (:mod:`~.gmid.plan`) — per-device IDS from KCL + ``spec.ibias``
    and the rail-referenced load resistors → :class:`~.plan.CurrentPlan`.
@@ -116,10 +116,11 @@ def _size_planned(
             currents.ids_map, plan.tintents, plan.gm_req_map, tech,
             vod_max_map=plan.vod_max_map, wide_refs=plan.wide_refs)
         sizing, dc_warnings, bias_feasible = check_dc_operating_point(
-            plan.model, view.blocks, view.slot_transistors, view.all_transistors,
-            currents.ids_map, sizing, spec, tech)
+            plan.model, view.slot_transistors, view.slot_resistors,
+            view.all_transistors, currents.ids_map, sizing, spec, tech)
         sizing, si_warnings, si_feasible = check_stage_interface(
-            plan.model, view.blocks, sizing, plan.gm_req_map, spec, tech)
+            plan.model, view.slot_transistors, view.slot_resistors, sizing,
+            plan.gm_req_map, spec, tech)
         return (sizing, geom_warnings + dc_warnings + si_warnings,
                 bias_feasible and si_feasible and geom_feasible)
 
@@ -132,11 +133,12 @@ def _size_planned(
         plan, sized = refine(view, currents, plan, sized, spec, _size)
     sizing, size_warnings, bias_feasible = sized
     extra_r, modifiers = size_resistors(
-        view.blocks, view.slot_resistors, currents.ids_map, sizing,
+        view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
         plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf,
         compensation=view.compensation)
     sizing, level_r = tune_bias_levels(
-        view.blocks, currents.ids_map, sizing, plan.model, spec, tech)
+        view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
+        plan.model, spec, tech)
     extra_r = {**extra_r, **level_r}
     fol_warnings, fol_feasible = check_follower_swing(
         view, sizing, plan.model, spec)
