@@ -14,9 +14,9 @@ from __future__ import annotations
 from ..physics import build_stage_chain, evaluate_metrics
 from ..models import SizingSpec, TechParams, TransistorSizing
 from ..physics.structure.conventions import RAILS
-from .analyze import GmIdCircuitView
+from .structure import GmIdCircuitView
 from .plan import CurrentPlan, SizingPlan
-from .resistors import MetricModifiers
+from .size.resistors import MetricModifiers
 
 
 def _driven_cs_device(view: GmIdCircuitView):

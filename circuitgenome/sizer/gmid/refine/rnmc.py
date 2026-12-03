@@ -21,19 +21,19 @@ from dataclasses import replace
 
 from circuitgenome.synthesizer.models import Device
 
-from ..models import SizingSpec, TransistorSizing
-from ..physics import build_stage_chain, stabilize_rnmc
-from ..physics.devices.device_model import SIGNAL
-from ..physics.devices.gmid_model import GmIdModel
-from ..physics.loop import rnmc
-from ..physics.loop.open_loop_response import SmallSignalStage
-from ..physics.structure.conventions import (
+from ...models import SizingSpec, TransistorSizing
+from ...physics import build_stage_chain, stabilize_rnmc
+from ...physics.devices.device_model import SIGNAL
+from ...physics.devices.gmid_model import GmIdModel
+from ...physics.loop import rnmc
+from ...physics.loop.open_loop_response import SmallSignalStage
+from ...physics.structure.conventions import (
     SECOND_STAGE_SLOTS,
     THIRD_STAGE_SLOTS,
     is_signal_device,
 )
-from .analyze import GmIdCircuitView
-from .plan import CurrentPlan, SizingPlan
+from ..plan import CurrentPlan, SizingPlan
+from ..structure import GmIdCircuitView
 
 _ADVISORY_PREFIX = "RNMC compensation:"
 _CAP_PREFIX = _ADVISORY_PREFIX + " third-stage gm capped"

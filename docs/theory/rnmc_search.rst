@@ -125,7 +125,7 @@ Where it runs
   :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`, on
   estimated values, before any transistor has a size.
 * The gm/Id sizer runs it again after geometry, in
-  :func:`~circuitgenome.sizer.gmid.rnmc_refine.refine_rnmc_plan`, on the
+  :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`, on the
   sized circuit's real values.  Geometry moves the gms: the DC-bias repair can
   push the input pair's gm far from the estimate, so a search on estimates
   alone would be judging the wrong amplifier.

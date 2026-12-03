@@ -149,7 +149,7 @@ the gm/Id pipeline (:class:`~circuitgenome.sizer.physics.devices.gmid_model.GmId
 the card-less ``generic`` tech to square-law
 (:class:`~circuitgenome.sizer.physics.devices.square_law_model.SquareLawModel`); the table interface is
 :class:`~circuitgenome.sizer.physics.devices.gmid_lut.GmIdLut` and the geometry pass is
-:func:`~circuitgenome.sizer.gmid.geometry.assign_geometry_gmid`.  The square-law
+:func:`~circuitgenome.sizer.gmid.size.geometry.assign_geometry_gmid`.  The square-law
 flow described below is unchanged for the card-less generic tech.
 
 ----
@@ -484,7 +484,7 @@ Final :math:`g_{m2}` = max(226, 630) = **630 µA/V** ← PM is the binding const
 CP-SAT integer linearisation
 -----------------------------
 
-Reference: :func:`~circuitgenome.sizer.analytical.constraints.build_model`
+Reference: :func:`~circuitgenome.sizer.square_law.constraints.build_model`
 
 W and L for each transistor are **integer decision variables** in units of
 the technology grid step.  The key observation is that once :math:`I_{DS}` is
@@ -577,7 +577,7 @@ metric reports the shortfall.  Both sizers write the raised values into the
 input pair's and second stage's requirements the same way
 (:func:`~circuitgenome.sizer.physics.refine.two_stage.raise_two_stage_gm`).  The
 square-law sizer then re-solves CP-SAT, the gm/Id sizer re-sizes
-(:mod:`~circuitgenome.sizer.gmid.two_stage_refine`); a second pass re-plans
+(:mod:`~circuitgenome.sizer.gmid.refine.two_stage`); a second pass re-plans
 against what the first delivered.
 
 CMRR re-size (single-ended)
@@ -1162,7 +1162,7 @@ follower itself is not re-sized.
 
 The square-law sizer applies these rules to its requirement estimates.  The gm/Id
 pipeline applies them after geometry
-(:mod:`~circuitgenome.sizer.gmid.rnmc_refine`): its DC-bias repair can move the
+(:mod:`~circuitgenome.sizer.gmid.refine.rnmc`): its DC-bias repair can move the
 input pair's :math:`g_{m1}` far above the GBW requirement (a ptm45 FD fixture
 lands at 27×), and only the sized circuit shows the third stage's real gate
 capacitance.  A :math:`g_{m2}` raise that breaks the stage-interface bias window

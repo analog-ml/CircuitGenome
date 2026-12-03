@@ -163,7 +163,7 @@ def compute_requirements(
       advisories join ``warnings``.  Only the square-law sizer asks for this:
       the gm/Id pipeline's geometry moves gm1 far from this estimate (bias
       repair), so it re-plans RNMC on the sized circuit instead
-      (:mod:`~circuitgenome.sizer.gmid.rnmc_refine`).
+      (:mod:`~circuitgenome.sizer.gmid.refine.rnmc`).
 
     :param slot_transistors: slot name -> the slot's transistors.
     :param all_transistors: ``{ref: (device, slot)}``, each device once.

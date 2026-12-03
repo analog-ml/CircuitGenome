@@ -8,7 +8,7 @@ The decomposition groups the FBR slot devices into typed blocks (input pair,
 first-stage load, gain stages, tail, bias, compensation) and classifies the
 *kind* of each load (current-mirror, cascode, resistor, plain current-source;
 :class:`~circuitgenome.sizer.physics.structure.recognition.LoadKind`).
-The cascode detection feeds the DC headroom budget (:mod:`.bias`) and the
+The cascode detection feeds the DC headroom budget (:mod:`~.size.headroom`) and the
 per-device design intent (:mod:`.intent`), and the shared
 :func:`~circuitgenome.sizer.physics.extract.rout.node_rout` gives the evaluation phase its
 cascode-aware output resistance.

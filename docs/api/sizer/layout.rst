@@ -21,7 +21,7 @@ The tree
 
 Read it top to bottom.  The first block is what a caller touches.
 ``physics/`` is the knowledge both sizing pipelines share, ``gmid/`` and
-``analytical/`` are the two pipelines, and ``verify/`` checks a finished
+``square_law/`` are the two pipelines, and ``verify/`` checks a finished
 design in ngspice.
 
 .. code-block:: text
@@ -72,22 +72,24 @@ design in ngspice.
    │
    ├── gmid/                        PIPELINE: gm/Id table, one forward pass
    │   ├── __init__.py              size_gmid and the design-intent types
-   │   ├── gmid_sizer.py            size_gmid: runs the phases in order
+   │   ├── pipeline.py              size_gmid: runs the phases in order
    │   ├── intent.py                design intent: gm/Id and length per block
-   │   ├── analyze.py               the circuit as typed blocks
-   │   ├── plan.py                  CurrentPlan and SizingPlan
-   │   ├── geometry.py              W/L from the table
-   │   ├── bias.py                  DC headroom check, tail repair
-   │   ├── stage_interface.py       first-stage output level against the next stage
-   │   ├── resistors.py             the resistors that are not loads
-   │   ├── bias_levels.py           bias-generator level devices
-   │   ├── rnmc_refine.py           RNMC re-plan on the sized circuit
-   │   ├── two_stage_refine.py      two-stage re-plan on the sized circuit
-   │   └── evaluate.py              metrics from the sized circuit
+   │   ├── structure.py             STRUCTURE: the circuit as typed blocks
+   │   ├── plan.py                  PLAN: CurrentPlan and SizingPlan
+   │   ├── size/                    SIZE: pick W/L and check it can bias
+   │   │   ├── geometry.py          W/L from the table
+   │   │   ├── headroom.py          DC headroom check, tail repair
+   │   │   ├── stage_interface.py   first-stage output level against the next stage
+   │   │   ├── resistors.py         the resistors that are not loads
+   │   │   └── bias_levels.py       bias-generator level devices
+   │   ├── refine/                  REFINE: the plan re-made on the sized circuit
+   │   │   ├── two_stage.py         two-stage GBW and phase margin
+   │   │   └── rnmc.py              the RNMC inner loop
+   │   └── evaluate.py              EVALUATE: metrics from the sized circuit
    │
-   ├── analytical/                  PIPELINE: square law, CP-SAT search
-   │   ├── square_law.py            size_square_law: plan, solve, re-solve, evaluate
-   │   └── constraints.py           the CP-SAT model that picks W/L
+   ├── square_law/                  PIPELINE: square law, CP-SAT search
+   │   ├── pipeline.py              size_square_law: plan, solve, re-solve, evaluate
+   │   └── constraints.py           SIZE: the CP-SAT model that picks W/L
    │
    └── verify/                      ngspice check of a sized design
        ├── __init__.py              simulate_metrics, check_bias_soundness, sized_netlist
@@ -107,7 +109,7 @@ One pipeline, two sizers
 Both sizers run the same five phases.  They differ in one place only: how the
 width and length of each transistor are chosen.  So each phase has a shared
 half in ``physics/`` and, where a sizer does something of its own, a second
-half in that sizer's folder.
+half in that sizer's folder.  In ``gmid/`` that half has the phase's name.
 
 .. list-table::
    :header-rows: 1
@@ -119,21 +121,17 @@ half in that sizer's folder.
      - Square-law sizer
    * - 1 Structure
      - :mod:`~circuitgenome.sizer.physics.structure`
-     - :mod:`~circuitgenome.sizer.gmid.analyze` adds the typed blocks
+     - :mod:`~circuitgenome.sizer.gmid.structure` adds the typed blocks
      - none
    * - 2 Plan
      - :mod:`~circuitgenome.sizer.physics.plan`
      - :mod:`~circuitgenome.sizer.gmid.plan`, driven by
        :mod:`~circuitgenome.sizer.gmid.intent`
-     - inline in :mod:`~circuitgenome.sizer.analytical.square_law`
+     - inline in :mod:`~circuitgenome.sizer.square_law.pipeline`
    * - Size
      - none: physics never picks a width
-     - :mod:`~circuitgenome.sizer.gmid.geometry`,
-       :mod:`~circuitgenome.sizer.gmid.bias`,
-       :mod:`~circuitgenome.sizer.gmid.stage_interface`,
-       :mod:`~circuitgenome.sizer.gmid.resistors`,
-       :mod:`~circuitgenome.sizer.gmid.bias_levels`
-     - :mod:`~circuitgenome.sizer.analytical.constraints`
+     - :mod:`~circuitgenome.sizer.gmid.size`
+     - :mod:`~circuitgenome.sizer.square_law.constraints`
    * - 3 Extract
      - :mod:`~circuitgenome.sizer.physics.extract`
      - none
@@ -145,13 +143,15 @@ half in that sizer's folder.
    * - 5 Refine
      - :mod:`~circuitgenome.sizer.physics.refine`,
        :mod:`~circuitgenome.sizer.physics.loop.rnmc`
-     - :mod:`~circuitgenome.sizer.gmid.two_stage_refine`,
-       :mod:`~circuitgenome.sizer.gmid.rnmc_refine`
-     - inline in :mod:`~circuitgenome.sizer.analytical.square_law`
+     - :mod:`~circuitgenome.sizer.gmid.refine`
+     - inline in :mod:`~circuitgenome.sizer.square_law.pipeline`
 
 The phases are numbered as ``physics/`` numbers them.  "Size" has no number
 because it is the one step physics leaves to the sizer.  Refine loops back:
-it hands new targets to the Size step, which runs again.
+it hands new targets to the Size step, which runs again.  The gm/Id pipeline
+numbers its own steps 1 to 5 as well (Analyze, Bias currents, Plan, Size,
+Evaluate), so a number alone is ambiguous, and its docstrings still call the
+first step Analyze; the module and folder names are what match.
 
 Under the phases sit two toolboxes that every phase may use.
 :mod:`~circuitgenome.sizer.physics.devices` answers "what does this
@@ -168,15 +168,15 @@ One sizing, followed through the package
 A GF180 two-stage op-amp has a gm/Id table, so
 :func:`~circuitgenome.sizer.sizer.size_circuit` sends it to the gm/Id
 pipeline.  The calls below are the ones
-:func:`~circuitgenome.sizer.gmid.gmid_sizer.size_gmid` makes, in order; the
+:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid` makes, in order; the
 indented lines are the shared physics each one reaches.
 
 .. code-block:: text
 
    size_circuit                                  sizer.py
-   └─ size_gmid                                  gmid/gmid_sizer.py
+   └─ size_gmid                                  gmid/pipeline.py
       │
-      ├─ analyze_circuit                         gmid/analyze.py           1 structure
+      ├─ analyze_circuit                         gmid/structure.py         1 structure
       │    └─ analyze_circuit                    physics/structure/circuit_view.py
       │
       ├─ assign_currents                         gmid/plan.py              2 plan
@@ -185,18 +185,18 @@ indented lines are the shared physics each one reaches.
       ├─ plan_devices                            gmid/plan.py
       │    └─ compute_requirements               physics/plan/requirements.py
       │
-      ├─ assign_geometry_gmid                    gmid/geometry.py          size
-      ├─ check_dc_operating_point                gmid/bias.py
-      ├─ check_stage_interface                   gmid/stage_interface.py
+      ├─ assign_geometry_gmid                    gmid/size/geometry.py     size
+      ├─ check_dc_operating_point                gmid/size/headroom.py
+      ├─ check_stage_interface                   gmid/size/stage_interface.py
       │
-      ├─ refine_two_stage_plan                   gmid/two_stage_refine.py  5 refine
+      ├─ refine_two_stage_plan                   gmid/refine/two_stage.py  5 refine
       │    ├─ build_stage_chain                  physics/extract/stage_chain.py
       │    ├─ two_stage_replan                   physics/refine/two_stage.py
       │    └─ raise_two_stage_gm                 physics/refine/two_stage.py
       │         then geometry, bias and stage interface run again
       │
-      ├─ size_resistors                          gmid/resistors.py         size
-      ├─ tune_bias_levels                        gmid/bias_levels.py
+      ├─ size_resistors                          gmid/size/resistors.py    size
+      ├─ tune_bias_levels                        gmid/size/bias_levels.py
       ├─ check_follower_swing                    physics/extract/swing.py
       ├─ check_cmfb_sense_swing                  physics/extract/swing.py
       │
@@ -210,7 +210,7 @@ that wants it checked passes it to
 one ngspice testbench per metric.
 
 Two variations use the same folders.  A three-stage reversed-nested-Miller
-amplifier takes :func:`~circuitgenome.sizer.gmid.rnmc_refine.refine_rnmc_plan`
+amplifier takes :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`
 before the two-stage step, which runs
 :func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`.  A CMRR target
 on a single-ended amplifier wraps everything after the currents in
@@ -218,11 +218,11 @@ on a single-ended amplifier wraps everything after the currents in
 reads the CMRR the circuit reports, and sizes again.
 
 The built-in ``generic`` technology has no table, so ``size_circuit`` sends it
-to :func:`~circuitgenome.sizer.analytical.square_law.size_square_law`
+to :func:`~circuitgenome.sizer.square_law.pipeline.size_square_law`
 instead.  That function makes the same physics calls -- ``analyze_circuit``,
 ``assign_ids``, ``compute_requirements``, ``build_stage_chain``,
 ``evaluate_metrics`` -- and replaces the whole Size block with one CP-SAT
-solve (:func:`~circuitgenome.sizer.analytical.constraints.build_model`).
+solve (:func:`~circuitgenome.sizer.square_law.constraints.build_model`).
 
 ----
 
@@ -236,7 +236,7 @@ Imports only point downwards in this picture.
    __init__.py   sizer.py                  the front door and the dispatcher
         │
         ▼
-   gmid/      analytical/        verify/   two pipelines; the SPICE check
+   gmid/      square_law/        verify/   two pipelines; the SPICE check
         │         │                 │
         ▼         ▼                 │
    physics/                         │      shared circuit knowledge
@@ -247,8 +247,8 @@ Imports only point downwards in this picture.
 Four rules follow from it.
 
 1. **Physics knows no sizer.**  ``physics/`` imports nothing from ``gmid/``,
-   ``analytical/`` or ``verify/``.  That is what lets both sizers use it.
-2. **The pipelines do not know each other.**  ``gmid/`` and ``analytical/``
+   ``square_law/`` or ``verify/``.  That is what lets both sizers use it.
+2. **The pipelines do not know each other.**  ``gmid/`` and ``square_law/``
    import ``physics/`` and never one another, so one can change without the
    other.
 3. **Verification stands apart.**  ``verify/`` imports neither physics nor a
@@ -296,7 +296,7 @@ Where to look
    * - what a compensation scheme does differently
      - :mod:`~circuitgenome.sizer.physics.loop.compensation`
    * - how a width is read from the gm/Id table
-     - :mod:`~circuitgenome.sizer.gmid.geometry`
+     - :mod:`~circuitgenome.sizer.gmid.size.geometry`
    * - the gm/Id or channel length a kind of block is designed at
      - :mod:`~circuitgenome.sizer.gmid.intent`
    * - how a metric is measured in ngspice
@@ -311,7 +311,7 @@ Reference
 ---------
 
 Each folder has its own page, with every module under it:
-:doc:`physics`, :doc:`gmid`, :doc:`analytical` and :doc:`verify`.  The
+:doc:`physics`, :doc:`gmid`, :doc:`square_law` and :doc:`verify`.  The
 top-level modules are :doc:`sizer`, :doc:`models`, :doc:`loader` and
 :doc:`bench_limits`.
 

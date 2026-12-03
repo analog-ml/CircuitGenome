@@ -4,9 +4,9 @@ import math
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
-from circuitgenome.sizer.gmid.analyze import build_blocks
+from circuitgenome.sizer.gmid.structure import build_blocks
 from circuitgenome.sizer.gmid.intent import GmIdIntent
-from circuitgenome.sizer.gmid.resistors import size_resistors
+from circuitgenome.sizer.gmid.size.resistors import size_resistors
 from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
 from circuitgenome.sizer.physics.loop.compensation import (
     NESTED_MILLER,
@@ -103,7 +103,7 @@ def test_tunable_leg_nmos_cascode_rail():
                   terminals={"d": "net_x", "g": "net_bias2", "s": "net_fold"})
     bottom = Device(ref="mn3_load", type="nmos",
                     terminals={"d": "net_fold", "g": "net_bias1", "s": "gnd!"})
-    from circuitgenome.sizer.gmid.resistors import _CASCODE_SAT_MARGIN_V as m
+    from circuitgenome.sizer.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
     sizing = {"mn1_load": _casc_sz("mn1_load", 0.45, 0.12),
               "mn3_load": _casc_sz("mn3_load", 0.40, 0.15)}
     r = _bias_leg_r({"load": [casc, bottom]}, sizing)
@@ -118,7 +118,7 @@ def test_tunable_leg_pmos_cascode_anchors_at_input_pair():
                   terminals={"d": "net_out", "g": "net_bias2", "s": "net_in1"})
     ip = Device(ref="m1_input_pair", type="pmos",
                 terminals={"d": "net_in1", "g": "vin", "s": "net_tail"})
-    from circuitgenome.sizer.gmid.resistors import _CASCODE_SAT_MARGIN_V as m
+    from circuitgenome.sizer.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
     sizing = {"mp1_load": _casc_sz("mp1_load", 0.50, 0.10),
               "m1_input_pair": _casc_sz("m1_input_pair", 0.40, 0.10)}
     r = _bias_leg_r({"load": [casc], "input_pair": [ip]}, sizing)

@@ -134,7 +134,7 @@ def source_degeneration_r(ip_devs: list[Device], ip_resistors: list[Device],
 
     Only degeneration resistors that were actually *sized* count: the
     synthesizer emits every resistor at a 1 kΩ placeholder, and
-    :func:`~circuitgenome.sizer.gmid.resistors.size_resistors` leaves that
+    :func:`~circuitgenome.sizer.gmid.size.resistors.size_resistors` leaves that
     placeholder alone when the intent asks for no degeneration, so an unsized
     r1/r2 must not boost anything.
 

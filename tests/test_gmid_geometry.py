@@ -4,7 +4,7 @@ import pytest
 from circuitgenome.sizer.physics.devices.device_model import CURRENT_SOURCE, SIGNAL
 from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
-from circuitgenome.sizer.gmid.geometry import assign_geometry_gmid
+from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
 from circuitgenome.sizer.gmid.intent import (
     TransistorIntent,
     resolve_transistor_intents,

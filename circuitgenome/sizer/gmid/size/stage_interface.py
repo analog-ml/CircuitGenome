@@ -52,10 +52,10 @@ families need is an FD ``.op`` verdict, tracked in issue #162.
 """
 from __future__ import annotations
 
-from ..physics.devices.gmid_model import GmIdModel
-from ..models import SizingSpec, TechParams, TransistorSizing
-from ..physics.structure.conventions import RAILS
-from .analyze import OpAmpBlocks
+from ...physics.devices.gmid_model import GmIdModel
+from ...models import SizingSpec, TechParams, TransistorSizing
+from ...physics.structure.conventions import RAILS
+from ..structure import OpAmpBlocks
 
 __all__ = ["check_stage_interface"]
 

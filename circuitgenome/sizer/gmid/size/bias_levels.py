@@ -29,10 +29,10 @@ derive.
 """
 from __future__ import annotations
 
-from ..physics.devices.gmid_model import GmIdModel
-from ..models import SizingSpec, TechParams, TransistorSizing
-from ..physics.structure.conventions import RAILS
-from .analyze import OpAmpBlocks
+from ...physics.devices.gmid_model import GmIdModel
+from ...models import SizingSpec, TechParams, TransistorSizing
+from ...physics.structure.conventions import RAILS
+from ..structure import OpAmpBlocks
 from .resistors import _bias_rail_target_v
 
 __all__ = ["tune_bias_levels"]

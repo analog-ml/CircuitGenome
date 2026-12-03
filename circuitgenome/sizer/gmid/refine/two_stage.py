@@ -16,12 +16,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..models import SizingSpec, TransistorSizing
-from ..physics import build_stage_chain, raise_two_stage_gm, two_stage_replan
-from ..physics.devices.device_model import SIGNAL, widest_gm
-from ..physics.structure.conventions import SECOND_STAGE_SLOTS, is_signal_device
-from .analyze import GmIdCircuitView
-from .plan import CurrentPlan, SizingPlan
+from ...models import SizingSpec, TransistorSizing
+from ...physics import build_stage_chain, raise_two_stage_gm, two_stage_replan
+from ...physics.devices.device_model import SIGNAL, widest_gm
+from ...physics.structure.conventions import SECOND_STAGE_SLOTS, is_signal_device
+from ..plan import CurrentPlan, SizingPlan
+from ..structure import GmIdCircuitView
 
 
 def refine_two_stage_plan(
