@@ -37,11 +37,6 @@ def _loop_stages(chain: StageChain, gm1_loop: float,
                  for gm, st in zip(gms, s))
 
 
-def _lowest(values: list[float | None]) -> float | None:
-    """The lowest of ``values``, or ``None`` when any of them is ``None``."""
-    return None if None in values else min(values)
-
-
 def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
                cc2_f: float | None, cl_f: float) -> tuple[float | None, float | None]:
     """``(GBW, PM)`` of a compensated chain from its open-loop model,
@@ -50,10 +45,9 @@ def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
 
     The chain's scheme (:attr:`~.stage_chain.StageChain.compensation`) says
     how its stages and caps are wired, which stage's current mirror adds a
-    pole, what each series resistor is sized against, and whether a
+    pole and what each series resistor is sized against.  A
     fully-differential chain's halves are solved together, coupled by the
-    CMFB, or each on its own.  Over several halves the lower GBW and phase
-    margin count.
+    CMFB.
 
     :param chain: The stage chain; a three-stage one when ``cc2_f`` is given.
     :param gm1_loop: The input pair's transconductance as the loop sees it,
@@ -66,13 +60,12 @@ def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
     """
     rules = chain.compensation
     caps_f = (cc_f, cc2_f)[:len(rules.loop.cap_nodes)]
-    halves = rules.solve(Amplifier(
+    loop = rules.solve(Amplifier(
         stages=_loop_stages(chain, gm1_loop, len(caps_f) + 1), caps_f=caps_f,
         cl_f=cl_f, mirror_pole_hz=chain.mirror_pole_hz,
         buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
         cmfb=chain.cmfb_coupling))
-    return (_lowest([h.gbw_hz for h in halves]),
-            _lowest([h.phase_margin_deg for h in halves]))
+    return loop.gbw_hz, loop.phase_margin_deg
 
 
 def _slew_rate(chain: StageChain, cc_f: float, cc2_f: float | None,

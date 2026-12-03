@@ -1057,9 +1057,8 @@ Where the sizer uses it
    * - :meth:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules.solve`
      - all three
      - Builds the model the way each scheme is read, for the metrics and the
-       RNMC search.  The Miller rows solve both halves in one network,
-       coupled by the CMFB; ``REVERSED_NESTED_MILLER`` solves each half on
-       its own, and the caller keeps the worse one.
+       RNMC search.  Every row solves both halves in one network, coupled by
+       the CMFB.
    * - :func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`
      - all three
      - Reports the sized design's GBW and phase margin, through

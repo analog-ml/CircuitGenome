@@ -480,7 +480,7 @@ Where these methods sit in the code
 
    stabilize_rnmc()                      RNMC: choose gm2, Cc2, gm3
    ├── rnmc_min_gm2_for_damping()        where the gm2 search starts
-   └── CompensationRules.solve()         each half, with its resistors
+   └── CompensationRules.solve()         both halves, with their resistors
        └── nulling_resistor_ohm()
 
    size_resistors()                      the resistors in the netlist

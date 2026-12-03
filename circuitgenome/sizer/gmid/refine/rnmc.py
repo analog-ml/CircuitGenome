@@ -129,6 +129,7 @@ def refine_rnmc_plan(
         caps_f=(cc1_f, cc2_f), cl_f=spec.cl,
         mirror_pole_hz=chain.mirror_pole_hz,
         buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
+        cmfb=chain.cmfb_coupling,
         c1_of_gm2=_node_cap_at(plan.model, *ss, stages[0].node_cap_f,
                                capped=not buffered),
         c2_of_gm3=_node_cap_at(plan.model, *ts, stages[1].node_cap_f))

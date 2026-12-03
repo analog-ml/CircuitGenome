@@ -154,7 +154,9 @@ A fully-differential amplifier is two mirror-image halves (``outp`` and
 at mid-supply.  The synthesizer can give the two halves *different*
 compensation variants — a resistor on :math:`C_{c2}` in one, a bare cap in the
 other.  One unstable half is enough for the whole amplifier to ring, so the
-worse half is the one that counts.
+model solves both halves together: the search judges the less damped half,
+and a right-half-plane pair anywhere in the network makes the phase margin
+read 0°.
 
 8. Sizing a transistor: gm/Id, width and fingers
 ------------------------------------------------
