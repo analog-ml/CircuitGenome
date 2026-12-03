@@ -1143,7 +1143,8 @@ sweep (:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopRespo
 including the stage-output parasitics, the third stage's mirror pole, each
 compensation branch's series resistor and — on the ``*_buffered_*`` templates
 — the source-follower output buffer and the drains on the third stage's output
-(on the worse half of a fully-differential amplifier, issues #266 and #269),
+(on both halves of a fully-differential amplifier, coupled by the CMFB, issues
+#266, #269 and #315),
 and is the
 **worst over every 0 dB crossing** — a lightly damped pair that lifts
 the gain back above 0 dB after the phase has passed :math:`-180^{\circ}` is a

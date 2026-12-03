@@ -82,9 +82,9 @@ def test_docs_extending_cascade_example_is_refused_before_sizing(tech):
                      load_spec(REPO / "examples/three_stage_se_specs/spec_generic.yaml"))
 
 
-def readings(responses):
-    """Each response's GBW, phase margin and damping."""
-    return [(r.gbw_hz, r.phase_margin_deg, r.damping) for r in responses]
+def readings(response):
+    """The response's GBW, phase margin and damping."""
+    return response.gbw_hz, response.phase_margin_deg, response.damping
 
 
 def by_hand(scheme, halves, **kw):
@@ -98,31 +98,26 @@ def test_nested_miller_solves_both_halves_together_against_cl():
     halves through the CMFB in one network."""
     cmfb = (1e-4, 50e6)
     r1, r2 = (compensation.nulling_resistor_ohm(c, CL_F, STAGES[-1].gm) for c in CAPS_F)
-    halves = NESTED_MILLER.solve(Amplifier(STAGES, CAPS_F, CL_F, buffer=BUFFER,
-                                           comp_resistors=MISMATCHED, cmfb=cmfb))
+    loop = NESTED_MILLER.solve(Amplifier(STAGES, CAPS_F, CL_F, buffer=BUFFER,
+                                         comp_resistors=MISMATCHED, cmfb=cmfb))
     expected = by_hand(olr.NESTED_MILLER, ((0.0, r2), (r1, 0.0)), cmfb=cmfb)
-    assert readings(halves) == readings([expected])
+    assert readings(loop) == readings(expected)
 
 
-def test_reversed_nested_miller_solves_each_half_alone_against_the_buffer_gate():
-    """RNMC sizes each resistor against the buffer's gate and solves every
-    distinct half on its own, ignoring the CMFB."""
+def test_reversed_nested_miller_solves_both_halves_together_against_the_buffer_gate():
+    """RNMC sizes each resistor against the buffer's gate and, like the
+    Miller schemes, couples the halves through the CMFB in one network
+    (#315)."""
+    cmfb = (1e-4, 50e6)
     r1, r2 = (compensation.nulling_resistor_ohm(c, BUFFER.cgs, STAGES[-1].gm) for c in CAPS_F)
-
-    def solved(comp_resistors):
-        return readings(REVERSED_NESTED_MILLER.solve(Amplifier(
-            STAGES, CAPS_F, CL_F, buffer=BUFFER, comp_resistors=comp_resistors,
-            cmfb=(1e-4, 50e6))))
-
-    assert solved(MISMATCHED) == readings([
-        by_hand(olr.REVERSED_NESTED_MILLER, ((0.0, r2),)),
-        by_hand(olr.REVERSED_NESTED_MILLER, ((r1, 0.0),))])
-    assert solved(((True, True), (True, True))) == readings([
-        by_hand(olr.REVERSED_NESTED_MILLER, ((r1, r2),))])
+    loop = REVERSED_NESTED_MILLER.solve(Amplifier(
+        STAGES, CAPS_F, CL_F, buffer=BUFFER, comp_resistors=MISMATCHED, cmfb=cmfb))
+    expected = by_hand(olr.REVERSED_NESTED_MILLER, ((0.0, r2), (r1, 0.0)), cmfb=cmfb)
+    assert readings(loop) == readings(expected)
 
 
 def test_no_halves_is_one_half_with_bare_caps():
     for rules in (NESTED_MILLER, REVERSED_NESTED_MILLER):
         bare = Amplifier(STAGES, CAPS_F, CL_F, buffer=BUFFER)
         expected = by_hand(rules.loop, ((0.0, 0.0),))
-        assert readings(rules.solve(bare)) == readings([expected])
+        assert readings(rules.solve(bare)) == readings(expected)

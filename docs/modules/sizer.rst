@@ -314,6 +314,7 @@ Further reading
    ../api/sizer/theory
    ../prediction_error
    ../api/sizer/layout
+   ../api/sizer/pseudocode
    ../api/sizer/sizer
    ../api/sizer/models
    ../api/sizer/loader
