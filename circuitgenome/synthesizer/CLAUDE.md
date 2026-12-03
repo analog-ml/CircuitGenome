@@ -268,7 +268,7 @@ Each amp (`resistive_sense_cmfb_*`, `dda_cmfb_*`) therefore comes in a
 `orient_cmfb` is form-independent (stock: sense up → out up in both). The
 sizer plans CMFB currents by KCL (`physics/plan/currents._cmfb_current_plan`)
 so the gm/Id mirror pass sizes the load as a ratio copy of the diode, and
-repairs the CMFB tail's headroom like the input tail's (`gmid/bias.py`).
+repairs the CMFB tail's headroom like the input tail's (`gmid/size/headroom.py`).
 Recognizer note: `current_source_load_*` patterns expose `out1`/`out2`
 (alias pins) — without them the NMOS output diode plus one load device
 out-scored the real load pair as an `active_load`.

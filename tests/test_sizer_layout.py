@@ -140,7 +140,7 @@ def test_docs_sizer_layout_names_resolve():
     """Every module, function and class the page links to exists."""
     roles = re.findall(r":(?:mod|func|class|data|attr|meth):`~?(circuitgenome[\w.]+)`",
                        PAGE.read_text())
-    assert len(roles) >= 30                 # the pattern still finds the page's links
+    assert len(roles) >= 40                 # the pattern still finds the page's links
     for dotted in sorted(set(roles)):
         parts = dotted.split(".")
         for split in range(len(parts), 0, -1):

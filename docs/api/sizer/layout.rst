@@ -109,7 +109,7 @@ One pipeline, two sizers
 Both sizers run the same five phases.  They differ in one place only: how the
 width and length of each transistor are chosen.  So each phase has a shared
 half in ``physics/`` and, where a sizer does something of its own, a second
-half in that sizer's folder, under the same name.
+half in that sizer's folder.  In ``gmid/`` that half has the phase's name.
 
 .. list-table::
    :header-rows: 1
@@ -150,7 +150,8 @@ The phases are numbered as ``physics/`` numbers them.  "Size" has no number
 because it is the one step physics leaves to the sizer.  Refine loops back:
 it hands new targets to the Size step, which runs again.  The gm/Id pipeline
 numbers its own steps 1 to 5 as well (Analyze, Bias currents, Plan, Size,
-Evaluate), so a number alone is ambiguous; the names are what match.
+Evaluate), so a number alone is ambiguous, and its docstrings still call the
+first step Analyze; the module and folder names are what match.
 
 Under the phases sit two toolboxes that every phase may use.
 :mod:`~circuitgenome.sizer.physics.devices` answers "what does this
