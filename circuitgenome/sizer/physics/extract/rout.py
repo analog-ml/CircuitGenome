@@ -17,7 +17,11 @@ from .node_levels import device_bias
 
 
 def devices_by_drain(mosfets: list[Device]) -> dict[str, list[Device]]:
-    """Net -> every MOSFET whose drain sits on it."""
+    """Net -> every MOSFET whose drain sits on it.
+
+    :param mosfets: the devices to index; one that is not a MOSFET is skipped.
+    :returns: drain net -> the MOSFETs that drain onto it.
+    """
     by_drain: dict[str, list[Device]] = {}
     for d in mosfets:
         if d.type in ("nmos", "pmos"):
@@ -67,6 +71,18 @@ def looking_in_drain(device, by_drain, model, sizing, stop, degen,
     saturation knee, with several times the table's Vdd/2 ``gds``; reading it
     there removes most of the 8-20 dB cascode gain over-estimate (issue #273).
     A device on a net the levels do not reach reads as before.
+
+    :param device: the MOSFET whose drain is looked into.
+    :param by_drain: net -> the MOSFETs that drain onto it
+        (:func:`devices_by_drain`).
+    :param model: the device model, read for ``gm``, ``gds`` and ``gmb``.
+    :param sizing: each device's sizing by ref.
+    :param stop: nets treated as AC ground.
+    :param degen: net -> series resistance in Ω between it and AC ground.
+    :param levels: quiescent level in V of each net; ``None`` reads every
+        device at the model's own bias point.
+    :returns: the resistance in Ω; infinite when the device has no sizing or
+        nothing below it conducts.
     """
     s = sizing.get(device.ref)
     if s is None:
@@ -121,6 +137,12 @@ def source_degeneration_r(ip_devs: list[Device], ip_resistors: list[Device],
     :func:`~circuitgenome.sizer.gmid.resistors.size_resistors` leaves that
     placeholder alone when the intent asks for no degeneration, so an unsized
     r1/r2 must not boost anything.
+
+    :param ip_devs: the input pair's devices.
+    :param ip_resistors: the resistors of the ``input_pair`` slot.
+    :param resistor_ohms: sized resistor values by ref.
+    :returns: source net -> resistance in Ω, for each sized resistor that
+        touches one of the pair's source nets.
     """
     sources = {d.terminals.get("s") for d in ip_devs}
     out: dict[str, float] = {}

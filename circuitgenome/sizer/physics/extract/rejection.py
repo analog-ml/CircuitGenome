@@ -140,6 +140,18 @@ def circuit_rejection_db(view: CircuitView, mosfets: list[Device],
     sets how far the pair's output-side drain sits from its diode-side one.
     Resistors take their sized value; the load resistors theirs from
     ``gd_load_r``, and an unsized one the netlist value it is simulated at.
+
+    :param view: the circuit's structural view; its resistors are read.
+    :param mosfets: every MOSFET of the circuit.
+    :param ip_devs: the input pair's two devices.
+    :param sizing: each device's sizing by ref.
+    :param model: the device model.
+    :param spec: the sizing spec, read for the rail and common-mode levels.
+    :param resistor_ohms: sized resistor values by ref.
+    :param gd_load_r: the first-stage load resistor's conductance in A/V,
+        ``0.0`` without one.
+    :returns: ``(CMRR, PSRR+)`` in dB; each is ``None`` when the solve does
+        not give it.
     """
     pinned = {net: spec.rail_v(net) for net in RAILS}
     pinned.update({d.terminals.get("g"): spec.vcm for d in ip_devs})

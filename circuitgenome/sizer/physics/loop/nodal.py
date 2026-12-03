@@ -125,6 +125,10 @@ def circuit_poles(G, C):
     resistor, when no parasitic is given) makes ``C`` singular: a pole at
     infinity.  Adding ``1e-9`` of the largest capacitance to every node then
     puts it far past everything else instead.
+
+    :param G: the conductance matrix, in A/V.
+    :param C: the capacitance matrix, in F.
+    :returns: the poles as an array of complex numbers, in rad/s.
     """
     try:
         return np.linalg.eigvals(-np.linalg.solve(C, G))
@@ -139,6 +143,9 @@ def has_rhp_pole(poles) -> bool:
     A pole below ``1e-12`` of the fastest one does not count: its sign is
     numerical round-off.  That is the dominant pole of a loop whose output
     conductances were floored (DC gain ~1e27).
+
+    :param poles: the poles in rad/s, as complex numbers.
+    :returns: ``True`` when one of them has a positive real part.
     """
     resolved = 1e-12 * max((abs(p) for p in poles), default=0.0)
     return any(p.real > 1e-9 * abs(p) and abs(p) > resolved for p in poles)

@@ -135,7 +135,12 @@ class DeviceModel(Protocol):
 
 
 def mosfet_params(tech: TechParams, dtype: str) -> MosfetParams:
-    """Return the :class:`~.models.MosfetParams` for ``dtype`` (nmos/pmos)."""
+    """Return the :class:`~.models.MosfetParams` for ``dtype`` (nmos/pmos).
+
+    :param tech: the technology.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :returns: that device type's parameters.
+    """
     return tech.nmos if dtype == "nmos" else tech.pmos
 
 

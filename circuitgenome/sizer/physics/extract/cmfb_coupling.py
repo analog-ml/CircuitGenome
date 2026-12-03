@@ -39,6 +39,16 @@ def cmfb_coupling(view: CircuitView, mosfets: list[Device], model, sizing,
     outside the slot (the first-stage load), each of which injects
     ``-gm·v`` into its drain.  With mismatched halves this coupling moves the
     differential phase margin ~6° (issue #274).
+
+    :param view: the circuit's structural view; its ``cmfb`` slot is read.
+    :param mosfets: every MOSFET of the circuit.
+    :param model: the device model, read for ``gm``, ``gds`` and ``cgg``.
+    :param sizing: each device's sizing by ref.
+    :param resistor_ohms: sized resistor values by ref.
+    :returns: ``(gm_c in A/V, pole in Hz)``, the pole ``None`` when the
+        network has none.  ``None`` instead of the pair when the ``cmfb``
+        slot has no sized device, gates nothing outside itself, or its
+        network cannot be solved.
     """
     import numpy as np
 

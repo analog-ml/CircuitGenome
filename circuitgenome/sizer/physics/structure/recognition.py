@@ -113,6 +113,12 @@ def tail_drain_net(pair_source: str | None,
     direction: the degeneration R is ~0.25% of a simple mirror tail's ``ro``
     (5.1 kΩ against 2.05 MΩ on GF180) and ~0.0006% of a cascode tail's, so the
     series term is dropped and only the node resolution is corrected.
+
+    :param pair_source: the input pair's source net, or ``None`` without a
+        pair.
+    :param ip_resistors: the resistors of the ``input_pair`` slot.
+    :returns: the far end of the resistor on ``pair_source`` when there is
+        one, otherwise ``pair_source`` itself; ``None`` when that is ``None``.
     """
     if pair_source is None:
         return None
@@ -135,6 +141,10 @@ def signal_path_nets(ip_devs: list[Device],
     ends, and it is the one structural fact that separates the two branches
     meeting on a single stage's output node: the branch that came up from the
     pair, and the branch that came from a rail (issue #228).
+
+    :param ip_devs: the input pair's devices.
+    :param mosfets: every MOSFET of the circuit.
+    :returns: the pair's drain nets and every net reached from them.
     """
     nets = {d.terminals.get("d") for d in ip_devs} - {None}
     for _ in range(len(mosfets)):          # bounded: each pass adds ≥1 net
@@ -163,6 +173,11 @@ def single_ended_output_net(load_devs: list[Device], signal_nets: frozenset[str]
     interchangeable -- the two halves are symmetric -- so the caller's fallback
     to the pair's own drain is the right answer, and returning ``None`` keeps
     it the documented one instead of a coin flip between two equal nets.
+
+    :param load_devs: the devices of the ``load`` slot.
+    :param signal_nets: the pair's signal path, from :func:`signal_path_nets`.
+    :param mosfets: every MOSFET of the circuit.
+    :returns: the output net, or ``None`` when no single net qualifies.
     """
     gates = {d.terminals.get("g") for d in mosfets}
     sources = {d.terminals.get("s") for d in mosfets}
@@ -193,7 +208,11 @@ def _has_diode(devs: list[Device]) -> bool:
 
 
 def has_cascode(devs: list[Device]) -> bool:
-    """True if any two same-type devices are series-stacked (source==drain)."""
+    """True if any two same-type devices are series-stacked (source==drain).
+
+    :param devs: the devices of one slot.
+    :returns: ``True`` when one MOSFET's source sits on another's drain.
+    """
     mos = [d for d in devs if d.type in ("nmos", "pmos")]
     drains = {d.terminals.get("d") for d in mos}
     return any(d.terminals.get("s") in drains for d in mos)
@@ -236,6 +255,10 @@ def telescopic_cascode_load(ip_devs: list[Device], load_devs: list[Device]) -> b
     cannot see, so :func:`~.rejection._se_rejection_db` over-predicts it (CMRR +47 dB,
     PSRR+ +19 dB median on GF180) where the closed forms under-predict
     (issue #290).
+
+    :param ip_devs: the input pair's devices.
+    :param load_devs: the devices of the ``load`` slot.
+    :returns: ``True`` for a telescopic cascode load.
     """
     drains = {d.terminals.get("d") for d in ip_devs}
     types = {d.type for d in ip_devs}
@@ -256,6 +279,9 @@ def output_follower(
     its partner, gated from a bias net, is the current source biasing it.
     ``(None, [])`` without a buffer.  FD circuits have one per output leg;
     the legs are sized identically, so the ``_p`` leg represents both.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: the follower and the devices that bias it.
     """
     devs = first_present_devices(slot_transistors, OUTPUT_STAGE_ORDER)
     fol = next((d for d in devs if is_signal_device(d)), None)
