@@ -163,16 +163,15 @@ def stabilize_rnmc(
     tried = [start]
     for gm3 in gm3_steps:
         for cc2_f in cc2_steps:
-            # gm2 starts at the closed-form damping floor.  Behind an output
-            # buffer the third stage no longer drives CL, so that formula does
-            # not apply and gm2 starts from its current value.
+            # gm2 starts at the closed-form damping floor, capped at its
+            # ceiling: the floor leaves out parasitics the full model counts,
+            # so the ceiling can pass even when the floor lies above it.
+            # Behind an output buffer the third stage no longer drives CL, so
+            # that formula does not apply and gm2 starts from its current value.
             floor = (0.0 if amplifier.buffer else
                      rnmc_min_gm2_for_damping(gm3, cc1_f, cc2_f, amplifier.cl_f,
                                                  c2_at(gm3), DAMPING_TARGET))
-            gm2 = max(second.gm, floor)
-            if gm2 > gm2_max:
-                tried.append(score(gm2_max, cc2_f, gm3))
-                continue
+            gm2 = min(max(second.gm, floor), gm2_max)
             while True:
                 candidate = score(gm2, cc2_f, gm3)
                 tried.append(candidate)
