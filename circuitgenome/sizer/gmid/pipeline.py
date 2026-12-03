@@ -3,20 +3,20 @@
 ``size_gmid`` runs the gm/Id path end-to-end, separate from the square-law CP-SAT
 sizer, as five phases with explicit hand-offs:
 
-1. **Analyze** (:mod:`.analyze`) — structural view: slots, blocks, cascodes,
-   topology-mismatch warnings → :class:`~.analyze.GmIdCircuitView`.
+1. **Analyze** (:mod:`~.gmid.structure`) — structural view: slots, blocks, cascodes,
+   topology-mismatch warnings → :class:`~.structure.GmIdCircuitView`.
 2. **Bias currents** (:mod:`~.gmid.plan`) — per-device IDS from KCL + ``spec.ibias``
    and the rail-referenced load resistors → :class:`~.plan.CurrentPlan`.
 3. **Plan** (:mod:`~.gmid.plan`) — per-stage gm requirements and compensation caps
    from the spec, per-device design intent from the functional-block registry
    → :class:`~.plan.SizingPlan`.
-4. **Size** — deterministic geometry from the LUT (:mod:`.geometry`), the DC
-   operating-point check and tail repair (:mod:`.bias`), an RNMC inner-loop
-   re-plan on the sized circuit (:mod:`.rnmc_refine`), the two-stage
-   phase-margin re-plan (:mod:`.two_stage_refine`), the stage-interface
-   window check and repair (:mod:`.stage_interface`), the non-load
-   resistor network (:mod:`.resistors`), the constructed-bias level
-   tuning (:mod:`.bias_levels`), and the swing checks the sizing cannot fix:
+4. **Size** — deterministic geometry from the LUT (:mod:`~.size.geometry`), the DC
+   operating-point check and tail repair (:mod:`~.size.headroom`), an RNMC inner-loop
+   re-plan on the sized circuit (:mod:`~.gmid.refine.rnmc`), the two-stage
+   phase-margin re-plan (:mod:`~.gmid.refine.two_stage`), the stage-interface
+   window check and repair (:mod:`~.size.stage_interface`), the non-load
+   resistor network (:mod:`~.size.resistors`), the constructed-bias level
+   tuning (:mod:`~.size.bias_levels`), and the swing checks the sizing cannot fix:
    a follower output stage's level shift
    (:func:`~circuitgenome.sizer.physics.extract.swing.check_follower_swing`) and
    a DDA CMFB's sense range
@@ -52,22 +52,22 @@ from ..physics import (
     size_compensation_caps,
 )
 from ..models import SizingResult, SizingSpec, TechParams, TransistorSizing
-from .analyze import GmIdCircuitView, analyze_circuit
-from .bias import check_dc_operating_point
-from .bias_levels import tune_bias_levels
+from .structure import GmIdCircuitView, analyze_circuit
+from .size.headroom import check_dc_operating_point
+from .size.bias_levels import tune_bias_levels
 from .evaluate import evaluate_circuit
-from .geometry import assign_geometry_gmid
+from .size.geometry import assign_geometry_gmid
 from .intent import DEFAULT_INTENT, GmIdIntent
 from .plan import CurrentPlan, _model_for, assign_currents, plan_devices
-from .resistors import size_resistors
-from .rnmc_refine import refine_rnmc_plan
-from .stage_interface import check_stage_interface
-from .two_stage_refine import refine_two_stage_plan
+from .size.resistors import size_resistors
+from .refine.rnmc import refine_rnmc_plan
+from .size.stage_interface import check_stage_interface
+from .refine.two_stage import refine_two_stage_plan
 
-#: Re-plan/re-size rounds for an RNMC inner loop (see :mod:`.rnmc_refine`).
+#: Re-plan/re-size rounds for an RNMC inner loop (see :mod:`~.gmid.refine.rnmc`).
 _RNMC_PASSES = 2
 #: Re-plan/re-size rounds for a two-stage GBW / phase margin (see
-#: :mod:`.two_stage_refine`).
+#: :mod:`~.gmid.refine.two_stage`).
 _TWO_STAGE_PASSES = 2
 
 

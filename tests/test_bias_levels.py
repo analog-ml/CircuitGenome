@@ -1,4 +1,4 @@
-"""Tests for the constructed-bias level tuning (sizer/gmid/bias_levels.py)."""
+"""Tests for the constructed-bias level tuning (sizer/gmid/size/bias_levels.py)."""
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
@@ -39,7 +39,7 @@ def test_cascode_gnd_leg_diode_tracks_consumer_vgs():
     matches the consumer cascode's planned Vgs, and the floor resistor
     covers exactly the stack's Vdsat floor plus the saturation margin
     (mirror-consistent: computed from the diode's post-tuning Vgs)."""
-    from circuitgenome.sizer.gmid.resistors import _CASCODE_SAT_MARGIN_V as m
+    from circuitgenome.sizer.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
     res = _size(load="folded_cascode_load_pmos_input_single_output")
     diode = res.transistors["mn2_bias_gen"]
     consumer = res.transistors["mn1_load"]
@@ -55,7 +55,7 @@ def test_cascode_vdd_leg_reaches_telescopic_anchor():
     saturation margin inside the pair's edge) minus the cascode's |Vgs|:
     vdd - |Vgs(diode)| - I*R equals the target the consumer stack walk
     derives."""
-    from circuitgenome.sizer.gmid.resistors import _CASCODE_SAT_MARGIN_V as m
+    from circuitgenome.sizer.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
     res = _size(load="telescopic_cascode_load_pmos")
     diode = res.transistors["mp1_bias_gen"]
     casc = res.transistors["mp1_load"]

@@ -30,10 +30,10 @@ when the tail can't actually bias.
 """
 from __future__ import annotations
 
-from ..physics.devices.gmid_model import GmIdModel
-from ..physics.structure.recognition import tail_drain_net
-from ..models import SizingSpec, TechParams, TransistorSizing
-from .analyze import OpAmpBlocks
+from ...physics.devices.gmid_model import GmIdModel
+from ...physics.structure.recognition import tail_drain_net
+from ...models import SizingSpec, TechParams, TransistorSizing
+from ..structure import OpAmpBlocks
 
 __all__ = ["check_dc_operating_point"]
 

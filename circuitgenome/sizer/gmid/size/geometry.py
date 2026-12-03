@@ -21,18 +21,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..physics.devices.device_model import CASCODE, SIGNAL
-from ..physics.devices.gmid_model import GmIdModel
-from ..models import TechParams, TransistorSizing
-from ..physics.structure.conventions import (
+from ...physics.devices.device_model import CASCODE, SIGNAL
+from ...physics.devices.gmid_model import GmIdModel
+from ...models import TechParams, TransistorSizing
+from ...physics.structure.conventions import (
     STAGE_SLOTS,
     gain_stage_count,
     is_fully_differential,
 )
-from ..physics.structure.recognition import LoadKind, classify_load
+from ...physics.structure.recognition import LoadKind, classify_load
 
 if TYPE_CHECKING:
-    from .intent import TransistorIntent
+    from ..intent import TransistorIntent
 
 # Same matched-pair slots CP-SAT treats as symmetric (constraints.build_model).
 _SYMMETRY_SLOTS = frozenset({"input_pair", "load", "tail_current"})
@@ -246,7 +246,7 @@ def assign_geometry_gmid(
 
     * **mirror outputs** — their inversion tracks the diode reference;
     * **signal devices under a cascode first-stage load** — their ``V_GS`` is
-      the stage-interface pin (:mod:`.stage_interface`), and moving it for
+      the stage-interface pin (:mod:`~.size.stage_interface`), and moving it for
       swing breaks the knife-edge saturation window (measured: 18 accepted
       folded-cascode + common_source_nmos candidates lost to a blanket floor).
       Those candidates' high loop gain keeps the swing bench tracking well

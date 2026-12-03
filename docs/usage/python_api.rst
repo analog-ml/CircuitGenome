@@ -259,7 +259,7 @@ W/L values for every transistor.
    from circuitgenome.recognizer import parse, recognize
    from circuitgenome.recognizer.functional_block_recognizer import assign_slots
    # Public API is re-exported from the package root (internals live under
-   # circuitgenome.sizer.physics / .analytical / .gmid).
+   # circuitgenome.sizer.physics / .square_law / .gmid).
    from circuitgenome.sizer import size_circuit, load_tech, SizingSpec
 
    # 1. Build / load a netlist and run SR + FBR

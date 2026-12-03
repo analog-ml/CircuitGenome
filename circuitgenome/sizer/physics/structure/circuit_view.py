@@ -8,7 +8,7 @@ that wants the structure asks once and gets all of it consistently, rather than
 assembling it from four calls in the right order.
 
 The gm/Id pipeline extends this with its own typed block decomposition; see
-:class:`~circuitgenome.sizer.gmid.analyze.GmIdCircuitView`.
+:class:`~circuitgenome.sizer.gmid.structure.GmIdCircuitView`.
 """
 from __future__ import annotations
 

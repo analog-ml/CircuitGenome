@@ -23,7 +23,7 @@ its compensation rules (:data:`~.compensation.REVERSED_NESTED_MILLER`), whose
 
 The square-law sizer runs the search on its estimates
 (:func:`~.requirements.compute_requirements`); the gm/Id pipeline runs it again
-on the sized circuit (:mod:`~circuitgenome.sizer.gmid.rnmc_refine`).
+on the sized circuit (:mod:`~circuitgenome.sizer.gmid.refine.rnmc`).
 """
 from __future__ import annotations
 

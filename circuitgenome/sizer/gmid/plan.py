@@ -21,7 +21,7 @@ from ..models import SizingSpec, TechParams
 from ..physics import assign_ids, compute_requirements, size_load_resistors
 from ..physics.loop.rnmc import RNMC
 from ..physics.structure.conventions import gain_stage_count
-from .analyze import GmIdCircuitView
+from .structure import GmIdCircuitView
 from .intent import GmIdIntent, TransistorIntent, resolve_transistor_intents
 
 
@@ -118,7 +118,7 @@ def plan_devices(
     The view's three-stage ``compensation_scheme`` selects the NMC rules of
     :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`.  An
     RNMC template is planned with the default rules here and re-planned on
-    the sized circuit (:mod:`.rnmc_refine`): its requirement-time gm1 and
+    the sized circuit (:mod:`~.gmid.refine.rnmc`): its requirement-time gm1 and
     third-stage gate capacitance are estimates the geometry moves far from.
     ``cmrr_gm1`` is the CMRR target's gm1 floor found on the sized circuit,
     in place of the tail-only closed form (see ``compute_requirements``).

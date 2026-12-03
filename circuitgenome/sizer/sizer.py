@@ -7,9 +7,9 @@ and a performance spec to the right sizer and returns a
 :class:`~.models.SizingResult`.
 
 * technologies with a gm/Id LUT → the block-based gm/Id pipeline
-  (:func:`~circuitgenome.sizer.gmid.gmid_sizer.size_gmid`);
+  (:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid`);
 * the card-less ``generic`` technology → the square-law CP-SAT sizer
-  (:func:`~.analytical.square_law.size_square_law`);
+  (:func:`~.square_law.pipeline.size_square_law`);
 * a PTM/SPICE-model node **without** a LUT → ``UnsupportedTechError`` (the
   square-law numbers are not valid for such nodes).
 """
@@ -66,6 +66,6 @@ def size_circuit(
             f"characterize a gm/Id LUT first (see issue #73). Only the 'generic' "
             f"technology uses the analytical sizer.")
 
-    from .analytical.square_law import size_square_law
+    from .square_law.pipeline import size_square_law
     return size_square_law(parsed, sr_result, fbr_result, topology, tech, spec,
                        time_limit_s=time_limit_s)

@@ -1,7 +1,7 @@
 Constraints
 ===========
 
-.. automodule:: circuitgenome.sizer.analytical.constraints
+.. automodule:: circuitgenome.sizer.square_law.constraints
    :members:
    :undoc-members:
    :show-inheritance:

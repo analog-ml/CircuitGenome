@@ -17,22 +17,22 @@ from dataclasses import dataclass
 
 from circuitgenome.synthesizer.models import Device
 
-from ..models import SizingSpec, TechParams, TransistorSizing
-from ..physics import StageChain
-from ..physics.loop.compensation import (
+from ...models import SizingSpec, TechParams, TransistorSizing
+from ...physics import StageChain
+from ...physics.loop.compensation import (
     TWO_STAGE_MILLER,
     CompensationRules,
     nulling_resistor_ohm,
 )
-from ..physics.structure.conventions import (
+from ...physics.structure.conventions import (
     OUTPUT_STAGE_ORDER,
     RAILS,
     SECOND_STAGE_ORDER,
     THIRD_STAGE_ORDER,
     is_signal_device,
 )
-from .analyze import OpAmpBlocks
-from .intent import GmIdIntent
+from ..structure import OpAmpBlocks
+from ..intent import GmIdIntent
 
 
 # Saturation margin (V) added per device when a cascode-rail walk budgets the

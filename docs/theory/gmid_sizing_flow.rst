@@ -4,7 +4,7 @@ gm/Id Sizing Flow
 *Deterministic procedural pipeline for PTM nodes and foundry PDKs.*
 
 This page documents the **block-based gm/Id sizing pipeline**
-(:func:`~circuitgenome.sizer.gmid.gmid_sizer.size_gmid`), the path
+(:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid`), the path
 :func:`~circuitgenome.sizer.sizer.size_circuit` selects for technologies that
 carry a gm/Id lookup table (the ``gmid_lut`` field of
 :class:`~circuitgenome.sizer.models.TechParams`, e.g. ``ptm45`` or the
@@ -68,18 +68,18 @@ Flow at a glance
 
    size_circuit ──(tech.gmid_lut?)──► size_gmid
       │
-      ├─ Phase 1  Analyze          (analyze.py)   ─► CircuitView
+      ├─ Phase 1  Analyze          (structure.py) ─► CircuitView
       │             slots, block view, dedupe, cascodes, topology check
       ├─ Phase 2  Bias currents    (plan.py)      ─► CurrentPlan
       │             Ids by KCL, rail-referenced load resistors
       ├─ Phase 3  Plan             (plan.py)      ─► SizingPlan
       │             GmIdModel, gm requirements + Cc, per-device intent
       ├─ Phase 4  Size
-      │             a. geometry (LUT→W/L, sym, mirror)   (geometry.py)  ◄── core
-      │             b. DC bias check + tail repair       (bias.py)
-      │                RNMC only: inner-loop re-plan, re-size a–b  (rnmc_refine.py)
-      │                two-stage: open-loop GBW/PM re-plan, re-size a–b  (two_stage_refine.py)
-      │             c. non-load resistors                (resistors.py) ─► MetricModifiers
+      │             a. geometry (LUT→W/L, sym, mirror)   (size/geometry.py)  ◄── core
+      │             b. DC bias check + tail repair       (size/headroom.py)
+      │                RNMC only: inner-loop re-plan, re-size a–b  (refine/rnmc.py)
+      │                two-stage: open-loop GBW/PM re-plan, re-size a–b  (refine/two_stage.py)
+      │             c. non-load resistors                (size/resistors.py) ─► MetricModifiers
       └─ Phase 5  Evaluate         (evaluate.py)  ─► metrics/margins
                     cascode-aware rout, analytical gain/GBW/PM
                     ─► SizingResult(status="GMID")
@@ -217,16 +217,16 @@ Phase-by-phase walkthrough
 
 Each phase below assumes the bootstrap above and the results of the prior
 phases.  Each phase is one function with a typed result, so the orchestrator
-(:func:`~circuitgenome.sizer.gmid.gmid_sizer.size_gmid`) reads as this
+(:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid`) reads as this
 walkthrough does.
 
 Phase 1 — Analyze: the structural view
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.analyze.analyze_circuit` derives everything the
+:func:`~circuitgenome.sizer.gmid.structure.analyze_circuit` derives everything the
 later phases need to know about the circuit's *structure*, once, into a
-:class:`~circuitgenome.sizer.gmid.analyze.CircuitView`: the per-slot MOSFET and
-resistor lists, the typed block view (:func:`~circuitgenome.sizer.gmid.analyze.build_blocks`
+:class:`~circuitgenome.sizer.gmid.structure.GmIdCircuitView`: the per-slot MOSFET and
+resistor lists, the typed block view (:func:`~circuitgenome.sizer.gmid.structure.build_blocks`
 classifies each load's *kind* — MIRROR / CASCODE / RESISTOR / CURRENT_SOURCE),
 the deduplicated ``ref → (Device, slot)`` map (a device appearing in several
 slots is attributed to the highest-priority one), the cascode device refs, and a
@@ -234,7 +234,7 @@ topology-mismatch warning when a gain-stage slot holds no signal transistor.
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.analyze import analyze_circuit
+   from circuitgenome.sizer.gmid.structure import analyze_circuit
    view = analyze_circuit(fbr, topo)
    print({k: [d.ref for d in v] for k, v in view.slot_transistors.items()})
    print(view.blocks.load.load_kind, view.blocks.n_stages, view.blocks.is_fully_differential)
@@ -343,7 +343,7 @@ Phase 3 — Plan: requirements + per-device intent
 Phase 4a — Size: assign geometry (LUT → W/L, symmetry, mirror ratios)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.geometry.assign_geometry_gmid` is the core
+:func:`~circuitgenome.sizer.gmid.size.geometry.assign_geometry_gmid` is the core
 forward pass, driven by each device's ``TransistorIntent``: (a) the LUT gives
 per-device (W, L) from ``Id`` + the block's gm/Id region and L (signal devices
 solve gm/Id from ``gm_req``); (b) snap W to grid via
@@ -362,7 +362,7 @@ less than planned.  Returns
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.geometry import assign_geometry_gmid
+   from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
    sizing, geom_warn, geom_feasible = assign_geometry_gmid(
        plan.model, view.all_transistors, view.slot_transistors,
        currents.ids_map, plan.tintents, plan.gm_req_map, tech, vod_max_map=plan.vod_max_map)
@@ -384,7 +384,7 @@ less than planned.  Returns
 Phase 4b — Size: DC bias feasibility (headroom + cascode budget)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.bias.check_dc_operating_point` does two things:
+:func:`~circuitgenome.sizer.gmid.size.headroom.check_dc_operating_point` does two things:
 a **headroom repair** checks the tail's saturation headroom and, when short,
 re-sizes the tail mirror group to a higher gm/Id (lower ``Vdsat``) — keeping
 mirror ratios consistent; then a **cascode-aware budget** sums a stacked tail's
@@ -396,7 +396,7 @@ verdict — the input sizing is never mutated.
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.bias import check_dc_operating_point
+   from circuitgenome.sizer.gmid.size.headroom import check_dc_operating_point
    sizing, dc_warn, bias_feasible = check_dc_operating_point(
        plan.model, view.blocks, view.slot_transistors, view.all_transistors,
        currents.ids_map, sizing, spec, tech)
@@ -485,7 +485,7 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    repair above can push the input pair deep into weak inversion, so the loop's
    real ``gm1`` can be many times what Phase 3 planned, and only the sized
    circuit shows the third stage's input gate capacitance.
-   :func:`~circuitgenome.sizer.gmid.rnmc_refine.refine_rnmc_plan` re-plans the
+   :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan` re-plans the
    inner loop on those real values — raise ``gm2``, then ``Cc2``, cap ``gm3``
    last — and Phases 4a–4b re-run against the new requirements (a ``gm2`` raise
    that breaks the stage-interface bias is undone).  See
@@ -493,7 +493,7 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
 
    **Two-stage templates** get the same treatment against the open-loop model the
    metrics read (issue #274):
-   :func:`~circuitgenome.sizer.gmid.two_stage_refine.refine_two_stage_plan`
+   :func:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage_plan`
    raises ``gm1`` to the least that meets GBW at the real 0 dB crossing, then
    ``gm2`` to the least that meets the phase margin (the closed form misses
    the bare Miller cap's right-half-plane zero and the first-stage node's
@@ -524,16 +524,16 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
 Phase 4c — Size: non-load resistors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.resistors.size_resistors` sizes
+:func:`~circuitgenome.sizer.gmid.size.resistors.size_resistors` sizes
 source-degeneration, resistor-tail, resistor-bias and CMFB-sense resistors,
 returning their small-signal effects as a
-:class:`~circuitgenome.sizer.gmid.resistors.MetricModifiers`: ``gm1_factor``
+:class:`~circuitgenome.sizer.gmid.size.resistors.MetricModifiers`: ``gm1_factor``
 (degeneration on input gm), ``gd_tail_override`` (resistor tail on CMRR),
 ``gd_out_extra`` (CMFB loading).
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.resistors import size_resistors
+   from circuitgenome.sizer.gmid.size.resistors import size_resistors
    extra_r, modifiers = size_resistors(
        view.blocks, view.slot_resistors, currents.ids_map, sizing,
        plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf)
@@ -554,7 +554,7 @@ analytical, ngspice-free estimate of gain / GBW / PM / etc.  When the first-stag
 load is a cascode it first computes the output resistance cascode-aware
 (:func:`~circuitgenome.sizer.physics.extract.rout.node_rout` — the ``gm·ro·ro`` boost a
 single-``gds`` estimate misses, treating the input-pair tail node as AC ground),
-and it applies the Phase-4c :class:`~circuitgenome.sizer.gmid.resistors.MetricModifiers`.
+and it applies the Phase-4c :class:`~circuitgenome.sizer.gmid.size.resistors.MetricModifiers`.
 The Phase-4c resistor *values* go in alongside them: a source-degeneration
 resistor is degeneration in the same sense a cascode is, so it boosts the pair's
 own ``ro`` by ``1 + gm·R`` — the other half of the effect ``gm1_factor``
@@ -592,7 +592,7 @@ metric.
 Putting it together
 ~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.gmid_sizer.size_gmid` runs exactly the five
+:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid` runs exactly the five
 phases above and packages a
 :class:`~circuitgenome.sizer.models.SizingResult` with
 ``solver_status="GMID"``, the transistor sizings, resistors, compensation caps

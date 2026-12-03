@@ -319,6 +319,6 @@ Further reading
    ../api/sizer/loader
    ../api/sizer/bench_limits
    ../api/sizer/physics
-   ../api/sizer/analytical
+   ../api/sizer/square_law
    ../api/sizer/gmid
    ../api/sizer/verify

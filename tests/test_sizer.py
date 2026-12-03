@@ -1555,7 +1555,7 @@ def test_resistor_load_bias_gate_fires_when_tail_cannot_feed_load():
     metrics must be gated.  The function is exercised directly because the
     LUT seed (#158) keeps real designs well inside the bound."""
     from types import SimpleNamespace
-    from circuitgenome.sizer.gmid.analyze import GmIdCircuitView, build_blocks
+    from circuitgenome.sizer.gmid.structure import GmIdCircuitView, build_blocks
     from circuitgenome.sizer.gmid.evaluate import _resistor_load_bias
 
     def _inputs(gd_load_r, vgs, vdsat):
