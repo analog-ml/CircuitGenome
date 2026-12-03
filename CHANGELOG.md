@@ -63,6 +63,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Docs
 
+- 📝 The prediction-error page is regenerated after #331 and #326; 104 three-stage designs change, and every key observation still holds ([#333](https://github.com/analog-ml/CircuitGenome/pull/333)).
 - 📝 New page, *Sizing Flow in Pseudocode*: what the sizer does step by step, one block per function, checked against the code by a test ([#332](https://github.com/analog-ml/CircuitGenome/pull/332)).
 - 📝 New page, *Package Layout*: where each part of the `sizer` package lives and in what order it runs, checked against the code by tests ([#322](https://github.com/analog-ml/CircuitGenome/pull/322)).
 - 📝 New theory page, *The RNMC Stability Search*: what `stabilize_rnmc` does, step by step, with two worked runs ([#313](https://github.com/analog-ml/CircuitGenome/pull/313)).

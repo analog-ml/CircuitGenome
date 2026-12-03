@@ -23,7 +23,7 @@ docstring.
 Key observations
 ----------------
 
-From the run recorded below (commit ``604f1a6``, 1,254 circuits, 942
+From the run recorded below (commit ``8073930``, 1,254 circuits, 942
 simulated).  These notes are hand-written; re-check them when the snapshot is
 regenerated.
 
@@ -49,9 +49,12 @@ regenerated.
   with a resistor first-stage load now read the other way, measuring 10–25 %
   above the prediction; half of them are newly counted (#289).
 * **Phase margin is within ±1.5° (median) on every multi-stage template**
-  (pooled 0.0°, p10–p90 −2.3…+1.8°).  One-stage designs read 2.7° low.
-  Three newly counted unbuffered NMC designs (#292) are predicted at 43–49°
-  but measure 95–96° (worst +52°).
+  (pooled 0.0°, p10–p90 −2.2…+1.5°).  One-stage designs read 2.7° low.
+  Fully-differential RNMC designs now read both halves together through the
+  CMFB (#331): their medians move to +1.1° buffered and −0.1° unbuffered
+  (were +1.4° and +0.8°), and their worst from +4.1° to +2.1°.  Three
+  newly counted unbuffered NMC designs (#292) are predicted at 43–49° but
+  measure 95–96° (worst +51°).
 * **Slew rate is within ±5 % (median) on 10 of 13 templates** (pooled +2 %,
   p90 +11 %, worst +50 %; was +13 % and +70 %).  The bench now resolves fast
   edges and gives no slew rate to an output that oscillates after the step —

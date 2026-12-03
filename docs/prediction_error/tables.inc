@@ -15,8 +15,8 @@ Run
 * **Sample:** 100 circuits per template, drawn at
   random (seed 0) from each template's full enumeration;
   a smaller template is taken whole
-* **Run:** commit ``604f1a6``, ngspice-44.2,
-  2026-10-31
+* **Run:** commit ``8073930``, ngspice-44.2,
+  2026-12-03
 
 Which pairs count
 -----------------
@@ -200,20 +200,20 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - 942
      - -5.4
      - -10.0
-     - -1.2
+     - -1.4
      - +25.1
    * - :ref:`Phase margin <pe-phase_margin_deg>`
      - °
      - 930
-     - +0.0
+     - -0.0
      - -2.2
-     - +1.8
-     - +51.5
+     - +1.5
+     - +51.4
    * - :ref:`Slew rate <pe-slew_rate_vps>`
      - %
      - 933
      - +2.1
-     - -7.3
+     - -7.0
      - +10.8
      - +49.7
    * - :ref:`Quiescent power <pe-power_w>`
@@ -431,9 +431,9 @@ GBW (%)
      - -20.8
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 45
-     - -3.6
-     - -6.8
-     - -0.9
+     - -3.7
+     - -6.9
+     - -1.1
      - -8.8
    * - ``three_stage_opamp_rnmc_buffered_single_ended``
      - 100
@@ -443,10 +443,10 @@ GBW (%)
      - +22.6
    * - ``three_stage_opamp_rnmc_fully_differential``
      - 52
-     - -4.2
-     - -6.8
-     - -0.5
-     - -8.3
+     - -4.9
+     - -7.5
+     - -1.4
+     - -8.4
    * - ``three_stage_opamp_rnmc_single_ended``
      - 100
      - -5.7
@@ -457,7 +457,7 @@ GBW (%)
      - **942**
      - **-5.4**
      - **-10.0**
-     - **-1.2**
+     - **-1.4**
      - **+25.1**
 
 .. _pe-phase_margin_deg:
@@ -532,13 +532,13 @@ Phase margin (°)
      - -0.7
      - -2.2
      - +0.4
-     - +51.5
+     - +51.4
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 45
-     - +1.4
-     - +0.5
-     - +3.6
-     - +4.1
+     - +1.1
+     - +0.4
+     - +1.7
+     - +2.1
    * - ``three_stage_opamp_rnmc_buffered_single_ended``
      - 100
      - +0.6
@@ -547,22 +547,22 @@ Phase margin (°)
      - +4.1
    * - ``three_stage_opamp_rnmc_fully_differential``
      - 52
-     - +0.8
-     - -0.5
-     - +2.4
-     - +2.9
+     - -0.1
+     - -0.9
+     - +0.3
+     - -1.7
    * - ``three_stage_opamp_rnmc_single_ended``
      - 100
      - -0.6
      - -2.2
      - +0.3
-     - -6.0
+     - -6.1
    * - **All templates**
      - **930**
-     - **+0.0**
+     - **-0.0**
      - **-2.2**
-     - **+1.8**
-     - **+51.5**
+     - **+1.5**
+     - **+51.4**
 
 .. _pe-slew_rate_vps:
 
@@ -653,18 +653,18 @@ Slew rate (%)
      - 52
      - -4.1
      - -6.0
-     - +4.5
-     - +25.6
+     - +4.4
+     - +24.5
    * - ``three_stage_opamp_rnmc_single_ended``
      - 100
-     - -6.4
+     - -5.8
      - -11.6
-     - +0.1
+     - +0.2
      - -16.3
    * - **All templates**
      - **933**
      - **+2.1**
-     - **-7.3**
+     - **-7.0**
      - **+10.8**
      - **+49.7**
 
@@ -1161,7 +1161,7 @@ PSRR+ (dB)
      - 45
      - +12.1
      - -20.6
-     - +23.4
+     - +23.7
      - -31.2
    * - ``three_stage_opamp_rnmc_buffered_single_ended``
      - 100
