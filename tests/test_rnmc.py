@@ -627,8 +627,8 @@ def test_third_stage_output_capacitance_damps_the_buffered_pair():
 
 def test_rnmc_solve_follows_the_sizing_rule_per_half():
     """Each half gets the resistor size_resistors would give its branch
-    (≈ 1/gm3 behind a buffer), a bare cap none; identical halves are solved
-    once."""
+    (≈ 1/gm3 behind a buffer), a bare cap none, and both halves are solved
+    in one network."""
     caps = (1.25e-12, 0.6e-12, 5e-12)
     cc1, cc2, _cl = caps
     gm3, cbuf = _BUF[2].gm, _BUF_KW["buffer"].cgs
@@ -636,20 +636,39 @@ def test_rnmc_solve_follows_the_sizing_rule_per_half():
     r2 = compensation.nulling_resistor_ohm(cc2, cbuf, gm3)
     assert r1 == pytest.approx((cc1 + cbuf) / (gm3 * cc1))
 
-    def readings(halves):
-        return [(h.damping, h.phase_margin_deg) for h in halves]
+    def readings(loop):
+        return loop.damping, loop.phase_margin_deg
 
     def solved(comp_resistors):
         amplifier = compensation.Amplifier(_BUF, (cc1, cc2), caps[2],
                                            comp_resistors=comp_resistors, **_BUF_KW)
         return readings(compensation.REVERSED_NESTED_MILLER.solve(amplifier))
 
-    def expected(*pairs):
-        return readings(response(_BUF, *caps, **_BUF_KW, comp_r=r) for r in pairs)
+    def expected(*halves):
+        return readings(olr.OpenLoopResponse(olr.REVERSED_NESTED_MILLER, _BUF,
+                                             (cc1, cc2), caps[2], comp_r=halves,
+                                             **_BUF_KW))
 
     assert solved(((False, True), (True, False))) == expected((0.0, r2), (r1, 0.0))
-    assert solved(((True, True), (True, True))) == expected((r1, r2))
+    assert solved(((True, True), (True, True))) == expected((r1, r2), (r1, r2))
     assert solved(()) == expected((0.0, 0.0))
+
+
+def test_stabilize_judges_damping_without_the_cmfb():
+    """Issue #315: the CMFB loop's own poles lower the coupled network's
+    damping (0.49 here) but are not the pair DAMPING_TARGET is for; the
+    search reads damping on the halves (0.86) and leaves a stable amplifier
+    alone, with the coupled phase margin."""
+    amplifier = rnmc.RnmcAmplifier(_BUF, _BUF_CAPS[:2], _BUF_CAPS[2],
+                                   comp_resistors=((True, True), (True, True)),
+                                   cmfb=(50e-6, 20e6), **_BUF_KW)
+    coupled = compensation.REVERSED_NESTED_MILLER.solve(amplifier)
+    assert coupled.damping < rnmc.DAMPING_TARGET
+    candidate = rnmc.stabilize_rnmc(amplifier, gm2_max=2e-3, phase_margin_min_deg=45)
+    assert candidate.meets_targets
+    assert candidate.gm2 == _BUF[1].gm
+    assert candidate.damping == pytest.approx(0.857, abs=0.001)
+    assert candidate.phase_margin_deg == coupled.phase_margin_deg
 
 
 def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
@@ -668,9 +687,10 @@ def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
     assert fast == pytest.approx(nominal, rel=0.01)
 
 
-def test_metrics_report_the_worse_half():
+def test_a_ringing_half_zeroes_the_metrics_phase_margin():
     """The halves of an FD amplifier can carry different compensation
-    variants; one ringing half makes the whole amplifier ring."""
+    variants; one ringing half makes the whole amplifier ring, and its
+    right-half-plane pair stays in the network both halves are solved in."""
     cc1, cc2, cl = _BUF_CAPS
     stages = tuple(Stage(s.gm, 1 / s.g, node_cap_f=s.c) for s in _BUF)
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=cl)
@@ -692,7 +712,7 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
     -- it no longer leaves them out."""
     gm3 = 0.6e-3
     bare = loop(GM1, 1.5e-3, gm3)
-    [half] = compensation.REVERSED_NESTED_MILLER.solve(
+    half = compensation.REVERSED_NESTED_MILLER.solve(
         compensation.Amplifier(bare, (CC1, CC2), CL, comp_resistors=((True, True),)))
     assert half.phase_margin_deg == pytest.approx(
         response(bare, *CAPS, comp_r=(1 / gm3, 1 / gm3)).phase_margin_deg)

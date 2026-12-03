@@ -177,11 +177,16 @@ What is in ``rnmc.py``
 
 The search solves every candidate with the RNMC compensation rules
 (:data:`~circuitgenome.sizer.physics.loop.compensation.REVERSED_NESTED_MILLER` in
-``compensation.py``), the same ones the reported metrics use.  The halves of a
-fully-differential amplifier can put a series resistor on different caps,
-and one ringing half makes the whole amplifier ring, so those rules solve
-each half on its own and the worst reading counts.  Each resistor is the one
-``size_resistors`` puts in the netlist.
+``compensation.py``), the same ones the reported metrics use, so the phase
+margin it scores is the one reported.  The halves of a fully-differential
+amplifier can put a series resistor on different caps.  The rules build both
+halves into one network, coupled by the CMFB, as the two-stage and
+nested-Miller schemes do.  The damping is read on the same network without
+the CMFB.  There the halves share no node, so its poles are each half's
+poles, and one ringing half still fails the search.  With the CMFB the loop's
+own poles join them, and those are not the pair the damping target is for
+(see *Things worth knowing*).  Each resistor is the one ``size_resistors``
+puts in the netlist.
 
 Why the buckets move with the knobs
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -268,10 +273,10 @@ This is one run on the test bench:
 2. ``trial``: the amplifier with these knob values.  ``replace`` and
    ``_replace`` copy a record with some fields changed, so the starting
    amplifier is not modified.
-3. ``REVERSED_NESTED_MILLER.solve(trial)``: solve the circuit the way RNMC
-   is read, one response per half.
-4. ``damping`` and ``pm``: keep the **worst** half.  The phase margin is
-   ``None`` if any half's gain never reaches 0 dB.
+3. ``damping``: solve the circuit without the CMFB (``cmfb=None``) and keep
+   its least damped pole pair, which is the less damped half's.
+4. ``pm``: solve the circuit the way the metrics read it, both halves
+   coupled by the CMFB.  It is ``None`` if the gain never reaches 0 dB.
 5. ``meets_targets``: damping ≥ 0.7 and the phase margin meets the target.
    The ``1e-9`` absorbs rounding, so a damping of 0.6999999999 counts as 0.7.
 
@@ -523,19 +528,28 @@ Things worth knowing
 * **It is an ordered search, not an optimizer.**  It returns the first setting
   that passes in knob order, not the best one: the aim is to change as little
   as possible.
-* **Cost.**  Every setting is one solve of the open-loop model per distinct
-  half.  Run B needed 127.  The worst case is 21 :math:`g_{m3}` steps ×
+* **Cost.**  Every setting is two solves of the open-loop model, one
+  without the CMFB and one with it.  Run B needed 127 settings.  The worst case is 21 :math:`g_{m3}` steps ×
   5 :math:`C_{c2}` steps × however many 15 % steps take :math:`g_{m2}` from its
   start to its ceiling.
 * **It never changes the amplifier.**  It returns a candidate, and the caller
   applies it: ``compute_requirements`` updates the gm requirements and
   :math:`C_{c2}`, and ``refine_rnmc_plan`` returns a new plan, which its
   caller re-sizes when anything changed.
-* **An open question.**
-  `Issue #315 <https://github.com/analog-ml/CircuitGenome/issues/315>`_: a
-  fully-differential amplifier is scored on its worse half here, while the
-  two-stage and nested-Miller schemes solve both halves together, coupled by
-  the CMFB.
+* **Phase margin from both halves, damping from each.**
+  `Issue #315 <https://github.com/analog-ml/CircuitGenome/issues/315>`_
+  compared two readings of a fully-differential amplifier whose halves are
+  compensated differently, on the GF180 prediction-error sample (100 circuits
+  per fully-differential RNMC template).  Read on its worse half alone, the
+  phase margin missed SPICE's by a median 1.4° (unbuffered) and 2.6°
+  (buffered), mostly on the low side, and by up to 4.1°.  Read with both
+  halves coupled by the CMFB, it missed by 0.3° and 1.1°, and by up to 2.2°.
+  The GBW error moved by under one percentage point.
+  Reading the damping on the coupled network as well made it count the CMFB
+  loop's own poles.  The search then moved 72 of the 100 unbuffered designs
+  to a larger :math:`C_{c2}`, which SPICE measured ~5° lower.  It also
+  reported 26 more buffered designs as missing their targets, though SPICE
+  measured them unchanged.
 
 Reference
 ---------

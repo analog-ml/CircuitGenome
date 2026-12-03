@@ -76,16 +76,10 @@ class CompensationRules:
         (#269).  The Miller schemes keep ``CL``: their phase margin relies on
         the zero that larger resistor places (7-27° measured behind a
         buffer).
-    :param solve_halves_alone: solve each half of a fully-differential
-        amplifier on its own, for the caller to keep the worst reading,
-        instead of both halves in one network coupled through the CMFB.
-        Reversed nested Miller is read this way (#266); whether the coupled
-        reading tracks SPICE better is open (#315).
     """
     name: str | None
     loop: olr.CompensationScheme
     resistor_against_buffer_gate: bool = False
-    solve_halves_alone: bool = False
 
     @property
     def mirror_stage(self) -> int | None:
@@ -99,21 +93,18 @@ class CompensationRules:
                      in enumerate(self.loop.inverting, start=1) if not inverting),
                     None)
 
-    def solve(self, amplifier: Amplifier) -> list[olr.OpenLoopResponse]:
+    def solve(self, amplifier: Amplifier) -> olr.OpenLoopResponse:
         """The amplifier's open loop, solved the way this scheme is read.
 
         Each series resistor is the one ``size_resistors`` puts in the
         netlist: :func:`~.compensation.nulling_resistor_ohm` against the last
         gain stage's gm and ``CL``, or the buffer's gate when
-        ``resistor_against_buffer_gate`` is set.  With
-        ``solve_halves_alone`` each distinct half is solved on its own
-        (halves with the same resistors once); otherwise every half goes in
-        one network, coupled by the CMFB.
+        ``resistor_against_buffer_gate`` is set.  The two halves of a
+        fully-differential amplifier go in one network, coupled by the CMFB,
+        and are read as the difference of their outputs (#274, #315).
 
         :param amplifier: the amplifier to solve.
-        :returns: one response per half solved, for the caller to keep the
-            worst reading; a single response when the halves are solved
-            together.
+        :returns: its open-loop response.
         """
         gm_out = amplifier.stages[-1].gm
         if self.resistor_against_buffer_gate:
@@ -132,17 +123,11 @@ class CompensationRules:
         halves = tuple(tuple(resistor(flag, cc_f)
                              for flag, cc_f in zip(flags, amplifier.caps_f))
                        for flags in flags_per_half)
-        if self.solve_halves_alone:
-            return [olr.OpenLoopResponse(self.loop, amplifier.stages, amplifier.caps_f,
-                                         amplifier.cl_f,
-                                         mirror_pole_hz=amplifier.mirror_pole_hz,
-                                         buffer=amplifier.buffer, comp_r=(half,))
-                    for half in dict.fromkeys(halves)]
-        return [olr.OpenLoopResponse(self.loop, amplifier.stages, amplifier.caps_f,
-                                     amplifier.cl_f,
-                                     mirror_pole_hz=amplifier.mirror_pole_hz,
-                                     buffer=amplifier.buffer, comp_r=halves,
-                                     cmfb=amplifier.cmfb)]
+        return olr.OpenLoopResponse(self.loop, amplifier.stages, amplifier.caps_f,
+                                    amplifier.cl_f,
+                                    mirror_pole_hz=amplifier.mirror_pole_hz,
+                                    buffer=amplifier.buffer, comp_r=halves,
+                                    cmfb=amplifier.cmfb)
 
 
 #: One Miller cap around the second stage.
@@ -154,7 +139,7 @@ NESTED_MILLER = CompensationRules(name="nested_miller", loop=olr.NESTED_MILLER)
 #: Reversed nested Miller (RNMC): both caps start at the first-stage output.
 REVERSED_NESTED_MILLER = CompensationRules(
     name="reversed_nested_miller", loop=olr.REVERSED_NESTED_MILLER,
-    resistor_against_buffer_gate=True, solve_halves_alone=True)
+    resistor_against_buffer_gate=True)
 
 
 #: The three-stage rows, by their ``compensation_scheme`` name.

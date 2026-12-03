@@ -17,9 +17,12 @@ This module repairs it:
   phase margin meets the spec, and returns the :class:`RnmcCandidate` it chose;
 * :func:`candidate_warnings` says what the search had to change.
 
-Each candidate is scored the way the metrics read an RNMC amplifier: through
-its compensation rules (:data:`~.compensation.REVERSED_NESTED_MILLER`), whose
-:meth:`~.compensation.CompensationRules.solve` reads each half on its own.
+Each candidate's phase margin is read the way the metrics read an RNMC
+amplifier: through its compensation rules
+(:data:`~.compensation.REVERSED_NESTED_MILLER`), whose
+:meth:`~.compensation.CompensationRules.solve` couples a fully-differential
+amplifier's halves through the CMFB.  Its damping is read on the halves
+without the CMFB.
 
 The square-law sizer runs the search on its estimates
 (:func:`~.requirements.compute_requirements`); the gm/Id pipeline runs it again
@@ -136,17 +139,19 @@ def stabilize_rnmc(
         return second.c * gm3 / third.gm
 
     def score(gm2: float, cc2_f: float, gm3: float) -> RnmcCandidate:
-        """Score one choice on the least stable half of the amplifier, with
-        the gate parasitics sized for that choice's gm2 and gm3."""
+        """Score one choice, with the gate parasitics sized for that
+        choice's gm2 and gm3.
+
+        The damping is read on the same network without the CMFB, so it is
+        the least damped half's: the CMFB loop's own poles are not the pair
+        ``DAMPING_TARGET`` is for (#315)."""
         c1_f = amplifier.c1_of_gm2(gm2) if amplifier.c1_of_gm2 else first.c
         trial = replace(amplifier, caps_f=(cc1_f, cc2_f),
                         stages=(first._replace(c=c1_f),
                                 second._replace(gm=gm2, c=c2_at(gm3)),
                                 third._replace(gm=gm3)))
-        halves = REVERSED_NESTED_MILLER.solve(trial)
-        damping = min(h.damping for h in halves)
-        pms = [h.phase_margin_deg for h in halves]
-        pm = None if None in pms else min(pms)
+        damping = REVERSED_NESTED_MILLER.solve(replace(trial, cmfb=None)).damping
+        pm = REVERSED_NESTED_MILLER.solve(trial).phase_margin_deg
         meets_targets = (damping >= DAMPING_TARGET - 1e-9
                          and pm is not None and pm >= pm_target)
         return RnmcCandidate(gm2, cc2_f, gm3, damping, pm, meets_targets)
