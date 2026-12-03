@@ -30,7 +30,6 @@ from ...physics.structure.conventions import (
     THIRD_STAGE_ORDER,
     is_signal_device,
 )
-from ..structure import OpAmpBlocks
 from ..intent import GmIdIntent
 
 
@@ -63,8 +62,8 @@ class MetricModifiers:
 
 
 def size_resistors(
-    blocks: OpAmpBlocks,
-    slot_resistors: dict[str, list],
+    slot_transistors: dict[str, list[Device]],
+    slot_resistors: dict[str, list[Device]],
     ids_map: dict[str, float],
     sizing: dict[str, TransistorSizing],
     model,
@@ -84,6 +83,20 @@ def size_resistors(
     ``compensation`` is the rules of the circuit's compensation scheme
     (:attr:`~.circuit_view.CircuitView.compensation`), which decide
     the load a compensation resistor is sized against.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot.
+    :param ids_map: ref -> planned drain current in A.
+    :param sizing: ref -> the device's sizing.
+    :param model: the gm/Id device model.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :param intent: the design intent, for the degeneration factor and the
+        CMFB sense resistance.
+    :param cc_pf: the outer compensation cap in pF, or ``None``.
+    :param cc2_pf: the inner compensation cap in pF, or ``None``.
+    :param compensation: the rules of the circuit's compensation scheme.
+    :returns: ``(extra_resistors, metric_modifiers)``.
     """
     out: dict[str, float] = {}
     gm1_factor = 1.0
@@ -92,10 +105,10 @@ def size_resistors(
     vcm = spec.vcm
 
     # --- Source degeneration (input-pair-slot resistors) ---
-    ip = blocks.input_pair
+    ip_devs = slot_transistors.get("input_pair", [])
     ip_res = slot_resistors.get("input_pair", [])
-    if ip_res and intent.degeneration_factor > 0 and ip and ip.mosfets:
-        d = ip.mosfets[0]
+    if ip_res and intent.degeneration_factor > 0 and ip_devs:
+        d = ip_devs[0]
         s = sizing.get(d.ref)
         if s:
             gm1 = model.gm(d.type, s.w_um, s.l_um, s.ids_a)
@@ -107,8 +120,8 @@ def size_resistors(
 
     # --- Resistor tail (tail_current-slot resistors): set the tail current ---
     tail_res = slot_resistors.get("tail_current", [])
-    if tail_res and ip and ip.mosfets:
-        ip_dev = ip.mosfets[0]
+    if tail_res and ip_devs:
+        ip_dev = ip_devs[0]
         s = sizing.get(ip_dev.ref)
         vgs = abs(model.vgs(ip_dev.type, s.w_um, s.l_um, s.ids_a)) if s else 0.0
         if ip_dev.type == "pmos":           # source toward vdd
@@ -130,9 +143,10 @@ def size_resistors(
     # value.
     bias_res = slot_resistors.get("bias_gen", [])
     if bias_res and spec.ibias > 0:
-        consumers = [d for name, b in blocks.blocks.items() if name != "bias_gen"
-                     for d in b.mosfets]
-        v_fallback = _representative_bias_vgs(blocks, sizing) or 0.5 * (spec.vdd - spec.vss)
+        consumers = [d for slot, devs in slot_transistors.items() if slot != "bias_gen"
+                     for d in devs]
+        v_fallback = (_representative_bias_vgs(slot_transistors.get("bias_gen", []), sizing)
+                      or 0.5 * (spec.vdd - spec.vss))
         for r in bias_res:
             rail = next((t for t in (r.terminals.get("t1"), r.terminals.get("t2"))
                          if t and t not in RAILS), None)
@@ -162,11 +176,11 @@ def size_resistors(
     comp_slots = [(name, rs) for name, rs in slot_resistors.items()
                   if name.startswith("comp")]
     if comp_slots and cc_pf:
-        gm_out = _output_stage_gm(blocks, sizing, model)
+        gm_out = _output_stage_gm(slot_transistors, sizing, model)
         if gm_out > 0:
             c_out = spec.cl
             if compensation.resistor_against_buffer_gate:
-                c_out = _output_buffer_cgs(blocks, sizing, model) or 0.0
+                c_out = _output_buffer_cgs(slot_transistors, sizing, model) or 0.0
             for name, rs in comp_slots:
                 slot_cc_f = (cc2_pf if "comp2" in name and cc2_pf else cc_pf) * 1e-12
                 r_val = nulling_resistor_ohm(slot_cc_f, c_out, gm_out)
@@ -178,16 +192,20 @@ def size_resistors(
                                 gd_out_extra=gd_out_extra)
 
 
-def _output_stage_gm(blocks: OpAmpBlocks, sizing: dict[str, TransistorSizing],
-                     model) -> float:
+def _output_stage_gm(slot_transistors: dict[str, list[Device]],
+                     sizing: dict[str, TransistorSizing], model) -> float:
     """Realized gm of the output gain stage's signal device (0.0 if unknown).
 
     The compensation network wraps the last gain stage, so its resistor is
     sized against that stage's gm — third stage when present, else second.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param sizing: ref -> the device's sizing.
+    :param model: the device model.
+    :returns: gm in A/V, ``0.0`` when no sized signal device gives one.
     """
     for name in (*THIRD_STAGE_ORDER, *SECOND_STAGE_ORDER):
-        b = blocks.blocks.get(name)
-        for d in (b.mosfets if b else []):
+        for d in slot_transistors.get(name, []):
             s = sizing.get(d.ref)
             if s and is_signal_device(d):
                 g = model.gm(d.type, s.w_um, s.l_um, s.ids_a)
@@ -196,16 +214,20 @@ def _output_stage_gm(blocks: OpAmpBlocks, sizing: dict[str, TransistorSizing],
     return 0.0
 
 
-def _output_buffer_cgs(blocks: OpAmpBlocks, sizing: dict[str, TransistorSizing],
-                       model) -> float | None:
+def _output_buffer_cgs(slot_transistors: dict[str, list[Device]],
+                       sizing: dict[str, TransistorSizing], model) -> float | None:
     """Gate capacitance of a source-follower output buffer, or ``None``.
 
     The buffer's signal device is the only load the last gain stage drives
     besides the compensation network; ``None`` when there is no buffer.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param sizing: ref -> the device's sizing.
+    :param model: the device model.
+    :returns: the gate capacitance in F, or ``None``.
     """
     for name in OUTPUT_STAGE_ORDER:
-        b = blocks.blocks.get(name)
-        for d in (b.mosfets if b else []):
+        for d in slot_transistors.get(name, []):
             s = sizing.get(d.ref)
             if s and is_signal_device(d):
                 return model.cgs(d.type, s.w_um, s.l_um)
@@ -294,12 +316,15 @@ def _stack_node_v(node: str, consumer: Device, mosfets: list[Device],
     return spec.rail_v(node) + sign * acc
 
 
-def _representative_bias_vgs(blocks: OpAmpBlocks,
+def _representative_bias_vgs(bg_mosfets: list[Device],
                              sizing: dict[str, TransistorSizing]) -> float | None:
-    """A current-source ``|Vgs|`` to bias the resistor-bias rails to (approximate)."""
-    bg = blocks.blocks.get("bias_gen")
-    devs = bg.mosfets if bg else []
-    for d in devs:
+    """A current-source ``|Vgs|`` to bias the resistor-bias rails to (approximate).
+
+    :param bg_mosfets: the ``bias_gen`` slot's MOSFETs.
+    :param sizing: ref -> the device's sizing.
+    :returns: the first sized one's ``|Vgs|`` in V, or ``None``.
+    """
+    for d in bg_mosfets:
         s = sizing.get(d.ref)
         if s and s.vgs_v:
             return abs(s.vgs_v)

@@ -19,7 +19,11 @@ from ..physics import (
     vdd_supply_currents,
 )
 from ..models import SizingSpec, TechParams, TransistorSizing
-from ..physics.structure.conventions import RAILS
+from ..physics.structure.conventions import (
+    RAILS,
+    is_fully_differential,
+    next_stage_signal_device,
+)
 from .structure import GmIdCircuitView
 from .plan import CurrentPlan, SizingPlan
 from .size.resistors import MetricModifiers
@@ -28,7 +32,7 @@ from .size.resistors import MetricModifiers
 def _driven_cs_device(view: GmIdCircuitView):
     """The next stage's signal device when it is a common-source stage (source
     on a rail), else ``None`` — the device the first-stage output must bias."""
-    sig = view.blocks.next_stage_signal_device()
+    sig = next_stage_signal_device(view.slot_transistors)
     return sig if sig is not None and sig.terminals.get("s") in RAILS else None
 
 
@@ -59,7 +63,7 @@ def _resistor_load_bias(
     single-ended resistor loads feeding a common-source stage are in scope (a
     fully-differential node is held by CMFB, not the driven gate).
     """
-    if currents.gd_load_r <= 0 or view.blocks.is_fully_differential:
+    if currents.gd_load_r <= 0 or is_fully_differential(view.slot_transistors):
         return False, []
     drv = _driven_cs_device(view)
     s = sizing.get(drv.ref) if drv is not None else None

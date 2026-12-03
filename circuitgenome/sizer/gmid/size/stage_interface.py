@@ -54,8 +54,13 @@ from __future__ import annotations
 
 from ...physics.devices.gmid_model import GmIdModel
 from ...models import SizingSpec, TechParams, TransistorSizing
-from ...physics.structure.conventions import RAILS
-from ..structure import OpAmpBlocks
+from ...physics.structure.conventions import (
+    RAILS,
+    is_fully_differential,
+    is_signal_device,
+    next_stage_signal_device,
+)
+from ...physics.structure.recognition import has_cascode
 
 __all__ = ["check_stage_interface"]
 
@@ -166,19 +171,24 @@ def _mirror_group_devs(load_devs: list, dtype: str) -> list:
             for d in devs]
 
 
-def _fd_ss_devices(blocks: OpAmpBlocks) -> list:
-    """Both sides' second-stage signal devices (the symmetric FD pair)."""
+def _fd_ss_devices(slot_transistors: dict[str, list]) -> list:
+    """Both sides' second-stage signal devices (the symmetric FD pair).
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: the signal device of each of ``second_stage_p`` and
+        ``second_stage_n`` that has one.
+    """
     devs = []
     for slot in ("second_stage_p", "second_stage_n"):
-        b = blocks.blocks.get(slot)
-        sig = b.signal_device if b else None
+        sig = next((d for d in slot_transistors.get(slot, [])
+                    if is_signal_device(d)), None)
         if sig is not None:
             devs.append(sig)
     return devs
 
 
 def _fd_interface_target(
-    blocks: OpAmpBlocks, spec: SizingSpec, iface_nets: set[str],
+    cmfb_devs: list, spec: SizingSpec, iface_nets: set[str],
 ) -> float | None:
     """The level the FD first-stage output CM is servoed to, when pinned.
 
@@ -188,15 +198,18 @@ def _fd_interface_target(
     the loop around this node itself, and a mirror/diode load without CMFB
     leaves its high-impedance side floating (absorbing the mismatch), so no
     equality holds — see the module docstring and issue #162.
+
+    :param cmfb_devs: the ``cmfb`` slot's MOSFETs and resistors; empty
+        without a CMFB.
+    :param spec: the performance spec, for the rails.
+    :param iface_nets: the first-stage output nets.
+    :returns: the level in V, or ``None`` when the CM is not pinned there.
     """
-    cmfb = blocks.blocks.get("cmfb")
-    if cmfb is None:
+    if not cmfb_devs:
         return None
     touched: set[str] = set()
-    for d in cmfb.mosfets:
+    for d in cmfb_devs:
         touched.update(d.terminals.values())
-    for r in cmfb.resistors:
-        touched.update(r.terminals.values())
     if touched & iface_nets:
         # Deliberately not spec.vcm: the CMFB holds the *output* CM at mid-rail.
         # An explicit input-CM field on SizingSpec must not move it.
@@ -206,7 +219,8 @@ def _fd_interface_target(
 
 def _check_fd_interface(
     model: GmIdModel,
-    blocks: OpAmpBlocks,
+    slot_transistors: dict[str, list],
+    slot_resistors: dict[str, list],
     sizing: dict[str, TransistorSizing],
     gm_req_map: dict[str, float],
     spec: SizingSpec,
@@ -219,16 +233,26 @@ def _check_fd_interface(
     ``_MARGIN_V`` → feasible; within twice that after the best repair → keep
     the closest sizing and let the SPICE gate decide; beyond → honest
     ``bias_feasible = False``.
+
+    :param model: the gm/Id device model.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot.
+    :param sizing: ref -> the device's sizing.
+    :param gm_req_map: ref -> required gm in A/V, which a repair keeps.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, warnings, feasible)``.
     """
-    ss = _fd_ss_devices(blocks)
-    ld = blocks.load
-    if len(ss) != 2 or not (ld and ld.mosfets):
+    ss = _fd_ss_devices(slot_transistors)
+    if len(ss) != 2 or not slot_transistors.get("load"):
         return sizing, [], True
     s0 = sizing.get(ss[0].ref)
     if s0 is None:
         return sizing, [], True
     iface_nets = {d.terminals.get("g") for d in ss}
-    target = _fd_interface_target(blocks, spec, iface_nets)
+    target = _fd_interface_target(
+        slot_transistors.get("cmfb", []) + slot_resistors.get("cmfb", []),
+        spec, iface_nets)
     if target is None:
         return sizing, [], True
     pin = _pin_level(ss[0], s0, spec)
@@ -280,7 +304,8 @@ def _check_fd_interface(
 
 def check_stage_interface(
     model: GmIdModel,
-    blocks: OpAmpBlocks,
+    slot_transistors: dict[str, list],
+    slot_resistors: dict[str, list],
     sizing: dict[str, TransistorSizing],
     gm_req_map: dict[str, float],
     spec: SizingSpec,
@@ -291,20 +316,32 @@ def check_stage_interface(
     A repaired sizing (mirror stack and/or second-stage device moved to a
     fitting gm/Id) comes back in a new mapping.  ``feasible`` is ``False``
     only when no LUT point clears the raw bounds.
+
+    :param model: the gm/Id device model.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot; a CMFB's
+        sense resistors decide whether it pins the interface.
+    :param sizing: ref -> the device's sizing.
+    :param gm_req_map: ref -> required gm in A/V, which a repair keeps.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, warnings, feasible)``.
     """
-    if blocks.is_fully_differential:
-        return _check_fd_interface(model, blocks, sizing, gm_req_map, spec, tech)
-    if not blocks.has_cascode_load():
+    if is_fully_differential(slot_transistors):
+        return _check_fd_interface(model, slot_transistors, slot_resistors, sizing,
+                                   gm_req_map, spec, tech)
+    load_devs = slot_transistors.get("load", [])
+    if not has_cascode(load_devs):
         return sizing, [], True
-    net_mid = blocks.first_stage_out_net()
-    ss_dev = blocks.next_stage_signal_device()
-    ld, ip = blocks.load, blocks.input_pair
+    ss_dev = next_stage_signal_device(slot_transistors)
+    net_mid = ss_dev.terminals.get("g") if ss_dev is not None else None
     s_ss = sizing.get(ss_dev.ref) if ss_dev is not None else None
-    if not (net_mid and ld and ld.mosfets and s_ss):
+    if not (net_mid and s_ss):
         return sizing, [], True
 
-    pair_refs = {d.ref for d in ip.mosfets} if ip else set()
-    stack_devs = ld.mosfets + (ip.mosfets if ip else [])
+    ip_devs = slot_transistors.get("input_pair", [])
+    pair_refs = {d.ref for d in ip_devs}
+    stack_devs = load_devs + ip_devs
 
     def window(szg):
         return (_stack_bound(net_mid, "nmos", stack_devs, pair_refs, szg, spec),
@@ -324,9 +361,9 @@ def check_stage_interface(
     axis = [float(g) for g in model.lut.gm_id_axis]
     mirror_devs = []
     if lo is not None and pin < lo + _MARGIN_V:
-        mirror_devs += _mirror_group_devs(ld.mosfets, "nmos")
+        mirror_devs += _mirror_group_devs(load_devs, "nmos")
     if hi is not None and pin > hi - _MARGIN_V:
-        mirror_devs += _mirror_group_devs(ld.mosfets, "pmos")
+        mirror_devs += _mirror_group_devs(load_devs, "pmos")
     gm_req_ss = gm_req_map.get(ss_dev.ref, 0.0)
     ss_cands = [None] + [g for g in axis if g * abs(s_ss.ids_a) >= gm_req_ss]
 

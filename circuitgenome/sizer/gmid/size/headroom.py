@@ -31,9 +31,8 @@ when the tail can't actually bias.
 from __future__ import annotations
 
 from ...physics.devices.gmid_model import GmIdModel
-from ...physics.structure.recognition import tail_drain_net
+from ...physics.structure.recognition import has_cascode, tail_drain_net
 from ...models import SizingSpec, TechParams, TransistorSizing
-from ..structure import OpAmpBlocks
 
 __all__ = ["check_dc_operating_point"]
 
@@ -217,8 +216,8 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
 
 def check_dc_operating_point(
     model: GmIdModel,
-    blocks: OpAmpBlocks,
     slot_transistors: dict[str, list],
+    slot_resistors: dict[str, list],
     all_transistors: dict[str, tuple],
     ids_map: dict[str, float],
     sizing: dict[str, TransistorSizing],
@@ -229,6 +228,17 @@ def check_dc_operating_point(
 
     The returned ``sizing`` reflects any tail headroom repair; the input mapping
     is never mutated.
+
+    :param model: the gm/Id device model.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot; the input
+        pair's degeneration resistors move the tail's drain.
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :param ids_map: ref -> planned drain current in A.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, warnings, bias_feasible)``.
     """
     sizing, warnings = _apply_headroom(
         model, slot_transistors, all_transistors, ids_map, sizing, spec, tech)
@@ -240,18 +250,19 @@ def check_dc_operating_point(
     # Cascode-aware budget: a stacked tail needs the *sum* of its devices' Vdsat.
     # The walk starts at the tail's drain, which a source-degenerated pair
     # puts one resistor beyond the devices' sources.
-    ip = blocks.input_pair
-    tail = blocks.tail
-    if ip and tail and ip.mosfets and tail.is_cascode:
-        ip_dev = ip.mosfets[0]
-        net_tail = tail_drain_net(ip_dev.terminals.get("s"), ip.resistors)
+    ip_devs = slot_transistors.get("input_pair", [])
+    tail_devs = slot_transistors.get("tail_current", [])
+    if ip_devs and has_cascode(tail_devs):
+        ip_dev = ip_devs[0]
+        net_tail = tail_drain_net(ip_dev.terminals.get("s"),
+                                  slot_resistors.get("input_pair", []))
         s_ip = sizing.get(ip_dev.ref)
         if net_tail and s_ip:
             vcm = spec.vcm
             vgs_pair = abs(model.vgs(ip_dev.type, s_ip.w_um, s_ip.l_um, s_ip.ids_a))
             headroom = (spec.vdd - (vcm + vgs_pair) if ip_dev.type == "pmos"
                         else (vcm - vgs_pair) - spec.vss)
-            chain = _tail_stack_to_rail(tail.mosfets, net_tail)
+            chain = _tail_stack_to_rail(tail_devs, net_tail)
             stacked_vdsat = sum(
                 model.vds_sat(d.type, sizing[d.ref].w_um, sizing[d.ref].l_um,
                               sizing[d.ref].ids_a)

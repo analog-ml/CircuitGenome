@@ -3,7 +3,7 @@
 :func:`size_gmid` (:mod:`~.gmid.pipeline`) runs the phases with typed hand-offs,
 each in the module or folder named after it:
 
-* :mod:`~.gmid.structure` — the circuit as typed blocks (``GmIdCircuitView``)
+* :mod:`~.gmid.structure` — the circuit's structural view (``GmIdCircuitView``)
 * :mod:`~.gmid.plan` — bias currents and the per-device sizing plan
   (``CurrentPlan``, ``SizingPlan``)
 * :mod:`~.gmid.size` — every W/L from the table, then the DC checks and repairs

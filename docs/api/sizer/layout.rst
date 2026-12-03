@@ -74,7 +74,7 @@ design in ngspice.
    │   ├── __init__.py              size_gmid and the design-intent types
    │   ├── pipeline.py              size_gmid: runs the phases in order
    │   ├── intent.py                design intent: gm/Id and length per block
-   │   ├── structure.py             STRUCTURE: the circuit as typed blocks
+   │   ├── structure.py             STRUCTURE: the view plus its cascode refs
    │   ├── plan.py                  PLAN: CurrentPlan and SizingPlan
    │   ├── size/                    SIZE: pick W/L and check it can bias
    │   │   ├── geometry.py          W/L from the table
@@ -127,7 +127,7 @@ half in that sizer's folder.  In ``gmid/`` that half has the phase's name.
      - Square-law sizer
    * - 1 Structure
      - :mod:`~circuitgenome.sizer.physics.structure`
-     - :mod:`~circuitgenome.sizer.gmid.structure` adds the typed blocks
+     - :mod:`~circuitgenome.sizer.gmid.structure` adds the cascode refs
      - none
    * - 2 Plan
      - :mod:`~circuitgenome.sizer.physics.plan`
