@@ -31,17 +31,18 @@ from .gmid_lut import GmIdLut
 class GmIdPolicy:
     """L / gm-Id selection policy for the procedural gm/Id sizer.
 
-    Defaults are starting points tuned during SPICE validation.  At L_min the
-    45 nm intrinsic gain gm/gds is only ~7, so gain-critical (``signal``) devices
-    use a moderate L multiple; current sources use a longer L for output
-    resistance and a low gm/Id for headroom.
+    One L and gm/Id per device role, used where the model knows a device's role
+    but not its own choice.  It has no defaults: the gm/Id sizer builds it from
+    its design-intent registry
+    (:meth:`~circuitgenome.sizer.gmid.intent.GmIdIntent.role_policy`), which
+    keeps each value and the reason for it.
     """
-    signal_l_mult: float = 2.0       # signal-device L as a multiple of L_min
-    cs_l_mult: float = 4.0           # current-source L as a multiple of L_min
-    cascode_l_mult: float = 3.0      # cascode-device L as a multiple of L_min
-    signal_nominal_gmid: float = 14.0  # gm/Id used for pre-geometry gds estimate
-    cs_gmid: float = 10.0            # nominal current-source gm/Id (1/V)
-    cascode_gmid: float = 8.0        # cascode gm/Id (strong inversion → small Vdsat)
+    signal_l_mult: float        # signal-device L as a multiple of L_min
+    cs_l_mult: float            # current-source L as a multiple of L_min
+    cascode_l_mult: float       # cascode-device L as a multiple of L_min
+    signal_nominal_gmid: float  # gm/Id used for pre-geometry gds estimate
+    cs_gmid: float              # nominal current-source gm/Id (1/V)
+    cascode_gmid: float         # cascode gm/Id (strong inversion → small Vdsat)
 
 
 @dataclass
@@ -63,11 +64,16 @@ class GeomResult:
 class GmIdModel:
     """LUT-backed primitives + geometry inversion and L-policy."""
 
-    def __init__(self, tech: TechParams, lut: GmIdLut, policy: GmIdPolicy | None = None):
-        """Bind a tech, its gm/Id ``lut``, and an L-policy (default :class:`GmIdPolicy`)."""
+    def __init__(self, tech: TechParams, lut: GmIdLut, policy: GmIdPolicy):
+        """Bind a tech, its gm/Id table and an L-policy.
+
+        :param tech: the technology.
+        :param lut: the technology's gm/Id table.
+        :param policy: the L and gm/Id per device role (:class:`GmIdPolicy`).
+        """
         self.tech = tech
         self.lut = lut
-        self.policy = policy or GmIdPolicy()
+        self.policy = policy
 
     # -- geometry / grid helpers -------------------------------------------
     def role_length(self, role: str) -> float:

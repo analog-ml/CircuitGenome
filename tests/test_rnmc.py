@@ -374,10 +374,9 @@ def test_no_crossing_returns_none():
                     *CAPS).phase_margin_deg is None
 
 
-def test_an_unstable_loop_under_zero_db_reads_by_its_scheme():
-    """A right-half-plane pair on a loop whose gain never reaches 0 dB: RNMC
-    reads 0°, like any unstable loop; a scheme whose ``unstable_needs_crossing``
-    is set (the Miller ones) reads no margin."""
+def test_an_unstable_loop_under_zero_db_reads_zero():
+    """A right-half-plane pair on a loop whose gain never reaches 0 dB reads
+    0°, like any unstable loop."""
     stages = loop(1.1e-6, 9e-6, 2.8e-4, c=(2e-15, 14e-15, 97e-15),
                   g=(2.8e-5, 3.7e-6, 1.3e-4))
     caps = ((4.5e-12, 0.84e-12), 2.3e-12)
@@ -385,8 +384,6 @@ def test_an_unstable_loop_under_zero_db_reads_by_its_scheme():
     unstable = olr.OpenLoopResponse(rnmc_row, stages, *caps)
     assert unstable.gbw_hz is None and unstable.damping < 0
     assert unstable.phase_margin_deg == 0.0
-    needs_crossing = rnmc_row._replace(unstable_needs_crossing=True)
-    assert olr.OpenLoopResponse(needs_crossing, stages, *caps).phase_margin_deg is None
 
 
 _GF180 = loop(60e-6, 0.913e-3, 1.15e-3, (161e-15, 57.5e-15, 0.0),

@@ -78,6 +78,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 ### Changed
 
 - ♻️ **Breaking:** both sizers now pass their plans and metrics in one shared shape ([#362](https://github.com/analog-ml/CircuitGenome/pull/362)).
+- ♻️ **Breaking:** `GmIdIntent` keeps its L and gm/Id choices in block intents only ([#361](https://github.com/analog-ml/CircuitGenome/pull/361)).
 - ♻️ A sized transistor is now read through one `SizedDevice` record ([#359](https://github.com/analog-ml/CircuitGenome/pull/359)).
 - ♻️ The gm/Id sizer walks a transistor stack to its rail with one shared function ([#358](https://github.com/analog-ml/CircuitGenome/pull/358)).
 - ♻️ Every SPICE bench now takes one `Bench` record in place of eight arguments ([#357](https://github.com/analog-ml/CircuitGenome/pull/357)).
@@ -125,6 +126,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Removed
 
+- 🔥 **Breaking:** unused sizer code is removed, such as `unstable_needs_crossing` ([#360](https://github.com/analog-ml/CircuitGenome/pull/360)).
 - 🔥 The hand-written HTML code walkthroughs are removed ([#318](https://github.com/analog-ml/CircuitGenome/pull/318)).
 - 🔥 `build_device_model()` is removed; nothing called it ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
 - 🔥 **Breaking:** `sizer.shared.spice_sim` removed; import from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).

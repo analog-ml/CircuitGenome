@@ -228,7 +228,7 @@ def _fd_ringing(netlist_text: str, result: SizingResult, tech: TechParams,
             + f".control\ntran {t_end / 4000} {t_end} 0 "
             + f"{min(t_end / 4000, _SETTLE_MAX_STEP_S)}\n"
             + "wrdata __OUT__ v(outp) v(outn)\n.endc\n.end\n")
-    a = _run(deck, ["v(outp)", "v(outn)"])
+    a = _run(deck)
     if a is None or a.shape[0] < 20 or a.shape[1] < 4:
         return None
     late = a[:, 0] >= 0.75 * a[-1, 0]

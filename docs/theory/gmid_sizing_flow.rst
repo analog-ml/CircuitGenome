@@ -210,6 +210,15 @@ current-source load — they resolve to different blocks
    fall back to the defaults — the extension seam for gm/Id tuning and topology
    mutation.
 
+   The registry is the only place an L or gm/Id choice is kept.  Where the
+   device model needs one choice per *role* rather than per block — its ``gds``
+   estimate before any size exists — it reads three blocks
+   (:meth:`~circuitgenome.sizer.gmid.intent.GmIdIntent.role_policy`): a signal
+   device the ``input_stage`` block, a current source the ``current_source``
+   block and a cascode the ``cascode`` block.  A signal block's gm/Id is only
+   solved later, so ``input_stage`` also carries the ``nominal_gm_id`` that
+   estimate assumes.
+
 ----
 
 Phase-by-phase walkthrough
@@ -317,9 +326,9 @@ Phase 3 — Plan: requirements + per-device intent
 
 * It builds the :class:`~circuitgenome.sizer.physics.devices.gmid_model.GmIdModel`
   (wrapping the :class:`~circuitgenome.sizer.physics.devices.gmid_lut.GmIdLut` ``.npz``
-  table) with a ``GmIdPolicy`` translated from the role-level fallbacks in
-  :class:`~circuitgenome.sizer.gmid.intent.GmIdIntent`.  This is the only place
-  the model is instantiated.
+  table) with the ``GmIdPolicy`` that
+  :meth:`~circuitgenome.sizer.gmid.intent.GmIdIntent.role_policy` reads from
+  the role blocks.  This is the only place the model is instantiated.
 * :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements` computes,
   from the spec (GBW, gain, phase margin, load cap), each signal device's
   required gm and the compensation caps ``cc_pf`` / ``cc2_pf``, emitting ceiling
@@ -417,7 +426,7 @@ verdict — the input sizing is never mutated.
    from circuitgenome.sizer.gmid.size.headroom import check_dc_operating_point
    sizing, dc_warn, bias_feasible = check_dc_operating_point(
        plan.model, view.slot_transistors, view.slot_resistors,
-       view.all_transistors, currents.ids_map, sizing, spec, tech)
+       view.all_transistors, sizing, spec, tech)
    print(bias_feasible, dc_warn)
 
 .. code-block:: text

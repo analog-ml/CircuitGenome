@@ -51,7 +51,6 @@ FD_STAGE_SLOTS = STAGE_SLOTS - {"second_stage", "third_stage"}
 
 # Source follower stage is not a gain stage, so it is not included in STAGE_SLOTS.
 OUTPUT_STAGE_ORDER = ("output_stage", "output_stage_p", "output_stage_n")
-OUTPUT_STAGE_SLOTS = frozenset(OUTPUT_STAGE_ORDER)
 
 # Rails and AC grounds
 # -----------
