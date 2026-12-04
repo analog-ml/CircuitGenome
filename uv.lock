@@ -329,7 +329,7 @@ docs-data = [
     { name = "matplotlib", version = "3.10.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
-tier2-gating = [
+knob-search = [
     { name = "scikit-learn", version = "1.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -348,7 +348,7 @@ provides-extras = ["viz"]
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]
 docs-data = [{ name = "matplotlib", specifier = ">=3.7" }]
-tier2-gating = [{ name = "scikit-learn", specifier = ">=1.3" }]
+knob-search = [{ name = "scikit-learn", specifier = ">=1.3" }]
 
 [[package]]
 name = "click"

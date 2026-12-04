@@ -10,7 +10,7 @@
   "min_test": 10,
   "decision_n": 20,
   "decision_ratio": 0.7,
-  "gap_scale": {
+  "error_scale": {
    "gain_db": "additive",
    "gbw_hz": "log",
    "phase_margin_deg": "additive",

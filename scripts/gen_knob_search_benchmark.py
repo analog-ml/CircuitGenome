@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Run and analyse the tier-2 gating experiment of issue #364.
+"""Run and analyse the knob-search benchmark of issue #364.
 
-Tier 2 of the closed sizing loop would search the gm/Id knobs (block lengths,
-block gm/Id values and stage current ratios), with the sizer turning each
-proposal into geometry.  The issue gates the choice of optimizer on one
-question: does a surrogate fitted on a few samples predict the *gap* (SPICE
-measured minus analytic predicted) clearly better than a constant offset?  If
-yes, Bayesian optimisation for the many-circuit yield loop; if no, CMA-ES only.
+The knob search (#373) would search the gm/Id knobs (block lengths, block
+gm/Id values and stage current ratios) of a circuit the retarget loop cannot
+fix, with the sizer turning each proposal into geometry.  Issue #364 gates the
+choice of optimizer on one question: does a surrogate fitted on a few samples
+predict the *prediction error* (SPICE measured minus analytic predicted)
+clearly better than a constant offset?  If yes, Bayesian optimisation for the
+many-circuit yield loop; if no, CMA-ES only.
 
-The data live in ``examples/tier2_gating/``:
+The data live in ``examples/knob_search_benchmark/``:
 
 * ``pool.json`` -- the circuits, each with its spec, flat netlist, the metrics
   it missed at the default sizing and why it was picked;
@@ -25,10 +26,10 @@ circuit whose samples file exists is skipped, so a killed run resumes).
 ``analyse`` fits the surrogates and rewrites ``results.json`` and the README
 tables::
 
-    python scripts/gen_tier2_gating.py run [--circuit ID ...] [--workers N]
-    python scripts/gen_tier2_gating.py analyse [--workers N]
+    python scripts/gen_knob_search_benchmark.py run [--circuit ID ...] [--workers N]
+    python scripts/gen_knob_search_benchmark.py analyse [--workers N]
 
-``analyse`` needs scikit-learn (``uv sync --group tier2-gating``).
+``analyse`` needs scikit-learn (``uv sync --group knob-search``).
 """
 from __future__ import annotations
 
@@ -45,14 +46,14 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "examples" / "tier2_gating"
+DATA_DIR = ROOT / "examples" / "knob_search_benchmark"
 POOL = DATA_DIR / "pool.json"
 SAMPLES_DIR = DATA_DIR / "samples"
 RUN_INFO = DATA_DIR / "run.json"
 RESULTS = DATA_DIR / "results.json"
 README = DATA_DIR / "README.md"
-BEGIN_MARK = "<!-- BEGIN tables written by scripts/gen_tier2_gating.py analyse -->"
-END_MARK = "<!-- END tables written by scripts/gen_tier2_gating.py analyse -->"
+BEGIN_MARK = "<!-- BEGIN tables written by scripts/gen_knob_search_benchmark.py analyse -->"
+END_MARK = "<!-- END tables written by scripts/gen_knob_search_benchmark.py analyse -->"
 
 TECH = "gf180mcu"
 N_SAMPLES = 100
@@ -70,10 +71,10 @@ _RATIO_SLOTS = {
     "third_stage_current_ratio": ("third_stage", "third_stage_p", "third_stage_n"),
 }
 
-# The analysis.  Gap scale per analysed metric: "additive" (measured −
-# predicted) for dB, degrees and volts; "log" (ln measured/predicted) for the
-# metrics that are ratios at heart.
-GAP_SCALE = {
+# The analysis.  Prediction-error scale per analysed metric: "additive"
+# (measured − predicted) for dB, degrees and volts; "log" (ln
+# measured/predicted) for the metrics that are ratios at heart.
+ERROR_SCALE = {
     "gain_db": "additive",
     "gbw_hz": "log",
     "phase_margin_deg": "additive",
@@ -103,7 +104,7 @@ STATUSES = ("simulated", "sizing_failed", "bias_infeasible_sizer",
 
 @dataclass(frozen=True)
 class Knob:
-    """One tier-2 knob and the range it is sampled over.
+    """One knob of the knob search and the range it is sampled over.
 
     :param name: ``"<block>.l_mult"`` or ``"<block>.gm_id"`` for a block
         intent field, or a :class:`~circuitgenome.sizer.SizingSpec` field name
@@ -309,7 +310,8 @@ def evaluate(netlist: str, topology, tech, spec, intent) -> tuple[dict, object]:
 
     The bias gate is the designer's: the sizer's ``bias_feasible``, then the
     SPICE ``.op`` check.  The analytic gain gate is only recorded
-    (``gain_gated``); such a circuit is still measured, so its gap is known.
+    (``gain_gated``); such a circuit is still measured, so its prediction
+    error is known.
 
     :param netlist: the flat unsized netlist.
     :param topology: the template it was built from.
@@ -507,9 +509,10 @@ def run(circuit_ids: list[str] | None, n: int, seed: int, workers: int) -> None:
 # ------------------------------------------------------------------ analysis --
 
 def gap(metric: str, predicted: float | None, measured: float | None) -> float | None:
-    """The gap between measurement and prediction on the metric's natural scale.
+    """The prediction error (measured minus predicted) on the metric's natural
+    scale.
 
-    :param metric: a key of :data:`GAP_SCALE`.
+    :param metric: a key of :data:`ERROR_SCALE`.
     :param predicted: the sizer's prediction.
     :param measured: the SPICE measurement.
     :returns: ``measured − predicted`` on an additive scale, ``ln(measured /
@@ -518,7 +521,7 @@ def gap(metric: str, predicted: float | None, measured: float | None) -> float |
     """
     if predicted is None or measured is None:
         return None
-    if GAP_SCALE[metric] == "additive":
+    if ERROR_SCALE[metric] == "additive":
         return measured - predicted
     if predicted <= 0 or measured <= 0:
         return None
@@ -535,8 +538,8 @@ def gap_data(knobs: list[Knob], rows: list[dict], metric: str
 
     :param knobs: the circuit's knobs.
     :param rows: its samples.
-    :param metric: a key of :data:`GAP_SCALE`.
-    :returns: ``(X, y)``: normalised knob vectors and their gaps.
+    :param metric: a key of :data:`ERROR_SCALE`.
+    :returns: ``(X, y)``: normalised knob vectors and their prediction errors.
     """
     xs, ys = [], []
     for row in rows:
@@ -553,18 +556,19 @@ def gap_data(knobs: list[Knob], rows: list[dict], metric: str
 
 
 def fit_predict(model: str, x_train, y_train, x_test) -> list[float]:
-    """Fit a surrogate of the gap and predict it at held-out knob vectors.
+    """Fit a surrogate of the prediction error and predict it at held-out knob
+    vectors.
 
     ``"gp"``: a Gaussian process with a Matérn 5/2 kernel, one length scale
     per knob (ARD), a fitted amplitude and a white-noise term, on standardised
-    gaps.  ``"ridge"``: a linear model with an L2 penalty chosen by
+    prediction errors.  ``"ridge"``: a linear model with an L2 penalty chosen by
     leave-one-out cross-validation, the cheap sanity check.
 
     :param model: ``"gp"`` or ``"ridge"``.
     :param x_train: normalised knob vectors.
-    :param y_train: their gaps.
+    :param y_train: their prediction errors.
     :param x_test: the vectors to predict at.
-    :returns: one predicted gap per test vector.
+    :returns: the prediction error it expects at each test vector.
     """
     import warnings
 
@@ -597,11 +601,12 @@ def score_cell(xs: list[list[float]], ys: list[float], n: int, seed_text: str,
     samples, over repeated random splits.
 
     Each split trains on ``n`` random samples and tests on all the others.  The
-    constant offset predicts the mean gap of the same ``n`` training samples.
-    The squared errors of every split are pooled before the root is taken.
+    constant offset predicts the mean prediction error of the same ``n``
+    training samples.  The squared errors of every split are pooled before the
+    root is taken.
 
     :param xs: normalised knob vectors.
-    :param ys: their gaps.
+    :param ys: their prediction errors.
     :param n: the training-set size.
     :param seed_text: the seed of the splits.
     :param repeats: how many random splits.
@@ -679,16 +684,23 @@ def verdict(scores: list[float | None], total: int) -> tuple[str, float | None]:
 
 
 def analyse_circuit(entry: dict, spec_fields: dict) -> dict:
-    """Fit the learning curves of one circuit.
+    """Fit the learning curves of one circuit, on one BLAS/OpenMP thread.
 
     :param entry: the circuit's ``pool.json`` entry.
     :param spec_fields: its spec, as ``SizingSpec`` fields.
     :returns: ``{"cells": [...], "valid": {...}, "outcomes": {...},
         "knobs": …, "default_missed": [...]}``: one record per (metric, n)
-        with enough samples, the number of samples with a gap per metric, the
-        circuit's sample counts, its number of knobs, and the metrics its
-        default-knob row missed on this run.
+        with enough samples, the number of samples with a prediction error per
+        metric, the circuit's sample counts, its number of knobs, and the
+        metrics its default-knob row missed on this run.
     """
+    # The circuits already run in parallel, one per worker, so each worker
+    # gets one thread: left at every core, the workers swamp the machine
+    # (load ~200 on 32 cores).  threadpool_limits caps only the libraries
+    # loaded when it is entered, so scikit-learn, which brings SciPy's BLAS
+    # and OpenMP, is imported first.
+    import sklearn.gaussian_process
+    import sklearn.linear_model
     from threadpoolctl import threadpool_limits
 
     from circuitgenome.sizer import OPAMP_METRICS, SizingSpec
@@ -700,7 +712,7 @@ def analyse_circuit(entry: dict, spec_fields: dict) -> dict:
                       and (m.margin(rows[0][f"meas_{m.key}"], spec) or 0.0) < 0]
     cells, valid = [], {}
     with threadpool_limits(1):
-        for metric in GAP_SCALE:
+        for metric in ERROR_SCALE:
             xs, ys = gap_data(knobs, rows, metric)
             valid[metric] = len(ys)
             for n in TRAIN_SIZES:
@@ -757,7 +769,7 @@ def summarise(pool: dict, per_circuit: dict[str, dict]) -> dict:
                 for n in TRAIN_SIZES}
         for model in ("gp", "ridge", "gp_without_power")}
     per_metric = {}
-    for metric in GAP_SCALE:
+    for metric in ERROR_SCALE:
         per_metric[metric] = {}
         for n in TRAIN_SIZES:
             found = [ratio(c, metric) for pc in per_circuit.values()
@@ -802,7 +814,7 @@ def analyse(workers: int) -> None:
     results = {
         "settings": {"train_sizes": list(TRAIN_SIZES), "repeats": REPEATS,
                      "min_test": MIN_TEST, "decision_n": DECISION_N,
-                     "decision_ratio": DECISION_RATIO, "gap_scale": GAP_SCALE,
+                     "decision_ratio": DECISION_RATIO, "error_scale": ERROR_SCALE,
                      "flat_rmse": FLAT_RMSE, "seed": SEED},
         "run": json.loads(RUN_INFO.read_text()),
         "circuits": fitted,
@@ -908,10 +920,10 @@ def render_tables(pool: dict, results: dict) -> str:
             "(ratio 1).", ""]
     body = []
     for metric, by_n in s["per_metric"].items():
-        body.append([_LABEL[metric], GAP_SCALE[metric]]
+        body.append([_LABEL[metric], ERROR_SCALE[metric]]
                     + [f"{_fmt(by_n[n]['median_ratio'])} ({by_n[n]['circuits']}/"
                        f"{by_n[n]['flat']})" for n in ns])
-    out += _table(["metric", "gap scale"] + [f"n = {n}" for n in ns], body) + [""]
+    out += _table(["metric", "error scale"] + [f"n = {n}" for n in ns], body) + [""]
 
     out += ["### Per template", "", f"Median GP score at n = {DECISION_N}.", ""]
     body = [[f"`{_short(t)}`", _fmt(v)] for t, v in s["per_template"].items()]
@@ -930,7 +942,7 @@ def render_tables(pool: dict, results: dict) -> str:
             cell = cells.get((m, DECISION_N))
             if cell is None:
                 valid = results["circuits"][entry["id"]]["valid"][m]
-                parts.append(f"{_LABEL[m]}: not scored, {valid} samples with a gap")
+                parts.append(f"{_LABEL[m]}: not scored, {valid} samples with a prediction error")
                 continue
             r, flat = ratio(cell, m)
             parts.append(f"{_LABEL[m]}: {_fmt(r)}{' (flat)' if flat else ''}, "

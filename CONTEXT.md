@@ -124,3 +124,19 @@ bound, and how a node's gate capacitance is read. A shared sizing step asks
 the row instead of testing the scheme's name.
 _Avoid_: Scheme config (`compensation_scheme` is only the topology-config
 string that picks a row).
+
+## Simulator-in-the-loop sizing
+
+**Retarget loop**:
+Fixes a circuit that SPICE says just misses its spec: it moves the targets the
+sizer is given by the shortfall, then sizes and measures again, for a few
+rounds (`sizer/opamp/retarget.py`). It changes only the targets, never the
+sizer's own design choices.
+_Avoid_: Tier 1, closed loop (reads as the op-amp's feedback loop).
+
+**Knob search**:
+A search over the sizer's design knobs (block L multiples, gm/Id values,
+stage current ratios), where the sizer turns each knob setting into a sized
+circuit and SPICE measures it. It is for the circuits the retarget loop cannot
+fix, such as a power miss.
+_Avoid_: Tier 2, closed loop (reads as the op-amp's feedback loop).

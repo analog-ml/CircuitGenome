@@ -4,8 +4,8 @@ The Retarget Loop
 *What does the designer do with a circuit that SPICE says just misses the
 spec, and why does moving the target the sizer is given fix it?*
 
-This page explains :mod:`circuitgenome.sizer.opamp.retarget`, tier 1 of issue
-#364.  Its main function,
+This page explains :mod:`circuitgenome.sizer.opamp.retarget`, planned in
+issue #364.  Its main function,
 :func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`, measures a
 sized circuit, moves the targets it missed by the shortfall, sizes it again
 and measures again.  The designer runs it when ``design`` is called with
@@ -167,7 +167,7 @@ output stops 50 mV above where the sizer said:
 
 If the gaps stay the same at the new targets, round 1 measures exactly the
 wanted values, 93.84 dB, 5.1 MHz and 0.343 V, each 2 % clear of the spec, and
-the loop stops.  ``tests/test_closed_loop.py::test_docs_retarget_loop`` runs
+the loop stops.  ``tests/test_retarget.py::test_docs_retarget_loop`` runs
 this example and checks every number in the table.
 
 ----
@@ -223,7 +223,7 @@ What it cannot fix
 * **The bias current**: ``ibias`` is the current the circuit is given at its
   bias pin, a contract with whatever drives it, so the loop never changes it.
 
-For those, issue #364 plans a second tier: a black-box search over the
+For those, the knob search (#373) is planned: a black-box search over the
 sizer's own knobs (block lengths, gm/Id values and stage current ratios).
 
 ----

@@ -1,5 +1,5 @@
 {
- "about": "The circuits of the #364 tier-2 gating experiment: each was simulated at the default sizing, passed the bias gate (bias_feasible and check_bias_soundness) and the analytic gain gate, missed at least one spec, and is one tier 1 cannot fix. 'index' is the 1-based position in the template's enumeration (the designer's order); 'netlist' is the flat unsized netlist; 'missed' lists the metrics missed at the default sizing, the ones the verdict scores.",
+ "about": "The circuits of the #364 knob-search benchmark: each was simulated at the default sizing, passed the bias gate (bias_feasible and check_bias_soundness) and the analytic gain gate, missed at least one spec, and is one the retarget loop cannot fix. 'index' is the 1-based position in the template's enumeration (the designer's order); 'netlist' is the flat unsized netlist; 'missed' lists the metrics missed at the default sizing, the ones the verdict scores.",
  "tech": "gf180mcu",
  "specs": {
   "spec_03_hard": {
@@ -48,11 +48,11 @@
    "template": "one_stage_opamp",
    "index": 7,
    "spec": "spec_03_hard",
-   "source": "tier1-unfixed",
+   "source": "retarget-unfixed",
    "missed": [
     "gain_db"
    ],
-   "why": "entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.2% (normalised margin)",
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.2% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "input_pair": "differential_pair_pmos",
@@ -66,11 +66,11 @@
    "template": "one_stage_opamp",
    "index": 22,
    "spec": "spec_04_very_hard",
-   "source": "tier1-unfixed",
+   "source": "retarget-unfixed",
    "missed": [
     "gain_db"
    ],
-   "why": "entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.9% (normalised margin)",
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.9% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "input_pair": "differential_pair_nmos",
@@ -84,13 +84,13 @@
    "template": "one_stage_opamp",
    "index": 37,
    "spec": "spec_04_very_hard",
-   "source": "tier1-unfixed",
+   "source": "retarget-unfixed",
    "missed": [
     "gain_db",
     "gbw_hz",
     "output_swing_max_v"
    ],
-   "why": "entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -6.8%, GBW -18.8%, high swing edge -22.1% (normalised margin)",
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -6.8%, GBW -18.8%, high swing edge -22.1% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "input_pair": "differential_pair_pmos_degenerated",
@@ -104,11 +104,11 @@
    "template": "two_stage_opamp_single_ended",
    "index": 28,
    "spec": "spec_02_moderate",
-   "source": "tier1-unfixed",
+   "source": "retarget-unfixed",
    "missed": [
     "phase_margin_deg"
    ],
-   "why": "entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -2.7% (normalised margin)",
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -2.7% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "compensation": "miller_cap",
@@ -124,11 +124,11 @@
    "template": "two_stage_opamp_single_ended",
    "index": 34,
    "spec": "spec_03_hard",
-   "source": "tier1-unfixed",
+   "source": "retarget-unfixed",
    "missed": [
     "phase_margin_deg"
    ],
-   "why": "entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -3.8% (normalised margin)",
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -3.8% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "compensation": "miller_cap",
@@ -148,7 +148,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -1.0% (normalised margin)",
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -1.0% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "compensation": "miller_cap",
@@ -168,7 +168,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -15.4% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -15.4% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
@@ -192,7 +192,7 @@
     "gbw_hz",
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -6.5%, power -67.6% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -6.5%, power -67.6% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_pmos_mirror_inverting",
@@ -216,7 +216,7 @@
     "gbw_hz",
     "power_w"
    ],
-   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed GBW -6.6%, power -19.6% (normalised margin)",
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed GBW -6.6%, power -19.6% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "comp1": "miller_cap",
@@ -238,7 +238,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -89.5% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -89.5% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "comp1": "miller_cap_with_nulling_resistor",
@@ -261,7 +261,7 @@
     "gbw_hz",
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -1.3%, power -37.4% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -1.3%, power -37.4% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "comp1": "indirect_compensation",
@@ -283,7 +283,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -33.9% (normalised margin)",
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -33.9% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "comp1": "miller_cap",
@@ -306,7 +306,7 @@
     "gbw_hz",
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -8.8%, power -19.8% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -8.8%, power -19.8% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "comp1": "miller_cap",
@@ -328,7 +328,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -148.0% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -148.0% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "comp1": "miller_cap",
@@ -350,7 +350,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -2.6% (normalised margin)",
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -2.6% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
@@ -377,7 +377,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -0.3% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -0.3% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_pmos_mirror_inverting",
@@ -405,7 +405,7 @@
     "gbw_hz",
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -3.5%, power -98.4% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -3.5%, power -98.4% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_pmos_mirror_inverting",
@@ -432,7 +432,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -24.6% (normalised margin)",
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -24.6% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
@@ -460,7 +460,7 @@
     "gbw_hz",
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -3.9%, power -143.5% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -3.9%, power -143.5% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
@@ -487,7 +487,7 @@
    "missed": [
     "power_w"
    ],
-   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -315.4% (normalised margin)",
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -315.4% (normalised margin)",
    "variants": {
     "bias_gen": "constructed_bias",
     "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
