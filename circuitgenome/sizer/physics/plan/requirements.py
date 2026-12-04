@@ -4,7 +4,8 @@ saturation-voltage limit, and the compensation caps.
 :func:`compute_requirements` works the spec backwards through the amplifier:
 GBW and CMRR set the input pair's gm, phase margin and gain the later stages',
 the swing targets cap each output device's saturation voltage, and the
-stability rules of the compensation scheme pick the caps.  It runs before
+stability rules of the compensation scheme pick the caps.  It returns them
+as one :class:`Requirements`.  It runs before
 geometry exists, so output conductances are estimates read through a
 :class:`~.device_model.DeviceModel` -- LUT-accurate for gm/Id, ``λ·Id`` for
 the square law.  The circuit's *structure* comes from
@@ -16,6 +17,7 @@ Shared by both the square-law analytical sizer and the gm/Id pipeline.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from circuitgenome.synthesizer.models import Device
 
@@ -44,6 +46,30 @@ _CC_STABILITY_RATIO = 0.25
 # The slots of each gain stage after the input pair, by the stage's number
 # (the input pair is 0), as CompensationRules.swing_limited_stages counts them.
 _LATER_STAGE_SLOTS = {1: SECOND_STAGE_SLOTS, 2: THIRD_STAGE_SLOTS}
+
+
+@dataclass
+class Requirements:
+    """What the spec asks of each device, before any geometry exists
+    (:func:`compute_requirements`).
+
+    :param gm_req_map: ref -> required gm in A/V (``0.0`` for a device of a
+        gain stage that is not its signal device; absent for the other slots).
+    :param vod_max_map: ref -> max VDS_sat in V from the output-swing targets
+        (absent = unconstrained).
+    :param cc_pf: the outer compensation cap in pF, ``None`` when the
+        amplifier has none.
+    :param cc2_pf: the inner compensation cap in pF, ``None`` when the
+        amplifier has none.
+    :param warnings: the advisories, among them any gm requirement clamped to
+        the weak-inversion ceiling (the spec cannot be met at this bias
+        current).
+    """
+    gm_req_map: dict[str, float]
+    vod_max_map: dict[str, float]
+    cc_pf: float | None
+    cc2_pf: float | None
+    warnings: list[str]
 
 
 def rout(gd_top: float, gd_bot: float) -> float:
@@ -131,7 +157,7 @@ def compute_requirements(
     compensation: CompensationRules = TWO_STAGE_MILLER,
     search_on_estimates: bool = True,
     cmrr_gm1: float | None = None,
-) -> tuple[dict[str, float], dict[str, float], float | None, float | None, list[str]]:
+) -> Requirements:
     """Compute required gm and max VDS_sat per transistor; also Cc1 and Cc2.
 
     Output conductances come through ``model`` so the gm/Id path uses
@@ -177,11 +203,8 @@ def compute_requirements(
         pre-geometry estimates when its row asks for one.
     :param cmrr_gm1: the CMRR target's gm1 floor found on the sized circuit,
         or ``None`` for the tail-only closed form.
-    :returns: ``(gm_req_map, vod_max_map, cc_pf, cc2_pf, warnings)``: gm in
-        A/V and max VDS_sat in V per device ref, Cc1 and Cc2 in pF (``None``
-        when the amplifier has no such cap), and the advisories, among them
-        any gm requirement clamped to the weak-inversion ceiling (the spec
-        cannot be met at this bias current).
+    :returns: the gm targets, the VDS_sat limits, Cc1 and Cc2, and the
+        advisories, as a :class:`Requirements`.
     """
     inner_gm_ratio = compensation.inner_gm_ratio
     stage_count = gain_stage_count(slot_transistors)
@@ -430,4 +453,5 @@ def compute_requirements(
 
     vod_max_map = _swing_vdsat_limits(slot_transistors, spec,
                                       compensation.swing_limited_stages)
-    return gm_req_map, vod_max_map, cc_pf, cc2_pf, gm_ceiling_warnings
+    return Requirements(gm_req_map=gm_req_map, vod_max_map=vod_max_map,
+                        cc_pf=cc_pf, cc2_pf=cc2_pf, warnings=gm_ceiling_warnings)

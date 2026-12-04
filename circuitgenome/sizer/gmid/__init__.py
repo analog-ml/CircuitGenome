@@ -4,8 +4,8 @@
 each in the module or folder named after it:
 
 * :mod:`~.gmid.structure` — the circuit's structural view (``GmIdCircuitView``)
-* :mod:`~.gmid.plan` — bias currents and the per-device sizing plan
-  (``CurrentPlan``, ``SizingPlan``)
+* :mod:`~.gmid.plan` — the per-device sizing plan (``SizingPlan``), and the
+  load resistors' turn-on voltage the shared bias-current plan takes
 * :mod:`~.gmid.size` — every W/L from the table, then the DC checks and repairs
 * :mod:`~.gmid.refine` — the plan re-made on the sized circuit
 * :mod:`~.gmid.evaluate` — metrics from the sized circuit

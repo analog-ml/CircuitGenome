@@ -952,10 +952,11 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
     assert view.compensation_scheme == "reversed_nested_miller"
 
     def gms(search):
-        gm, _v, cc, cc2, _w = compute_requirements(
+        req = compute_requirements(
             view.slot_transistors, view.all_transistors, tech, spec,
             SquareLawModel(tech), compensation=view.compensation,
             search_on_estimates=search)
+        gm, cc, cc2 = req.gm_req_map, req.cc_pf, req.cc2_pf
         sig = {slot: max(gm[d.ref] for d in view.slot_transistors[slot]
                          if is_signal_device(d))
                for slot in ("second_stage", "third_stage")}
@@ -1285,6 +1286,30 @@ def test_wideswing_telescopic_cascode_load_current_plan():
     for ref in ("mp1_load", "mp2_load",
                 "mn1_load", "mn2_load", "mn3_load", "mn4_load"):
         assert ids[ref] == pytest.approx(10e-6)
+
+
+def test_current_plan_biases_a_resistor_load_at_the_seed_it_is_given():
+    """The bias-current plan both sizers share drops the turn-on voltage a
+    sizer passes across each load resistor (the gm/Id sizer passes its
+    table's), and ``|vth| + Vov`` without one (the square-law sizer); the
+    plan's load conductance is the smallest resistor's."""
+    from circuitgenome.sizer.physics.plan.currents import assign_currents
+    from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+    _parsed, _sr, fbr_result, topology = _fbr("two_stage_opamp_single_ended", {
+        "input_pair": "differential_pair_pmos", "load": "resistor_load_gnd"})
+    view = analyze_circuit(fbr_result, topology)
+    tech = _tech()
+    spec = SizingSpec(vdd=5.0, vss=0.0, ibias=20e-6, cl=5e-12)
+    branch_i = spec.ibias / 2.0
+
+    seeded = assign_currents(view, spec, tech, seed_v={"nmos": 0.6, "pmos": 0.7})
+    estimated = assign_currents(view, spec, tech)
+    assert set(seeded.load_resistors) == {"r1_load", "r2_load"}
+    assert all(r == pytest.approx(0.6 / branch_i) for r in seeded.load_resistors.values())
+    assert all(r == pytest.approx((abs(tech.nmos.vth) + 0.15) / branch_i)
+               for r in estimated.load_resistors.values())
+    assert seeded.gd_load_r == pytest.approx(branch_i / 0.6)
+    assert seeded.ids_map == estimated.ids_map
 
 
 def test_simple_load_current_plan_unchanged():
@@ -1649,7 +1674,7 @@ def test_fd_cmfb_couples_mismatched_compensation_halves():
     halves' independent average (~72°) and the worse half (~51°), because the
     CMFB feeds the outputs' common mode back into both first-stage nodes.
     The chain reads that loop off the CMFB devices."""
-    from circuitgenome.sizer.gmid import evaluate as ev
+    from circuitgenome.sizer.physics.evaluate import metrics as ev
     from circuitgenome.sizer.physics.loop import compensation
     from circuitgenome.sizer.physics.loop import open_loop_response as olr
     captured = {}
@@ -1786,7 +1811,7 @@ def test_closed_form_cmrr_designs_keep_the_tail_only_gm1_floor(template, variant
     def gm1(cmrr):
         spec = SizingSpec(vdd=5.0, vss=0.0, ibias=10e-6, cl=20e-12, cmrr_min_db=cmrr)
         gm = compute_requirements(view.slot_transistors, view.all_transistors,
-                                  tech, spec, SquareLawModel(tech))[0]
+                                  tech, spec, SquareLawModel(tech)).gm_req_map
         return max(gm[d.ref] for d in view.slot_transistors["input_pair"])
 
     assert gm1(None) == 0.0
@@ -1835,8 +1860,9 @@ def test_rnmc_refine_carries_the_gm3_cap_advisory_in_its_own_field(three_stage_r
     from dataclasses import replace
 
     from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
-    from circuitgenome.sizer.gmid.plan import assign_currents, plan_devices
+    from circuitgenome.sizer.gmid.plan import plan_devices
     from circuitgenome.sizer.gmid.refine.rnmc import refine_rnmc_plan
+    from circuitgenome.sizer.physics.plan.currents import assign_currents
     from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
     from circuitgenome.sizer.gmid.structure import analyze_circuit
 
@@ -1845,7 +1871,7 @@ def test_rnmc_refine_carries_the_gm3_cap_advisory_in_its_own_field(three_stage_r
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=50,
                       gbw_min_hz=1e6, phase_margin_min_deg=55)
     view = analyze_circuit(fbr_result, topology)
-    currents = assign_currents(view, spec, tech, DEFAULT_INTENT)
+    currents = assign_currents(view, spec, tech)
     plan = plan_devices(view, currents, spec, tech, DEFAULT_INTENT)
     assert plan.rnmc_advisories == (None, None)
     sizing, _warnings, _feasible = assign_geometry_gmid(

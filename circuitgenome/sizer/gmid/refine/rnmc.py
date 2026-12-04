@@ -23,7 +23,7 @@ from dataclasses import replace
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
-from ...physics import build_stage_chain, stabilize_rnmc
+from ...physics import CurrentPlan, build_stage_chain, stabilize_rnmc
 from ...physics.devices.device_model import node_cap_at
 from ...physics.devices.gmid_model import GmIdModel
 from ...physics.loop import rnmc
@@ -33,7 +33,7 @@ from ...physics.structure.conventions import (
     sized_signal_device,
     third_stage_input_refs,
 )
-from ..plan import CurrentPlan, SizingPlan
+from ..plan import SizingPlan
 from ..structure import GmIdCircuitView
 
 #: Re-plan/re-size rounds for an RNMC inner loop: a second round settles what

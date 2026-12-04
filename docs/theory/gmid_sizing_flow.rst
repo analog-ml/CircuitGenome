@@ -70,8 +70,8 @@ Flow at a glance
       │
       ├─ Phase 1  Analyze          (structure.py) ─► CircuitView
       │             slots, block view, dedupe, cascodes, topology check
-      ├─ Phase 2  Bias currents    (plan.py)      ─► CurrentPlan
-      │             Ids by KCL, rail-referenced load resistors
+      ├─ Phase 2  Bias currents    (physics/plan/currents.py) ─► CurrentPlan
+      │             Ids by KCL, rail-referenced load resistors at the LUT's Vgs
       ├─ Phase 3  Plan             (plan.py)      ─► SizingPlan
       │             GmIdModel, gm requirements + Cc, per-device intent
       ├─ Phase 4  Size
@@ -282,21 +282,26 @@ load's *kind* (MIRROR / CASCODE / RESISTOR / CURRENT_SOURCE,
 Phase 2 — Bias currents: Ids by KCL + load resistors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.plan.assign_currents` fixes what *cannot* be
-chosen.  It walks the bias current (``spec.ibias``) and the per-stage current
+:func:`~circuitgenome.sizer.physics.plan.currents.assign_currents` fixes what
+*cannot* be chosen.  It walks the bias current (``spec.ibias``) and the per-stage current
 ratios to give every device its ``Id``
 (:func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`), and sets
 rail-referenced load resistors so the first-stage output biases correctly
 (:func:`~circuitgenome.sizer.physics.plan.passives.size_load_resistors`): one
 ``|Vgs|`` of the driven second-stage device from its rail or, on a single
-stage, where that node is the amplifier output, at the input common mode.  This is
+stage, where that node is the amplifier output, at the input common mode.  The
+square-law sizer runs the same step.  The gm/Id sizer differs only in the
+``|Vgs|`` it passes, read from the LUT at the nominal signal gm/Id
+(:func:`~circuitgenome.sizer.gmid.plan._load_seed_v`, issue #158).  This is
 what makes the rest deterministic: with ``Id`` fixed, the LUT turns a chosen
 gm/Id straight into geometry.
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.plan import assign_currents
-   currents = assign_currents(view, spec, tech)
+   from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
+   from circuitgenome.sizer.gmid.plan import _load_seed_v
+   from circuitgenome.sizer.physics.plan.currents import assign_currents
+   currents = assign_currents(view, spec, tech, seed_v=_load_seed_v(tech, DEFAULT_INTENT))
    print({r: round(i*1e6, 2) for r, i in currents.ids_map.items()})   # Ids in uA
    print(currents.load_resistors, currents.gd_load_r)
 
@@ -327,7 +332,10 @@ Phase 3 — Plan: requirements + per-device intent
 * :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements` computes,
   from the spec (GBW, gain, phase margin, load cap), each signal device's
   required gm and the compensation caps ``cc_pf`` / ``cc2_pf``, emitting ceiling
-  warnings if a required gm/Id exceeds the weak-inversion limit.
+  warnings if a required gm/Id exceeds the weak-inversion limit.  They come
+  back as a :class:`~circuitgenome.sizer.physics.plan.requirements.Requirements`,
+  the square-law sizer's plan too; ``SizingPlan`` extends it with the model,
+  the per-device intent and the gm/Id-only refine fields.
 * :func:`~circuitgenome.sizer.gmid.intent.resolve_transistor_intents` maps every
   device to its functional building block via
   :func:`~circuitgenome.sizer.gmid.intent.functional_block` (signal precedence,
@@ -583,7 +591,11 @@ The Phase-4c resistor *values* go in alongside them: a source-degeneration
 resistor is degeneration in the same sense a cascode is, so it boosts the pair's
 own ``ro`` by ``1 + gm·R`` — the other half of the effect ``gm1_factor``
 derates, and one the modifiers cannot carry because it lands *inside* the
-first stage's parallel combination rather than on top of it.
+first stage's parallel combination rather than on top of it.  It builds that
+chain and checks the resistor-load bias itself; the supply, swing and rejection
+readings and the metrics come from
+:func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing`, the call
+the square-law sizer makes too.
 
 The first stage's walk reads each device at its **own** bias
 rather than at the lookup table's single sweep point (``Vds = Vdd/2``,
