@@ -10,21 +10,22 @@ offset at the inputs (:func:`_fd_servo_fb`), and the worst draw is reported.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import numpy as np
 
 from ...bench_limits import AC_START_HZ
 from ..ngspice import _run, _run_capture
-from ..rig import _deck, _fb_netmap, _loop_fb
+from ..rig import Bench, _deck, _fb_netmap, _loop_fb
 
 
-def _lf_mag(name, ports, body_dut, vdd, ibias, cl, fb, netmap, outexpr,
+def _lf_mag(bench: Bench, fb, netmap, outexpr,
             sup_ac: bool = False):
     """Low-frequency (1 mHz, matching the gain bench's first AC point)
     magnitude of ``outexpr`` for a 1 V AC stimulus."""
     control = (f"ac lin 1 {AC_START_HZ:g} {AC_START_HZ:g}\nlet vod={outexpr}\n"
                "wrdata __OUT__ real(vod) imag(vod)")
-    deck = _deck(name, ports, body_dut, vdd, ibias, cl, fb, netmap, control,
+    deck = _deck(bench, fb, netmap, control,
                  sup_ac=sup_ac)
     a = _run(deck, ["re", "im"])
     if a is None or a.shape[1] < 4:
@@ -33,8 +34,7 @@ def _lf_mag(name, ports, body_dut, vdd, ibias, cl, fb, netmap, outexpr,
     return float(np.hypot(row[1], row[3]))
 
 
-def _measure_cmrr(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity,
-                  adm_db):
+def _measure_cmrr(bench: Bench, polarity, adm_db):
     """Single-ended common-mode rejection: ``CMRR = Adm − Acm`` in dB.
 
     Same DC feedback loop as the gain bench, but the 1 V AC rides on the
@@ -42,32 +42,33 @@ def _measure_cmrr(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity,
     receives it through ``Cfb``, the non-inverting one through the 0 V
     ``Vid``).  Fully-differential designs use :func:`_measure_fd_rejection`.
     """
+    topo, vcm = bench.topo, bench.vcm
     if adm_db is None or polarity is None:
         return None
     inp, inn = polarity
     netmap = _fb_netmap(topo, inp, inn)
     fb, outexpr = _loop_fb(topo, vcm, "Vid inp cm dc 0\n")
     fb = fb.replace(f"Vcm cm 0 {vcm}\n", f"Vcm cm 0 dc {vcm} ac 1\n")
-    acm = _lf_mag(name, ports, body_dut, vdd, ibias, cl, fb, netmap, outexpr)
+    acm = _lf_mag(bench, fb, netmap, outexpr)
     if acm is None or acm <= 1e-12:   # numerical zero → nothing was measured
         return None
     return adm_db - 20.0 * np.log10(acm)
 
 
-def _measure_psrr(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity,
-                  adm_db):
+def _measure_psrr(bench: Bench, polarity, adm_db):
     """Single-ended positive-supply rejection: ``PSRR+ = Adm − Avdd`` in dB.
 
     Same DC feedback loop as the gain bench with a quiet input; the 1 V AC
     rides on VDD and the supply-to-output gain is read at low frequency.
     Fully-differential designs use :func:`_measure_fd_rejection`.
     """
+    topo, vcm = bench.topo, bench.vcm
     if adm_db is None or polarity is None:
         return None
     inp, inn = polarity
     netmap = _fb_netmap(topo, inp, inn)
     fb, outexpr = _loop_fb(topo, vcm, "Vid inp cm dc 0\n")
-    avdd = _lf_mag(name, ports, body_dut, vdd, ibias, cl, fb, netmap, outexpr,
+    avdd = _lf_mag(bench, fb, netmap, outexpr,
                    sup_ac=True)
     if avdd is None or avdd <= 1e-12:   # numerical zero → nothing was measured
         return None
@@ -125,13 +126,12 @@ def _fd_servo_fb(vcm, sign: int) -> str:
             f"Binn inn 0 v={vcm}+v(ci)-v(di)/2+{corr}\n")
 
 
-def _fd_draw(name, ports, body_dut, vdd, ibias, cl, vcm, netmap,
-             sign) -> dict[str, float] | None:
+def _fd_draw(bench: Bench, netmap, sign) -> dict[str, float] | None:
     """One mismatch draw in the servo rig: ``vchk``/``vocm``/``adm``/``acm``/``avdd``.
 
     ``None`` when ngspice does not print all five (e.g. no ``.op``)."""
-    deck = _deck(name, ports, body_dut, vdd, ibias, cl,
-                 _fd_servo_fb(vcm, sign), netmap, _FD_REJECTION_CONTROL)
+    vcm = bench.vcm
+    deck = _deck(bench, _fd_servo_fb(vcm, sign), netmap, _FD_REJECTION_CONTROL)
     txt = _run_capture(deck)
     if not txt:
         return None
@@ -155,8 +155,7 @@ def _draw_settled(r: dict[str, float] | None, vdd: float) -> bool:
             and 0.1 * vdd < r["vocm"] < 0.9 * vdd)
 
 
-def _measure_fd_rejection(name, ports, mc_bodies, topo, vdd, ibias, cl, vcm,
-                          polarity):
+def _measure_fd_rejection(bench: Bench, mc_bodies, polarity):
     """Fully-differential ``(cmrr_db, psrr_db, skipped)``: the worst over
     mismatch draws, and how many draws did not settle.
 
@@ -172,6 +171,7 @@ def _measure_fd_rejection(name, ports, mc_bodies, topo, vdd, ibias, cl, vcm,
     with either servo direction is skipped and counted, and a metric with no
     usable draw is ``None``.
     """
+    topo, vdd = bench.topo, bench.vdd
     if polarity is None:
         return None, None, 0
     netmap = _fb_netmap(topo, *polarity)
@@ -181,7 +181,7 @@ def _measure_fd_rejection(name, ports, mc_bodies, topo, vdd, ibias, cl, vcm,
     skipped = 0
     for body in mc_bodies:
         for sign in signs:
-            r = _fd_draw(name, ports, body, vdd, ibias, cl, vcm, netmap, sign)
+            r = _fd_draw(replace(bench, body_dut=body), netmap, sign)
             if _draw_settled(r, vdd):
                 break
         else:   # neither servo direction settled this draw

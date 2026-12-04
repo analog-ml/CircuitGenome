@@ -1,6 +1,9 @@
 """Public entry point: run every metric testbench on a sized circuit."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from ..models import OPAMP_METRICS, SizingResult, SizingSpec, TechParams
 from .benches.ac import _measure_ac
 from .benches.power import _measure_power
@@ -14,7 +17,7 @@ from .benches.slew import _measure_sr
 from .benches.swing import _measure_swing
 from .netlist import _dut, _inject_sizes, _parse_subckt, unsized_mos_refs
 from .op import _bias_diagnostic
-from .rig import _Topo
+from .rig import Bench, _Topo
 
 
 def simulate_metrics(netlist_text: str, result: SizingResult,
@@ -44,10 +47,8 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
     body = _inject_sizes(body, result)
     body_dut = _dut(tech, name, body, corner)
     topo = _Topo(ports)
-    vdd = spec.vdd
-    ibias = spec.ibias
-    vcm = (spec.vdd + spec.vss) / 2.0
-    args = (name, ports, body_dut, topo, vdd, ibias, spec.cl, vcm)
+    bench = Bench(name, ports, body_dut, topo, vdd=spec.vdd, ibias=spec.ibias,
+                  cl=spec.cl, vcm=(spec.vdd + spec.vss) / 2.0)
 
     out: dict[str, float | None] = {metric.key: None for metric in OPAMP_METRICS}
     notes: list[str] = []
@@ -56,15 +57,20 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
                      f"default W/L applies): {', '.join(unsized)}")
     polarity = None
     ac_clean = False
-    def _oops(bench: str, e: Exception) -> None:
-        notes.append(f"{bench} bench failed: {type(e).__name__}: {e}")
 
-    try:
-        out["power_w"] = _measure_power(*args)
-    except Exception as e:
-        _oops("power", e)
-    try:
-        g, gbw, pm, reason, polarity = _measure_ac(*args)
+    @contextmanager
+    def noting_failure(label: str) -> Iterator[None]:
+        """Run one bench; a bench that raises leaves its metric empty and a
+        note behind, and the benches after it still run."""
+        try:
+            yield
+        except Exception as e:
+            notes.append(f"{label} bench failed: {type(e).__name__}: {e}")
+
+    with noting_failure("power"):
+        out["power_w"] = _measure_power(bench)
+    with noting_failure("AC gain"):
+        g, gbw, pm, reason, polarity = _measure_ac(bench)
         out["gain_db"], out["gbw_hz"], out["phase_margin_deg"] = g, gbw, pm
         ac_clean = reason is None   # positive gain from an uncorrupted sweep
         if pm is not None and pm <= 0:
@@ -75,51 +81,38 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
             bias = _bias_diagnostic(netlist_text, result, tech, spec)
             if bias:
                 notes.append(bias)
-    except Exception as e:
-        _oops("AC gain", e)
-    try:
+    with noting_failure("slew-rate"):
         out["slew_rate_vps"] = _measure_sr(
-            *args, polarity=polarity, sr_hint=spec.slew_rate_min_vps)
-    except Exception as e:
-        _oops("slew-rate", e)
-    try:
+            bench, polarity=polarity, sr_hint=spec.slew_rate_min_vps)
+    with noting_failure("output-swing"):
         out["output_swing_max_v"], out["output_swing_min_v"] = \
-            _measure_swing(*args, polarity=polarity)
-    except Exception as e:
-        _oops("output-swing", e)
+            _measure_swing(bench, polarity=polarity)
     # CMRR/PSRR are relative to the differential gain: without a clean Adm
     # measurement the ratio is garbage-on-garbage, so they stay None.
     if ac_clean and topo.fd:
         if tech.spice_lib and tech.spice_lib.mismatch_switch:
-            try:
+            with noting_failure("CMRR/PSRR"):
                 mc_bodies = [_dut(tech, name, body, corner, mismatch_seed=s)
                              for s in _MISMATCH_SEEDS]
                 out["cmrr_db"], out["psrr_db"], skipped = _measure_fd_rejection(
-                    name, ports, mc_bodies, topo, vdd, ibias, spec.cl, vcm,
-                    polarity)
+                    bench, mc_bodies, polarity)
                 if skipped:
                     notes.append(
                         f"CMRR/PSRR: {skipped} of {len(mc_bodies)} mismatch "
                         "draws did not settle at a live operating point "
                         "(output railed, or both outputs collapsed to a rail) "
                         "and were left out")
-            except Exception as e:
-                _oops("CMRR/PSRR", e)
         else:
             notes.append(f"CMRR/PSRR not measured: {tech.name} has no device "
                          "mismatch model, and a matched fully-differential "
                          "circuit rejects common mode and supply exactly")
     elif ac_clean:
-        try:
-            out["cmrr_db"] = _measure_cmrr(*args, polarity=polarity,
+        with noting_failure("CMRR"):
+            out["cmrr_db"] = _measure_cmrr(bench, polarity=polarity,
                                            adm_db=out["gain_db"])
-        except Exception as e:
-            _oops("CMRR", e)
-        try:
-            out["psrr_db"] = _measure_psrr(*args, polarity=polarity,
+        with noting_failure("PSRR"):
+            out["psrr_db"] = _measure_psrr(bench, polarity=polarity,
                                            adm_db=out["gain_db"])
-        except Exception as e:
-            _oops("PSRR", e)
     if notes:
         out["notes"] = notes  # type: ignore[assignment]  # advisory, not a metric
     return out
