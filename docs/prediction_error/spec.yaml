@@ -1,4 +1,4 @@
-# Sizing spec for the predicted-vs-measured page (tools/gen_prediction_error.py).
+# Sizing spec for the predicted-vs-measured page (scripts/gen_prediction_error.py).
 #
 # examples/gf180_difficulty_specs/spec_01_easy.yaml with only the output-swing
 # targets relaxed, from 0.25 V / 3.05 V to 1.1 V / 2.0 V.  A buffered op-amp's

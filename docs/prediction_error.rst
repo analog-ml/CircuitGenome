@@ -16,7 +16,7 @@ against measured value per metric; hover a point to see which circuit — and
 which slot variants — it is.
 
 The tables and figures are a checked-in snapshot.  Re-render them with
-``python tools/gen_prediction_error.py render`` (needs ``uv sync --group
+``python scripts/gen_prediction_error.py render`` (needs ``uv sync --group
 docs-data``) and re-sample with its ``run`` command; see the script's
 docstring.
 

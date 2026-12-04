@@ -327,7 +327,7 @@ built-in config: ``generic`` (default); ``ptm45`` (ASU Predictive Technology
 Model 45 nm planar-bulk node); or ``gf180mcu`` (GlobalFoundries GF180MCU 180 nm
 open PDK, 3.3 V core).  See *Technology configurations* on the
 :doc:`Sizer (SZ) module page </modules/sizer>` for details and how to add a node
-with ``tools/extract_tech.py``.
+with ``scripts/extract_tech.py``.
 
 .. code-block:: bash
 

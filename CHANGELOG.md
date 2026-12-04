@@ -127,6 +127,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Removed
 
+- 🔥 Unused examples, `gallery/` and `docs/papers/` are removed; `tools/` is now `scripts/` ([#367](https://github.com/analog-ml/CircuitGenome/pull/367)).
 - 🔥 **Breaking:** unused sizer code is removed, such as `unstable_needs_crossing` ([#360](https://github.com/analog-ml/CircuitGenome/pull/360)).
 - 🔥 The hand-written HTML code walkthroughs are removed ([#318](https://github.com/analog-ml/CircuitGenome/pull/318)).
 - 🔥 `build_device_model()` is removed; nothing called it ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).

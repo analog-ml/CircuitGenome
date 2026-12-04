@@ -24,10 +24,10 @@ sit off their body rail (issue #106).
 
 Usage::
 
-    python3 tools/extract_tech.py                     # regenerate all built-in nodes
-    python3 tools/extract_tech.py --node 45           # one node
-    python3 tools/extract_tech.py --gm-id --node gf180mcu       # gm/Id LUT only
-    python3 tools/extract_tech.py --body-effect --node gf180mcu # γ/2φF only
+    python3 scripts/extract_tech.py                     # regenerate all built-in nodes
+    python3 scripts/extract_tech.py --node 45           # one node
+    python3 scripts/extract_tech.py --gm-id --node gf180mcu       # gm/Id LUT only
+    python3 scripts/extract_tech.py --body-effect --node gf180mcu # γ/2φF only
 
 Requires: ngspice on PATH, numpy.
 """
@@ -330,7 +330,7 @@ def write_yaml(node: str, params: dict) -> Path:
     out.write_text(f"""\
 # {cfg['desc']}
 # Square-law parameters (mu_cox, vth, lam) EXTRACTED with ngspice from the BSIM4
-# card models/{cfg['card']} by tools/extract_tech.py.
+# card models/{cfg['card']} by scripts/extract_tech.py.
 # Source: ASU Predictive Technology Model (PTM), https://ptm.asu.edu
 #   W. Zhao, Y. Cao, "New Generation of Predictive Technology Model for
 #   Sub-45nm Design Exploration," ISQED 2006.  Mirror: https://mec.umn.edu/ptm

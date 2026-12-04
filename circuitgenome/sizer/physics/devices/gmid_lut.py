@@ -2,7 +2,7 @@
 length, what did the simulator measure for this transistor?
 
 A technology sized on the gm/Id path ships one ``*_gmid.npz``, written by
-``tools/extract_tech.py --gm-id`` from the PDK's own SPICE models.
+``scripts/extract_tech.py --gm-id`` from the PDK's own SPICE models.
 :class:`GmIdLut` loads it and reads between its grid points.  On that path it
 is the source of truth for device physics: it replaces the square-law
 ``gm``/``gds``/``vds_sat`` and the ``25·Id`` weak-inversion ceiling.

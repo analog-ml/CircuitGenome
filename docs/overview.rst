@@ -58,25 +58,25 @@ An op-amp is assembled from these functional categories:
 
 .. rubric:: Input pair
 
-.. figure:: ../gallery/modules-implementations/input_pair+load+tail_current/input_pair.svg
+.. figure:: /images/module_input_pair.svg
    :alt: Input pair variants
    :width: 100%
 
 .. rubric:: Load
 
-.. figure:: ../gallery/modules-implementations/input_pair+load+tail_current/load.svg
+.. figure:: /images/module_load.svg
    :alt: Load variants
    :width: 100%
 
 .. rubric:: Tail current
 
-.. figure:: ../gallery/modules-implementations/input_pair+load+tail_current/tail_current.svg
+.. figure:: /images/module_tail_current.svg
    :alt: Tail current variants
    :width: 100%
 
 .. rubric:: CMFB
 
-.. figure:: ../gallery/modules-implementations/bias_generation+cmfb/cmfb.svg
+.. figure:: /images/module_cmfb.svg
    :alt: CMFB variants
    :width: 100%
 
