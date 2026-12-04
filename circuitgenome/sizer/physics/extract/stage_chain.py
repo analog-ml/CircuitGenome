@@ -26,7 +26,7 @@ from dataclasses import dataclass, replace
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
-from ..devices.device_model import DeviceModel, clamped_gm
+from ..devices.device_model import DeviceModel, SizedDevice, clamped_gm, sized
 from ..loop.compensation import CompensationRules, rules_for
 from ..loop.open_loop_response import Buffer
 from ..structure.circuit_view import CircuitView
@@ -264,19 +264,17 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
         return (0.0,)
 
     def cap_on(net: str | None, terminal: str, cap) -> float:
-        """``cap(device, sizing)`` summed over the devices whose
-        ``terminal`` is on ``net`` (an output buffer's own gate aside)."""
-        return sum(cap(d, sizing[d.ref]) for d in mosfets
+        """``cap`` of each sized device whose ``terminal`` is on ``net``,
+        summed (an output buffer's own gate aside)."""
+        return sum(cap(SizedDevice(model, d, sizing[d.ref])) for d in mosfets
                    if net and d.ref in sizing and d.terminals.get(terminal) == net
                    and not (terminal == "g" and d is follower))
 
-    def gate(d, sd):
-        if gate_caps_from_cox:
-            return model.cgs(d.type, sd.w_um, sd.l_um)
-        return model.cgg(d.type, sd.w_um, sd.l_um, sd.ids_a)
+    def gate(sd: SizedDevice) -> float:
+        return sd.cgs if gate_caps_from_cox else sd.cgg
 
-    def cdb(d, sd):
-        return model.cdb(d.type, sd.w_um)
+    def cdb(sd: SizedDevice) -> float:
+        return sd.cdb
 
     inner = [d.terminals.get("g") if d else None for d in signal_devs[1:]]
     last = follower.terminals.get("g") if follower else None
@@ -362,15 +360,15 @@ def _mirror_pole_hz(load_devs: list[Device], mosfets: list[Device],
     if ref is None:
         return None
     diode, net = ref
-    s = sizing.get(diode.ref)
-    if s is None:
+    reference = sized(model, sizing, diode)
+    if reference is None:
         return None
-    gm = model.gm(diode.type, s.w_um, s.l_um, s.ids_a)
+    gm = reference.gm
     c_f = 0.0
     for d in mosfets:
-        sd = sizing.get(d.ref)
+        sd = sized(model, sizing, d)
         if sd is not None and d.terminals.get("g") == net:
-            c_f += model.cgs(d.type, sd.w_um, sd.l_um)
+            c_f += sd.cgs
     if gm <= 0.0 or c_f <= 0.0:
         return None
     return gm / (2.0 * math.pi * c_f)
@@ -400,16 +398,13 @@ def _output_buffer(follower: Device | None, bias_devs: list[Device],
     """
     if follower is None or follower.ref not in sizing:
         return None
-    s = sizing[follower.ref]
-    g_out = sum(model.gds(d.type, sizing[d.ref].w_um, sizing[d.ref].l_um,
-                          sizing[d.ref].ids_a)
+    fol = SizedDevice(model, follower, sizing[follower.ref])
+    g_out = sum(SizedDevice(model, d, sizing[d.ref]).gds()
                 for d in (follower, *bias_devs) if d.ref in sizing)
     bulk = follower.terminals.get("b")
     if bulk in RAILS and bulk != follower.terminals.get("s"):
-        g_out += model.gmb(follower.type, s.w_um, s.l_um, s.ids_a,
-                           abs(spec.vcm - spec.rail_v(bulk)))
-    return Buffer(model.gm(follower.type, s.w_um, s.l_um, s.ids_a),
-                  model.cgs(follower.type, s.w_um, s.l_um), g_out)
+        g_out += fol.gmb(abs(spec.vcm - spec.rail_v(bulk)))
+    return Buffer(fol.gm, fol.cgs, g_out)
 
 
 def build_stage_chain(

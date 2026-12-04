@@ -490,12 +490,12 @@ has only some of them.
 
    **procedure** :obj:`~circuitgenome.sizer.gmid.size.resistors.size_resistors`\ (view, currents, sizing, plan, spec, intent)
        **if** the input pair has degeneration resistors **then**
-           R ← intent.degeneration_factor / the pair's gm (:obj:`model.gm <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.gm>`)
+           R ← intent.degeneration_factor / the pair's gm (:obj:`~circuitgenome.sizer.physics.devices.device_model.SizedDevice`)
            # what is left of the pair's gm
            gm1_factor ← 1 / (1 + intent.degeneration_factor)
        **if** the tail is a resistor **then**
            # it drops the room from its rail to the pair's source,
-           # one pair Vgs (:obj:`model.vgs <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.vgs>`) from the input common mode
+           # one pair Vgs, as its sizing records it, from the input common mode
            R ← :obj:`~circuitgenome.sizer.gmid.size.headroom.tail_headroom`\ (the pair, its Vgs, spec.vcm, spec) / spec.ibias
            # a resistor is a leaky current source
            gd_tail_override ← 1 / R

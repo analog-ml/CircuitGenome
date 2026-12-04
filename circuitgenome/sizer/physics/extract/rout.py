@@ -13,7 +13,7 @@ from __future__ import annotations
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
-from ..devices.device_model import DeviceModel
+from ..devices.device_model import DeviceModel, sized
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import RAILS
 from ..structure.recognition import devices_by_drain
@@ -75,19 +75,19 @@ def looking_in_drain(device, by_drain, model, sizing, stop, degen,
     :returns: the resistance in Ω; infinite when the device has no sizing or
         nothing below it conducts.
     """
-    s = sizing.get(device.ref)
-    if s is None:
+    sd = sized(model, sizing, device)
+    if sd is None:
         return float("inf")
     vds, vsb = device_bias(device, levels or {})
-    gds = model.gds(device.type, s.w_um, s.l_um, s.ids_a, vds=vds)
+    gds = sd.gds(vds)
     ro = 1.0 / gds if gds > 0 else float("inf")
     src = device.terminals.get("s")
     r_deg = degen.get(src)
 
     def gm_boost() -> float:
-        gm = model.gm(device.type, s.w_um, s.l_um, s.ids_a)
+        gm = sd.gm
         if vsb is not None and device.terminals.get("b") != src:
-            gm += model.gmb(device.type, s.w_um, s.l_um, s.ids_a, vsb)
+            gm += sd.gmb(vsb)
         return gm
 
     if r_deg:

@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TechParams, TransistorSizing
+from ...physics.devices.device_model import SizedDevice
 from ...physics.loop.compensation import (
     TWO_STAGE_MILLER,
     CompensationRules,
@@ -113,7 +114,7 @@ def size_resistors(
         d = ip_devs[0]
         s = sizing.get(d.ref)
         if s:
-            gm1 = model.gm(d.type, s.w_um, s.l_um, s.ids_a)
+            gm1 = SizedDevice(model, d, s).gm
             if gm1 > 0:
                 r_val = intent.degeneration_factor / gm1
                 for r in ip_res:
@@ -125,7 +126,7 @@ def size_resistors(
     if tail_res and ip_devs:
         ip_dev = ip_devs[0]
         s = sizing.get(ip_dev.ref)
-        vgs = abs(model.vgs(ip_dev.type, s.w_um, s.l_um, s.ids_a)) if s else 0.0
+        vgs = abs(s.vgs_v) if s else 0.0
         # The resistor drops the whole room from the pair's source to its rail.
         i_tail = spec.ibias
         r_val = (abs(tail_headroom(ip_dev.type, vgs, vcm, spec)) / i_tail
@@ -208,7 +209,7 @@ def _output_stage_gm(slot_transistors: dict[str, list[Device]],
         for d in slot_transistors.get(name, []):
             s = sizing.get(d.ref)
             if s and is_signal_device(d):
-                g = model.gm(d.type, s.w_um, s.l_um, s.ids_a)
+                g = SizedDevice(model, d, s).gm
                 if g > 0:
                     return g
     return 0.0
@@ -230,7 +231,7 @@ def _output_buffer_cgs(slot_transistors: dict[str, list[Device]],
         for d in slot_transistors.get(name, []):
             s = sizing.get(d.ref)
             if s and is_signal_device(d):
-                return model.cgs(d.type, s.w_um, s.l_um)
+                return SizedDevice(model, d, s).cgs
     return None
 
 

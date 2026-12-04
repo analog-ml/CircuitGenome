@@ -253,3 +253,22 @@ def test_node_cap_at_swaps_the_device_gate_for_the_resized_one():
     assert at(1e3 * gm_now) == pytest.approx(5e-13 - gate(s.w_um) + gate(width.max))
     uncapped = node_cap_at(model, "nmos", s, 5e-13, gate, capped=False)
     assert uncapped(1e3 * gm_now) > at(1e3 * gm_now)
+
+
+def test_sized_device_reads_the_model_at_the_solved_size():
+    """One record holds the model, the device and its sizing, so a caller
+    asks for ``gm`` or ``gds`` without spelling the argument list out."""
+    from circuitgenome.sizer.physics.devices.device_model import SizedDevice, sized
+    from circuitgenome.synthesizer.models import Device
+    model = SquareLawModel(load_tech("generic"))
+    device = Device(ref="m1", type="pmos", terminals={"d": "o", "g": "i", "s": "vdd!"})
+    s = _sz.TransistorSizing("m1", 12.0, 1.0, 5e-6, -0.9, 0.2)
+    sd = SizedDevice(model, device, s)
+    args = ("pmos", 12.0, 1.0, 5e-6)
+    assert sd.gm == model.gm(*args)
+    assert sd.gds() == model.gds(*args) and sd.gds(0.3) == model.gds(*args, vds=0.3)
+    assert sd.gmb(0.4) == model.gmb(*args, 0.4)
+    assert sd.cgs == model.cgs("pmos", 12.0, 1.0) and sd.cgg == model.cgg(*args)
+    assert sd.cdb == model.cdb("pmos", 12.0)
+    assert sized(model, {"m1": s}, device) == sd
+    assert sized(model, {}, device) is None

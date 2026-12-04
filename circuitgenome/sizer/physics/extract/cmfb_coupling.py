@@ -14,6 +14,7 @@ import math
 
 from circuitgenome.synthesizer.models import Device
 
+from ..devices.device_model import SizedDevice
 from ..loop.nodal import circuit_poles
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import RAILS
@@ -84,16 +85,15 @@ def cmfb_coupling(view: CircuitView, mosfets: list[Device], model, sizing,
             G[r, c] += x
 
     for d in cmfb:
-        sd = sizing[d.ref]
-        gm = model.gm(d.type, sd.w_um, sd.l_um, sd.ids_a)
-        gds = model.gds(d.type, sd.w_um, sd.l_um, sd.ids_a)
+        sd = SizedDevice(model, d, sizing[d.ref])
+        gm, gds = sd.gm, sd.gds()
         dn, gn, sn = (d.terminals.get(t) for t in "dgs")
         for row, sign in ((dn, 1.0), (sn, -1.0)):   # i_ds leaves d, enters s
             add(row, gn, sign * gm)
             add(row, sn, -sign * (gm + gds))
             add(row, dn, sign * gds)
         if kind(gn) == "node":
-            C[idx[gn], idx[gn]] += model.cgg(d.type, sd.w_um, sd.l_um, sd.ids_a)
+            C[idx[gn], idx[gn]] += sd.cgg
     for r in view.slot_resistors.get("cmfb", []):
         ohms = resistor_ohms.get(r.ref, 0.0)
         a, b = r.terminals.get("t1"), r.terminals.get("t2")
@@ -109,14 +109,12 @@ def cmfb_coupling(view: CircuitView, mosfets: list[Device], model, sizing,
         return None
     out = loads[0].terminals.get("g")
     for d in loads:
-        sd = sizing[d.ref]
-        C[idx[out], idx[out]] += model.cgg(d.type, sd.w_um, sd.l_um, sd.ids_a)
+        C[idx[out], idx[out]] += SizedDevice(model, d, sizing[d.ref]).cgg
     Guu, rhs = G[:, :n_in], -G[:, n_in]
     try:
         v_out = np.linalg.solve(Guu, rhs)[idx[out]]
     except np.linalg.LinAlgError:
         return None
-    sl = sizing[loads[0].ref]
-    gm_load = model.gm(loads[0].type, sl.w_um, sl.l_um, sl.ids_a)
+    gm_load = SizedDevice(model, loads[0], sizing[loads[0].ref]).gm
     poles = [abs(p) for p in circuit_poles(Guu, C) if abs(p) > 0]
     return -gm_load * v_out, (min(poles) / (2.0 * math.pi) if poles else None)
