@@ -14,6 +14,13 @@ Install from PyPI
 
    pip install circuitgenome
 
+The knob search (``design --knob-search-budget``) fits its models with
+scikit-learn, which the ``optimize`` extra installs:
+
+.. code-block:: bash
+
+   pip install 'circuitgenome[optimize]'
+
 Install from source
 -------------------
 

@@ -33,6 +33,9 @@ Entry points
 - :func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize` — size a
   circuit again at corrected targets after ngspice measures a miss
   (:doc:`../theory/retarget_loop`).
+- :func:`~circuitgenome.sizer.opamp.knob_search.knob_search` — search the
+  sizer's own design knobs for a sizing ngspice accepts, for a miss the
+  retarget loop cannot fix (:doc:`../theory/knob_search`).
 
 Performance specification
 -------------------------

@@ -95,6 +95,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Re-size a simulated circuit that missed only "
                              "metrics the sizer steers on at corrected "
                              "targets, up to N times (default: 0, off)")
+    design.add_argument("--knob-search-budget", type=int, default=0,
+                        dest="knob_search_budget", metavar="N",
+                        help="Search the sizer's design knobs of a simulated "
+                             "circuit that still misses the spec, spending up "
+                             "to N bench sets on it, its first sizing's "
+                             "included (default: 0, off; needs "
+                             "circuitgenome[optimize])")
 
     return parser.parse_args(argv)
 
@@ -426,7 +433,8 @@ def _cmd_design(args: argparse.Namespace) -> None:
         report = design(args.spec_file, args.output_dir, templates=templates,
                         tech=args.tech, limit=args.limit, workers=args.workers,
                         include_infeasible=args.include_infeasible,
-                        progress=print, retarget_rounds=args.retarget_rounds)
+                        progress=print, retarget_rounds=args.retarget_rounds,
+                        knob_search_budget=args.knob_search_budget)
     except (RuntimeError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
@@ -448,6 +456,10 @@ def _cmd_design(args: argparse.Namespace) -> None:
         retargeted = sum(s.accepted_by_retarget for s in report.stats.values())
         print(f"  {retargeted} of them only after retargeting "
               f"(at most {args.retarget_rounds} rounds each)")
+    if args.knob_search_budget:
+        searched = sum(s.accepted_by_knob_search for s in report.stats.values())
+        print(f"  {searched} of them only after the knob search "
+              f"(at most {args.knob_search_budget} bench sets each)")
     if report.unverified_specs:
         print(f"  ⚠ rejected candidates had constrained spec(s) ngspice could "
               f"not measure: {', '.join(report.unverified_specs)}")

@@ -16,19 +16,26 @@ the rest.  A circuit's knobs are:
 * each stage current ratio the circuit has
   (:class:`~circuitgenome.sizer.opamp.models.SizingSpec` fields).
 
-Each knob runs from half to twice its default on a log scale, clipped to what
-the technology allows.  :func:`circuit_knobs` lists a circuit's knobs, and
-:func:`decode_knobs` turns one value per knob into the
+A knob's default is the technology's own choice
+(:func:`~circuitgenome.sizer.opamp.gmid.intent_for_tech`), the intent
+:func:`~circuitgenome.sizer.opamp.sizer.size_circuit` uses when it is given
+none, so the default knob setting sizes the circuit exactly as the sizer does
+on its own.  Each knob runs from half to twice its default on a log scale,
+clipped to what the technology allows.  :func:`circuit_knobs` lists a
+circuit's knobs, :func:`decode_knobs` turns one value per knob into the
 :class:`~circuitgenome.sizer.opamp.gmid.GmIdIntent` and spec that
 :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` takes as
-``intent=`` and ``spec``.
+``intent=`` and ``spec``, and :func:`latin_hypercube` spreads sample points
+over the knob box.
 
 The knob-search benchmark (``scripts/gen_knob_search_benchmark.py``) drew its
-samples from this space.
+samples from this space, and the knob search
+(:mod:`~circuitgenome.sizer.opamp.knob_search`) draws its candidates from it.
 """
 from __future__ import annotations
 
 import math
+import random
 from dataclasses import dataclass, replace
 
 from circuitgenome.recognizer.models import FunctionalBlockRecognitionResult
@@ -36,7 +43,7 @@ from circuitgenome.synthesizer.models import TopologyTemplate
 
 from ..devices.gmid_lut import GmIdLut
 from ..models import TechParams
-from .gmid import DEFAULT_BLOCK_INTENTS, GmIdIntent, resolve_transistor_intents
+from .gmid import BlockIntent, GmIdIntent, intent_for_tech, resolve_transistor_intents
 from .gmid.structure import analyze_circuit
 from .models import SizingSpec
 from .physics.structure.conventions import SECOND_STAGE_SLOTS, THIRD_STAGE_SLOTS
@@ -99,7 +106,8 @@ def round_sig(value: float, digits: int) -> float:
 
 
 def make_knobs(blocks: set[str], ratio_fields: list[str], spec: SizingSpec,
-               l_mult_max: float, gm_id_min: float, gm_id_max: float) -> list[Knob]:
+               block_intents: dict[str, BlockIntent], l_mult_max: float,
+               gm_id_min: float, gm_id_max: float) -> list[Knob]:
     """The knobs of one circuit, with their ranges.
 
     Every block the circuit uses gets an ``l_mult`` knob; a block whose default
@@ -110,12 +118,14 @@ def make_knobs(blocks: set[str], ratio_fields: list[str], spec: SizingSpec,
     :param blocks: the functional-block names the circuit's devices resolve to.
     :param ratio_fields: the stage current ratio fields the circuit has.
     :param spec: the circuit's spec, whose ratios are the ratio defaults.
+    :param block_intents: the design intent of every block, whose ``l_mult``
+        and ``gm_id`` are the block knobs' defaults: the technology's own
+        (:func:`~circuitgenome.sizer.opamp.gmid.intent_for_tech`).
     :param l_mult_max: the longest channel length the technology allows, as a
         multiple of its shortest one.
     :param gm_id_min: the gm/Id table's smallest gm/Id in 1/V.
     :param gm_id_max: the gm/Id table's largest gm/Id in 1/V.
-    :returns: the knobs, blocks in the order of
-        :data:`~circuitgenome.sizer.opamp.gmid.DEFAULT_BLOCK_INTENTS`, then the
+    :returns: the knobs, blocks in the order of ``block_intents``, then the
         ratios.
     """
     def knob(name, default, floor, ceiling):
@@ -125,7 +135,7 @@ def make_knobs(blocks: set[str], ratio_fields: list[str], spec: SizingSpec,
                     min(default * RANGE_FACTOR, ceiling))
 
     knobs = []
-    for block, intent in DEFAULT_BLOCK_INTENTS.items():
+    for block, intent in block_intents.items():
         if block not in blocks:
             continue
         knobs.append(knob(f"{block}.l_mult", intent.l_mult, 1.0, l_mult_max))
@@ -145,8 +155,8 @@ def circuit_knobs(fbr_result: FunctionalBlockRecognitionResult,
         topology mode (what :func:`~circuitgenome.sizer.opamp.sizer.size_circuit`
         takes).
     :param topology: the template ``fbr_result`` was assigned against.
-    :param tech: the technology, for the length and gm/Id limits; it needs a
-        gm/Id table.
+    :param tech: the technology, for its own design intent and its length and
+        gm/Id limits; it needs a gm/Id table.
     :param spec: the circuit's spec.
     :returns: :func:`make_knobs` for the blocks and stages it has.
     """
@@ -157,23 +167,28 @@ def circuit_knobs(fbr_result: FunctionalBlockRecognitionResult,
                     if any(view.slot_transistors.get(s) for s in slots)]
     axis = GmIdLut(tech.gmid_lut).gm_id_axis
     return make_knobs(blocks, ratio_fields, spec,
+                      intent_for_tech(tech.name).block_intents,
                       tech.length.max / tech.length.min,
                       float(axis[0]), float(axis[-1]))
 
 
-def decode_knobs(knobs: list[Knob], values: list[float],
-                 spec: SizingSpec) -> tuple[GmIdIntent, SizingSpec]:
+def decode_knobs(knobs: list[Knob], values: list[float], spec: SizingSpec,
+                 tech: TechParams) -> tuple[GmIdIntent, SizingSpec]:
     """The intent and spec that size a circuit at one knob vector.
 
     :param knobs: the circuit's knobs.
     :param values: one value per knob.
     :param spec: the circuit's spec.
-    :returns: ``(intent, spec)``: a
+    :param tech: the technology, whose own intent
+        (:func:`~circuitgenome.sizer.opamp.gmid.intent_for_tech`) is the
+        starting point.
+    :returns: ``(intent, spec)``: the technology's
         :class:`~circuitgenome.sizer.opamp.gmid.GmIdIntent` with the knobbed
-        blocks replaced and every other block at its default, and the spec with
-        the stage current ratios replaced.
+        blocks replaced and everything else, its resistor settings included,
+        kept, and the spec with the stage current ratios replaced.
     """
-    blocks = dict(DEFAULT_BLOCK_INTENTS)
+    base = intent_for_tech(tech.name)
+    blocks = dict(base.block_intents)
     ratios = {}
     for knob, value in zip(knobs, values):
         if "." in knob.name:
@@ -181,4 +196,22 @@ def decode_knobs(knobs: list[Knob], values: list[float],
             blocks[block] = replace(blocks[block], **{field: value})
         else:
             ratios[knob.name] = value
-    return GmIdIntent(block_intents=blocks), replace(spec, **ratios)
+    return replace(base, block_intents=blocks), replace(spec, **ratios)
+
+
+def latin_hypercube(n: int, dims: int, seed_text: str) -> list[list[float]]:
+    """A Latin hypercube in the unit cube: each axis cut into ``n`` equal
+    strata, one point in each, the strata paired at random across axes.
+
+    :param n: the number of points.
+    :param dims: the number of axes.
+    :param seed_text: the seed; the same text gives the same points.
+    :returns: ``n`` points, each a list of ``dims`` numbers in ``[0, 1)``.
+    """
+    rng = random.Random(seed_text)
+    columns = []
+    for _ in range(dims):
+        strata = list(range(n))
+        rng.shuffle(strata)
+        columns.append([(s + rng.random()) / n for s in strata])
+    return [list(point) for point in zip(*columns)]

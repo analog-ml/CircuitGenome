@@ -24,7 +24,8 @@ that keeps an RNMC amplifier stable, step by step and with its code, and
 the analog background for one case of it: why buffered RNMC op-amps
 oscillated (issue #266) and how the sizer now avoids it.
 :doc:`../../theory/retarget_loop` explains the loop that corrects a sizing
-from its SPICE measurement.  Which path runs for a given technology is decided in
+from its SPICE measurement, and :doc:`../../theory/knob_search` the search
+over the sizer's own design knobs for the misses that loop cannot fix.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
 
 .. toctree::
@@ -41,3 +42,4 @@ from its SPICE measurement.  Which path runs for a given technology is decided i
    ../../theory/rnmc_search
    ../../theory/rnmc_buffered_oscillation
    ../../theory/retarget_loop
+   ../../theory/knob_search
