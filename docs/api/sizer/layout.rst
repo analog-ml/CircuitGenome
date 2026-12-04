@@ -27,7 +27,8 @@ Read it top to bottom.  The first block is the front door and the general
 toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py`` in it runs the sizer and the SPICE
-check in turn.  ``opamp/physics/`` is the op-amp knowledge both sizing
+check in turn, and ``knob_space.py`` defines the knobs the knob search
+turns.  ``opamp/physics/`` is the op-amp knowledge both sizing
 pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
 ``verify/`` checks a finished design in ngspice.
 
@@ -58,6 +59,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
        ├── retarget.py              retarget_and_resize: re-size from a SPICE measurement
+       ├── knob_space.py            the knob search's knobs, their ranges, and the decode
        ├── models.py                SizingSpec and the metric table
        ├── loader.py                load_spec
        ├── bench_limits.py          two limits of the AC bench that predictions also need
@@ -280,6 +282,7 @@ imports anything above it.
 .. code-block:: text
 
    __init__.py   opamp/retarget.py   opamp/sizer.py       the front door, the retarget loop, the dispatcher
+   opamp/knob_space.py                                  the knob search's knobs
         │
         ▼
    opamp/gmid/   opamp/square_law/   opamp/verify/     two pipelines; the SPICE check
@@ -295,7 +298,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Six rules follow from it.
+Seven rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.
@@ -326,6 +329,12 @@ Six rules follow from it.
    ``verify/`` and the models, and nothing in the sizer imports it but the
    front door.  It sizes and measures through the same calls a caller
    would, so it knows neither pipeline.
+7. **The knob space reads the gm/Id pipeline's design intent.**
+   :mod:`~circuitgenome.sizer.opamp.knob_space` imports the gm/Id
+   pipeline's intent and structural view, the stage slot names from
+   ``physics/``, the gm/Id table from ``devices/`` and the models, and
+   nothing in the sizer imports it.  Its knobs are fields of that intent,
+   so it knows the gm/Id pipeline, but no pipeline knows it.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although
@@ -364,6 +373,8 @@ Where to look
      - :mod:`~circuitgenome.sizer.opamp.gmid.size.geometry`
    * - the gm/Id or channel length a kind of block is designed at
      - :mod:`~circuitgenome.sizer.opamp.gmid.intent`
+   * - which knobs the knob search turns, and how far
+     - :mod:`~circuitgenome.sizer.opamp.knob_space`
    * - how a metric is measured in ngspice
      - its module in :mod:`~circuitgenome.sizer.opamp.verify.benches`
    * - a technology's parameters
@@ -380,14 +391,14 @@ The general toolbox's pages are :doc:`models`, :doc:`loader`,
 :doc:`opamp`: one per folder, with every module under it
 (:doc:`opamp/physics`, :doc:`opamp/gmid`, :doc:`opamp/square_law` and
 :doc:`opamp/verify`), and :doc:`opamp/sizer`, :doc:`opamp/retarget`,
-:doc:`opamp/models`, :doc:`opamp/loader` and :doc:`opamp/bench_limits` for its
-top-level modules.
+:doc:`opamp/knob_space`, :doc:`opamp/models`, :doc:`opamp/loader` and
+:doc:`opamp/bench_limits` for its top-level modules.
 
 Scope
 -----
 
 This page covers the ``sizer`` package only.  The tree, every module and
-function it names, and the six import rules are checked against the code by
+function it names, and the seven import rules are checked against the code by
 ``tests/test_sizer_layout.py``, so a file that moves without this page
 following fails the test suite.  The one-line descriptions in the tree are
 prose; the docstring at the top of each module is the full description.

@@ -46,6 +46,7 @@ MAY_IMPORT = {
     "opamp/square_law": {"models", "devices", "network", "opamp/physics", "opamp/models"},
     "opamp/verify": {"models", "spice", "opamp/models", "opamp/bench_limits"},
     "opamp/retarget": {"models", "opamp/sizer", "opamp/verify", "opamp/models"},
+    "opamp/knob_space": {"models", "devices", "opamp/physics", "opamp/gmid", "opamp/models"},
 }
 
 
@@ -204,10 +205,12 @@ def test_docs_sizer_layout_trace_names_the_defining_files():
 
 
 def test_docs_sizer_import_rules():
-    """Rules 1-4 and 6 of the page: the toolbox knows no circuit type, op-amp
-    physics knows no sizer, the pipelines do not know each other,
-    verification stands apart, and the retarget loop imports only the
-    dispatcher, verification and the models."""
+    """Rules 1-4, 6 and 7 of the page: the toolbox knows no circuit type,
+    op-amp physics knows no sizer, the pipelines do not know each other,
+    verification stands apart, the retarget loop imports only the
+    dispatcher, verification and the models, and the knob space only the
+    gm/Id pipeline's intent and structure, the stage slot names, the gm/Id
+    table and the models."""
     for path in _source_files():
         part = _part(path.parts)
         if part not in MAY_IMPORT:

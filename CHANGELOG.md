@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ The knob search's knobs and ranges move from the benchmark script to the library ([#376](https://github.com/analog-ml/CircuitGenome/pull/376)).
 - ♻️ The retarget loop and knob search replace "tier 1/2" in names, files and docs ([#375](https://github.com/analog-ml/CircuitGenome/pull/375)).
 - ♻️ **Breaking:** op-amp code moves to `sizer/opamp`, apart from the general toolbox ([#374](https://github.com/analog-ml/CircuitGenome/pull/374)).
 - ♻️ The CMRR/PSRR and CMFB solves now share one transistor stamp on `Network` ([#363](https://github.com/analog-ml/CircuitGenome/pull/363)).
