@@ -42,7 +42,6 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date
-from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -167,6 +166,8 @@ def knob_space(blocks: set[str], ratio_fields: list[str], spec,
     from circuitgenome.sizer.gmid import DEFAULT_BLOCK_INTENTS
 
     def knob(name, default, floor, ceiling):
+        """The knob ``name`` spanning ``default`` ÷/× :data:`RANGE_FACTOR`,
+        clipped to ``[floor, ceiling]``."""
         return Knob(name, default, max(default / RANGE_FACTOR, floor),
                     min(default * RANGE_FACTOR, ceiling))
 
@@ -292,7 +293,12 @@ def geometry_changes(result, reference) -> int:
 
 
 def _metric(value) -> float | None:
-    """A metric as stored: finite, rounded, ``None`` when missing."""
+    """A metric as the samples file stores it.
+
+    :param value: the metric, a number or ``None``.
+    :returns: the value rounded to :data:`METRIC_DIGITS` significant digits,
+        or ``None`` when it is missing or not finite.
+    """
     if value is None or not math.isfinite(float(value)):
         return None
     return round_sig(float(value), METRIC_DIGITS)
@@ -730,21 +736,26 @@ def summarise(pool: dict, per_circuit: dict[str, dict]) -> dict:
 
     :param pool: ``pool.json``.
     :param per_circuit: circuit id → :func:`analyse_circuit` result.
-    :returns: the ``results.json`` summary: per-circuit scores by model and n,
-        the median score by model and n, the median ratio per metric and n,
-        the median score per template, and the verdict.
+    :returns: the ``results.json`` summary: per-circuit scores by model and n
+        (``"gp_without_power"`` is the GP score over the missed metrics other
+        than power, a check that the many power misses do not decide the
+        verdict alone), the median score by model and n, the median ratio per
+        metric and n, the median score per template, and the verdict.
     """
     circuits = {}
     for entry in pool["circuits"]:
         cells = {(c["metric"], c["n"]): c for c in per_circuit[entry["id"]]["cells"]}
+        without_power = [m for m in entry["missed"] if m != "power_w"]
         circuits[entry["id"]] = {
             model: {str(n): circuit_score(cells, entry["missed"], n, model)
                     for n in TRAIN_SIZES}
             for model in ("gp", "ridge")}
+        circuits[entry["id"]]["gp_without_power"] = {
+            str(n): circuit_score(cells, without_power, n) for n in TRAIN_SIZES}
     median_score = {
         model: {str(n): _median([c[model][str(n)] for c in circuits.values()])
                 for n in TRAIN_SIZES}
-        for model in ("gp", "ridge")}
+        for model in ("gp", "ridge", "gp_without_power")}
     per_metric = {}
     for metric in GAP_SCALE:
         per_metric[metric] = {}
@@ -767,7 +778,11 @@ def summarise(pool: dict, per_circuit: dict[str, dict]) -> dict:
 
 
 def _median(values: list[float | None]) -> float | None:
-    """The median of the values that are not ``None``, or ``None``."""
+    """The median of the values that are present.
+
+    :param values: numbers, some possibly ``None``.
+    :returns: the median of the numbers, or ``None`` when there are none.
+    """
     present = [v for v in values if v is not None]
     return statistics.median(present) if present else None
 
@@ -805,24 +820,36 @@ def analyse(workers: int) -> None:
 _LABEL = {"gain_db": "gain", "gbw_hz": "GBW", "phase_margin_deg": "PM",
           "slew_rate_vps": "slew", "power_w": "power",
           "output_swing_max_v": "swing high", "output_swing_min_v": "swing low"}
-_GAP_UNIT = {"gain_db": "dB", "phase_margin_deg": "°", "output_swing_max_v": "V",
-             "output_swing_min_v": "V"}
 
 
 def _fmt(value: float | None, digits: int = 2) -> str:
-    """A number for a table cell, ``—`` when missing."""
+    """A number for a table cell.
+
+    :param value: the number, or ``None``.
+    :param digits: decimals to show.
+    :returns: the formatted number, or ``—`` when it is missing.
+    """
     return "—" if value is None else f"{value:.{digits}f}"
 
 
 def _table(header: list[str], body: list[list[str]]) -> list[str]:
-    """A Markdown table."""
+    """A Markdown table.
+
+    :param header: the column titles.
+    :param body: the rows, one string per cell.
+    :returns: the table's lines.
+    """
     lines = ["| " + " | ".join(header) + " |",
              "|" + "|".join("---" for _ in header) + "|"]
     return lines + ["| " + " | ".join(row) + " |" for row in body]
 
 
 def _short(template: str) -> str:
-    """A template name without the ``_opamp`` noise, for narrow tables."""
+    """A template name shortened for narrow tables.
+
+    :param template: the template name.
+    :returns: the name without ``_opamp``.
+    """
     return template.replace("_opamp", "")
 
 
@@ -864,11 +891,15 @@ def render_tables(pool: dict, results: dict) -> str:
             "the circuit missed, of surrogate RMSE ÷ constant-offset RMSE on "
             "held-out samples). Below 1 the surrogate beats the offset.", ""]
     body = []
-    for model, label in (("gp", "Gaussian process (ARD)"), ("ridge", "ridge (sanity check)")):
+    for model, label in (("gp", "Gaussian process (ARD)"),
+                         ("ridge", "ridge (sanity check)"),
+                         ("gp_without_power", "GP, power misses left out")):
         body.append([label] + [_fmt(s["median_score"][model][n]) for n in ns])
-    scored = [str(sum(c["gp"][n] is not None for c in s["circuit_scores"].values()))
-              for n in ns]
-    body.append(["circuits scored"] + scored)
+    for model, label in (("gp", "circuits scored"),
+                         ("gp_without_power", "circuits scored, power left out")):
+        body.append([label] + [
+            str(sum(c[model][n] is not None for c in s["circuit_scores"].values()))
+            for n in ns])
     out += _table(["n training samples"] + ns, body) + [""]
 
     out += ["### Per metric", "",

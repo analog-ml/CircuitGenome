@@ -175,6 +175,25 @@ def test_samples_file_round_trips(tmp_path):
     assert got_rows[1]["status"] == "error" and got_rows[1]["pred_gain_db"] is None
 
 
+def test_committed_samples_were_drawn_by_this_generator():
+    """Every committed samples file holds the default row and the seeded Latin
+    hypercube this code draws, so the dataset is the benchmark it claims to be."""
+    pool = json.loads(tg.POOL.read_text())
+    for entry in pool["circuits"]:
+        knobs, rows = tg.load_samples(tg.SAMPLES_DIR / f"{entry['id']}.json")
+        vectors = tg.knob_vectors(knobs, tg.N_SAMPLES, tg.SEED, entry["id"])
+        assert [r["x"] for r in rows] == vectors, entry["id"]
+        assert [r["i"] for r in rows] == list(range(len(vectors)))
+        assert {r["status"] for r in rows} <= set(tg.STATUSES)
+
+
+def test_readme_tables_match_the_committed_results():
+    pool = json.loads(tg.POOL.read_text())
+    results = json.loads(tg.RESULTS.read_text())
+    block = tg.README.read_text().split(tg.BEGIN_MARK, 1)[1].split(tg.END_MARK, 1)[0]
+    assert block == f"\n\n{tg.render_tables(pool, results)}\n"
+
+
 def test_evaluate_reads_the_sizing_result_without_error(monkeypatch):
     """``evaluate`` records any exception as an ``error`` row, so a renamed
     ``SizingResult`` field would silently empty the whole dataset."""
