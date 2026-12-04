@@ -4,6 +4,7 @@ import pytest
 from circuitgenome.sizer.physics.devices.device_model import CURRENT_SOURCE, SIGNAL
 from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
+from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
 from circuitgenome.sizer.gmid.size.headroom import (
     _apply_headroom,
     _tail_gm_id_for_headroom,
@@ -20,7 +21,7 @@ def tech():
 
 @pytest.fixture(scope="module")
 def model(tech):
-    return GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    return GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
 
 
 def _size(model, dtype, ids, role, gm_target=None):
