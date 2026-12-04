@@ -31,7 +31,7 @@ viz = ["streamlit>=1.30", "pyvis>=0.3"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
-# Regenerates the checked-in prediction-error figures (tools/gen_prediction_error.py).
+# Regenerates the checked-in prediction-error figures (scripts/gen_prediction_error.py).
 docs-data = ["matplotlib>=3.7"]
 # Fits the surrogates of the tier-2 gating experiment (scripts/gen_tier2_gating.py analyse).
 tier2-gating = ["scikit-learn>=1.3"]

@@ -5,7 +5,8 @@ Package Layout
 
 The sizer does one job in a fixed order: read the circuit, plan what every
 transistor must deliver, choose each width and length, predict the
-performance, and check it in SPICE.  The folders of
+performance, and check it in SPICE.  When asked, it then corrects the sizing
+from what SPICE measured.  The folders of
 :mod:`circuitgenome.sizer` are named after those steps, so the directory
 listing is already most of the map.  This page is the rest of it: the tree,
 the order the pieces run in, one sizing followed from start to end, and the
@@ -19,7 +20,8 @@ It describes where code *is*.  Why the sizer computes what it does is on the
 The tree
 --------
 
-Read it top to bottom.  The first block is what a caller touches.
+Read it top to bottom.  The first block is what a caller touches;
+``closed_loop.py`` in it runs the sizer and the SPICE check in turn.
 ``physics/`` is the knowledge both sizing pipelines share, ``gmid/`` and
 ``square_law/`` are the two pipelines, and ``verify/`` checks a finished
 design in ngspice.
@@ -29,6 +31,7 @@ design in ngspice.
    circuitgenome/sizer/
    ├── __init__.py                  front door: every name the CLI and the designer import
    ├── sizer.py                     size_circuit: picks the pipeline for a technology
+   ├── closed_loop.py               retarget_and_resize: re-size from a SPICE measurement
    ├── models.py                    TechParams, SizingSpec, SizingResult, the metric table
    ├── loader.py                    load_tech, load_spec
    ├── bench_limits.py              two limits of the AC bench that predictions also need
@@ -254,7 +257,7 @@ Imports only point downwards in this picture.
 
 .. code-block:: text
 
-   __init__.py   sizer.py                  the front door and the dispatcher
+   __init__.py   closed_loop.py   sizer.py     the front door, the retarget loop, the dispatcher
         │
         ▼
    gmid/      square_law/        verify/   two pipelines; the SPICE check
@@ -265,7 +268,7 @@ Imports only point downwards in this picture.
         ▼                           ▼
    models.py   loader.py   bench_limits.py     data, technology loading, bench limits
 
-Four rules follow from it.
+Five rules follow from it.
 
 1. **Physics knows no sizer.**  ``physics/`` imports nothing from ``gmid/``,
    ``square_law/`` or ``verify/``.  That is what lets both sizers use it.
@@ -284,6 +287,11 @@ Four rules follow from it.
    ``structure`` may not read a plan.  A physics module names the folder it
    imports from; it never imports from the ``physics`` front door, which
    holds every phase at once.
+5. **The retarget loop sits on top.**
+   :mod:`~circuitgenome.sizer.closed_loop` imports the dispatcher,
+   ``verify/`` and ``models.py``, and nothing in the sizer imports it but the
+   front door.  It sizes and measures through the same calls a caller
+   would, so it knows neither pipeline.
 
 The fourth rule is why
 :mod:`~circuitgenome.sizer.physics.loop.rnmc` sits in ``loop/`` although it
@@ -333,14 +341,14 @@ Reference
 
 Each folder has its own page, with every module under it:
 :doc:`physics`, :doc:`gmid`, :doc:`square_law` and :doc:`verify`.  The
-top-level modules are :doc:`sizer`, :doc:`models`, :doc:`loader` and
-:doc:`bench_limits`.
+top-level modules are :doc:`sizer`, :doc:`closed_loop`, :doc:`models`,
+:doc:`loader` and :doc:`bench_limits`.
 
 Scope
 -----
 
 This page covers the ``sizer`` package only.  The tree, every module and
-function it names, and the four import rules are checked against the code by
+function it names, and the five import rules are checked against the code by
 ``tests/test_sizer_layout.py``, so a file that moves without this page
 following fails the test suite.  The one-line descriptions in the tree are
 prose; the docstring at the top of each module is the full description.

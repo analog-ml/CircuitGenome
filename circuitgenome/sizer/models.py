@@ -3,7 +3,9 @@ Data models for the Initial Sizing module (Layer 3).
 
 All structures are plain dataclasses that can be freely inspected or passed
 between pipeline stages.  The table of metric definitions
-(:data:`OPAMP_METRICS`) is here too, next to the spec whose fields it names.
+(:data:`OPAMP_METRICS`) is here too, next to the spec whose fields it names,
+with the normalised margin a measurement is judged by
+(:func:`normalized_margins`).
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
@@ -128,7 +130,7 @@ class TechParams:
         path synthesises a square-law model from ``mu_cox``/``vth``/``lam``.
     :param gmid_lut: Optional path (relative to the config dir, or absolute) to a
         committed gm/Id lookup table (``*_gmid.npz`` from
-        ``tools/extract_tech.py --gm-id``). When present, sizing uses the
+        ``scripts/extract_tech.py --gm-id``). When present, sizing uses the
         procedural gm/Id path instead of the square-law analytical sizer.
     :param spice_lib: Optional :class:`SpiceLib` for a corner-based foundry PDK.
         Mutually exclusive with ``spice_model``.
@@ -228,6 +230,11 @@ class MetricDef:
     :param display_unit: the unit a report shows it in, e.g. ``"MHz"``.
     :param display_scale: what the stored value, in SI units, is multiplied by
         to get ``display_unit``, e.g. ``1e-6``.
+    :param retarget_scale: how the retarget loop
+        (:mod:`~circuitgenome.sizer.closed_loop`) moves this metric's target by
+        a measured shortfall: ``"additive"`` adds it (dB, degrees, volts),
+        ``"ratio"`` multiplies by it (Hz, V/s).  ``None`` when the sizer does
+        not steer on this target, so moving it cannot fix a miss.
     """
     key: str
     label: str
@@ -235,6 +242,7 @@ class MetricDef:
     is_min: bool
     display_unit: str
     display_scale: float = 1.0
+    retarget_scale: str | None = None
 
     def margin(self, value: float, spec: SizingSpec) -> float | None:
         """How far ``value`` clears the spec, in the metric's own unit.
@@ -250,24 +258,87 @@ class MetricDef:
             return None
         return value - limit if self.is_min else limit - value
 
+    def normalized_margin(self, value: float, spec: SizingSpec) -> float | None:
+        """:meth:`margin` as a fraction of the limit, so margins of different
+        metrics compare: ``0.02`` clears the spec by 2 %.
+
+        :param value: the metric, predicted or measured, in SI units.
+        :param spec: the spec to hold it against.
+        :returns: the margin divided by the size of the limit (by 1 when the
+            limit is 0); ``None`` when the spec does not constrain this metric.
+        """
+        raw = self.margin(value, spec)
+        return None if raw is None else raw / self._margin_unit(spec)
+
+    def value_at_margin(self, normalized: float, spec: SizingSpec) -> float:
+        """The value whose :meth:`normalized_margin` is ``normalized``.
+
+        :param normalized: a normalised margin, e.g. ``0.02``.
+        :param spec: the spec; it must constrain this metric.
+        :returns: the metric value, in SI units: above the limit for a floor
+            and below it for a ceiling when ``normalized`` is positive.
+        """
+        side = 1.0 if self.is_min else -1.0
+        return getattr(spec, self.spec_field) + side * normalized * self._margin_unit(spec)
+
+    def _margin_unit(self, spec: SizingSpec) -> float:
+        """What a normalised margin of 1 is worth in the metric's own unit.
+
+        :param spec: the spec; it must constrain this metric.
+        :returns: the size of the limit, or 1 when the limit is 0.
+        """
+        return abs(getattr(spec, self.spec_field)) or 1.0
+
 
 #: The op-amp's metrics, in the order a report lists them.  The high output
 #: edge is a floor (the output must reach at least ``output_swing_max_v``) and
-#: the low edge a ceiling.
+#: the low edge a ceiling.  The sizer never reads ``power_max_w`` or
+#: ``psrr_min_db``, so those two have no retarget scale.
 OPAMP_METRICS: tuple[MetricDef, ...] = (
-    MetricDef("gain_db", "Open-loop gain", "gain_min_db", True, "dB"),
-    MetricDef("gbw_hz", "GBW", "gbw_min_hz", True, "MHz", 1e-6),
-    MetricDef("phase_margin_deg", "Phase margin", "phase_margin_min_deg", True, "°"),
-    MetricDef("slew_rate_vps", "Slew rate", "slew_rate_min_vps", True, "V/µs", 1e-6),
+    MetricDef("gain_db", "Open-loop gain", "gain_min_db", True, "dB",
+              retarget_scale="additive"),
+    MetricDef("gbw_hz", "GBW", "gbw_min_hz", True, "MHz", 1e-6,
+              retarget_scale="ratio"),
+    MetricDef("phase_margin_deg", "Phase margin", "phase_margin_min_deg", True, "°",
+              retarget_scale="additive"),
+    MetricDef("slew_rate_vps", "Slew rate", "slew_rate_min_vps", True, "V/µs", 1e-6,
+              retarget_scale="ratio"),
     MetricDef("power_w", "Quiescent power", "power_max_w", False, "mW", 1e3),
-    MetricDef("cmrr_db", "CMRR", "cmrr_min_db", True, "dB"),
+    MetricDef("cmrr_db", "CMRR", "cmrr_min_db", True, "dB",
+              retarget_scale="additive"),
     MetricDef("psrr_db", "PSRR+", "psrr_min_db", True, "dB"),
-    MetricDef("output_swing_max_v", "Output swing max", "output_swing_max_v", True, "V"),
-    MetricDef("output_swing_min_v", "Output swing min", "output_swing_min_v", False, "V"),
+    MetricDef("output_swing_max_v", "Output swing max", "output_swing_max_v", True, "V",
+              retarget_scale="additive"),
+    MetricDef("output_swing_min_v", "Output swing min", "output_swing_min_v", False, "V",
+              retarget_scale="additive"),
 )
 
 #: :data:`OPAMP_METRICS` by key.
 OPAMP_METRIC: dict[str, MetricDef] = {m.key: m for m in OPAMP_METRICS}
+
+
+def normalized_margins(measured: dict[str, float | None],
+                       spec: SizingSpec) -> dict[str, float]:
+    """The normalised margin of every constrained metric that was measured.
+
+    This is the margin the designer accepts a circuit by, and the one the
+    retarget loop judges each round by.
+
+    :param measured: metric key -> value, as
+        :func:`~circuitgenome.sizer.verify.simulate.simulate_metrics` returns
+        it; ``None`` for a metric that could not be measured.
+    :param spec: the spec to hold the metrics against.
+    :returns: metric key -> :meth:`MetricDef.normalized_margin`, in report
+        order; a metric the spec does not constrain, or that was not measured,
+        has no entry (it is unverified, not failed).
+    """
+    out: dict[str, float] = {}
+    for metric in OPAMP_METRICS:
+        value = measured.get(metric.key)
+        if value is None or getattr(spec, metric.spec_field) is None:
+            continue
+        out[metric.key] = metric.normalized_margin(value, spec)
+    return out
 
 
 @dataclass

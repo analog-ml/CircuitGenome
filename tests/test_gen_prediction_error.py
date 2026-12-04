@@ -1,4 +1,4 @@
-"""Tests for tools/gen_prediction_error.py — the fast, SPICE-free parts.
+"""Tests for scripts/gen_prediction_error.py — the fast, SPICE-free parts.
 
 The ``run`` command itself (hours of ngspice) is exercised by regenerating
 the docs page, not here.
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-_TOOL = Path(__file__).resolve().parent.parent / "tools" / "gen_prediction_error.py"
+_TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_prediction_error.py"
 _spec = importlib.util.spec_from_file_location("gen_prediction_error", _TOOL)
 pe = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pe)

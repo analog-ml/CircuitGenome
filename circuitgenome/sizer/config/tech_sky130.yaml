@@ -5,7 +5,7 @@
 # (the library sets `.option scale=1.0u`) with the BSIM4 transistor at a
 # subckt-internal instance named after the cell — hence `wl_units`/`device_handle`.
 # Sizing uses the gm/Id LUT (characterized at the `tt` corner with
-# tools/extract_tech.py --node sky130 --gm-id); the CLI measures performance
+# scripts/extract_tech.py --node sky130 --gm-id); the CLI measures performance
 # in ngspice and reports the {tt,ss,ff,sf,fs} corner sweep.
 # Source: SkyWater open PDK (sky130A), Apache-2.0.
 name: sky130_1v8

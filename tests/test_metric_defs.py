@@ -2,7 +2,10 @@
 metric, read by the sizer, the SPICE check, the designer and the CLI (#347)."""
 import dataclasses
 
-from circuitgenome.sizer import OPAMP_METRIC, OPAMP_METRICS, MetricDef, SizingSpec
+import pytest
+
+from circuitgenome.sizer import (
+    OPAMP_METRIC, OPAMP_METRICS, MetricDef, SizingSpec, normalized_margins)
 
 _SPEC = SizingSpec(vdd=3.3, vss=0.0, ibias=1e-5, cl=1e-12,
                    gbw_min_hz=1e6, power_max_w=1e-3)
@@ -65,3 +68,34 @@ def test_a_metric_shows_in_its_display_unit():
     assert isinstance(gbw, MetricDef)
     assert (gbw.label, gbw.display_unit, 2.5e6 * gbw.display_scale) == ("GBW", "MHz", 2.5)
     assert OPAMP_METRIC["gain_db"].display_scale == 1.0
+
+
+def test_the_sizer_steers_on_every_target_but_power_and_psrr():
+    """The retarget loop may move these targets, each on its natural scale
+    (issue #364); the sizer never reads ``power_max_w`` or ``psrr_min_db``."""
+    assert {m.key: m.retarget_scale for m in OPAMP_METRICS} == {
+        "gain_db": "additive", "gbw_hz": "ratio", "phase_margin_deg": "additive",
+        "slew_rate_vps": "ratio", "power_w": None, "cmrr_db": "additive",
+        "psrr_db": None, "output_swing_max_v": "additive",
+        "output_swing_min_v": "additive",
+    }
+
+
+def test_normalized_margin_and_its_inverse():
+    """A normalised margin is a fraction of the limit (of 1 for a zero
+    limit), and ``value_at_margin`` undoes it on both sides of a spec."""
+    spec = dataclasses.replace(_SPEC, output_swing_min_v=0.0)
+    gbw, power = OPAMP_METRIC["gbw_hz"], OPAMP_METRIC["power_w"]
+    swing_low = OPAMP_METRIC["output_swing_min_v"]
+    assert gbw.normalized_margin(1.1e6, spec) == (1.1e6 - 1e6) / 1e6
+    assert power.normalized_margin(0.8e-3, spec) == (1e-3 - 0.8e-3) / 1e-3
+    assert swing_low.normalized_margin(0.1, spec) == -0.1
+    assert OPAMP_METRIC["gain_db"].normalized_margin(80.0, spec) is None
+    for metric in (gbw, power, swing_low):
+        assert metric.normalized_margin(metric.value_at_margin(0.02, spec), spec) == \
+            pytest.approx(0.02)
+
+
+def test_normalized_margins_skip_what_was_not_measured_or_constrained():
+    assert normalized_margins({"gbw_hz": 2e6, "power_w": None, "gain_db": 80.0},
+                              _SPEC) == {"gbw_hz": 1.0}

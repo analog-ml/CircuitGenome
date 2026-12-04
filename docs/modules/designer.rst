@@ -41,6 +41,7 @@ fixed gate, and the first stage it fails decides which bucket it lands in:
         2. size        gm/Id sizer against the spec                 ─► sizing✗   if no sizing
         3. bias check  analytical + SPICE DC operating point        ─► bias✗     if it cannot bias
         4. simulate    ngspice-measure gain/GBW/PM/SR/power/swing   ─► unverif✗  if a spec is unmeasurable
+           retarget    (opt-in) re-size a miss at corrected targets
         5. spec gate   every constrained metric ≥ its target        ─► spec✗     if any target missed
                                                                      ─► accepted + export sized netlist
 
@@ -54,6 +55,19 @@ The per-candidate evaluation is independent, so ``--workers N`` fans the circuit
 out across a bounded process pool; ``--workers 1`` (the default) runs in-process.
 ``--limit N`` caps evaluations per template for a quick sweep instead of an
 exhaustive one.
+
+Retargeting a missed spec
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--retarget-rounds N`` (``retarget_rounds=N``) turns on the retarget loop,
+:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`, between steps 4
+and 5.  A circuit that was simulated and missed only targets the sizer steers
+on (gain, GBW, phase margin, CMRR, output swing, slew rate) is sized again
+with those targets moved by the measured shortfall, up to ``N`` times, and
+its best round goes on to the spec gate.  The gate still judges it against
+the original spec.  A miss of power or PSRR, which the sizer never reads,
+skips the loop.  The default, 0, turns it off.
+:doc:`../theory/retarget_loop` explains the rule and when the loop stops.
 
 The design report
 -----------------
@@ -88,14 +102,19 @@ errors + accepted``):
    * - ``accepted``
      - Met every constrained, measured spec — exported.
 
+``accepted_by_retarget`` counts the accepted circuits whose first sizing
+missed the spec and a retarget round fixed; it is 0 unless the run used
+``--retarget-rounds``.
+
 **Best design points** —
 :attr:`~circuitgenome.designer.models.DesignReport.best_points` picks the winning
 survivor per criterion (highest gain, highest GBW, highest phase margin, lowest
 power, and *most robust* — the design whose ``worst_margin`` across all
 constrained specs is largest).  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
-``metrics``, the normalized ``margins`` per spec, its ``worst_margin``, and the
-``netlist_path`` of its exported netlist.
+``metrics``, the normalized ``margins`` per spec, its ``worst_margin``, the
+``netlist_path`` of its exported netlist, and ``retarget_rounds``, the
+retarget rounds it took (0 when its first sizing met the spec).
 
 Running it
 ----------

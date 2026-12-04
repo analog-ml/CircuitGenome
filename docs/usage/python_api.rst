@@ -383,6 +383,7 @@ on ``PATH``.
        limit=100,                                      # circuits per template
        workers=4,                                      # parallel processes
        progress=print,                                 # optional progress callback
+       retarget_rounds=3,                              # re-size a miss up to 3 times (0 = off)
    )
 
    print(len(report.solutions), "designs meet the spec")
@@ -392,7 +393,10 @@ on ``PATH``.
 Each accepted design's sized netlist is written under ``output_dir`` and
 described by a :class:`~circuitgenome.designer.models.DesignSolution` in
 ``report.solutions``; ``report.best_points`` maps each ranking criterion to its
-winning solution.
+winning solution.  ``retarget_rounds`` turns on the retarget loop
+(:doc:`../theory/retarget_loop`): each solution records the rounds it took
+in ``retarget_rounds``, and each template's ``accepted_by_retarget`` counts the
+circuits accepted only because of it.
 
 Visualizer (VIS)
 ----------------

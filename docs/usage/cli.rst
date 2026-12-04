@@ -327,7 +327,7 @@ built-in config: ``generic`` (default); ``ptm45`` (ASU Predictive Technology
 Model 45 nm planar-bulk node); or ``gf180mcu`` (GlobalFoundries GF180MCU 180 nm
 open PDK, 3.3 V core).  See *Technology configurations* on the
 :doc:`Sizer (SZ) module page </modules/sizer>` for details and how to add a node
-with ``tools/extract_tech.py``.
+with ``scripts/extract_tech.py``.
 
 .. code-block:: bash
 
@@ -409,8 +409,18 @@ so ngspice must be on ``PATH``.
      --spec examples/gf180_difficulty_specs/spec_01_easy.yaml \
      --output-dir designs/
 
+   # Re-size a circuit that misses the spec at corrected targets,
+   # up to three times, before rejecting it
+   circuitgenome design \
+     --topology two_stage_opamp_single_ended \
+     --spec examples/two_stage_se_specs/spec_gf180.yaml \
+     --output-dir designs/ --limit 50 --retarget-rounds 3
+
 The surviving sized netlists and a ``report.json`` (per-template statistics and
-the best design points) are written to the output directory.
+the best design points) are written to the output directory.  With
+``--retarget-rounds``, the summary also says how many of the accepted circuits
+were accepted only after retargeting
+(:doc:`../theory/retarget_loop`).
 
 Options
 ~~~~~~~
@@ -444,6 +454,10 @@ Options
      - Also evaluate ``bias_infeasible`` variants (design-space exploration;
        expected to be rejected at the DC bias gate)
      - off
+   * - ``--retarget-rounds N``
+     - Re-size a simulated circuit that missed only targets the sizer steers
+       on, at targets moved by the measured shortfall, up to N times
+     - ``0`` (off)
 
 Visualizer (VIS)
 ----------------

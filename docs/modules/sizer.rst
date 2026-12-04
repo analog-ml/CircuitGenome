@@ -30,6 +30,9 @@ Entry points
 - :func:`~circuitgenome.sizer.loader.load_tech` /
   :func:`~circuitgenome.sizer.loader.load_spec` — load a technology
   config or a performance spec.
+- :func:`~circuitgenome.sizer.closed_loop.retarget_and_resize` — size a
+  circuit again at corrected targets after ngspice measures a miss
+  (:doc:`../theory/retarget_loop`).
 
 Performance specification
 -------------------------
@@ -187,7 +190,7 @@ A PTM node or foundry PDK sizes from its gm/Id LUT (LUT-accurate
 ``gm``/``gds``/``Vdsat`` from the BSIM4 device), while the card-less ``generic``
 tech uses *effective* square-law fits.  FinFET nodes (≤16 nm in silicon)
 need a different device model and are not covered.  Add another PTM node — or
-regenerate an existing one's LUT — with ``tools/extract_tech.py`` (requires
+regenerate an existing one's LUT — with ``scripts/extract_tech.py`` (requires
 ngspice); see :doc:`../references` for the ASU Predictive Technology Model
 citation.
 
@@ -316,6 +319,7 @@ Further reading
    ../api/sizer/layout
    ../api/sizer/pseudocode
    ../api/sizer/sizer
+   ../api/sizer/closed_loop
    ../api/sizer/models
    ../api/sizer/loader
    ../api/sizer/bench_limits

@@ -3,7 +3,7 @@
 # devices are subcircuits, so this tech carries `spice_lib` + `device_map`
 # instead of PTM's flat `spice_model`. Sizing uses the gm/Id LUT
 # (models/gf180mcu_gmid.npz, characterized at the `typical` corner with
-# tools/extract_tech.py --node gf180mcu --gm-id); the CLI measures performance
+# scripts/extract_tech.py --node gf180mcu --gm-id); the CLI measures performance
 # in ngspice and reports the {typical,ss,ff,sf,fs} corner sweep.
 # Source: GlobalFoundries GF180MCU open PDK (sm141064.ngspice).
 name: gf180mcu_3v3

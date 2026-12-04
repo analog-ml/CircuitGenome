@@ -117,6 +117,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 ### Added
 
 - 🧪 New benchmark dataset to choose the optimizer for tier 2 of the sizing loop ([#370](https://github.com/analog-ml/CircuitGenome/pull/370)).
+- ✨ `design --retarget-rounds` re-sizes a circuit that misses its spec in SPICE ([#366](https://github.com/analog-ml/CircuitGenome/pull/366)).
 - ✨ `size_circuit` now takes an `intent`, to size a circuit at your own gm/Id choices ([#365](https://github.com/analog-ml/CircuitGenome/pull/365)).
 - 🔧 Continuous integration: every pull request now runs the tests and a wheel check ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
 - ✨ The ngspice verification functions can now be imported from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
@@ -129,6 +130,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Removed
 
+- 🔥 Unused examples, `gallery/` and `docs/papers/` are removed; `tools/` is now `scripts/` ([#367](https://github.com/analog-ml/CircuitGenome/pull/367)).
 - 🔥 **Breaking:** unused sizer code is removed, such as `unstable_needs_crossing` ([#360](https://github.com/analog-ml/CircuitGenome/pull/360)).
 - 🔥 The hand-written HTML code walkthroughs are removed ([#318](https://github.com/analog-ml/CircuitGenome/pull/318)).
 - 🔥 `build_device_model()` is removed; nothing called it ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
