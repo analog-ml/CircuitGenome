@@ -686,8 +686,11 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
      - Single-ended: :math:`A_{dm}/A_{cm}` from a DC nodal solve of the whole
        sized circuit, every device at its own bias with the output at
        :math:`V_{cm}` -- on a mirror load the pair's drain imbalance, not the
-       tail, sets it.  Fully differential, and single-ended telescopic cascode
-       loads (kept on the closed form, see the follow-up in issue #290):
+       tail, sets it.  Each transistor is stamped whole, the rails and inputs
+       are held, and one solve gives :math:`A_{dm}`, :math:`A_{cm}` and
+       :math:`A_{vdd}` (:ref:`open-loop-named-nets`).  Fully differential,
+       and single-ended telescopic cascode loads (kept on the closed form,
+       see the follow-up in issue #290):
        :math:`g_{m1}\,/\,(2\,g_{d,\text{tail}})`, dB
      - :func:`~circuitgenome.sizer.physics.extract.rejection._se_rejection_db`,
        :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.cmrr_db`

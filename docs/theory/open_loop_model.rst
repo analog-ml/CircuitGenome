@@ -1034,7 +1034,89 @@ Three things to read from it:
 
 The CMFB values in this table are illustrative.  In the sizer they come from
 the CMFB devices, as ``cmfb_coupling`` on
-:class:`~circuitgenome.sizer.physics.extract.stage_chain.StageChain`.
+:class:`~circuitgenome.sizer.physics.extract.stage_chain.StageChain`, read
+off a network of those devices (:ref:`open-loop-named-nets`).
+
+----
+
+.. _open-loop-named-nets:
+
+Whole transistors on named nets
+-------------------------------
+
+*This section answers: how does the same* ``Network`` *solve a piece of the
+real circuit?*
+
+The open-loop model draws each gain stage as one ``vccs``.  Two readings of
+the sized circuit write every transistor of the netlist instead: the
+single-ended CMRR and PSRR\ :sup:`+`, from the whole circuit
+(:func:`~circuitgenome.sizer.physics.extract.rejection._se_rejection_db`),
+and the CMFB coupling above, from the ``cmfb`` slot's devices
+(:func:`~circuitgenome.sizer.physics.extract.cmfb_coupling.cmfb_coupling`).
+They build the same
+:class:`~circuitgenome.sizer.physics.loop.nodal.Network`, with four more
+things:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Call
+     - What it does
+   * - ``node(name)``
+     - Adds a node that later calls address by its net name, as the netlist
+       does.  ``named`` maps each name to its index.
+   * - a name no node was given
+     - A net *held* at a known voltage: a rail, a driven input.  It has no
+       equation, and a current that depends on its voltage moves to ``b``:
+       :math:`x\,V` leaving a node is :math:`-x\,V` pushed in.  It is ground
+       unless a stimulus drives it.
+   * - ``solve(stimuli)``
+     - One ``{net: volts}`` per drive of the held nets.  ``b`` gets one
+       column per stimulus, and one solve gives the node voltages for all of
+       them.
+   * - ``mosfet(d, g, s, gm, gds, b=, gmb=)``
+     - A transistor's small-signal drain current,
+       :math:`g_m v_{gs} + g_{ds} v_{ds} + g_{mb} v_{bs}`, which leaves the
+       drain and enters the source.
+
+**The transistor stamp.**  A gain stage's source sits on a rail, so its
+current is one ``vccs`` cell (`One element, one stamp`_).  A transistor
+whose source is a node of its own, such as a differential pair's tail, also
+changes its source's equation.  Each of the three terms is a current
+:math:`x\,(V_{ctrl} - V_s)`, controlled by one terminal's voltage against
+the source's.  It leaves the drain, :math:`+x` at ``(d, ctrl)`` and
+:math:`-x` at ``(d, s)``, and enters the source, the same two cells of the
+source's row with their signs flipped.  The :math:`g_{ds}` term's control
+is the drain itself, so it writes the four cells of a conductance between
+drain and source.  The sign convention lives in this one method.
+
+**One drain, two stimuli.**  A common-source stage: the gate on ``in``, the
+source on ``gnd!``, and a 10 kΩ resistor from ``vdd!`` to the drain,
+``out``.  Only ``out`` is a node:
+
+.. code-block:: python
+
+   net = Network()
+   net.node("out")
+   net.mosfet("out", "in", "gnd!", 1e-3, 10e-6)   # gm = 1 mS, gds = 10 µS
+   net.conductance("vdd!", "out", 1 / 10e3)       # the resistor, 100 µS
+   stimuli = ({"in": 1.0}, {"vdd!": 1.0})
+   G, _, b = net.matrices(stimuli)
+   # G = [[110 µS]]            gds + 1/R
+   # b = [[-1000, 100]] µA     the gate pulls gm·1 V out; the rail pushes 1 V/R in
+   net.solve(stimuli)
+   # [[-9.091, 0.9091]]        out per volt on in, and per volt on vdd!
+
+The gain from ``in`` is :math:`-g_m/(g_{ds} + 1/R)`, and the supply reaches
+``out`` through the divider of :math:`1/R` and :math:`g_{ds}`.  ``gnd!`` is
+in neither stimulus, so it stays at 0 V.
+
+The rejection solve has three stimuli: the first input alone (:math:`A_{dm}`),
+both inputs together (:math:`A_{cm}`) and ``vdd!`` (:math:`A_{vdd}`), each
+at 1 V, read off one solve.  The CMFB coupling drives both outputs at 1 V in
+one stimulus, and takes its pole from the same ``G`` and ``C``
+(:func:`~circuitgenome.sizer.physics.loop.nodal.circuit_poles`).
 
 ----
 
