@@ -1,9 +1,9 @@
 """Matched devices and current mirrors, shared by both sizers
-(circuitgenome/sizer/physics/plan/matching and recognition.mirror_groups)."""
+(circuitgenome/sizer/opamp/physics/plan/matching and recognition.mirror_groups)."""
 import pytest
 
-from circuitgenome.sizer.physics.plan.matching import matched_groups, mirror_ratios
-from circuitgenome.sizer.physics.structure.recognition import mirror_groups
+from circuitgenome.sizer.opamp.physics.plan.matching import matched_groups, mirror_ratios
+from circuitgenome.sizer.opamp.physics.structure.recognition import mirror_groups
 from circuitgenome.synthesizer.models import Device
 
 

@@ -1,11 +1,11 @@
 """Tests for the DC headroom / saturation-budget pass (issue #76, cause A)."""
 import pytest
 
-from circuitgenome.sizer.physics.devices.device_model import CURRENT_SOURCE, SIGNAL
-from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
-from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
-from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
-from circuitgenome.sizer.gmid.size.headroom import (
+from circuitgenome.sizer.devices.device_model import CURRENT_SOURCE, SIGNAL
+from circuitgenome.sizer.devices.gmid_model import GmIdModel
+from circuitgenome.sizer.devices.gmid_lut import GmIdLut
+from circuitgenome.sizer.opamp.gmid.intent import DEFAULT_INTENT
+from circuitgenome.sizer.opamp.gmid.size.headroom import (
     _apply_headroom,
     _tail_gm_id_for_headroom,
     tail_headroom,
@@ -102,7 +102,7 @@ def test_dc_check_verdict_follows_the_fit_flag_not_the_wording(model, tech, monk
     """A repair that does not fit fails the bias check whatever its warning
     says, and a warning that mentions headroom does not fail one that fits
     (#342)."""
-    from circuitgenome.sizer.gmid.size import headroom
+    from circuitgenome.sizer.opamp.gmid.size import headroom
     slot, allt, sizing, spec = _scenario(model, vdd=3.0)
 
     def verdict(warning, fits):

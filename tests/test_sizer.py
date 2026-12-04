@@ -5,15 +5,15 @@ import pytest
 
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec, TechParams
 from circuitgenome.sizer.loader import _BUILTIN_DIR
-from circuitgenome.sizer.physics.devices.device_model import cgs
-from circuitgenome.sizer.physics.devices.square_law_model import (
+from circuitgenome.sizer.devices.device_model import cgs
+from circuitgenome.sizer.devices.square_law_model import (
     gd,
     gm,
     gm_ceiling,
     vds_sat,
     vgs_from_ids,
 )
-from circuitgenome.sizer.physics.evaluate.closed_forms import (
+from circuitgenome.sizer.opamp.physics.evaluate.closed_forms import (
     OPEN_LOOP_GAIN_CEILING_DB,
     cmrr_db,
     open_loop_gain_db,
@@ -23,8 +23,8 @@ from circuitgenome.sizer.physics.evaluate.closed_forms import (
     slew_rate_vps,
     unity_gain_bw,
 )
-from circuitgenome.sizer.physics.plan.requirements import rout
-from circuitgenome.sizer.physics.plan.passives import size_compensation_caps
+from circuitgenome.sizer.opamp.physics.plan.requirements import rout
+from circuitgenome.sizer.opamp.physics.plan.passives import size_compensation_caps
 from circuitgenome.synthesizer.loader import load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.models import Device
@@ -520,7 +520,7 @@ def test_size_two_stage_cc_stability_floor(two_stage_fbr):
     SR only *upper*-bounds Cc, so Cc sits on the ~0.25·CL stability floor,
     keeping the GBW-side gm1 requirement clear of the weak-inversion ceiling.
     """
-    from circuitgenome.sizer.physics.plan.requirements import _CC_STABILITY_RATIO
+    from circuitgenome.sizer.opamp.physics.plan.requirements import _CC_STABILITY_RATIO
 
     parsed, sr_result, fbr_result, topology = two_stage_fbr
     tech = _tech()
@@ -940,11 +940,11 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
     search run on the estimates, gm2 is raised (the preferred knob) and the
     pair is stable.
     """
-    from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
-    from circuitgenome.sizer.physics.loop import compensation
-    from circuitgenome.sizer.physics.plan.requirements import compute_requirements
-    from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
-    from circuitgenome.sizer.physics.structure.conventions import is_signal_device
+    from circuitgenome.sizer.devices.square_law_model import SquareLawModel
+    from circuitgenome.sizer.opamp.physics.loop import compensation
+    from circuitgenome.sizer.opamp.physics.plan.requirements import compute_requirements
+    from circuitgenome.sizer.opamp.physics.structure.circuit_view import analyze_circuit
+    from circuitgenome.sizer.opamp.physics.structure.conventions import is_signal_device
 
     _parsed, _sr, fbr_result, topology = three_stage_rnmc_se_fbr
     tech, spec = _tech(), SizingSpec(**_THREE_STAGE_SPEC)
@@ -1141,7 +1141,7 @@ def test_ptm45_tech_loads_and_sizes(two_stage_fbr):
 
 def test_first_stage_gain_factor():
     """k_fs is 1.0 for a current-mirror/FD first stage, 0.5 for non-mirror SE."""
-    from circuitgenome.sizer.physics.structure.recognition import (
+    from circuitgenome.sizer.opamp.physics.structure.recognition import (
         first_stage_gain_factor,
     )
     from circuitgenome.synthesizer.models import Device
@@ -1178,7 +1178,7 @@ def test_first_stage_gain_factor_sees_a_diode_closed_through_a_cascode():
 
     Missing it halved the first stage's gain and GBW (issue #241).
     """
-    from circuitgenome.sizer.physics.structure.recognition import (
+    from circuitgenome.sizer.opamp.physics.structure.recognition import (
         first_stage_gain_factor,
     )
 
@@ -1187,7 +1187,7 @@ def test_first_stage_gain_factor_sees_a_diode_closed_through_a_cascode():
 
 def test_mirror_reference_finds_the_device_the_mirror_copies():
     """``(reference device, mirror gate net)`` for both diode shapes."""
-    from circuitgenome.sizer.physics.structure.recognition import mirror_reference
+    from circuitgenome.sizer.opamp.physics.structure.recognition import mirror_reference
 
     plain = [
         Device(ref="m1_load", type="nmos", terminals={"g": "x", "d": "x", "s": "0"}),
@@ -1202,7 +1202,7 @@ def test_mirror_reference_finds_the_device_the_mirror_copies():
 
 def test_mirror_reference_ignores_a_plain_cascode_stack():
     """Series-stacked current sources gated from rails are not a mirror."""
-    from circuitgenome.sizer.physics.structure.recognition import mirror_reference
+    from circuitgenome.sizer.opamp.physics.structure.recognition import mirror_reference
 
     stack = [
         Device(ref="m1_load", type="pmos", terminals={"g": "bias1", "d": "i1", "s": "vdd!"}),
@@ -1234,8 +1234,8 @@ def test_ptm45_uses_gmid_path_and_matches_pairs(two_stage_fbr):
 # ---------------------------------------------------------------------------
 
 def _ids_plan(topology_name: str, variant_filter: dict[str, str]):
-    from circuitgenome.sizer.physics.plan.currents import assign_ids
-    from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+    from circuitgenome.sizer.opamp.physics.plan.currents import assign_ids
+    from circuitgenome.sizer.opamp.physics.structure.circuit_view import analyze_circuit
     _parsed, _sr, fbr_result, topology = _fbr(topology_name, variant_filter)
     view = analyze_circuit(fbr_result, topology)
     spec = SizingSpec(vdd=5.0, vss=0.0, ibias=20e-6, cl=5e-12)
@@ -1293,8 +1293,8 @@ def test_current_plan_biases_a_resistor_load_at_the_seed_it_is_given():
     sizer passes across each load resistor (the gm/Id sizer passes its
     table's), and ``|vth| + Vov`` without one (the square-law sizer); the
     plan's load conductance is the smallest resistor's."""
-    from circuitgenome.sizer.physics.plan.currents import assign_currents
-    from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+    from circuitgenome.sizer.opamp.physics.plan.currents import assign_currents
+    from circuitgenome.sizer.opamp.physics.structure.circuit_view import analyze_circuit
     _parsed, _sr, fbr_result, topology = _fbr("two_stage_opamp_single_ended", {
         "input_pair": "differential_pair_pmos", "load": "resistor_load_gnd"})
     view = analyze_circuit(fbr_result, topology)
@@ -1469,7 +1469,7 @@ def test_cmfb_current_plan_kcl(load, cmfb, expected):
     """Issue #208: the low-gain CMFB's output diode sets the load current
     through the mirror ratio, so every CMFB device is planned at the current
     it really carries (KCL from the tail), not the flat ibias default."""
-    from circuitgenome.sizer.physics.plan.currents import _cmfb_current_plan
+    from circuitgenome.sizer.opamp.physics.plan.currents import _cmfb_current_plan
     pair = "differential_pair_pmos" if load.endswith("nmos") else "differential_pair_nmos"
     _, circuit = _make_circuit(_FD_TOPO, {"input_pair": pair, "load": load,
                                           "cmfb": cmfb + "_inverting"})
@@ -1564,8 +1564,8 @@ def test_resistor_load_bias_gate_fires_when_tail_cannot_feed_load():
     metrics must be gated.  The function is exercised directly because the
     LUT seed (#158) keeps real designs well inside the bound."""
     from types import SimpleNamespace
-    from circuitgenome.sizer.gmid.structure import GmIdCircuitView
-    from circuitgenome.sizer.gmid.evaluate import _resistor_load_bias
+    from circuitgenome.sizer.opamp.gmid.structure import GmIdCircuitView
+    from circuitgenome.sizer.opamp.gmid.evaluate import _resistor_load_bias
 
     def _inputs(gd_load_r, vgs, vdsat):
         drv = Device(ref="m2_second_stage", type="nmos",
@@ -1674,9 +1674,9 @@ def test_fd_cmfb_couples_mismatched_compensation_halves():
     halves' independent average (~72°) and the worse half (~51°), because the
     CMFB feeds the outputs' common mode back into both first-stage nodes.
     The chain reads that loop off the CMFB devices."""
-    from circuitgenome.sizer.physics.evaluate import metrics as ev
-    from circuitgenome.sizer.physics.loop import compensation
-    from circuitgenome.sizer.physics.loop import open_loop_response as olr
+    from circuitgenome.sizer.opamp.physics.evaluate import metrics as ev
+    from circuitgenome.sizer.opamp.physics.loop import compensation
+    from circuitgenome.sizer.opamp.physics.loop import open_loop_response as olr
     captured = {}
     orig = ev.evaluate_metrics
 
@@ -1800,9 +1800,9 @@ def test_an_unreachable_cmrr_target_costs_no_other_spec():
 def test_closed_form_cmrr_designs_keep_the_tail_only_gm1_floor(template, variants):
     """Fully-differential and telescopic-cascode designs report the closed form
     gm1/(2·gd_tail), so their CMRR target still sizes gm1 against it."""
-    from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
-    from circuitgenome.sizer.physics.plan.requirements import compute_requirements
-    from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+    from circuitgenome.sizer.devices.square_law_model import SquareLawModel
+    from circuitgenome.sizer.opamp.physics.plan.requirements import compute_requirements
+    from circuitgenome.sizer.opamp.physics.structure.circuit_view import analyze_circuit
 
     _parsed, _sr, fbr_result, topology = _fbr(template, variants)
     tech = _tech()
@@ -1829,7 +1829,7 @@ def test_a_cmrr_lift_is_kept_only_when_it_costs_no_other_spec(pm_margin, lifted)
     already short of its phase margin must not be pushed toward instability."""
     from types import SimpleNamespace
     from circuitgenome.sizer.models import SizingResult, TransistorSizing
-    from circuitgenome.sizer.physics.refine.cmrr import lift_nodal_cmrr
+    from circuitgenome.sizer.opamp.physics.refine.cmrr import lift_nodal_cmrr
 
     ref = "m1_input_pair"
     pair = Device(ref, "nmos", {"d": "x", "g": "inp", "s": "tail", "b": "gnd!"})
@@ -1859,12 +1859,12 @@ def test_rnmc_refine_carries_the_gm3_cap_advisory_in_its_own_field(three_stage_r
     left alone (#342)."""
     from dataclasses import replace
 
-    from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
-    from circuitgenome.sizer.gmid.plan import plan_devices
-    from circuitgenome.sizer.gmid.refine.rnmc import refine_rnmc_plan
-    from circuitgenome.sizer.physics.plan.currents import assign_currents
-    from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
-    from circuitgenome.sizer.gmid.structure import analyze_circuit
+    from circuitgenome.sizer.opamp.gmid.intent import DEFAULT_INTENT
+    from circuitgenome.sizer.opamp.gmid.plan import plan_devices
+    from circuitgenome.sizer.opamp.gmid.refine.rnmc import refine_rnmc_plan
+    from circuitgenome.sizer.opamp.physics.plan.currents import assign_currents
+    from circuitgenome.sizer.opamp.gmid.size.geometry import assign_geometry_gmid
+    from circuitgenome.sizer.opamp.gmid.structure import analyze_circuit
 
     _parsed, _sr, fbr_result, topology = three_stage_rnmc_se_fbr
     tech = load_tech("gf180mcu")

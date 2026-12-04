@@ -25,19 +25,19 @@ sized design is then checked in **ngspice** (see `SPICE verification`_).
 Entry points
 ------------
 
-- :func:`~circuitgenome.sizer.sizer.size_circuit` — size a circuit against a
-  :class:`~circuitgenome.sizer.models.SizingSpec`.
+- :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` — size a circuit against a
+  :class:`~circuitgenome.sizer.opamp.models.SizingSpec`.
 - :func:`~circuitgenome.sizer.loader.load_tech` /
-  :func:`~circuitgenome.sizer.loader.load_spec` — load a technology
+  :func:`~circuitgenome.sizer.opamp.loader.load_spec` — load a technology
   config or a performance spec.
-- :func:`~circuitgenome.sizer.closed_loop.retarget_and_resize` — size a
+- :func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize` — size a
   circuit again at corrected targets after ngspice measures a miss
   (:doc:`../theory/retarget_loop`).
 
 Performance specification
 -------------------------
 
-:class:`~circuitgenome.sizer.models.SizingSpec` bundles the **operating
+:class:`~circuitgenome.sizer.opamp.models.SizingSpec` bundles the **operating
 point** (supply, bias, load, per-stage current ratios) with the **performance
 targets** the sizer solves against:
 
@@ -197,7 +197,7 @@ citation.
 Path selection
 --------------
 
-:func:`~circuitgenome.sizer.sizer.size_circuit` picks the path from the
+:func:`~circuitgenome.sizer.opamp.sizer.size_circuit` picks the path from the
 technology:
 
 - ``tech.gmid_lut`` present (``ptm45``, GF180MCU) → the **gm/Id sizer**.
@@ -318,12 +318,9 @@ Further reading
    ../prediction_error
    ../api/sizer/layout
    ../api/sizer/pseudocode
-   ../api/sizer/sizer
-   ../api/sizer/closed_loop
    ../api/sizer/models
    ../api/sizer/loader
-   ../api/sizer/bench_limits
-   ../api/sizer/physics
-   ../api/sizer/square_law
-   ../api/sizer/gmid
-   ../api/sizer/verify
+   ../api/sizer/devices
+   ../api/sizer/network
+   ../api/sizer/spice
+   ../api/sizer/opamp

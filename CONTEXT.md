@@ -66,7 +66,7 @@ _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 
 **Metric table**:
 The one list of the metrics a sizing reports (`OPAMP_METRICS` in
-`sizer/models.py`): each row holds a metric's key, the spec field that
+`sizer/opamp/models.py`): each row holds a metric's key, the spec field that
 constrains it, whether that field is a floor or a ceiling, and its label and
 display unit. Predicted and measured metrics are keyed by its rows, and the
 designer and the CLI read their tables from it.

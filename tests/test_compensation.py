@@ -9,22 +9,22 @@ from circuitgenome.sizer import load_spec, load_tech, size_circuit
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits
-from circuitgenome.sizer.physics.loop import compensation, open_loop_response as olr
-from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
-from circuitgenome.sizer.physics.loop.compensation import (
+from circuitgenome.sizer.opamp.physics.loop import compensation, open_loop_response as olr
+from circuitgenome.sizer.opamp.physics.structure.circuit_view import CircuitView
+from circuitgenome.sizer.opamp.physics.loop.compensation import (
     NESTED_MILLER,
     REVERSED_NESTED_MILLER,
     TWO_STAGE_MILLER,
     Amplifier,
     rules_for,
 )
-from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
-from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
-from circuitgenome.sizer.physics.plan.requirements import compute_requirements
-from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
-from circuitgenome.sizer.gmid.refine import REFINERS
-from circuitgenome.sizer.gmid.refine.rnmc import refine_rnmc
-from circuitgenome.sizer.gmid.refine.two_stage import refine_two_stage
+from circuitgenome.sizer.opamp.physics.extract.stage_chain import Stage, StageChain
+from circuitgenome.sizer.devices.square_law_model import SquareLawModel
+from circuitgenome.sizer.opamp.physics.plan.requirements import compute_requirements
+from circuitgenome.sizer.opamp.physics.structure.circuit_view import analyze_circuit
+from circuitgenome.sizer.opamp.gmid.refine import REFINERS
+from circuitgenome.sizer.opamp.gmid.refine.rnmc import refine_rnmc
+from circuitgenome.sizer.opamp.gmid.refine.two_stage import refine_two_stage
 
 REPO = Path(__file__).resolve().parents[1]
 S = olr.SmallSignalStage

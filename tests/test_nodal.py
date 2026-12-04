@@ -4,7 +4,7 @@ build their equations from."""
 import numpy as np
 import pytest
 
-from circuitgenome.sizer.physics.loop.nodal import Network
+from circuitgenome.sizer.network.nodal import Network
 
 
 def test_a_named_node_is_addressed_by_its_net_name():

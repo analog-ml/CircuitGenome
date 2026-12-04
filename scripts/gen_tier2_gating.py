@@ -163,7 +163,7 @@ def knob_space(blocks: set[str], ratio_fields: list[str], spec,
     :param gm_id_max: the table's largest gm/Id in 1/V.
     :returns: the knobs, blocks in the registry's order, then the ratios.
     """
-    from circuitgenome.sizer.gmid import DEFAULT_BLOCK_INTENTS
+    from circuitgenome.sizer.opamp.gmid import DEFAULT_BLOCK_INTENTS
 
     def knob(name, default, floor, ceiling):
         """The knob ``name`` spanning ``default`` ÷/× :data:`RANGE_FACTOR`,
@@ -193,9 +193,9 @@ def circuit_knobs(netlist: str, topology, tech, spec) -> list[Knob]:
     :returns: :func:`knob_space` for the blocks and stages it has.
     """
     from circuitgenome.recognizer import assign_slots, parse, recognize
-    from circuitgenome.sizer.gmid import resolve_transistor_intents
-    from circuitgenome.sizer.gmid.structure import analyze_circuit
-    from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
+    from circuitgenome.sizer.opamp.gmid import resolve_transistor_intents
+    from circuitgenome.sizer.opamp.gmid.structure import analyze_circuit
+    from circuitgenome.sizer.devices.gmid_lut import GmIdLut
 
     sr = recognize(parse(netlist))
     view = analyze_circuit(assign_slots(sr, topology), topology)
@@ -216,11 +216,11 @@ def apply_knobs(knobs: list[Knob], values: list[float], spec):
     :param values: one value per knob.
     :param spec: the circuit's spec.
     :returns: ``(intent, spec)``: a
-        :class:`~circuitgenome.sizer.gmid.GmIdIntent` with the knobbed blocks
+        :class:`~circuitgenome.sizer.opamp.gmid.GmIdIntent` with the knobbed blocks
         replaced and every other block at its default, and the spec with the
         stage current ratios replaced.
     """
-    from circuitgenome.sizer.gmid import DEFAULT_BLOCK_INTENTS, GmIdIntent
+    from circuitgenome.sizer.opamp.gmid import DEFAULT_BLOCK_INTENTS, GmIdIntent
 
     blocks = dict(DEFAULT_BLOCK_INTENTS)
     ratios = {}

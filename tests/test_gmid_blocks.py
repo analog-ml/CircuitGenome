@@ -1,12 +1,12 @@
-"""Tests for the gm/Id structural view (circuitgenome/sizer/gmid/structure)
+"""Tests for the gm/Id structural view (circuitgenome/sizer/opamp/gmid/structure)
 and the slot-map questions its sizing steps ask."""
-from circuitgenome.sizer.gmid.structure import GmIdCircuitView
-from circuitgenome.sizer.physics.structure.conventions import (
+from circuitgenome.sizer.opamp.gmid.structure import GmIdCircuitView
+from circuitgenome.sizer.opamp.physics.structure.conventions import (
     is_fully_differential,
     is_signal_device,
     next_stage_signal_device,
 )
-from circuitgenome.sizer.physics.structure.recognition import (
+from circuitgenome.sizer.opamp.physics.structure.recognition import (
     LoadKind,
     classify_load,
     has_cascode,

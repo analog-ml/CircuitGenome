@@ -3,8 +3,8 @@ import math
 
 import pytest
 
-from circuitgenome.sizer.physics.extract.rout import node_rout
-from circuitgenome.sizer.physics.structure.recognition import cascode_device_refs
+from circuitgenome.sizer.network.rout import node_rout
+from circuitgenome.sizer.opamp.physics.structure.recognition import cascode_device_refs
 from circuitgenome.synthesizer.models import Device
 
 

@@ -1,4 +1,4 @@
-"""Tests for the retarget-and-resize loop (``sizer/closed_loop.py``, issue #364).
+"""Tests for the retarget-and-resize loop (``sizer/opamp/retarget.py``, issue #364).
 
 The sizer and the simulator are fakes, so no circuit is sized and ngspice
 never runs: the fake sizer predicts every steerable metric exactly at the
@@ -10,7 +10,7 @@ import math
 import pytest
 
 from circuitgenome.sizer import OPAMP_METRIC, OPAMP_METRICS, SizingResult, SizingSpec
-from circuitgenome.sizer.closed_loop import GUARD_BAND, retarget_and_resize
+from circuitgenome.sizer.opamp.retarget import GUARD_BAND, retarget_and_resize
 
 #: The hard GF180 spec of the A/B run in issue #364.
 SPEC = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12,
@@ -77,7 +77,7 @@ def _run(monkeypatch, simulate, rounds=3, check_bias=None, size=None):
     def fake_size(parsed, sr_result, fbr_result, topology, tech, spec):
         specs.append(spec)
         return (size or _sizing)(spec)
-    monkeypatch.setattr("circuitgenome.sizer.closed_loop.size_circuit", fake_size)
+    monkeypatch.setattr("circuitgenome.sizer.opamp.retarget.size_circuit", fake_size)
     start = _sizing(SPEC)
     result = retarget_and_resize(
         None, None, None, None, None, SPEC, "", start,

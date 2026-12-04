@@ -19,21 +19,51 @@ PAGE = REPO / "docs" / "api" / "sizer" / "layout.rst"
 #: Folders the tree names without listing their contents (data, not code).
 DATA_DIRS = ("config", "pdk")
 
-#: The physics sub-packages, in the order a sizer uses them: each may import
-#: only from itself and the ones before it.
-PHYSICS_ORDER = ("devices", "loop", "structure", "plan", "extract", "evaluate", "refine")
+#: The general toolbox: the parts any circuit type can use.  None of them
+#: may import the op-amp.
+TOOLBOX = ("models", "loader", "devices", "network", "spice")
 
-#: What each top-level part of the sizer may import from the rest of it.
+#: The op-amp physics sub-packages, in the order a sizer uses them: each may
+#: import only from itself and the ones before it.
+PHYSICS_ORDER = ("loop", "structure", "plan", "extract", "evaluate", "refine")
+
+#: What each part of the sizer may import from the rest of it.  A part is a
+#: top-level module or folder, or a module or folder inside ``opamp/``
+#: (:func:`_part`).
 MAY_IMPORT = {
-    "physics": {"models", "bench_limits"},
-    "gmid": {"physics", "models"},
-    "square_law": {"physics", "models"},
-    "verify": {"models", "bench_limits"},
+    # the general toolbox
     "models": set(),
-    "bench_limits": set(),
     "loader": {"models"},
-    "closed_loop": {"sizer", "verify", "models"},
+    "devices": {"models"},
+    "network": {"models", "devices"},
+    "spice": {"models"},
+    # the op-amp
+    "opamp/models": {"network"},
+    "opamp/loader": {"opamp/models"},
+    "opamp/bench_limits": set(),
+    "opamp/physics": {"models", "devices", "network", "opamp/models", "opamp/bench_limits"},
+    "opamp/gmid": {"models", "devices", "network", "opamp/physics", "opamp/models"},
+    "opamp/square_law": {"models", "devices", "network", "opamp/physics", "opamp/models"},
+    "opamp/verify": {"models", "spice", "opamp/models", "opamp/bench_limits"},
+    "opamp/retarget": {"models", "opamp/sizer", "opamp/verify", "opamp/models"},
 }
+
+
+def _part(parts: tuple[str, ...]) -> str:
+    """The part of the sizer a file or module belongs to.
+
+    :param parts: path parts below ``circuitgenome/sizer``, of a file
+        (``("opamp", "gmid", "plan.py")``) or of a module
+        (``("opamp", "gmid", "plan")``).
+    :returns: the first part, or ``opamp/`` and the second one for code
+        inside the op-amp: ``"devices"``, ``"opamp/gmid"``,
+        ``"opamp/models"``.  The op-amp package's own ``__init__.py`` is
+        ``"opamp"``, and the front door is ``"__init__"``.
+    """
+    names = [p.removesuffix(".py") for p in parts]
+    if names[0] == "opamp" and len(names) > 1 and names[1] != "__init__":
+        return f"opamp/{names[1]}"
+    return names[0]
 
 
 def _literal_block(first_line: str) -> list[str]:
@@ -96,8 +126,9 @@ def _sizer_imports(path: Path) -> list[tuple[tuple[str, ...], set[str]]]:
 
     :param path: the file, relative to ``circuitgenome/sizer``.
     :returns: one ``(module, names)`` pair per import: the module as its path
-        parts below ``circuitgenome.sizer`` -- ``("physics", "plan",
-        "currents")`` -- and the names taken from it, none for ``import x``.
+        parts below ``circuitgenome.sizer`` -- ``("opamp", "physics",
+        "plan", "currents")`` -- and the names taken from it, none for
+        ``import x``.
         A name taken from the sizer package itself (``from . import x``)
         counts as the module ``x``.
     """
@@ -160,7 +191,7 @@ def test_docs_sizer_layout_names_resolve():
 def test_docs_sizer_layout_trace_names_the_defining_files():
     """Each call in the page's worked trace is defined in the file beside it."""
     traced = 0
-    for line in _literal_block(r"size_circuit\s+sizer\.py"):
+    for line in _literal_block(r"size_circuit\s+opamp/sizer\.py"):
         call = re.match(r"^[│├└─ ]*(\w+)\s+((?:\w+/)*\w+\.py)\b", line)
         if not call:
             continue
@@ -173,52 +204,64 @@ def test_docs_sizer_layout_trace_names_the_defining_files():
 
 
 def test_docs_sizer_import_rules():
-    """Rules 1-3 and 5 of the page: physics knows no sizer, the pipelines do
-    not know each other, verification stands apart, and the retarget loop
-    imports only the dispatcher, verification and the models."""
+    """Rules 1-4 and 6 of the page: the toolbox knows no circuit type, op-amp
+    physics knows no sizer, the pipelines do not know each other,
+    verification stands apart, and the retarget loop imports only the
+    dispatcher, verification and the models."""
     for path in _source_files():
-        part = path.parts[0].removesuffix(".py")
+        part = _part(path.parts)
         if part not in MAY_IMPORT:
-            continue                          # the front door and the dispatcher
+            continue                          # the front doors and the dispatcher
         for module, _ in _sizer_imports(path):
-            if module[0] != part:
-                assert module[0] in MAY_IMPORT[part], f"{path} imports {'.'.join(module)}"
+            target = _part(module)
+            if target != part:
+                assert target in MAY_IMPORT[part], f"{path} imports {'.'.join(module)}"
+
+
+def test_docs_toolbox_knows_no_circuit_type():
+    """Rule 1 of the page, in the table itself: no part of the general
+    toolbox is allowed to import any part of the op-amp."""
+    assert set(TOOLBOX) <= set(MAY_IMPORT)
+    for part in TOOLBOX:
+        allowed = MAY_IMPORT[part]
+        assert not {p for p in allowed if p.split("/")[0] == "opamp"}, part
+        assert allowed <= set(TOOLBOX), part
 
 
 def test_docs_physics_phase_order():
-    """Rule 4 of the page: inside physics a phase imports only what comes
-    before it, and never through the front door, which holds every phase --
-    and the page and the package docstring list that order."""
+    """Rule 5 of the page: inside the op-amp physics a phase imports only
+    what comes before it, and never through the front door, which holds
+    every phase -- and the page and the package docstring list that order."""
     rank = {name: i for i, name in enumerate(PHYSICS_ORDER)}
     for path in _source_files():
-        if path.parts[0] != "physics" or len(path.parts) < 3:
+        if path.parts[:2] != ("opamp", "physics") or len(path.parts) < 4:
             continue
         for module, _ in _sizer_imports(path):
-            if module[0] != "physics":
+            if module[:2] != ("opamp", "physics"):
                 continue
-            assert len(module) > 1, f"{path} imports the physics front door"
-            assert rank[module[1]] <= rank[path.parts[1]], (
+            assert len(module) > 2, f"{path} imports the physics front door"
+            assert rank[module[2]] <= rank[path.parts[2]], (
                 f"{path} imports {'.'.join(module)}")
 
-    in_tree = [p.split("/")[1] for p in _tree_paths()
-               if re.fullmatch(r"physics/\w+/", p)]
+    in_tree = [p.split("/")[2] for p in _tree_paths()
+               if re.fullmatch(r"opamp/physics/\w+/", p)]
     assert tuple(in_tree) == PHYSICS_ORDER
 
-    doc = importlib.import_module("circuitgenome.sizer.physics").__doc__
+    doc = importlib.import_module("circuitgenome.sizer.opamp.physics").__doc__
     positions = [doc.index(f":mod:`.{name}`") for name in PHYSICS_ORDER]
     assert positions == sorted(positions)
 
 
 def test_docs_pipelines_take_the_steps_from_the_physics_front_door():
-    """A name the physics package exports is imported from the package: not
-    from the module that defines it, and not reached as an attribute of that
-    module (``rnmc.stabilize_rnmc``)."""
-    exported = set(importlib.import_module("circuitgenome.sizer.physics").__all__)
+    """A name the op-amp physics package exports is imported from the
+    package: not from the module that defines it, and not reached as an
+    attribute of that module (``rnmc.stabilize_rnmc``)."""
+    exported = set(importlib.import_module("circuitgenome.sizer.opamp.physics").__all__)
     for path in _source_files():
-        if path.parts[0] not in ("gmid", "square_law"):
+        if _part(path.parts) not in ("opamp/gmid", "opamp/square_law"):
             continue
         for module, names in _sizer_imports(path):
-            if module[0] == "physics" and len(module) > 1:
+            if module[:2] == ("opamp", "physics") and len(module) > 2:
                 deep = exported & names
                 assert not deep, f"{path} imports {sorted(deep)} from {'.'.join(module)}"
         reached = exported & {node.attr for node in ast.walk(ast.parse((SIZER / path).read_text()))

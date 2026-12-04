@@ -14,7 +14,7 @@ import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
-from circuitgenome.sizer.physics.structure.recognition import (
+from circuitgenome.sizer.opamp.physics.structure.recognition import (
     signal_path_nets,
     single_ended_output_net,
 )

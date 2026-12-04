@@ -68,7 +68,7 @@ def test_knob_vectors_start_at_the_defaults():
 
 def test_apply_knobs_replaces_only_the_knobbed_blocks_and_ratios():
     from circuitgenome.sizer import SizingSpec
-    from circuitgenome.sizer.gmid import DEFAULT_BLOCK_INTENTS
+    from circuitgenome.sizer.opamp.gmid import DEFAULT_BLOCK_INTENTS
 
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12)
     knobs = [tg.Knob("tail_current.l_mult", 4.0, 2.0, 8.0),

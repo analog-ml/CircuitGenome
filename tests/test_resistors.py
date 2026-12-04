@@ -4,15 +4,15 @@ import math
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
-from circuitgenome.sizer.gmid.intent import GmIdIntent
-from circuitgenome.sizer.gmid.size.resistors import size_resistors
-from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
-from circuitgenome.sizer.physics.loop.compensation import (
+from circuitgenome.sizer.opamp.gmid.intent import GmIdIntent
+from circuitgenome.sizer.opamp.gmid.size.resistors import size_resistors
+from circuitgenome.sizer.opamp.physics.structure.circuit_view import analyze_circuit
+from circuitgenome.sizer.opamp.physics.loop.compensation import (
     NESTED_MILLER,
     REVERSED_NESTED_MILLER,
     TWO_STAGE_MILLER,
 )
-from circuitgenome.sizer.physics.structure.recognition import tail_drain_net
+from circuitgenome.sizer.opamp.physics.structure.recognition import tail_drain_net
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec, TransistorSizing
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
@@ -100,7 +100,7 @@ def test_tunable_leg_nmos_cascode_rail():
                   terminals={"d": "net_x", "g": "net_bias2", "s": "net_fold"})
     bottom = Device(ref="mn3_load", type="nmos",
                     terminals={"d": "net_fold", "g": "net_bias1", "s": "gnd!"})
-    from circuitgenome.sizer.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
+    from circuitgenome.sizer.opamp.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
     sizing = {"mn1_load": _casc_sz("mn1_load", 0.45, 0.12),
               "mn3_load": _casc_sz("mn3_load", 0.40, 0.15)}
     r = _bias_leg_r({"load": [casc, bottom]}, sizing)
@@ -115,7 +115,7 @@ def test_tunable_leg_pmos_cascode_anchors_at_input_pair():
                   terminals={"d": "net_out", "g": "net_bias2", "s": "net_in1"})
     ip = Device(ref="m1_input_pair", type="pmos",
                 terminals={"d": "net_in1", "g": "vin", "s": "net_tail"})
-    from circuitgenome.sizer.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
+    from circuitgenome.sizer.opamp.gmid.size.resistors import _CASCODE_SAT_MARGIN_V as m
     sizing = {"mp1_load": _casc_sz("mp1_load", 0.50, 0.10),
               "m1_input_pair": _casc_sz("m1_input_pair", 0.40, 0.10)}
     r = _bias_leg_r({"load": [casc], "input_pair": [ip]}, sizing)

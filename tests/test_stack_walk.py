@@ -1,6 +1,6 @@
-"""Tests for the one walk down a transistor stack (``physics/structure/recognition``)
+"""Tests for the one walk down a transistor stack (``network/stacks``)
 that the gm/Id headroom, bias-rail and stage-interface steps share (#346)."""
-from circuitgenome.sizer.physics.structure.recognition import (
+from circuitgenome.sizer.network.stacks import (
     devices_by_drain,
     first_by_drain,
     stack_from,

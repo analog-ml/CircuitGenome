@@ -28,30 +28,23 @@ The sized design is verified against ngspice through the same interface::
         measured = simulate_metrics(netlist_text, result, tech, spec)
 
 A sizing whose measurement misses the spec can be sized again at corrected
-targets with :func:`~.closed_loop.retarget_and_resize`.
+targets with :func:`~.retarget.retarget_and_resize`.
 """
-from .loader import load_spec, load_tech
-from .models import (
+from .loader import load_tech
+from .models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
+from .spice.netlist import pdk_netlist, sized_netlist
+from .spice.ngspice import ngspice_available
+from .opamp.loader import load_spec
+from .opamp.models import (
     OPAMP_METRIC,
     OPAMP_METRICS,
     MetricDef,
-    SizingResult,
     SizingSpec,
-    TechParams,
-    TransistorSizing,
-    UnsupportedTechError,
     normalized_margins,
 )
-from .verify import (
-    bias_verdict,
-    check_bias_soundness,
-    ngspice_available,
-    pdk_netlist,
-    simulate_metrics,
-    sized_netlist,
-)
-from .sizer import size_circuit
-from .closed_loop import retarget_and_resize
+from .opamp.verify import bias_verdict, check_bias_soundness, simulate_metrics
+from .opamp.sizer import size_circuit
+from .opamp.retarget import retarget_and_resize
 
 __all__ = [
     "load_spec",

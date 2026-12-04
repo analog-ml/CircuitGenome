@@ -8,10 +8,10 @@ A three-stage amplifier can pass the usual phase-margin check and still ring,
 or even oscillate.  For every RNMC design it sizes, the sizer therefore
 computes two numbers — the **phase margin** and the **damping** :math:`\zeta`
 of a *pole pair* — with
-:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg` and
-:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.damping`.  The sizing
+:attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg` and
+:attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.damping`.  The sizing
 strategy that uses them
-(:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`) is described in
+(:func:`~circuitgenome.sizer.opamp.physics.loop.rnmc.stabilize_rnmc`) is described in
 :ref:`rnmc-inner-pair`.
 
 The page builds up in order:
@@ -344,9 +344,9 @@ the calls amount to:
    cap(V3, None, cl_f)    # CL to ground
 
 They are not written out once per compensation scheme.  A scheme is one
-:class:`~circuitgenome.sizer.physics.loop.open_loop_response.CompensationScheme`
+:class:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.CompensationScheme`
 row saying which stages invert and which two stage outputs each cap joins
-(:data:`~circuitgenome.sizer.physics.loop.open_loop_response.REVERSED_NESTED_MILLER`
+(:data:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.REVERSED_NESTED_MILLER`
 here: stage 2 inverts, stage 3 does not, and the caps run 1 → 3 and 1 → 2),
 and one builder makes the calls for any row.
 
@@ -398,13 +398,13 @@ round-off.  This happens when the output conductances are left at zero: the
 model floors them at :math:`10^{-9} g_m`, the DC gain reaches ~1e27, and the
 dominant pole (~4e-20 rad/s) comes back as ±1e-17 rad/s.  So the
 right-half-plane check that sets a 0° margin
-(:func:`~circuitgenome.sizer.physics.loop.nodal.has_rhp_pole`) ignores poles
+(:func:`~circuitgenome.sizer.network.nodal.has_rhp_pole`) ignores poles
 below :math:`10^{-12}` of the fastest one.
 
 Step 5 — Read ζ off the poles
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.damping` drops the
+:attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.damping` drops the
 dominant (smallest) pole and reports the **worst** :math:`\zeta` among the
 rest; a real pole counts as :math:`\zeta = 1`:
 
@@ -423,7 +423,7 @@ Two properties of the ``-p.real / abs(p)`` form matter here:
 
 - **The sign comes for free.**  A right-half-plane pole has a positive real
   part, so it gives :math:`\zeta < 0` — that is how
-  :attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.damping` reports an
+  :attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.damping` reports an
   unstable pair, with no separate check.
 - **Real poles read as 1.**  A real pole gives :math:`-p/|p| = 1`, so an
   *overdamped* pair (true :math:`\zeta > 1`, two real roots) reads 1, not its
@@ -433,7 +433,7 @@ Two properties of the ``-p.real / abs(p)`` form matter here:
 Step 6 — Sweep the frequency for the phase margin
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg` solves
+:attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg` solves
 the system at 4000 log-spaced frequencies, from two decades below the lowest
 pole to two decades above the highest — one batched call:
 
@@ -495,7 +495,7 @@ Two details then decide whether the pair is stable, and the model has both
   inner loop crosses over.  A resistor of about :math:`1/g_m` in series
   cancels it.  The model adds the resistor each branch actually has, sized by
   the same rule as the netlist's
-  (:func:`~circuitgenome.sizer.physics.loop.compensation.nulling_resistor_ohm`).
+  (:func:`~circuitgenome.sizer.opamp.physics.loop.compensation.nulling_resistor_ohm`).
 
 On #266's gf180 design #7210 (bare caps, :math:`g_{m3} \approx 1.05\,g_{m2}`),
 with the values SPICE's ``.op`` measures:
@@ -523,7 +523,7 @@ with the values SPICE's ``.op`` measures:
 The two halves of a fully-differential amplifier can carry different
 compensation variants, and one ringing half is enough to make the amplifier
 ring, so the sizer evaluates each half (RNMC's compensation rules,
-:meth:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules.solve`)
+:meth:`~circuitgenome.sizer.opamp.physics.loop.compensation.CompensationRules.solve`)
 and keeps the worse.
 
 Without a buffer :math:`C_L` sits on the third-stage output and dwarfs its
@@ -562,14 +562,14 @@ does — and ``tests/test_rnmc.py`` checks it.  Only one closed form is code
    * - Function
      - Computes
      - Sees mirror, buffer, conductances?
-   * - :func:`~circuitgenome.sizer.physics.loop.compensation.rnmc_min_gm2_for_damping`
+   * - :func:`~circuitgenome.sizer.opamp.physics.loop.compensation.rnmc_min_gm2_for_damping`
      - the closed-form :math:`\zeta` solved for the smallest :math:`g_{m2}`
        reaching a target — where the sizer's :math:`g_{m2}` search starts
      - no
-   * - :attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.damping`
+   * - :attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.damping`
      - :math:`\zeta` from the open-loop model's poles (Steps 1–5)
      - **yes**
-   * - :attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg`
+   * - :attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg`
      - phase margin from the open-loop model's sweep (Steps 1–4, 6)
      - **yes**
 
