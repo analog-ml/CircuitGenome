@@ -30,7 +30,7 @@ def vdd_supply_currents(view: CircuitView,
     injects ``Iref`` into an NMOS reference diode from ground, so the supply
     current the bench reads (``i(Vsup)``) is this sum too (issue #285).
     """
-    mosfets = [d for d, _slot in view.all_transistors.values()]
+    mosfets = view.mosfets
 
     def ids(d: Device) -> float:
         s = sizing.get(d.ref)
@@ -39,7 +39,7 @@ def vdd_supply_currents(view: CircuitView,
     def channel(d: Device) -> tuple[str | None, str | None]:
         return d.terminals.get("d"), d.terminals.get("s")
 
-    resistors = {r.ref: r for rs in view.slot_resistors.values() for r in rs}
+    resistors = view.resistors
 
     def far_end(r: Device, net: str) -> str | None:
         t1, t2 = r.terminals.get("t1"), r.terminals.get("t2")
@@ -51,12 +51,12 @@ def vdd_supply_currents(view: CircuitView,
         i = sum(ids(d) for d in mosfets if net in channel(d))
         if i or net in RAILS:
             return i
-        return sum(fed(far_end(r, net), r, seen) for r in resistors.values()
+        return sum(fed(far_end(r, net), r, seen) for r in resistors
                    if r.ref not in seen and net in (r.terminals.get("t1"),
                                                     r.terminals.get("t2")))
 
     currents = [ids(d) for d in mosfets if "vdd!" in channel(d)]
-    for r in resistors.values():
+    for r in resistors:
         if "vdd!" in (r.terminals.get("t1"), r.terminals.get("t2")):
             currents.append(fed(far_end(r, "vdd!"), r, set()))
     return tuple(currents)

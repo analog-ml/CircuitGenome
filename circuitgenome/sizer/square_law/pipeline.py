@@ -41,7 +41,7 @@ from ..models import SizingResult, SizingSpec, TechParams
 from ..physics.structure.conventions import (
     SECOND_STAGE_SLOTS,
     gain_stage_count,
-    is_signal_device,
+    sized_signal_device,
 )
 from .constraints import build_model
 
@@ -152,14 +152,10 @@ def _size_planned(
     # the gm1 the first one delivered.
     chain = _chain(transistor_sizing)
 
-    def signal(sizing, slot_ok):
-        return next(((d, sizing[ref]) for ref, (d, slot) in all_transistors.items()
-                     if slot_ok(slot) and is_signal_device(d)), None)
-
     req = dict(gm_req_map)
     for _ in range(_TWO_STAGE_PASSES):
-        ss = signal(transistor_sizing, lambda sl: sl in SECOND_STAGE_SLOTS)
-        ip = signal(transistor_sizing, lambda sl: sl == "input_pair")
+        ss = sized_signal_device(all_transistors, transistor_sizing, SECOND_STAGE_SLOTS)
+        ip = sized_signal_device(all_transistors, transistor_sizing, {"input_pair"})
         if ss is None or ip is None or len(chain.stages) != 2:
             break
         gm_now = chain.stages[1].gm

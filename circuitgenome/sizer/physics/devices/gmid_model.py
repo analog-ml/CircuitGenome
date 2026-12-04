@@ -180,6 +180,11 @@ class GmIdModel:
         """
         return max(gm_req, float(self.lut.gm_id_axis[0]) * abs(ids))
 
+    def width_for_gm(self, dtype, gm, ids, l_um):
+        """The table width of a signal device sized for ``gm``
+        (:meth:`geometry_for`)."""
+        return self.geometry_for(dtype, ids, SIGNAL, gm, l_um=l_um).w_um
+
     # -- geometry inversion (procedural sizer) -----------------------------
     def geometry_for(
         self, dtype: str, ids: float, role: str, gm_target: float | None = None,

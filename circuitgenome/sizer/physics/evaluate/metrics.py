@@ -191,7 +191,7 @@ def rejection_db(
     slot_transistors = view.slot_transistors
     if reports_nodal_rejection(slot_transistors):
         return circuit_rejection_db(
-            view, [d for d, _slot in view.all_transistors.values()],
+            view, view.mosfets,
             slot_transistors.get("input_pair", []), sizing, model, spec,
             resistor_ohms or {}, gd_load_r)
     gd_tail, gd_output_load = closed_form_conductances(

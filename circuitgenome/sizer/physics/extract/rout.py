@@ -16,7 +16,7 @@ from ...models import SizingSpec, TransistorSizing
 from ..devices.device_model import DeviceModel
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import RAILS
-from .node_levels import device_bias, estimate_node_levels
+from .node_levels import device_bias, estimate_node_levels, quiescent_pins
 
 
 def devices_by_drain(mosfets: list[Device]) -> dict[str, list[Device]]:
@@ -197,10 +197,6 @@ def first_stage_walk(
         ip_devs, view.slot_resistors.get("input_pair", []), resistor_ohms)
     if not bias_aware:
         return stop, degen, {}
-    mosfets = [d for d, _slot in view.all_transistors.values()]
-    pinned = {net: spec.rail_v(net) for net in RAILS}
-    pinned.update({d.terminals.get("g"): spec.vcm for d in ip_devs})
-    resistors = list({r.ref: r for rs in view.slot_resistors.values()
-                      for r in rs}.values())
-    return stop, degen, estimate_node_levels(mosfets, resistors, resistor_ohms,
-                                             sizing, model, pinned)
+    return stop, degen, estimate_node_levels(
+        view.mosfets, view.resistors, resistor_ohms, sizing, model,
+        quiescent_pins(view, spec))

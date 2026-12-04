@@ -3,11 +3,15 @@
 from circuitgenome.sizer.physics.structure.conventions import (
     OUTPUT_STAGE_ORDER,
     SECOND_STAGE_ORDER,
+    SECOND_STAGE_SLOTS,
     first_present_devices,
     gain_stage_count,
     is_fully_differential,
     next_stage_signal_device,
+    sized_signal_device,
+    third_stage_input_refs,
 )
+from circuitgenome.sizer import TransistorSizing
 from circuitgenome.synthesizer.models import Device
 
 
@@ -65,3 +69,34 @@ def test_next_stage_signal_device_reads_the_p_leg_of_a_fd_circuit():
 
 def test_next_stage_signal_device_is_none_on_a_one_stage_amplifier():
     assert next_stage_signal_device({"input_pair": [], "load": []}) is None
+
+
+def _sizing(*refs):
+    return {ref: TransistorSizing(ref, 1.0, 1.0, 1e-5, 0.6, 0.2) for ref in refs}
+
+
+def test_sized_signal_device_is_the_first_sized_one_in_the_slots():
+    """The stage's signal device with its sizing; a load device is passed
+    over, and so is a signal device that has no sizing yet."""
+    second = _stage("second_stage", "net_o1")
+    all_transistors = {d.ref: (d, "second_stage") for d in second}
+    signal, load = second
+    found = sized_signal_device(all_transistors, _sizing(signal.ref, load.ref),
+                                SECOND_STAGE_SLOTS)
+    assert found == (signal, _sizing(signal.ref)[signal.ref])
+    assert sized_signal_device(all_transistors, _sizing(load.ref),
+                               SECOND_STAGE_SLOTS) is None
+    assert sized_signal_device(all_transistors, _sizing(signal.ref),
+                               {"input_pair"}) is None
+
+
+def test_third_stage_input_refs_are_the_devices_a_second_stage_output_gates():
+    """A non-inverting third stage has two signal devices; only the one gated
+    by the second stage's output is its input (RNMC caps gm3 there)."""
+    second = _stage("second_stage", "net_o1")
+    third = [D("m1_third_stage", "nmos", g="o_second_stage", d="net_x", s="vss!"),
+             D("m2_third_stage", "pmos", g="net_x", d="net_x", s="vdd!"),
+             D("m3_third_stage", "pmos", g="net_x", d="out", s="vdd!")]
+    all_transistors = {d.ref: (d, "second_stage") for d in second}
+    all_transistors.update({d.ref: (d, "third_stage") for d in third})
+    assert third_stage_input_refs(all_transistors) == ["m1_third_stage"]

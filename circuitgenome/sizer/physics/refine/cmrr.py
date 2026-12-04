@@ -15,7 +15,7 @@ from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingResult, SizingSpec
 from ..devices.device_model import DeviceModel, clamped_gm, widest_gm
-from ..structure.conventions import is_signal_device
+from ..structure.conventions import sized_signal_device
 
 # Re-sizes that lift a nodal CMRR short of its target (see lift_nodal_cmrr).
 _CMRR_PASSES = 2
@@ -48,14 +48,12 @@ def lift_nodal_cmrr(
     margin.
     """
     best = size(0.0)
-    ref, (device, _slot) = next(
-        (ref, entry) for ref, entry in all_transistors.items()
-        if entry[1] == "input_pair" and is_signal_device(entry[0]))
     for _ in range(_CMRR_PASSES):
         cmrr = best.metrics.get("cmrr_db")
         if cmrr is None or cmrr >= spec.cmrr_min_db:
             break
-        s = best.transistors[ref]
+        device, s = sized_signal_device(all_transistors, best.transistors,
+                                        {"input_pair"})
         gm1 = clamped_gm(model, device.type, s)
         gm1_max = widest_gm(model, device.type, s)
         if gm1 >= gm1_max:

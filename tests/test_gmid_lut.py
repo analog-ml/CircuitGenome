@@ -219,3 +219,37 @@ def test_resize_keeps_current_and_length_and_snaps_as_told():
     assert total.w_um == tech.width.snap_total(ids / model.lut.id_per_w("nmos", weak, l_um))
     assert total.vgs_v == model.vgs("nmos", total.w_um, l_um, ids)
     assert total.vds_sat_v == model.vds_sat("nmos", total.w_um, l_um, ids)
+
+
+def test_width_for_gm_inverts_gm_on_both_backends():
+    """The width a device needs for a gm, at its current and length: the
+    square law's closed form, and the table lookup behind ``geometry_for``."""
+    from circuitgenome.sizer.physics.devices.device_model import SIGNAL
+    from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
+    square = SquareLawModel(load_tech("generic"))
+    w = square.width_for_gm("nmos", 2e-4, 2e-5, 1.0)
+    assert square.gm("nmos", w, 1.0, 2e-5) == pytest.approx(2e-4)
+    tech = load_tech("ptm45")
+    table = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    assert table.width_for_gm("pmos", 3e-4, 2e-5, 0.18) == table.geometry_for(
+        "pmos", 2e-5, SIGNAL, 3e-4, l_um=0.18).w_um
+
+
+def test_node_cap_at_swaps_the_device_gate_for_the_resized_one():
+    """A node's capacitance once one device on it is re-sized for another gm:
+    the node as it is, less the device's gate now, plus its gate then."""
+    from circuitgenome.sizer.physics.devices.device_model import node_cap_at
+    model = SquareLawModel(load_tech("generic"))
+    width = model.tech.width
+    s = _sz.TransistorSizing("m1", 10.0, 1.0, 2e-5, 0.0, 0.0)
+
+    def gate(w_um):
+        return model.cgs("nmos", w_um, s.l_um)
+
+    at = node_cap_at(model, "nmos", s, 5e-13, gate)
+    gm_now = model.gm("nmos", s.w_um, s.l_um, s.ids_a)
+    assert at(gm_now) == pytest.approx(5e-13)
+    assert at(2 * gm_now) == pytest.approx(5e-13 + 3 * gate(s.w_um))   # W grows as gm squared
+    assert at(1e3 * gm_now) == pytest.approx(5e-13 - gate(s.w_um) + gate(width.max))
+    uncapped = node_cap_at(model, "nmos", s, 5e-13, gate, capped=False)
+    assert uncapped(1e3 * gm_now) > at(1e3 * gm_now)

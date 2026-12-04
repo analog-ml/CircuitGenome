@@ -71,3 +71,18 @@ def test_shared_transistor_is_owned_by_the_higher_priority_slot():
     assert view.all_transistors == {"m1": (shared, "third_stage")}
     view = analyze_circuit(*_recognised({"unlisted_slot": [shared], "bias_gen": [shared]}))
     assert view.all_transistors == {"m1": (shared, "bias_gen")}
+
+
+def test_view_lists_every_mosfet_and_every_resistor_once():
+    """``mosfets`` follows ``all_transistors``; a resistor the FBR placed in
+    two slots is listed once."""
+    from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
+    m1 = Device(ref="m1_load", type="nmos", terminals={"d": "a", "g": "a", "s": "gnd!"})
+    m2 = Device(ref="m1_tail_current", type="pmos", terminals={"d": "t", "g": "b", "s": "vdd!"})
+    r1 = Device(ref="r1_load", type="resistor", terminals={"t1": "a", "t2": "vdd!"})
+    r2 = Device(ref="r1_bias_gen", type="resistor", terminals={"t1": "b", "t2": "gnd!"})
+    view = CircuitView(
+        all_transistors={m1.ref: (m1, "load"), m2.ref: (m2, "tail_current")},
+        slot_resistors={"load": [r1], "bias_gen": [r2, r1]})
+    assert view.mosfets == [m1, m2]
+    assert view.resistors == [r1, r2]
