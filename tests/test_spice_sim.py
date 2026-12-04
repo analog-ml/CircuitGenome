@@ -21,9 +21,10 @@ from circuitgenome.sizer import (
     size_circuit,
     SizingSpec,
 )
-from circuitgenome.sizer.verify import netlist, read_op_operating_point, rig
-from circuitgenome.sizer.verify import ngspice as ngspice_runner
-from circuitgenome.sizer.verify.benches import ac, power, rejection, slew, swing
+from circuitgenome.sizer.opamp.verify import read_op_operating_point, rig
+from circuitgenome.sizer.spice import netlist
+from circuitgenome.sizer.spice import ngspice as ngspice_runner
+from circuitgenome.sizer.opamp.verify.benches import ac, power, rejection, slew, swing
 
 from tests.synthesized import RAILS_IN_SPICE_TWO_STAGE, two_stage_netlist
 
@@ -181,7 +182,7 @@ def _simulate_without_gain(monkeypatch):
     :param monkeypatch: The test's ``monkeypatch`` fixture.
     :returns: What :func:`simulate_metrics` reports.
     """
-    from circuitgenome.sizer.verify import simulate
+    from circuitgenome.sizer.opamp.verify import simulate
 
     monkeypatch.setattr(simulate, "_measure_ac", lambda *args, **kwargs: (
         -3.0, None, None, "measured gain ≤ 0 dB — circuit does not amplify as biased",
@@ -440,7 +441,7 @@ def test_fd_cm_gate_condemns_high_gain_cmfb():
     settles; rewiring the same sized circuit back to the high-gain amp (m2
     drains into out, no output diode) must be condemned."""
     import re
-    from circuitgenome.sizer.verify import op
+    from circuitgenome.sizer.opamp.verify import op
     text, result, tech, spec = _gf180_fd_nmos_mirror()
     limit = op._SETTLED_FRAC * spec.vdd
     ring = op._fd_ringing(text, result, tech, spec)
@@ -506,7 +507,7 @@ def test_fd_settling_gate_catches_local_loop_oscillation(comp2, gm3_scale, settl
         caps = {ref: (cc1 / 4.0 if "comp2" in ref else c)
                 for ref, c in result.capacitors.items()}
         result = replace(result, transistors=tr, capacitors=caps)
-    from circuitgenome.sizer.verify import op
+    from circuitgenome.sizer.opamp.verify import op
     if op._fd_ringing(text, result, tech, spec) is None:
         # A timed-out transient is "no evidence" and the gate passes; the
         # verdict this test pins cannot be observed then.
@@ -660,7 +661,7 @@ def test_fd_settling_gate_resolves_a_fast_local_oscillation():
                      for ref, (w, l, f) in _FD_4620_SIZES.items()},
         resistors=_FD_4620_R, capacitors=_FD_4620_C,
         metrics={"gbw_hz": _FD_4620_GBW_HZ}, margins={}, solver_status="GMID")
-    from circuitgenome.sizer.verify import op
+    from circuitgenome.sizer.opamp.verify import op
     if op._fd_ringing(_FD_4620_NETLIST, result, tech, spec) is None:
         pytest.skip("settling transient hit the ngspice CPU limit")
     ok, reason = check_bias_soundness(_FD_4620_NETLIST, result, tech, spec)
@@ -1368,7 +1369,7 @@ def test_follower_swing_model_tracks_spice(template, follower):
     each rail where gf180 SPICE measures ~0.85 V / ~1.0 V).  The level-shifted
     edge must now land within the follower gate's tolerance of the bench, and
     the gf180 0.3–3.0 V swing spec must be flagged by the sizer before SPICE."""
-    from circuitgenome.sizer.physics.extract.swing import _FOLLOWER_SWING_TOL_V
+    from circuitgenome.sizer.opamp.physics.extract.swing import _FOLLOWER_SWING_TOL_V
     topo = next(t for t in load_topologies() if t.name == template)
     circ = next(c for c in enumerate_circuits(topo, load_modules())
                 if any(v is not None and v.name == follower
@@ -1416,7 +1417,7 @@ def test_dda_cmfb_swing_model_tracks_spice(load, cmfb):
     used to predict ~0.2-3.1 V.  The ``Vocm ± √2·Vdsat`` edges must land
     within the gate's tolerance of the bench, and the 0.3-3.0 V spec must be
     flagged by the sizer before SPICE."""
-    from circuitgenome.sizer.physics.extract.swing import _CMFB_SENSE_SWING_TOL_V
+    from circuitgenome.sizer.opamp.physics.extract.swing import _CMFB_SENSE_SWING_TOL_V
     text, parsed, fbr, topo = _fd_circuit({
         "input_pair": "differential_pair_pmos", "load": load,
         "tail_current": "current_mirror_tail_pmos", "cmfb": cmfb})

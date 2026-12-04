@@ -4,8 +4,8 @@ import dataclasses
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
-from circuitgenome.sizer.gmid import size_gmid
-from circuitgenome.sizer.gmid.intent import (
+from circuitgenome.sizer.opamp.gmid import size_gmid
+from circuitgenome.sizer.opamp.gmid.intent import (
     DEFAULT_BLOCK_INTENTS,
     DEFAULT_INTENT,
     INTENT_BY_TECH,
@@ -14,12 +14,12 @@ from circuitgenome.sizer.gmid.intent import (
     intent_for_tech,
     make_intent,
 )
-from circuitgenome.sizer.physics.devices.device_model import (
+from circuitgenome.sizer.devices.device_model import (
     CASCODE,
     CURRENT_SOURCE,
     SIGNAL,
 )
-from circuitgenome.sizer.physics.devices.gmid_model import GmIdPolicy
+from circuitgenome.sizer.devices.gmid_model import GmIdPolicy
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice

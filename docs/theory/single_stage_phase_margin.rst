@@ -5,7 +5,7 @@ Single-Stage Phase Margin
 
 A single-stage OTA has no Miller capacitor: the load capacitor ``CL`` is the
 compensation.  The sizer judges its stability with
-:func:`~circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_single_stage_deg`.
+:func:`~circuitgenome.sizer.opamp.physics.evaluate.closed_forms.phase_margin_single_stage_deg`.
 This page derives that one-line formula from a single RC pole, in four steps:
 
 1. **One pole and its phase lag** — what an RC low-pass does to a sine wave.
@@ -147,7 +147,7 @@ So the code computes
 
    f_{mirror} = \frac{g_m}{2\pi \sum C_{gs}}
 
-in :func:`~circuitgenome.sizer.physics.extract.stage_chain._mirror_pole_hz`.  It
+in :func:`~circuitgenome.sizer.opamp.physics.extract.stage_chain._mirror_pole_hz`.  It
 counts only gate capacitance, not the smaller drain-junction capacitance.
 
 4. Add it up
@@ -209,10 +209,10 @@ is an illustrative value.
 Reference
 ---------
 
-.. autofunction:: circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_single_stage_deg
+.. autofunction:: circuitgenome.sizer.opamp.physics.evaluate.closed_forms.phase_margin_single_stage_deg
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.extract.stage_chain._mirror_pole_hz
+.. autofunction:: circuitgenome.sizer.opamp.physics.extract.stage_chain._mirror_pole_hz
    :no-index:
 
 Scope
@@ -220,11 +220,11 @@ Scope
 
 - **No mirror, no phase margin.**  When the load has no current mirror (a
   resistor load), the stage has one pole in this model and the phase margin
-  would be 90° for every sizing.  :func:`~circuitgenome.sizer.physics.extract.stage_chain._mirror_pole_hz`
+  would be 90° for every sizing.  :func:`~circuitgenome.sizer.opamp.physics.extract.stage_chain._mirror_pole_hz`
   returns ``None`` there, and the sizer reports no phase margin rather than a
   number that passes any spec.
 - **Two-stage Miller op-amps** use
-  :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_two_stage_deg`
+  :func:`~circuitgenome.sizer.opamp.physics.evaluate.closed_forms.phase_margin_two_stage_deg`
   instead.  There the Miller capacitor sets the main pole and the *output* is
   the second pole — the roles of ``CL`` and the internal node are swapped, so
   the two cannot share a formula.  Derived in :doc:`two_stage_phase_margin`.

@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from circuitgenome.sizer.physics.structure.circuit_view import (
+from circuitgenome.sizer.opamp.physics.structure.circuit_view import (
     adoption_warnings,
     analyze_circuit,
 )
@@ -76,7 +76,7 @@ def test_shared_transistor_is_owned_by_the_higher_priority_slot():
 def test_view_lists_every_mosfet_and_every_resistor_once():
     """``mosfets`` follows ``all_transistors``; a resistor the FBR placed in
     two slots is listed once."""
-    from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
+    from circuitgenome.sizer.opamp.physics.structure.circuit_view import CircuitView
     m1 = Device(ref="m1_load", type="nmos", terminals={"d": "a", "g": "a", "s": "gnd!"})
     m2 = Device(ref="m1_tail_current", type="pmos", terminals={"d": "t", "g": "b", "s": "vdd!"})
     r1 = Device(ref="r1_load", type="resistor", terminals={"t1": "a", "t2": "vdd!"})

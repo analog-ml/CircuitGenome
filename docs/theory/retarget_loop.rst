@@ -4,9 +4,9 @@ The Retarget Loop
 *What does the designer do with a circuit that SPICE says just misses the
 spec, and why does moving the target the sizer is given fix it?*
 
-This page explains :mod:`circuitgenome.sizer.closed_loop`, tier 1 of issue
+This page explains :mod:`circuitgenome.sizer.opamp.retarget`, tier 1 of issue
 #364.  Its main function,
-:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`, measures a
+:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`, measures a
 sized circuit, moves the targets it missed by the shortfall, sizes it again
 and measures again.  The designer runs it when ``design`` is called with
 ``retarget_rounds`` above 0 (``--retarget-rounds`` on the command line).
@@ -40,8 +40,8 @@ The loop changes **only** the targets handed to the sizer.  The circuit, the
 bias current ``ibias``, and the spec the result is judged against stay as
 they were.  Every round is judged against the *original* spec, by the same
 two rules the designer uses: the normalised margin
-(:func:`~circuitgenome.sizer.models.normalized_margins`) and the DC bias
-gate (:func:`~circuitgenome.sizer.verify.op.bias_verdict`).
+(:func:`~circuitgenome.sizer.opamp.models.normalized_margins`) and the DC bias
+gate (:func:`~circuitgenome.sizer.opamp.verify.op.bias_verdict`).
 
 ----
 
@@ -71,7 +71,7 @@ reads ``power_max_w`` or ``psrr_min_db``, so moving those would change
 nothing.  Each metric's row in the metric table says how its target moves,
 in the field ``retarget_scale``:
 
-.. literalinclude:: ../../circuitgenome/sizer/models.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/models.py
    :language: python
    :start-at: OPAMP_METRICS: tuple[MetricDef, ...] = (
    :end-before: #: :data:`OPAMP_METRICS` by key.
@@ -99,7 +99,7 @@ For each steerable metric the last round missed, the loop first works out the
 value it *wants* to measure: the one that would clear the spec by the guard
 band, a named constant in normalised margin units:
 
-.. literalinclude:: ../../circuitgenome/sizer/closed_loop.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/retarget.py
    :language: python
    :start-at: #: How far past the spec
    :end-at: GUARD_BAND = 0.02
@@ -108,13 +108,13 @@ A normalised margin is the margin as a fraction of the limit: ``0.02`` clears
 the spec by 2 %.  For a 92 dB gain floor that is 92 × 1.02 = 93.84 dB.  For
 the low output-swing edge, which is a *ceiling* (the output must get down to
 at least 0.35 V), it is 0.35 × 0.98 = 0.343 V: past a ceiling means below it.
-:meth:`~circuitgenome.sizer.models.MetricDef.value_at_margin` does this in
+:meth:`~circuitgenome.sizer.opamp.models.MetricDef.value_at_margin` does this in
 both directions.
 
 The new target is the last target moved by the gap between that wanted
 value and the measurement:
 
-.. literalinclude:: ../../circuitgenome/sizer/closed_loop.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/retarget.py
    :language: python
    :pyobject: _retargeted
    :start-at: out = dict(targets)
@@ -204,7 +204,7 @@ accept a circuit with an unmeasured spec, so such a round must not look better
 than one where everything was measured.
 
 Every round is recorded in the trace
-(:class:`~circuitgenome.sizer.closed_loop.RetargetRound`): the targets the
+(:class:`~circuitgenome.sizer.opamp.retarget.RetargetRound`): the targets the
 sizer was given, the measurement, and each margin, so the size of every miss
 is on record.  There is no "near miss only" window yet: the loop runs on any
 miss of a steerable metric, and the trace is there so a window can be set
@@ -240,4 +240,4 @@ loop
 and each accepted design records how many rounds it took
 (:attr:`DesignSolution.retarget_rounds <circuitgenome.designer.models.DesignSolution>`).
 :doc:`../modules/designer` shows where the loop sits in the designer's flow,
-and :doc:`../api/sizer/closed_loop` has the full API.
+and :doc:`../api/sizer/opamp/retarget` has the full API.

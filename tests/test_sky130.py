@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from circuitgenome.sizer.verify import netlist
-from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
+from circuitgenome.sizer.spice import netlist
+from circuitgenome.sizer.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer import load_tech
 
 

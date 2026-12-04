@@ -18,7 +18,7 @@ each template's ``rejection_reasons``.
 
 With ``retarget_rounds`` above 0, a simulated circuit that missed only
 metrics the sizer steers on is first re-sized at corrected targets
-(:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`), and its best
+(:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`), and its best
 round is judged by the same rules.
 """
 from __future__ import annotations
@@ -116,7 +116,7 @@ def _evaluate_candidate(
     :param tech: the technology to size and simulate in.
     :param spec: the target spec.
     :param retarget_rounds: the most retarget rounds
-        (:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`) a
+        (:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`) a
         simulated circuit that missed the spec may take; 0 skips the loop.
     :returns: the candidate's outcome.
     """
@@ -284,7 +284,7 @@ def design(
     :param retarget_rounds: when above 0, a circuit that was simulated and
         missed only metrics the sizer steers on is re-sized at corrected
         targets, up to this many times
-        (:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`), and
+        (:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`), and
         then judged against ``spec`` as before.  ``0`` (the default) turns
         the loop off.
     :returns: the :class:`~.models.DesignReport` (also written as ``report.json``).

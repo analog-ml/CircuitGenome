@@ -60,7 +60,7 @@ Retargeting a missed spec
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``--retarget-rounds N`` (``retarget_rounds=N``) turns on the retarget loop,
-:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`, between steps 4
+:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`, between steps 4
 and 5.  A circuit that was simulated and missed only targets the sizer steers
 on (gain, GBW, phase margin, CMRR, output swing, slew rate) is sized again
 with those targets moved by the measured shortfall, up to ``N`` times, and

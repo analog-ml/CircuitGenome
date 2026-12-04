@@ -139,7 +139,7 @@ def _fake_pipeline(monkeypatch):
     """
     from circuitgenome.designer import designer as designer_module
     from circuitgenome.sizer import SizingResult, TransistorSizing
-    from circuitgenome.sizer.closed_loop import RetargetResult
+    from circuitgenome.sizer.opamp.retarget import RetargetResult
 
     sizing = SizingResult(
         transistors={"m1": TransistorSizing("m1", 1.0, 1.0, 1e-5, 0.8, 0.2)},

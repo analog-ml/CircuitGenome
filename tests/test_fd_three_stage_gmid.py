@@ -95,11 +95,11 @@ def test_nmc_plan_damps_inner_loop():
     that ratio, and (c) keep the output-swing Vdsat budget off the second
     stage — only the third stage drives the output, and a swing floor there
     only inflates gm2."""
-    from circuitgenome.sizer.gmid.structure import analyze_circuit
-    from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
-    from circuitgenome.sizer.gmid.plan import plan_devices
-    from circuitgenome.sizer.physics.plan.currents import assign_currents
-    from circuitgenome.sizer.physics.loop.compensation import NESTED_MILLER
+    from circuitgenome.sizer.opamp.gmid.structure import analyze_circuit
+    from circuitgenome.sizer.opamp.gmid.intent import DEFAULT_INTENT
+    from circuitgenome.sizer.opamp.gmid.plan import plan_devices
+    from circuitgenome.sizer.opamp.physics.plan.currents import assign_currents
+    from circuitgenome.sizer.opamp.physics.loop.compensation import NESTED_MILLER
 
     topo = next(t for t in load_topologies()
                 if t.name == "three_stage_opamp_nmc_fully_differential")

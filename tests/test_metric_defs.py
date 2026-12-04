@@ -1,4 +1,4 @@
-"""Tests for the table of metric definitions (``sizer/models.py``): one row per
+"""Tests for the table of metric definitions (``sizer/opamp/models.py``): one row per
 metric, read by the sizer, the SPICE check, the designer and the CLI (#347)."""
 import dataclasses
 
@@ -36,8 +36,8 @@ def test_output_swing_floors_the_high_edge_and_caps_the_low_edge():
 
 
 def test_predicted_metrics_and_margins_use_the_table_keys():
-    from circuitgenome.sizer.physics.evaluate.metrics import evaluate_metrics
-    from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
+    from circuitgenome.sizer.opamp.physics.evaluate.metrics import evaluate_metrics
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import Stage, StageChain
     chain = StageChain(stages=(Stage(gm=1e-4, rout=1e6, ids=1e-5),
                                Stage(gm=1e-3, rout=1e5, ids=5e-5)), cc_pf=1.0)
     metrics, margins = evaluate_metrics(chain, _SPEC, supply_currents=(1e-4,))

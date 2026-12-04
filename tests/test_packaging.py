@@ -25,7 +25,7 @@ def _ships(package: str) -> bool:
 
 def test_real_packages_ship():
     assert _ships("circuitgenome")
-    assert _ships("circuitgenome.sizer.verify")
+    assert _ships("circuitgenome.sizer.opamp.verify")
 
 
 @pytest.mark.parametrize(
