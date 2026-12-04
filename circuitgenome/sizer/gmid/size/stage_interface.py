@@ -60,7 +60,12 @@ from ...physics.structure.conventions import (
     is_signal_device,
     next_stage_signal_device,
 )
-from ...physics.structure.recognition import has_cascode, mirror_groups
+from ...physics.structure.recognition import (
+    first_by_drain,
+    has_cascode,
+    mirror_groups,
+    stack_from,
+)
 
 __all__ = ["check_stage_interface"]
 
@@ -69,21 +74,21 @@ _MARGIN_V = 0.05
 
 
 def _diode_level(net: str | None, diode_by_net: dict, sizing: dict,
-                 spec: SizingSpec, _depth: int = 0) -> float | None:
-    """DC level of ``net`` when a diode chain ties it to a rail, else ``None``."""
-    if net is None or _depth > 8:
+                 spec: SizingSpec) -> float | None:
+    """DC level of ``net`` when a diode chain ties it to a rail, else ``None``.
+
+    Each diode of the chain sits one ``V_GS`` further from the rail, so the
+    drops are added from the rail outward.
+    """
+    diodes = list(stack_from(net, diode_by_net))
+    end = diodes[-1].terminals.get("s") if diodes else net
+    if end not in RAILS or any(d.ref not in sizing for d in diodes):
         return None
-    if net in RAILS:
-        return spec.rail_v(net)
-    d = diode_by_net.get(net)
-    s = sizing.get(d.ref) if d is not None else None
-    if s is None:
-        return None
-    base = _diode_level(d.terminals.get("s"), diode_by_net, sizing, spec,
-                        _depth + 1)
-    if base is None:
-        return None
-    return base + abs(s.vgs_v) if d.type == "nmos" else base - abs(s.vgs_v)
+    level = spec.rail_v(end)
+    for d in reversed(diodes):
+        vgs = abs(sizing[d.ref].vgs_v)
+        level = level + vgs if d.type == "nmos" else level - vgs
+    return level
 
 
 def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
@@ -102,19 +107,12 @@ def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
     """
     sgn = 1.0 if dtype == "nmos" else -1.0
     vcm = spec.vcm
-    by_drain: dict[str, object] = {}
-    diode_by_net: dict[str, object] = {}
-    for d in devs:
-        if d.type != dtype:
-            continue
-        by_drain.setdefault(d.terminals.get("d"), d)
-        if d.terminals.get("g") == d.terminals.get("d"):
-            diode_by_net.setdefault(d.terminals.get("d"), d)
-    node, floor, seen = net, 0.0, set()
-    while node not in seen:
-        seen.add(node)
-        dev = by_drain.get(node)
-        s = sizing.get(dev.ref) if dev is not None else None
+    by_drain = first_by_drain(devs, dtype)
+    diode_by_net = first_by_drain(
+        (d for d in devs if d.terminals.get("g") == d.terminals.get("d")), dtype)
+    floor = 0.0
+    for dev in stack_from(net, by_drain):
+        s = sizing.get(dev.ref)
         if s is None:
             return None
         floor += abs(s.vds_sat_v)
@@ -122,13 +120,12 @@ def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
             return vcm - sgn * abs(s.vgs_v) + sgn * floor
         gate = dev.terminals.get("g")
         g_lvl = (_diode_level(gate, diode_by_net, sizing, spec)
-                 if gate != node else None)
+                 if gate != dev.terminals.get("d") else None)
         if g_lvl is not None:
             return g_lvl - sgn * abs(s.vgs_v) + sgn * floor
         src = dev.terminals.get("s")
         if src in RAILS:
             return spec.rail_v(src) + sgn * floor
-        node = src
     return None
 
 

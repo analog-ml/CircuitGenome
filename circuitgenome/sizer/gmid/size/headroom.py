@@ -31,7 +31,7 @@ when the tail can't actually bias.
 from __future__ import annotations
 
 from ...physics.devices.gmid_model import GmIdModel
-from ...physics.structure.recognition import has_cascode, tail_drain_net
+from ...physics.structure.recognition import has_cascode, stack_from, tail_drain_net
 from ...models import SizingSpec, TechParams, TransistorSizing
 
 __all__ = ["check_dc_operating_point", "tail_headroom"]
@@ -70,17 +70,9 @@ def tail_headroom(pair_type: str, vgs_pair: float, vcm: float,
 
 
 def _tail_stack_to_rail(tail_devs, net_tail: str) -> list:
-    """Series-stacked tail devices from ``net_tail`` up to the supply rail."""
-    by_drain = {d.terminals.get("d"): d for d in tail_devs}
-    chain = []
-    node = net_tail
-    seen = set()
-    while node in by_drain and node not in seen:
-        seen.add(node)
-        d = by_drain[node]
-        chain.append(d)
-        node = d.terminals.get("s")  # follow to the device below
-    return chain
+    """Series-stacked tail devices from ``net_tail`` up to the supply rail.
+    Where two tail devices drain onto one net, the later one is followed."""
+    return list(stack_from(net_tail, {d.terminals.get("d"): d for d in tail_devs}))
 
 
 def _apply_headroom(
