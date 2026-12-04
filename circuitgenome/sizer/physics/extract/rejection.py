@@ -21,6 +21,7 @@ from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
 from ..devices.device_model import DeviceModel, SizedDevice, clamped_gm
+from ..loop.nodal import Network
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import (
     RAILS,
@@ -70,21 +71,29 @@ def _se_rejection_db(
 ) -> tuple[float | None, float | None]:
     """Single-ended ``(cmrr_db, psrr_db)`` from a DC nodal solve (issue #290).
 
-    The network is every MOSFET -- ``params[ref] = (gm, gds, gmb)``, drain
-    current ``gm·vgs + gds·vds + gmb·vbs`` -- and every ``(net, net, Ω)``
-    resistor; capacitors are open at DC, and the bias generator's
-    reference-current pin floats on its ideal source.  The rails and both
-    ``inputs`` are driven, as the SPICE benches drive them: ``inputs[0]``
-    alone (Adm), both together (Acm), and ``vdd!`` (Avdd), each 1 V.  CMRR is
-    ``Adm/Acm`` and PSRR+ ``Adm/Avdd`` at ``output``.
+    The network (:class:`~.nodal.Network`) is every MOSFET --
+    ``params[ref] = (gm, gds, gmb)``, drain current
+    ``gm·vgs + gds·vds + gmb·vbs`` -- and every ``(net, net, Ω)`` resistor;
+    capacitors are open at DC, and the bias generator's reference-current
+    pin floats on its ideal source.  The rails and both
+    ``inputs`` are held, and driven as the SPICE benches drive them:
+    ``inputs[0]`` alone (Adm), both together (Acm), and ``vdd!`` (Avdd), each
+    1 V.  CMRR is ``Adm/Acm`` and PSRR+ ``Adm/Avdd`` at ``output``.
 
     No closed form follows every topology's common-mode and supply paths: a
     mirror load cancels the common-mode current the tail lets through, so
     the pair's two halves' unequal ``gds`` -- their drains sit at the diode
     node and at the output -- set CMRR instead; and supply ripple reaches the
-    output through whichever bias nodes do not follow VDD.  Each entry is
-    ``None`` when ``output`` is not in the network, the network is singular,
-    or its gain is zero.
+    output through whichever bias nodes do not follow VDD.
+
+    :param mosfets: the circuit's MOSFETs; one without ``params`` is left out.
+    :param params: ``(gm, gds, gmb)`` in A/V by device ref.
+    :param resistors: each resistor as ``(net, net, Ω)``.
+    :param inputs: the two input nets; the first is the one driven alone.
+    :param output: the output net.
+    :returns: ``(CMRR, PSRR+)`` in dB.  Each entry is ``None`` when
+        ``output`` is not in the network, the network is singular, or its
+        gain is zero.
     """
     import numpy as np
 
@@ -92,37 +101,22 @@ def _se_rejection_db(
     nets = sorted({n for d in mosfets if d.ref in params
                    for n in (d.terminals.get(t) for t in "dgsb")}
                   | {n for a, b, _ in resistors for n in (a, b)})
-    nodes = [n for n in nets if n not in driven]
-    if output not in nodes:
+    net = Network()
+    for name in nets:
+        if name not in driven:
+            net.node(name)
+    if output not in net.named:
         return None, None
-    idx = {n: i for i, n in enumerate(nodes)}
-    stimuli = ({inputs[0]: 1.0}, {inputs[0]: 1.0, inputs[1]: 1.0}, {"vdd!": 1.0})
-    G = np.zeros((len(nodes), len(nodes)))
-    rhs = np.zeros((len(nodes), len(stimuli)))
-
-    def add(row, col, x):
-        """Current ``x·v[col]`` leaving ``row``."""
-        if row not in idx:
-            return
-        if col in idx:
-            G[idx[row], idx[col]] += x
-        else:
-            rhs[idx[row]] -= [x * s.get(col, 0.0) for s in stimuli]
-
     for d in mosfets:
-        if d.ref not in params:
-            continue
-        dn, gn, sn, bn = (d.terminals.get(t) for t in "dgsb")
-        for x, ctrl in zip(params[d.ref], (gn, dn, bn)):
-            for row, sign in ((dn, 1.0), (sn, -1.0)):   # i_ds leaves d, enters s
-                add(row, ctrl, sign * x)
-                add(row, sn, -sign * x)
+        if d.ref in params:
+            gm, gds, gmb = params[d.ref]
+            dn, gn, sn, bn = (d.terminals.get(t) for t in "dgsb")
+            net.mosfet(dn, gn, sn, gm, gds, b=bn, gmb=gmb)
     for a, b, ohms in resistors:
-        for x, y in ((a, b), (b, a)):
-            add(x, x, 1.0 / ohms)
-            add(x, y, -1.0 / ohms)
+        net.conductance(a, b, 1.0 / ohms)
+    stimuli = ({inputs[0]: 1.0}, {inputs[0]: 1.0, inputs[1]: 1.0}, {"vdd!": 1.0})
     try:
-        v = np.linalg.solve(G, rhs)[idx[output]]
+        v = net.solve(stimuli)[net.named[output]]
     except np.linalg.LinAlgError:
         return None, None
     adm, acm, avdd = (abs(x) for x in v)
