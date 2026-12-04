@@ -1,7 +1,8 @@
-"""Tests for scripts/gen_tier2_gating.py — the fast, SPICE-free parts.
+"""Tests for scripts/gen_knob_search_benchmark.py — the fast, SPICE-free parts.
 
 The ``run`` command (about half an hour of ngspice on 20 processes) is
-exercised by regenerating the dataset in ``examples/tier2_gating/``, not here.
+exercised by regenerating the dataset in ``examples/knob_search_benchmark/``,
+not here.
 """
 import importlib.util
 import json
@@ -11,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-_TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_tier2_gating.py"
-_spec = importlib.util.spec_from_file_location("gen_tier2_gating", _TOOL)
+_TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_knob_search_benchmark.py"
+_spec = importlib.util.spec_from_file_location("gen_knob_search_benchmark", _TOOL)
 tg = importlib.util.module_from_spec(_spec)
-sys.modules["gen_tier2_gating"] = tg  # its dataclass looks its module up
+sys.modules["gen_knob_search_benchmark"] = tg  # its dataclass looks its module up
 _spec.loader.exec_module(tg)
 
 
@@ -149,7 +150,8 @@ def test_circuit_score_is_the_geometric_mean_over_the_missed_metrics():
              ("power_w", 20): {"rmse_const": 1.0, "rmse_gp": 0.8},
              ("gbw_hz", 20): {"rmse_const": 1.0, "rmse_gp": 0.1}}
     assert tg.circuit_score(cells, ["gain_db", "power_w"], 20) == pytest.approx(0.4 ** 0.5)
-    # A missed metric without a cell (too few samples with a gap) is skipped.
+    # A missed metric without a cell (too few samples with a prediction error)
+    # is skipped.
     assert tg.circuit_score(cells, ["gain_db", "output_swing_max_v"], 20) == 0.5
     assert tg.circuit_score(cells, ["output_swing_max_v"], 20) is None
 

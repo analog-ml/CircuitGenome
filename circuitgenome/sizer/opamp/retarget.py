@@ -9,8 +9,8 @@ against the original spec, by the designer's own rules: the normalised margin
 (:func:`~circuitgenome.sizer.opamp.models.normalized_margins`) and the DC bias gate
 (:func:`~circuitgenome.sizer.opamp.verify.op.bias_verdict`).
 
-Tier 1 of issue #364.  :doc:`/theory/retarget_loop` explains the rule and
-when the loop stops.
+Issue #364 planned it; the knob search (#373) is for the circuits it cannot
+fix.  :doc:`/theory/retarget_loop` explains the rule and when the loop stops.
 """
 from __future__ import annotations
 

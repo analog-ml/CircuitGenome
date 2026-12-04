@@ -1,15 +1,16 @@
-# Tier-2 gating experiment (#364)
+# Knob-search benchmark (#364)
 
-Tier 2 of the closed sizing loop ([#364](https://github.com/analog-ml/CircuitGenome/issues/364))
-would search the gm/Id knobs of a circuit that missed its spec: block channel
-lengths, block gm/Id values and stage current ratios, with the sizer turning
-each proposal into geometry. The issue gates the choice of optimizer on one
-question:
+The knob search ([#373](https://github.com/analog-ml/CircuitGenome/issues/373))
+would search the gm/Id knobs of a circuit that missed its spec and that the
+retarget loop cannot fix: block channel lengths, block gm/Id values and stage
+current ratios, with the sizer turning each proposal into geometry.
+[#364](https://github.com/analog-ml/CircuitGenome/issues/364) gates the choice
+of optimizer on one question:
 
-> Does a surrogate fitted on part of the samples predict the held-out **gap**
-> (SPICE-measured minus analytic-predicted metric) clearly better than a
-> constant offset? If yes, BO for the many-circuit yield loop. If no, CMA-ES
-> only.
+> Does a surrogate fitted on part of the samples predict the held-out
+> **prediction error** (SPICE-measured minus analytic-predicted metric) clearly
+> better than a constant offset? If yes, BO for the many-circuit yield loop. If
+> no, CMA-ES only.
 
 In the yield loop each circuit can afford only tens of simulations, so what
 matters is how good the surrogate is with few training points. This folder
@@ -26,18 +27,27 @@ asks for: whichever optimizer is built can be scored on the same circuits.
 | `run.json` | What the samples depend on: commit, ngspice version, seed. |
 | `results.json` | Every learning-curve cell and the verdict, written by `analyse`. |
 
-All of it is written by [`scripts/gen_tier2_gating.py`](../../scripts/gen_tier2_gating.py):
+All of it is written by [`scripts/gen_knob_search_benchmark.py`](../../scripts/gen_knob_search_benchmark.py):
 
 ```bash
 # Sizes and simulates; about 2 minutes per single-ended circuit and 10 per
 # three-stage fully-differential one, one process per circuit.  A circuit
 # whose samples file exists is skipped.
-PYTHONHASHSEED=0 uv run python scripts/gen_tier2_gating.py run --workers 20
+PYTHONHASHSEED=0 uv run python scripts/gen_knob_search_benchmark.py run --workers 20
 # Fits the surrogates (about 3 minutes on 12 processes) and rewrites
 # results.json and the tables below; the fits are seeded, so a re-run on the
 # same samples gives the same numbers.
-uv run --group tier2-gating python scripts/gen_tier2_gating.py analyse --workers 12
+uv run --group knob-search python scripts/gen_knob_search_benchmark.py analyse --workers 12
 ```
+
+The data were drawn when the retarget loop and the knob search were still
+called tier 1 and tier 2 ([#370](https://github.com/analog-ml/CircuitGenome/pull/370)):
+this folder was `examples/tier2_gating/`, the script
+`scripts/gen_tier2_gating.py`, the `retarget-unfixed` source label
+`tier1-unfixed`, and the criterion below called the prediction error the
+*gap*. Only the names have changed since. The commit that `run.json` and the
+tables below record is kept as it was: it is where the data came from, and it
+still has the old names.
 
 ## Setup
 
@@ -47,14 +57,15 @@ uv run --group tier2-gating python scripts/gen_tier2_gating.py analyse --workers
 - **Pool:** about 20 circuits, mixed across templates, each on gf180mcu,
   simulated at its default sizing, through the bias gate (`bias_feasible`,
   then `check_bias_soundness`) and the analytic gain gate, missing at least
-  one spec, and one that tier 1 cannot fix. They come from three sources:
-  - `tier1-unfixed`: entered the tier-1 retarget loop in the #364 A/B (first
-    50 circuits of each template, retarget rounds 3) and still failed;
-  - `ab-power`: rejected in the same A/B with a power miss, which tier 1
-    skips because the sizer does not steer on power;
+  one spec, and one that the retarget loop cannot fix. They come from three
+  sources:
+  - `retarget-unfixed`: entered the retarget loop in the #364 A/B (first 50
+    circuits of each template, retarget rounds 3) and still failed;
+  - `ab-power`: rejected in the same A/B with a power miss, which the
+    retarget loop skips because the sizer does not steer on power;
   - `random-sample`: one of 78 randomly sampled circuits (6 per template,
     seed 0), sized and simulated on the three specs; every pick of this
-    source misses power, so tier 1 skips it too.
+    source misses power, so the retarget loop skips it too.
 - **No buffered template is in the pool.** None of the 36 random buffered
   circuits, and none of the first 50 of any buffered template in the A/B,
   passes the bias gate on these specs: the source-follower output's level
@@ -65,9 +76,9 @@ uv run --group tier2-gating python scripts/gen_tier2_gating.py analyse --workers
   never reached SPICE in the A/B, and of its 6 random circuits the others
   were bias-infeasible, met every spec, or were stopped by the gain gate).
 - **One-stage swing misses are left out.** The sizer predicts no output
-  swing for a one-stage op-amp, so such a miss has no gap to model; the
-  one-stage picks miss gain instead. Circuit c03 also misses the high swing
-  edge, which is therefore not scored.
+  swing for a one-stage op-amp, so such a miss has no prediction error to
+  model; the one-stage picks miss gain instead. Circuit c03 also misses the
+  high swing edge, which is therefore not scored.
 - **Knobs:** every block the circuit's devices resolve to gets an `l_mult`
   knob; a block whose gm/Id is a fixed choice (current sources, cascodes, the
   follower) also gets a `gm_id` knob, while a signal block's gm/Id is solved
@@ -82,7 +93,8 @@ uv run --group tier2-gating python scripts/gen_tier2_gating.py analyse --workers
   hypercube seeded by `"0:<circuit id>"`. Each knob vector is sized through
   `size_circuit(..., intent=...)`; a bias-sound sizing is simulated with
   `simulate_metrics`. The analytic gain gate is only recorded
-  (`gain_gated`): such a sample is still simulated, so its gap is known.
+  (`gain_gated`): such a sample is still simulated, so its prediction error
+  is known.
 
 ## Pre-registered criterion
 
@@ -90,9 +102,9 @@ Written and committed (commit `aea088d`) before the samples were drawn and
 before any surrogate was fitted; only a 3-sample smoke test of the pipeline
 on three circuits came first.
 
-**Gap.** Per metric on its natural scale: additive (measured − predicted) for
-gain (dB), phase margin (°) and the two swing edges (V); log-ratio
-(ln measured/predicted) for GBW, slew rate and power.
+**Prediction error.** Per metric on its natural scale: additive (measured −
+predicted) for gain (dB), phase margin (°) and the two swing edges (V);
+log-ratio (ln measured/predicted) for GBW, slew rate and power.
 
 **Data.** For one circuit and one metric, the Latin hypercube rows (not the
 default row) that were simulated and have both a predicted and a measured
@@ -102,16 +114,17 @@ read (`open_loop_gain_measurable`).
 **Learning curves.** For each circuit, each metric and each n in 10, 20, 40
 and 70 with at least n + 10 such rows: 20 random splits, each training on n
 rows and testing on all the others. The constant-offset baseline predicts the
-mean gap of the same n training rows. The main surrogate is a Gaussian process
-on the knobs normalised to [0, 1] on their log scale: a Matérn 5/2 kernel
-with one length scale per knob (ARD), a fitted amplitude and a white-noise
-term, on standardised gaps (scikit-learn, 2 optimizer restarts). A ridge
-regression on the same inputs is the cheap sanity check. Squared errors are
-pooled over the 20 splits, and the **ratio** is the surrogate's RMSE divided
-by the constant offset's. A cell whose constant-offset RMSE is at or below a
-resolution floor (0.01 dB or ° for additive dB/degree metrics, 1 mV for the
-swing edges, 0.001 for log-ratios) is *flat*: the offset is already exact,
-and the ratio counts as 1.
+mean prediction error of the same n training rows. The main surrogate is a
+Gaussian process on the knobs normalised to [0, 1] on their log scale: a
+Matérn 5/2 kernel with one length scale per knob (ARD), a fitted amplitude
+and a white-noise term, on standardised prediction errors (scikit-learn, 2
+optimizer restarts). A ridge regression on the same inputs is the cheap
+sanity check. Squared errors are pooled over the 20 splits, and the
+**ratio** is the surrogate's RMSE divided by the constant offset's. A cell
+whose constant-offset RMSE is at or below a resolution floor (0.01 dB or °
+for additive dB/degree metrics, 1 mV for the swing edges, 0.001 for
+log-ratios) is *flat*: the offset is already exact, and the ratio counts
+as 1.
 
 **Score.** A circuit's score at n is the geometric mean of the GP ratio over
 the metrics it missed at its default sizing (`missed` in `pool.json`): those
@@ -135,7 +148,7 @@ that miss power do not decide the verdict alone.
 
 ## Results
 
-<!-- BEGIN tables written by scripts/gen_tier2_gating.py analyse -->
+<!-- BEGIN tables written by scripts/gen_knob_search_benchmark.py analyse -->
 
 Samples from commit `aea088d`, ngspice-44.2, 2026-12-04; 100 Latin hypercube samples per circuit plus the default knobs, seed 0.
 
@@ -147,26 +160,26 @@ Samples from commit `aea088d`, ngspice-44.2, 2026-12-04; 100 Latin hypercube sam
 
 | id | template | index | spec | missed | re-run | why |
 |---|---|---|---|---|---|---|
-| c01 | `one_stage` | 7 | hard | gain | gain | entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.2% (normalised margin) |
-| c02 | `one_stage` | 22 | very_hard | gain | gain | entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.9% (normalised margin) |
-| c03 | `one_stage` | 37 | very_hard | gain, GBW, swing high | gain, GBW, swing high | entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -6.8%, GBW -18.8%, high swing edge -22.1% (normalised margin) |
-| c04 | `two_stage_single_ended` | 28 | moderate | PM | PM | entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -2.7% (normalised margin) |
-| c05 | `two_stage_single_ended` | 34 | hard | PM | PM | entered the tier-1 retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -3.8% (normalised margin) |
-| c06 | `two_stage_single_ended` | 43 | very_hard | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -1.0% (normalised margin) |
-| c07 | `two_stage_fully_differential` | 201 | hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -15.4% (normalised margin) |
-| c08 | `two_stage_fully_differential` | 315 | very_hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -6.5%, power -67.6% (normalised margin) |
-| c09 | `three_stage_nmc_single_ended` | 1 | hard | GBW, power | GBW, power | rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed GBW -6.6%, power -19.6% (normalised margin) |
-| c10 | `three_stage_nmc_single_ended` | 481 | very_hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -89.5% (normalised margin) |
-| c11 | `three_stage_nmc_single_ended` | 853 | very_hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -1.3%, power -37.4% (normalised margin) |
-| c12 | `three_stage_rnmc_single_ended` | 37 | hard | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -33.9% (normalised margin) |
-| c13 | `three_stage_rnmc_single_ended` | 695 | hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -8.8%, power -19.8% (normalised margin) |
-| c14 | `three_stage_rnmc_single_ended` | 120 | very_hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -148.0% (normalised margin) |
-| c15 | `three_stage_nmc_fully_differential` | 1 | moderate | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -2.6% (normalised margin) |
-| c16 | `three_stage_nmc_fully_differential` | 5948 | moderate | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -0.3% (normalised margin) |
-| c17 | `three_stage_nmc_fully_differential` | 6489 | hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -3.5%, power -98.4% (normalised margin) |
-| c18 | `three_stage_rnmc_fully_differential` | 7 | moderate | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which tier 1 skips; at the default sizing it missed power -24.6% (normalised margin) |
-| c19 | `three_stage_rnmc_fully_differential` | 4641 | hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed GBW -3.9%, power -143.5% (normalised margin) |
-| c20 | `three_stage_rnmc_fully_differential` | 2947 | very_hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which tier 1 skips; at the default sizing it missed power -315.4% (normalised margin) |
+| c01 | `one_stage` | 7 | hard | gain | gain | entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.2% (normalised margin) |
+| c02 | `one_stage` | 22 | very_hard | gain | gain | entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.9% (normalised margin) |
+| c03 | `one_stage` | 37 | very_hard | gain, GBW, swing high | gain, GBW, swing high | entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -6.8%, GBW -18.8%, high swing edge -22.1% (normalised margin) |
+| c04 | `two_stage_single_ended` | 28 | moderate | PM | PM | entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -2.7% (normalised margin) |
+| c05 | `two_stage_single_ended` | 34 | hard | PM | PM | entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -3.8% (normalised margin) |
+| c06 | `two_stage_single_ended` | 43 | very_hard | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -1.0% (normalised margin) |
+| c07 | `two_stage_fully_differential` | 201 | hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -15.4% (normalised margin) |
+| c08 | `two_stage_fully_differential` | 315 | very_hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -6.5%, power -67.6% (normalised margin) |
+| c09 | `three_stage_nmc_single_ended` | 1 | hard | GBW, power | GBW, power | rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed GBW -6.6%, power -19.6% (normalised margin) |
+| c10 | `three_stage_nmc_single_ended` | 481 | very_hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -89.5% (normalised margin) |
+| c11 | `three_stage_nmc_single_ended` | 853 | very_hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -1.3%, power -37.4% (normalised margin) |
+| c12 | `three_stage_rnmc_single_ended` | 37 | hard | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -33.9% (normalised margin) |
+| c13 | `three_stage_rnmc_single_ended` | 695 | hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -8.8%, power -19.8% (normalised margin) |
+| c14 | `three_stage_rnmc_single_ended` | 120 | very_hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -148.0% (normalised margin) |
+| c15 | `three_stage_nmc_fully_differential` | 1 | moderate | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -2.6% (normalised margin) |
+| c16 | `three_stage_nmc_fully_differential` | 5948 | moderate | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -0.3% (normalised margin) |
+| c17 | `three_stage_nmc_fully_differential` | 6489 | hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -3.5%, power -98.4% (normalised margin) |
+| c18 | `three_stage_rnmc_fully_differential` | 7 | moderate | power | power | rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -24.6% (normalised margin) |
+| c19 | `three_stage_rnmc_fully_differential` | 4641 | hard | GBW, power | GBW, power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -3.9%, power -143.5% (normalised margin) |
+| c20 | `three_stage_rnmc_fully_differential` | 2947 | very_hard | power | power | one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -315.4% (normalised margin) |
 
 ### Learning curve
 
@@ -184,7 +197,7 @@ Median over circuits of the score (geometric mean, over the metrics the circuit 
 
 Median over circuits of the GP's RMSE ratio for every analysed metric, missed or not; in brackets, circuits with enough samples / flat cells (ratio 1).
 
-| metric | gap scale | n = 10 | n = 20 | n = 40 | n = 70 |
+| metric | error scale | n = 10 | n = 20 | n = 40 | n = 70 |
 |---|---|---|---|---|---|
 | gain | additive | 0.82 (20/0) | 0.51 (20/0) | 0.37 (20/0) | 0.26 (19/0) |
 | GBW | log | 0.85 (20/0) | 0.50 (20/0) | 0.35 (20/0) | 0.29 (19/0) |
@@ -216,7 +229,7 @@ At n = 20: each missed metric's GP ratio and the constant offset's held-out RMSE
 |---|---|---|---|---|
 | c01 | `one_stage` | hard | gain: 0.44, offset RMSE 1.25 | 0.44 |
 | c02 | `one_stage` | very_hard | gain: 0.48, offset RMSE 1.15 | 0.48 |
-| c03 | `one_stage` | very_hard | gain: 0.67, offset RMSE 1.27; GBW: 0.37, offset RMSE 0.017; swing high: not scored, 0 samples with a gap | 0.49 |
+| c03 | `one_stage` | very_hard | gain: 0.67, offset RMSE 1.27; GBW: 0.37, offset RMSE 0.017; swing high: not scored, 0 samples with a prediction error | 0.49 |
 | c04 | `two_stage_single_ended` | moderate | PM: 0.79, offset RMSE 2.53 | 0.79 |
 | c05 | `two_stage_single_ended` | hard | PM: 0.37, offset RMSE 2.48 | 0.37 |
 | c06 | `two_stage_single_ended` | very_hard | power: 0.21, offset RMSE 0.021 | 0.21 |
@@ -287,7 +300,7 @@ Every knob is sampled log-uniformly over [default ÷ 2, default × 2], clipped t
 | `cmfb.gm_id` | 10 | 6 – 20 | 8 |
 | `third_stage_current_ratio` | 5 | 2.5 – 10 | 12 |
 
-<!-- END tables written by scripts/gen_tier2_gating.py analyse -->
+<!-- END tables written by scripts/gen_knob_search_benchmark.py analyse -->
 
 ## Reading the results
 
@@ -295,15 +308,15 @@ Written after the results.
 
 - **The verdict is BO for the yield loop**, and it does not hang on one
   metric: power, which 15 of the 20 circuits miss, is the most learnable
-  gap, but the score with the power misses left out also clears the bar
-  (the *GP, power misses left out* row). Phase margin is the weakest metric,
-  and GBW is not learned at all on three circuits: c08 and the two RNMC
-  circuits c13 and c19.
+  prediction error, but the score with the power misses left out also clears
+  the bar (the *GP, power misses left out* row). Phase margin is the weakest
+  metric, and GBW is not learned at all on three circuits: c08 and the two
+  RNMC circuits c13 and c19.
 - **The surrogate needs about 20 samples before it pays.** At n = 10 the
   median score is just above the bar; a constant offset is nearly as good
   there. A BO loop should therefore start from the analytic prediction plus
-  an offset (what tier 1 already does) and let the GP take over as samples
-  arrive.
+  an offset (what the retarget loop already does) and let the GP take over
+  as samples arrive.
 - **The gains are small in absolute terms for power.** The constant
   offset already predicts power within about 3 % (the per-circuit table's
   offset RMSE, in ln units); most power misses in the pool are 15 % to
@@ -326,4 +339,4 @@ Written after the results.
   repair absorb a move. 13 % of the simulated samples would have been
   skipped by the designer's analytic gain gate, most of them on the
   one-stage circuits, c09 and c12; they were simulated anyway, so their
-  gaps are in the data.
+  prediction errors are in the data.
