@@ -117,7 +117,7 @@ def _size_planned(
             vod_max_map=plan.vod_max_map, wide_refs=plan.wide_refs)
         sizing, dc_warnings, bias_feasible = check_dc_operating_point(
             plan.model, view.slot_transistors, view.slot_resistors,
-            view.all_transistors, currents.ids_map, sizing, spec, tech)
+            view.all_transistors, sizing, spec, tech)
         sizing, si_warnings, si_feasible = check_stage_interface(
             plan.model, view.slot_transistors, view.slot_resistors, sizing,
             plan.gm_req_map, spec, tech)

@@ -27,7 +27,7 @@ def _lf_mag(bench: Bench, fb, netmap, outexpr,
                "wrdata __OUT__ real(vod) imag(vod)")
     deck = _deck(bench, fb, netmap, control,
                  sup_ac=sup_ac)
-    a = _run(deck, ["re", "im"])
+    a = _run(deck)
     if a is None or a.shape[1] < 4:
         return None
     row = a[0]

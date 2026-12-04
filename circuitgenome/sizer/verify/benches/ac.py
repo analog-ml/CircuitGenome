@@ -92,7 +92,7 @@ def _measure_ac(bench: Bench):
         # DC check: output must settle near CM (negative feedback), else swap.
         dc = _deck(bench, fb, netmap,
                    f"op\nlet vchk={outexpr}\nwrdata __OUT__ vchk")
-        d = _run(dc, ["vchk"])
+        d = _run(dc)
         if d is None:
             continue
         vchk = float(d.flatten()[-1])
@@ -109,7 +109,7 @@ def _measure_ac(bench: Bench):
         ac = _deck(bench, fb, netmap,
                    f"ac dec 30 {AC_START_HZ:g} 1e10\nlet vod={outexpr}\n"
                    "wrdata __OUT__ real(vod) imag(vod)")
-        a = _run(ac, ["re", "im"])
+        a = _run(ac)
         if a is None or a.shape[0] < 5 or a.shape[1] < 4:
             continue
         f, re, im = a[:, 0], a[:, 1], a[:, 3]
