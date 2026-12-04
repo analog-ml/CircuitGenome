@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ **Breaking:** `GmIdIntent` keeps its L and gm/Id choices in block intents only ([#361](https://github.com/analog-ml/CircuitGenome/pull/361)).
 - ♻️ A sized transistor is now read through one `SizedDevice` record ([#359](https://github.com/analog-ml/CircuitGenome/pull/359)).
 - ♻️ The gm/Id sizer walks a transistor stack to its rail with one shared function ([#358](https://github.com/analog-ml/CircuitGenome/pull/358)).
 - ♻️ Every SPICE bench now takes one `Bench` record in place of eight arguments ([#357](https://github.com/analog-ml/CircuitGenome/pull/357)).
