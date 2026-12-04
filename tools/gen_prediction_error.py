@@ -54,20 +54,32 @@ SPEC = "docs/prediction_error/spec.yaml"  # spec_01_easy, swing relaxed
 N_PER_TEMPLATE = 100
 SEED = 0
 
-# key → (label, error unit, error form).  "abs" errors stay in the metric's own
-# unit (dB / degrees / volts); "rel" errors are a percentage of the predicted
-# value, for metrics that span decades across templates.
-METRICS: dict[str, tuple[str, str, str]] = {
-    "gain_db": ("Open-loop gain", "dB", "abs"),
-    "gbw_hz": ("GBW", "%", "rel"),
-    "phase_margin_deg": ("Phase margin", "°", "abs"),
-    "slew_rate_vps": ("Slew rate", "%", "rel"),
-    "power_w": ("Quiescent power", "%", "rel"),
-    "output_swing_max_v": ("Output swing max", "V", "abs"),
-    "output_swing_min_v": ("Output swing min", "V", "abs"),
-    "cmrr_db": ("CMRR", "dB", "abs"),
-    "psrr_db": ("PSRR+", "dB", "abs"),
+# key → (error unit, error form), in the order the page and the CSV columns
+# list the metrics.  "abs" errors stay in the metric's own unit (dB / degrees /
+# volts); "rel" errors are a percentage of the predicted value, for metrics
+# that span decades across templates.
+_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "gain_db": ("dB", "abs"),
+    "gbw_hz": ("%", "rel"),
+    "phase_margin_deg": ("°", "abs"),
+    "slew_rate_vps": ("%", "rel"),
+    "power_w": ("%", "rel"),
+    "output_swing_max_v": ("V", "abs"),
+    "output_swing_min_v": ("V", "abs"),
+    "cmrr_db": ("dB", "abs"),
+    "psrr_db": ("dB", "abs"),
 }
+
+
+def _metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the sizer's own
+    (``circuitgenome.sizer.OPAMP_METRIC``)."""
+    from circuitgenome.sizer import OPAMP_METRIC
+    return {key: (OPAMP_METRIC[key].label, unit, form)
+            for key, (unit, form) in _ERROR_FORMS.items()}
+
+
+METRICS: dict[str, tuple[str, str, str]] = _metrics()
 
 # A design whose predicted gain exceeds the open-loop bench ceiling (where its
 # dominant pole drops below the bench's first 1 mHz point) cannot be read by
