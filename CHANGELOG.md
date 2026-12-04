@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ The CMRR/PSRR and CMFB solves now share one transistor stamp on `Network` ([#363](https://github.com/analog-ml/CircuitGenome/pull/363)).
 - ♻️ A sized transistor is now read through one `SizedDevice` record ([#359](https://github.com/analog-ml/CircuitGenome/pull/359)).
 - ♻️ The gm/Id sizer walks a transistor stack to its rail with one shared function ([#358](https://github.com/analog-ml/CircuitGenome/pull/358)).
 - ♻️ Every SPICE bench now takes one `Bench` record in place of eight arguments ([#357](https://github.com/analog-ml/CircuitGenome/pull/357)).
