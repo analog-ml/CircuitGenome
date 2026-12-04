@@ -1620,7 +1620,7 @@ def test_ngspice_runs_single_threaded():
     """The bench runs ngspice with ``num_threads=1``: the system spinit may ask
     for one OpenMP thread per core, and parallel benches then oversubscribe
     the machine until healthy simulations time out."""
-    a = ngspice_runner._run(_TINY_DECK.format(step="10n", stop="4u"), ["v(out)"])
+    a = ngspice_runner._run(_TINY_DECK.format(step="10n", stop="4u"))
     assert a is not None and a.shape[0] > 10
     out = ngspice_runner._run_capture("* echo\n.control\necho threads=$num_threads\n.endc\n.end\n")
     assert "threads=1" in out
@@ -1633,7 +1633,7 @@ def test_ngspice_cpu_limit_stops_a_runaway_simulation(monkeypatch):
     import time
     monkeypatch.setattr(ngspice_runner, "_CPU_LIMIT_S", 1)
     t0 = time.monotonic()
-    a = ngspice_runner._run(_TINY_DECK.format(step="1f", stop="1"), ["v(out)"])
+    a = ngspice_runner._run(_TINY_DECK.format(step="1f", stop="1"))
     assert a is None
     assert time.monotonic() - t0 < 30
 

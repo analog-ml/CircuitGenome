@@ -54,11 +54,13 @@ def _ngspice(sp: Path) -> subprocess.CompletedProcess | None:
     return None if p.returncode < 0 else p   # < 0: killed (e.g. the CPU limit)
 
 
-def _run(deck: str, vectors: list[str]) -> np.ndarray | None:
-    """Run ``deck`` in ngspice -b; return the wrdata table (or None on failure).
+def _run(deck: str) -> np.ndarray | None:
+    """Run ``deck`` in ngspice -b and return the table its ``wrdata`` writes.
 
-    ``deck`` must contain ``__OUT__`` where the wrdata filename goes and a
-    ``.control`` block ending in ``wrdata __OUT__ <vectors>``.
+    :param deck: The netlist, with ``__OUT__`` where the wrdata filename goes
+        and a ``.control`` block ending in ``wrdata __OUT__ <vectors>``; that
+        line names the vectors the table holds.
+    :returns: The wrdata table, or ``None`` on failure.
     """
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "o.dat"

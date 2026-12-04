@@ -7,7 +7,8 @@ device model.  Gain, GBW, phase margin and slew rate come from the
 swing from three readings the sizer takes off the sized circuit and passes in
 -- :func:`~.supply.vdd_supply_currents`,
 :func:`~.swing.output_swing_headroom` and :func:`rejection_db`.  Both sizers
-reach it the same way.
+reach it the same way, through :func:`evaluate_sizing`, which takes those
+readings and passes them in.
 """
 from __future__ import annotations
 
@@ -19,6 +20,8 @@ from ..extract.rejection import (
     reports_nodal_rejection,
 )
 from ..extract.stage_chain import StageChain
+from ..extract.supply import vdd_supply_currents
+from ..extract.swing import output_swing_headroom
 from ..structure.circuit_view import CircuitView
 from ..loop import open_loop_response as olr
 from ..loop.compensation import Amplifier
@@ -351,3 +354,51 @@ def evaluate_metrics(
                 _record(key, value)
 
     return metrics, margins
+
+
+def evaluate_sizing(
+    view: CircuitView,
+    sizing: dict[str, TransistorSizing],
+    model: DeviceModel,
+    spec: SizingSpec,
+    chain: StageChain,
+    *,
+    gd_load_r: float = 0.0,
+    resistor_ohms: dict[str, float] | None = None,
+    bias_aware: bool = False,
+    gd_tail_override: float | None = None,
+    gain_measurable: bool = True,
+) -> tuple[dict[str, float], dict[str, float]]:
+    """``(metrics, margins)`` of a sized circuit, the way both sizers read them.
+
+    Takes the supply currents (:func:`~.supply.vdd_supply_currents`), the
+    output's headroom to each rail (:func:`~.swing.output_swing_headroom`)
+    and the rejection (:func:`rejection_db`) off the sized circuit, and hands
+    them with ``chain`` to :func:`evaluate_metrics`.  The keyword arguments
+    after ``gd_load_r`` are the ones only the gm/Id sizer sets.
+
+    :param view: the circuit, by slot.
+    :param sizing: ref -> the device's solved sizing.
+    :param model: the device model.
+    :param spec: the spec the margins are measured against.
+    :param chain: the circuit's stage chain.
+    :param gd_load_r: the first-stage load resistor's conductance in A/V,
+        ``0.0`` without one.
+    :param resistor_ohms: the sized ``{ref: Ω}`` map, or ``None``.
+    :param bias_aware: read a single stage's load for the closed-form PSRR+ at
+        each device's own bias; pass what the chain was built with.
+    :param gd_tail_override: ``1/R`` of a resistor tail in A/V, or ``None``
+        (:func:`rejection_db`).
+    :param gain_measurable: ``False`` to withhold every gain-derived metric
+        (:func:`evaluate_metrics`).
+    :returns: ``(metrics, margins)``, each keyed by metric name.
+    """
+    return evaluate_metrics(
+        chain, spec,
+        supply_currents=vdd_supply_currents(view, sizing),
+        swing_headroom=output_swing_headroom(view, sizing, model, spec),
+        rejection=rejection_db(
+            view, sizing, model, spec, chain,
+            gd_load_r=gd_load_r, resistor_ohms=resistor_ohms,
+            bias_aware=bias_aware, gd_tail_override=gd_tail_override),
+        gain_measurable=gain_measurable)

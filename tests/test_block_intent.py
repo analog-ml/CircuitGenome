@@ -19,6 +19,7 @@ from circuitgenome.sizer.physics.devices.device_model import (
     CURRENT_SOURCE,
     SIGNAL,
 )
+from circuitgenome.sizer.physics.devices.gmid_model import GmIdPolicy
 from circuitgenome.sizer import load_tech, SizingSpec
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
@@ -71,34 +72,47 @@ def test_registry_is_complete_and_documented():
             assert bi.gm_id is None, name
         else:
             assert bi.gm_id and bi.gm_id > 0, name
+        # Only the input stage carries the signal role's nominal gm/Id.
+        assert (bi.nominal_gm_id is not None) == (name == "input_stage"), name
 
 
 def test_make_intent_default_matches_default_intent():
     # make_intent() with no overrides must reproduce DEFAULT_INTENT block-for-block
-    # and in the flat role fallbacks — otherwise an "unchanged" per-tech entry
-    # would silently perturb sizing.
+    # — otherwise an "unchanged" per-tech entry would silently perturb sizing.
     d = make_intent()
-    assert (d.signal_l_mult, d.current_source_l_mult, d.cascode_l_mult) == (
-        DEFAULT_INTENT.signal_l_mult, DEFAULT_INTENT.current_source_l_mult,
-        DEFAULT_INTENT.cascode_l_mult)
-    assert d.cascode_gm_id == DEFAULT_INTENT.cascode_gm_id
     for name, bi in DEFAULT_INTENT.block_intents.items():
         got = d.block_intents[name]
-        assert (got.role, got.gm_id, got.l_mult) == (bi.role, bi.gm_id, bi.l_mult), name
+        assert (got.role, got.gm_id, got.l_mult, got.nominal_gm_id) == (
+            bi.role, bi.gm_id, bi.l_mult, bi.nominal_gm_id), name
 
 
-def test_make_intent_keeps_block_and_flat_in_lockstep():
-    # The knob must move BOTH the block intents (drive geometry) and the flat
-    # fallbacks (drive the pre-geometry gds estimate).
-    t = make_intent(signal_l_mult=3.0, cs_l_mult=6.0, cs_gm_id=12.0)
-    assert t.signal_l_mult == 3.0 and t.current_source_l_mult == 6.0
+def test_make_intent_moves_the_blocks_and_their_role_policy():
+    # A knob moves every block of its role (drives geometry), and so the role
+    # policy read from those blocks (drives the pre-geometry gds estimate).
+    t = make_intent(signal_l_mult=3.0, signal_gm_id=16.0, cs_l_mult=6.0, cs_gm_id=12.0)
     # Signal blocks: L moved, gm/Id still solved (None); current sources: both moved.
     assert t.block_intents["gain_stage"].l_mult == 3.0
     assert t.block_intents["gain_stage"].gm_id is None
+    assert t.block_intents["input_stage"].nominal_gm_id == 16.0
     assert t.block_intents["tail_current"].l_mult == 6.0
     assert t.block_intents["tail_current"].gm_id == 12.0
+    policy = t.role_policy()
+    assert (policy.signal_l_mult, policy.signal_nominal_gmid) == (3.0, 16.0)
+    assert (policy.cs_l_mult, policy.cs_gmid) == (6.0, 12.0)
     # Untouched knobs keep their defaults.
-    assert t.block_intents["cascode"].l_mult == DEFAULT_INTENT.cascode_l_mult
+    assert t.block_intents["cascode"] == DEFAULT_BLOCK_INTENTS["cascode"]
+
+
+def test_role_policy_reads_the_role_blocks():
+    # An intent built without make_intent has no second copy of the role
+    # choices to keep in step: each role's L and gm/Id is read from one block.
+    bi = dict(DEFAULT_BLOCK_INTENTS)
+    bi["input_stage"] = dataclasses.replace(bi["input_stage"], l_mult=2.5, nominal_gm_id=12.0)
+    bi["current_source"] = dataclasses.replace(bi["current_source"], l_mult=5.0, gm_id=9.0)
+    bi["cascode"] = dataclasses.replace(bi["cascode"], l_mult=3.5, gm_id=7.0)
+    assert GmIdIntent(block_intents=bi).role_policy() == GmIdPolicy(
+        signal_l_mult=2.5, cs_l_mult=5.0, cascode_l_mult=3.5,
+        signal_nominal_gmid=12.0, cs_gmid=9.0, cascode_gmid=7.0)
 
 
 def test_intent_for_tech_registry_fallback():

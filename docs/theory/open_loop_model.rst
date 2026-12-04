@@ -239,9 +239,9 @@ one inverting and one non-inverting stage.  That is what makes each of them a
 Miller cap, feeding back with the sign that stabilizes.  The builder does not
 check this; it wires whatever the row says.
 
-A row also carries two flags, ``near_crossings_count`` and
-``unstable_needs_crossing``.  They do not change the circuit, only how the
-phase margin is read; see :ref:`open-loop-phase-margin-rules`.
+A row also carries a flag, ``near_crossings_count``.  It does not change the
+circuit, only how the phase margin is read; see
+:ref:`open-loop-phase-margin-rules`.
 
 ----
 
@@ -575,8 +575,8 @@ say about stability?*
 Two things are computed from :math:`G`, :math:`C` and :math:`b`: the
 **poles**, once, when the object is built; and a **frequency sweep**, only
 when ``gbw_hz`` or ``phase_margin_deg`` is first read.  A search that only
-reads ``damping``, or the phase margin of a reversed-nested-Miller loop with
-a right-half-plane pole, never pays for the sweep.
+reads ``damping``, or the phase margin of a loop with a right-half-plane
+pole, never pays for the sweep.
 
 Poles and damping
 ~~~~~~~~~~~~~~~~~
@@ -689,35 +689,29 @@ is the **worst** margin over every crossing, not the margin at the first one.
 A lightly damped pole pair can lift the gain back above 0 dB after the phase
 has passed −180°, and that later crossing has a negative margin.
 
-Two questions decide what comes back, and the answer to the last case
-depends on the row's ``unstable_needs_crossing`` flag:
+Two questions decide what comes back, the same for every row:
 
 .. list-table::
    :header-rows: 1
-   :widths: 24 22 27 27
+   :widths: 34 33 33
 
    * - Right-half-plane pole?
      - Gain reaches 0 dB?
-     - Miller rows (flag set)
-     - RNMC row (flag clear)
+     - Phase margin
    * - no
      - yes
-     - worst margin
      - worst margin
    * - no
      - no
      - ``None``
-     - ``None``
    * - yes
      - yes
      - ``0.0``
-     - ``0.0``
    * - yes
      - no
-     - ``None``
      - ``0.0``
 
-The other flag, ``near_crossings_count``, is set on the two Miller rows.
+The ``near_crossings_count`` flag is set on the two Miller rows.
 Past the first crossing, once the gain has dropped more than 0.5 dB under
 0 dB, any stretch where it climbs back to within 0.5 dB counts as a crossing
 too, and its sweep points join the "worst margin"

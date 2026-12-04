@@ -51,9 +51,9 @@ How to read the pseudocode
 * ``x ← …`` gives ``x`` a value.  ``# …`` is a comment on the line below it.
 * Arguments are shortened.  ``circuit`` stands for the recognised netlist
   (the arguments ``parsed``, ``sr_result`` and ``fbr_result``).  ``view``,
-  ``currents`` and ``plan`` each stand for whichever of their fields a call
-  needs: ``plan`` carries the device model, the gm targets, the Vdsat limits
-  and the compensation caps.
+  ``currents``, ``requirements`` and ``plan`` each stand for whichever of
+  their fields a call needs: ``requirements`` carries the gm targets, the
+  Vdsat limits and the compensation caps, and ``plan`` adds the device model.
 * No step changes a sizing in place.  A step that "repairs" returns a new
   one.
 * A name in capitals, such as ``_PASSES``, is a constant of the module
@@ -100,8 +100,11 @@ the part that may.
    **procedure** :obj:`~circuitgenome.sizer.gmid.pipeline.size_gmid`\ (circuit, topology, tech, spec, intent)
        # STRUCTURE: what the circuit is
        view ← :obj:`~circuitgenome.sizer.gmid.structure.analyze_circuit`\ (circuit, topology)
-       # PLAN, first half: the currents, which follow from the spec alone
-       currents ← :obj:`~circuitgenome.sizer.gmid.plan.assign_currents`\ (view, spec, tech, intent)
+       # PLAN, first half: the currents, which follow from the spec alone;
+       # a resistor load drops the gate voltage that turns a signal device on,
+       # per polarity, read from the table
+       turn_on ← :obj:`~circuitgenome.sizer.gmid.plan._load_seed_v`\ (tech, intent)
+       currents ← :obj:`~circuitgenome.sizer.physics.plan.currents.assign_currents`\ (view, spec, tech, turn_on)
 
        **if** spec has no CMRR target **or not** :obj:`~circuitgenome.sizer.physics.extract.rejection.reports_nodal_rejection`\ (view) **then**
            **return** :obj:`~circuitgenome.sizer.gmid.pipeline._size_planned`\ (view, currents, spec, tech, intent)
@@ -232,24 +235,27 @@ Plan
 
 *What must each device deliver, before any of them has a size?*
 
-``gmid/plan.py`` -- :mod:`circuitgenome.sizer.gmid.plan`
+The currents come first, because nothing about them is a choice.  Both
+sizers share this step.  The gm/Id sizer passes the turn-on voltage its table
+gives; the square-law sizer passes none.
 
-The currents come first, because nothing about them is a choice.
+``physics/plan/currents.py`` -- :mod:`circuitgenome.sizer.physics.plan.currents`
 
 .. parsed-literal::
 
-   **procedure** :obj:`~circuitgenome.sizer.gmid.plan.assign_currents`\ (view, spec, tech, intent)
+   **procedure** :obj:`~circuitgenome.sizer.physics.plan.currents.assign_currents`\ (view, spec, tech, turn_on = none)
        # every device's current, from spec.ibias and the per-stage current ratios
        ids ← :obj:`~circuitgenome.sizer.physics.plan.currents.assign_ids`\ (view, spec)
        single_stage ← (:obj:`~circuitgenome.sizer.physics.structure.conventions.gain_stage_count`\ (view) = 1)
-       # the gate voltage that turns a signal device on, per polarity, from the table
-       turn_on ← :obj:`~circuitgenome.sizer.gmid.plan._load_seed_v`\ (tech, intent)
-       # a resistor load drops what the next stage's gate needs; on a single
-       # stage it holds the output at the input common mode instead
+       # a resistor load drops what the next stage's gate needs: turn_on, or an
+       # estimate from the threshold voltage without one; on a single stage
+       # it holds the output at the input common mode instead
        load_resistors ← :obj:`~circuitgenome.sizer.physics.plan.passives.size_load_resistors`\ (view, spec, tech, turn_on, single_stage)
-       **return** :obj:`~circuitgenome.sizer.gmid.plan.CurrentPlan`\ (ids, load_resistors, the conductance they add)
+       **return** :obj:`~circuitgenome.sizer.physics.plan.currents.CurrentPlan`\ (ids, load_resistors, the conductance they add)
 
 Then the targets.
+
+``gmid/plan.py`` -- :mod:`circuitgenome.sizer.gmid.plan`
 
 .. parsed-literal::
 
@@ -258,12 +264,13 @@ Then the targets.
        model ← :obj:`~circuitgenome.sizer.gmid.plan._model_for`\ (tech, intent)
        # a scheme that searches its inner pole pair (RNMC) does not search
        # here: it is re-planned on the sized circuit
-       gm_targets, vdsat_limits, cc, cc2, warnings ←
+       requirements ←
            :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, currents,
                                 view.compensation, search_on_estimates = false, cmrr_gm1)
        # per device: its block, its role, and the gm/Id and length of that block
        intents ← :obj:`~circuitgenome.sizer.gmid.intent.resolve_transistor_intents`\ (view, intent)
-       **return** :obj:`~circuitgenome.sizer.gmid.plan.SizingPlan`\ (model, gm_targets, vdsat_limits, cc, cc2, intents, warnings)
+       # the requirements, with what only the gm/Id sizer adds
+       **return** :obj:`~circuitgenome.sizer.gmid.plan.SizingPlan`\ (requirements, model, intents)
 
 ``compute_requirements`` is shared by both sizers.  It works the spec
 backwards through the amplifier: each target sets a lower bound on one
@@ -338,7 +345,7 @@ not its name.
        # how much saturation voltage the swing target leaves each output device
        # of the load and of the stages rules.swing_limited_stages names
        vdsat_limits ← :obj:`~circuitgenome.sizer.physics.plan.requirements._swing_vdsat_limits`\ (view, spec, rules.swing_limited_stages)
-       **return** gm_targets, vdsat_limits, Cc, Cc2, warnings
+       **return** :obj:`~circuitgenome.sizer.physics.plan.requirements.Requirements`\ (gm_targets, vdsat_limits, Cc, Cc2, warnings)
 
 Size
 ~~~~
@@ -680,16 +687,30 @@ spec?*
        chain ← :obj:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`\ (view, sizing, plan, spec, currents, resistors, modifiers)
        # a resistor load that cannot turn the next stage on leaves no working point
        railed, notes ← :obj:`~circuitgenome.sizer.gmid.evaluate._resistor_load_bias`\ (view, currents, sizing, spec)
+       # the gain-derived metrics are left out when railed
+       metrics, margins ←
+           :obj:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing`\ (view, sizing, plan, spec, chain, currents, resistors,
+                           bias_aware = true, modifiers, **not** railed)
+       **return** metrics, margins, notes
+
+The rest is shared by both sizers.  The arguments after ``chain`` are the
+ones only the gm/Id sizer sets, apart from the load resistors' conductance.
+
+``physics/evaluate/metrics.py`` -- :mod:`circuitgenome.sizer.physics.evaluate.metrics`
+
+.. parsed-literal::
+
+   **procedure** :obj:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing`\ (view, sizing, model, spec, chain, gd_load_r, resistors,
+                           bias_aware, gd_tail_override, gain_measurable)
+       # EXTRACT, the readings off the sized circuit beyond its chain
        supply ← :obj:`~circuitgenome.sizer.physics.extract.supply.vdd_supply_currents`\ (view, sizing)
-       headroom ← :obj:`~circuitgenome.sizer.physics.extract.swing.output_swing_headroom`\ (view, sizing, plan, spec)
-       cmrr, psrr ← :obj:`~circuitgenome.sizer.physics.evaluate.metrics.rejection_db`\ (view, sizing, plan, spec, chain, resistors, modifiers)
+       headroom ← :obj:`~circuitgenome.sizer.physics.extract.swing.output_swing_headroom`\ (view, sizing, model, spec)
+       cmrr, psrr ← :obj:`~circuitgenome.sizer.physics.evaluate.metrics.rejection_db`\ (view, sizing, model, spec, chain, gd_load_r, resistors,
+                                bias_aware, gd_tail_override)
 
        # EVALUATE: gain, GBW, phase margin, slew rate, power, swing, CMRR and PSRR,
-       # with a margin for each one the spec constrains;
-       # the gain-derived ones are left out when railed
-       metrics, margins ←
-           :obj:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`\ (chain, spec, supply, headroom, (cmrr, psrr), **not** railed)
-       **return** metrics, margins, notes
+       # with a margin for each one the spec constrains
+       **return** :obj:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`\ (chain, spec, supply, headroom, (cmrr, psrr), gain_measurable)
 
 :doc:`../../theory/open_loop_model` explains how GBW and phase margin are
 read off the chain.
@@ -750,43 +771,42 @@ length together.
    **procedure** :obj:`~circuitgenome.sizer.square_law.pipeline.size_square_law`\ (circuit, topology, tech, spec, time_limit)
        # STRUCTURE
        view ← :obj:`~circuitgenome.sizer.physics.structure.circuit_view.analyze_circuit`\ (circuit, topology)
-       # PLAN, first half
-       ids ← :obj:`~circuitgenome.sizer.physics.plan.currents.assign_ids`\ (view, spec)
-       single_stage ← (:obj:`~circuitgenome.sizer.physics.structure.conventions.gain_stage_count`\ (view) = 1)
-       resistors ← :obj:`~circuitgenome.sizer.physics.plan.passives.size_load_resistors`\ (view, spec, tech, single_stage)
+       # PLAN, first half: the gm/Id pipeline's step, with no turn-on voltage
+       currents ← :obj:`~circuitgenome.sizer.physics.plan.currents.assign_currents`\ (view, spec, tech)
        model ← :obj:`~circuitgenome.sizer.physics.devices.square_law_model.SquareLawModel`\ (tech)
 
        **if** spec has no CMRR target **or not** :obj:`~circuitgenome.sizer.physics.extract.rejection.reports_nodal_rejection`\ (view) **then**
-           **return** :obj:`~circuitgenome.sizer.square_law.pipeline._size_planned`\ (view, ids, resistors, model, tech, spec, time_limit)
+           **return** :obj:`~circuitgenome.sizer.square_law.pipeline._size_planned`\ (view, currents, model, tech, spec, time_limit)
        **return** :obj:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`\ (size, view, model, spec)
            **where** size(gm1) = _size_planned(..., cmrr_gm1 = gm1)
 
 .. parsed-literal::
 
-   **procedure** :obj:`~circuitgenome.sizer.square_law.pipeline._size_planned`\ (view, ids, resistors, model, tech, spec, time_limit, cmrr_gm1)
+   **procedure** :obj:`~circuitgenome.sizer.square_law.pipeline._size_planned`\ (view, currents, model, tech, spec, time_limit, cmrr_gm1)
        # PLAN, second half: the call the gm/Id pipeline makes,
        # here with the inner-pair search run on the estimates
-       gm_targets, vdsat_limits, cc, cc2, warnings ←
-           :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, resistors,
+       requirements ←
+           :obj:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`\ (view, tech, spec, model, currents,
                                 view.compensation, search_on_estimates = true, cmrr_gm1)
-       warnings ← warnings + :obj:`~circuitgenome.sizer.physics.structure.circuit_view.adoption_warnings`\ (view)
-       capacitors ← :obj:`~circuitgenome.sizer.physics.plan.passives.size_compensation_caps`\ (view, cc, cc2)
+       warnings ← requirements.warnings + :obj:`~circuitgenome.sizer.physics.structure.circuit_view.adoption_warnings`\ (view)
+       capacitors ← :obj:`~circuitgenome.sizer.physics.plan.passives.size_compensation_caps`\ (view, requirements)
 
        # SIZE: one integer program for every W and L
        **procedure** SOLVE(gm_targets)
-           program ← :obj:`~circuitgenome.sizer.square_law.constraints.build_model`\ (view, ids, gm_targets, vdsat_limits, tech)
+           program ← :obj:`~circuitgenome.sizer.square_law.constraints.build_model`\ (view, currents, gm_targets, requirements, tech)
            run the CP-SAT solver on program for at most time_limit
            **if** it finds no assignment **then return** its status, none
            # Vgs and Vdsat from the formulas
            **return** its status, per device: :obj:`~circuitgenome.sizer.physics.devices.device_model.sized_transistor`\ (model, device, W, L, current)
 
+       gm_targets ← requirements.gm_targets
        status, sizing ← SOLVE(gm_targets)
        **if** sizing is none **then**
            # the targets do not fit the grid, or the time ran out
            **return** :obj:`~circuitgenome.sizer.models.SizingResult`\ (no transistors, no metrics, status, warnings)
 
        # EXTRACT
-       chain ← :obj:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`\ (view, sizing, model, spec, cc, cc2, resistors)
+       chain ← :obj:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`\ (view, sizing, model, spec, requirements, currents)
 
        # REFINE, two-stage only: the gm/Id pipeline's search, then solve again
        **repeat at most** :obj:`~circuitgenome.sizer.square_law.pipeline._TWO_STAGE_PASSES` **times**
@@ -805,13 +825,11 @@ length together.
            status, sizing ← new_status, new_sizing
            chain ← build_stage_chain of the new sizing
 
-       # EVALUATE
-       supply ← :obj:`~circuitgenome.sizer.physics.extract.supply.vdd_supply_currents`\ (view, sizing)
-       headroom ← :obj:`~circuitgenome.sizer.physics.extract.swing.output_swing_headroom`\ (view, sizing, model, spec)
-       cmrr, psrr ← :obj:`~circuitgenome.sizer.physics.evaluate.metrics.rejection_db`\ (view, sizing, model, spec, chain, resistors)
-       metrics, margins ← :obj:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`\ (chain, spec, supply, headroom, (cmrr, psrr))
+       # EXTRACT and EVALUATE: the call the gm/Id pipeline makes, with only
+       # the load resistors' conductance set
+       metrics, margins ← :obj:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing`\ (view, sizing, model, spec, chain, currents)
        measurable ← :obj:`~circuitgenome.sizer.physics.evaluate.closed_forms.open_loop_gain_measurable`\ (metrics)
-       **return** SizingResult(sizing, resistors, capacitors, metrics, margins,
+       **return** SizingResult(sizing, currents.load_resistors, capacitors, metrics, margins,
                            status, measurable, warnings)
 
 There is no bias check and no bias repair on this path: ``bias_feasible``

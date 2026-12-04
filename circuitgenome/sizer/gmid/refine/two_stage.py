@@ -19,10 +19,15 @@ from collections.abc import Callable
 from dataclasses import replace
 
 from ...models import SizingSpec, TransistorSizing
-from ...physics import build_stage_chain, raise_two_stage_gm, two_stage_replan
+from ...physics import (
+    CurrentPlan,
+    build_stage_chain,
+    raise_two_stage_gm,
+    two_stage_replan,
+)
 from ...physics.devices.device_model import node_cap_at, widest_gm
 from ...physics.structure.conventions import SECOND_STAGE_SLOTS, sized_signal_device
-from ..plan import CurrentPlan, SizingPlan
+from ..plan import SizingPlan
 from ..structure import GmIdCircuitView
 
 #: Re-plan/re-size rounds for a two-stage GBW and phase margin: a second round

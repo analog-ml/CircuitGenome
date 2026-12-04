@@ -94,13 +94,12 @@ def test_requirements_read_the_scheme_off_its_row_not_its_name():
 
     nmc = plan(NESTED_MILLER)
     assert plan(replace(NESTED_MILLER, name="renamed")) == nmc
-    _gm, _vod, cc_pf, cc2_pf, _w = plan(
-        replace(NESTED_MILLER, inner_gm_ratio=None, inner_zeta=None))
-    assert cc2_pf == pytest.approx(cc_pf / 4)
-    assert nmc[3] != pytest.approx(cc2_pf)
+    fallback = plan(replace(NESTED_MILLER, inner_gm_ratio=None, inner_zeta=None))
+    assert fallback.cc2_pf == pytest.approx(fallback.cc_pf / 4)
+    assert nmc.cc2_pf != pytest.approx(fallback.cc2_pf)
     second = {d.ref for d in view.slot_transistors["second_stage"]}
-    assert not second & set(nmc[1])
-    assert second & set(plan(replace(NESTED_MILLER, swing_limited_stages=(1, 2)))[1])
+    assert not second & set(nmc.vod_max_map)
+    assert second & set(plan(replace(NESTED_MILLER, swing_limited_stages=(1, 2))).vod_max_map)
 
 
 def test_each_scheme_gets_its_re_plan_on_the_sized_circuit():

@@ -35,19 +35,14 @@ whole ``sizer`` package.
 Nothing here decides a width.  Nothing here runs a simulator.
 """
 from .structure.circuit_view import CircuitView, adoption_warnings, analyze_circuit
-from .plan.currents import assign_ids
-from .plan.passives import size_compensation_caps, size_load_resistors
-from .plan.requirements import compute_requirements
+from .plan.currents import CurrentPlan, assign_currents
+from .plan.passives import size_compensation_caps
+from .plan.requirements import Requirements, compute_requirements
 from .extract.rejection import reports_nodal_rejection
 from .extract.stage_chain import StageChain, build_stage_chain
-from .extract.supply import vdd_supply_currents
-from .extract.swing import (
-    check_cmfb_sense_swing,
-    check_follower_swing,
-    output_swing_headroom,
-)
+from .extract.swing import check_cmfb_sense_swing, check_follower_swing
 from .evaluate.closed_forms import open_loop_gain_measurable
-from .evaluate.metrics import evaluate_metrics, rejection_db
+from .evaluate.metrics import evaluate_sizing
 from .loop.rnmc import stabilize_rnmc
 from .refine.cmrr import lift_nodal_cmrr
 from .refine.two_stage import raise_two_stage_gm, two_stage_replan
@@ -58,21 +53,19 @@ __all__ = [
     "adoption_warnings",
     "analyze_circuit",
     # 2. plan
-    "assign_ids",
-    "size_load_resistors",
+    "CurrentPlan",
+    "assign_currents",
     "size_compensation_caps",
+    "Requirements",
     "compute_requirements",
     # 3. extract
     "StageChain",
     "build_stage_chain",
     "reports_nodal_rejection",
-    "vdd_supply_currents",
-    "output_swing_headroom",
     "check_follower_swing",
     "check_cmfb_sense_swing",
     # 4. evaluate
-    "rejection_db",
-    "evaluate_metrics",
+    "evaluate_sizing",
     "open_loop_gain_measurable",
     # 5. refine
     "two_stage_replan",

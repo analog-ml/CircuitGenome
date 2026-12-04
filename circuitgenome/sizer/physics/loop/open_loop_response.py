@@ -81,15 +81,11 @@ class CompensationScheme(NamedTuple):
         *near*-crossing: a stretch where the gain, after dropping more than
         ``_NEAR_CROSSING_DB`` under 0 dB past the first crossing, climbs back
         within it.
-    :param unstable_needs_crossing: How a loop with a right-half-plane pole
-        reads when its gain never reaches 0 dB: no phase margin (``True``),
-        or 0° like any other unstable loop (``False``).
     """
 
     inverting: tuple[bool, ...]
     cap_nodes: tuple[tuple[int, int], ...]
     near_crossings_count: bool
-    unstable_needs_crossing: bool
 
 
 #: One Miller cap around the inverting second stage.  The closed forms
@@ -99,7 +95,7 @@ class CompensationScheme(NamedTuple):
 #: pole (#274).
 TWO_STAGE_MILLER = CompensationScheme(
     inverting=(True,), cap_nodes=((0, 1),),
-    near_crossings_count=True, unstable_needs_crossing=True)
+    near_crossings_count=True)
 
 #: Nested Miller (NMC): both caps end on the third stage's output, ``Cc1``
 #: from the first-stage output and ``Cc2`` from the second's; the second
@@ -109,7 +105,7 @@ TWO_STAGE_MILLER = CompensationScheme(
 #: extra poles (#274).
 NESTED_MILLER = CompensationScheme(
     inverting=(False, True), cap_nodes=((0, 2), (1, 2)),
-    near_crossings_count=True, unstable_needs_crossing=True)
+    near_crossings_count=True)
 
 #: Reversed nested Miller (RNMC): both caps start at the first-stage output,
 #: ``Cc1`` to the third stage's output and ``Cc2`` to the second's; the third
@@ -120,7 +116,7 @@ NESTED_MILLER = CompensationScheme(
 #: near ``gm2/Cc2`` (#266).
 REVERSED_NESTED_MILLER = CompensationScheme(
     inverting=(True, False), cap_nodes=((0, 2), (0, 1)),
-    near_crossings_count=False, unstable_needs_crossing=False)
+    near_crossings_count=False)
 
 
 # ---------------------------------------------------------------------------
@@ -213,18 +209,14 @@ class OpenLoopResponse:
         counts its near-crossings too.
 
         :returns: ``0.0`` with a right-half-plane pole
-            (:func:`~.nodal.has_rhp_pole`); ``None`` when the gain never reaches
-            0 dB.  ``scheme.unstable_needs_crossing`` says which of the two
-            a loop that is both reads.
+            (:func:`~.nodal.has_rhp_pole`), whether or not the gain reaches
+            0 dB; otherwise ``None`` when the gain never reaches 0 dB.
         """
-        unstable = has_rhp_pole(self._poles)
-        if unstable and not self._scheme.unstable_needs_crossing:
+        if has_rhp_pole(self._poles):
             return 0.0
         crossings = self._zero_db_crossings
         if not crossings:
             return None
-        if unstable:
-            return 0.0
         margins = [pm for _w, pm in crossings]
         if self._scheme.near_crossings_count:
             margins += _near_crossing_margins(self._sweep_points, crossings[0][0])
