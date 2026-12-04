@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ The gm/Id sizer re-sizes a device at a new gm/Id through one function ([#353](https://github.com/analog-ml/CircuitGenome/pull/353)).
 - ♻️ Both sizers now share one rule for matched devices and current mirrors ([#352](https://github.com/analog-ml/CircuitGenome/pull/352)).
 - ♻️ **Breaking:** the gm/Id sizer reads the slot maps; its block view is removed ([#351](https://github.com/analog-ml/CircuitGenome/pull/351)).
 - ♻️ **Breaking:** sizing steps read each compensation scheme's rules, not its name ([#350](https://github.com/analog-ml/CircuitGenome/pull/350)).

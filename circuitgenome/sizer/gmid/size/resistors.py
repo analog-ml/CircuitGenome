@@ -31,6 +31,7 @@ from ...physics.structure.conventions import (
     is_signal_device,
 )
 from ..intent import GmIdIntent
+from .headroom import tail_headroom
 
 
 #: Saturation margin (V) added per device when a cascode-rail walk budgets the
@@ -124,12 +125,10 @@ def size_resistors(
         ip_dev = ip_devs[0]
         s = sizing.get(ip_dev.ref)
         vgs = abs(model.vgs(ip_dev.type, s.w_um, s.l_um, s.ids_a)) if s else 0.0
-        if ip_dev.type == "pmos":           # source toward vdd
-            v_tail, vrail = vcm + vgs, spec.vdd
-        else:                                # source toward vss
-            v_tail, vrail = vcm - vgs, spec.vss
+        # The resistor drops the whole room from the pair's source to its rail.
         i_tail = spec.ibias
-        r_val = abs(vrail - v_tail) / i_tail if i_tail > 0 else 0.0
+        r_val = (abs(tail_headroom(ip_dev.type, vgs, vcm, spec)) / i_tail
+                 if i_tail > 0 else 0.0)
         for r in tail_res:
             out[r.ref] = r_val
         if r_val > 0:

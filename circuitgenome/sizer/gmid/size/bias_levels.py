@@ -42,42 +42,31 @@ __all__ = ["tune_bias_levels"]
 _MARGIN_V = 0.05
 
 
-def _sized(model: GmIdModel, ref: str, dtype: str, w_um: float, l_um: float,
-           ids_a: float) -> TransistorSizing:
-    return TransistorSizing(
-        ref=ref, w_um=w_um, l_um=l_um, ids_a=ids_a,
-        vgs_v=model.vgs(dtype, w_um, l_um, ids_a),
-        vds_sat_v=model.vds_sat(dtype, w_um, l_um, ids_a),
-    )
-
-
-def _diode_candidates(model: GmIdModel, tech: TechParams, dtype: str,
-                      l_um: float, ids_a: float) -> list[tuple[float, float]]:
-    """``(w_um, |vgs|)`` per LUT gm/Id point, weak to strong ``|vgs|`` order."""
-    out = []
-    for gm_id in model.lut.gm_id_axis:
-        idw = model.lut.id_per_w(dtype, float(gm_id), l_um)
-        if idw <= 0:
-            continue
-        w = tech.width.snap(abs(ids_a) / idw)
-        out.append((w, abs(model.vgs(dtype, w, l_um, ids_a))))
-    return out
-
-
 def _size_diode_for_vgs(model: GmIdModel, tech: TechParams, dtype: str,
-                        l_um: float, ids_a: float, target_vgs: float,
-                        cap_vgs: float | None = None) -> float | None:
-    """Width whose ``|vgs|`` lands closest to ``target_vgs`` (≤ ``cap_vgs``).
+                        s: TransistorSizing, target_vgs: float,
+                        cap_vgs: float | None = None) -> TransistorSizing | None:
+    """``s`` re-sized so its ``|vgs|`` lands closest to ``target_vgs``.
 
-    Returns ``None`` when no LUT point satisfies the cap.
+    Every gm/Id on the table is tried, at the device's own current and
+    length, with the width capped at the widest single device.
+
+    :param model: the gm/Id device model.
+    :param tech: the technology, for the width grid.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param s: the diode's sizing as it stands.
+    :param target_vgs: the ``|vgs|`` to land on, in V.
+    :param cap_vgs: the most ``|vgs|`` allowed, in V; ``None`` for no cap.
+    :returns: the re-sized diode, or ``None`` when no table point is at or
+        under the cap.
     """
-    cands = _diode_candidates(model, tech, dtype, l_um, ids_a)
+    cands = [c for gm_id in model.lut.gm_id_axis
+             if (c := model.resize(dtype, s, float(gm_id), tech.width.snap))
+             is not None]
     if cap_vgs is not None:
-        capped = [c for c in cands if c[1] <= cap_vgs]
-        cands = capped or []
+        cands = [c for c in cands if abs(c.vgs_v) <= cap_vgs]
     if not cands:
         return None
-    return min(cands, key=lambda c: abs(c[1] - target_vgs))[0]
+    return min(cands, key=lambda c: abs(abs(c.vgs_v) - target_vgs))
 
 
 def _tune_cascode_legs(bg_mosfets: list[Device], bg_resistors: list[Device],
@@ -129,11 +118,9 @@ def _tune_cascode_legs(bg_mosfets: list[Device], bg_resistors: list[Device],
         target_vgs = sum(vgs_targets) / len(vgs_targets)
         i_leg = abs(ids_map.get(diode.ref, spec.ibias)) or spec.ibias
 
-        w = _size_diode_for_vgs(model, tech, diode.type, s.l_um, s.ids_a,
-                                target_vgs)
-        if w is not None:
-            sizing[diode.ref] = _sized(model, diode.ref, diode.type, w,
-                                       s.l_um, s.ids_a)
+        tuned = _size_diode_for_vgs(model, tech, diode.type, s, target_vgs)
+        if tuned is not None:
+            sizing[diode.ref] = tuned
         vgs_actual = abs(sizing[diode.ref].vgs_v)
         span = (target_abs - spec.vss) if supply != "vdd!" \
             else (spec.vdd - target_abs)
@@ -204,13 +191,10 @@ def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
 
         # Cascode to the weak-inversion end: lowest V_GS and Vdsat maximize
         # how high the ncasc diode can push the pinned node.
-        gm_id_weak = float(model.lut.gm_id_axis[-1])
-        idw = model.lut.id_per_w("nmos", gm_id_weak, s_c.l_um)
-        if idw > 0:
-            w_c = tech.width.snap(abs(s_c.ids_a) / idw)
-            sizing[cascode.ref] = _sized(model, cascode.ref, "nmos", w_c,
-                                         s_c.l_um, s_c.ids_a)
-            s_c = sizing[cascode.ref]
+        weak = model.resize("nmos", s_c, float(model.lut.gm_id_axis[-1]),
+                            tech.width.snap)
+        if weak is not None:
+            sizing[cascode.ref] = s_c = weak
 
         # Pin the mirror's Vds (= vgs_ncasc - vgs_cascode) as close to the
         # master's V_GS as the LUT reaches, under the pref node's headroom.
@@ -219,11 +203,10 @@ def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
         n1_max = v_pref - abs(s_c.vds_sat_v) - _MARGIN_V - spec.vss
         target = vgs_master + abs(s_c.vgs_v)
         cap = n1_max + abs(s_c.vgs_v)
-        w_d = _size_diode_for_vgs(model, tech, "nmos", s_d.l_um, s_d.ids_a,
-                                  target, cap_vgs=cap)
-        if w_d is not None:
-            sizing[ncasc_diode.ref] = _sized(model, ncasc_diode.ref, "nmos",
-                                             w_d, s_d.l_um, s_d.ids_a)
+        tuned = _size_diode_for_vgs(model, tech, "nmos", s_d, target,
+                                    cap_vgs=cap)
+        if tuned is not None:
+            sizing[ncasc_diode.ref] = tuned
 
 
 def tune_bias_levels(

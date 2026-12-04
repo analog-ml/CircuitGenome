@@ -169,6 +169,25 @@ def widest_gm(model: DeviceModel, dtype: str, s: TransistorSizing) -> float:
                model.gm_ceiling(dtype, s.ids_a, s.l_um))
 
 
+def sized_transistor(model: DeviceModel, ref: str, dtype: str, w_um: float,
+                     l_um: float, ids_a: float) -> TransistorSizing:
+    """One device's sizing record, with its ``Vgs`` and ``Vdsat`` read from
+    the model at that size.
+
+    :param model: the device model.
+    :param ref: the device's reference in the netlist.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param w_um: gate width in µm.
+    :param l_um: gate length in µm.
+    :param ids_a: quiescent drain current in A.
+    :returns: the sizing, as one device (``fingers`` is 1).
+    """
+    return TransistorSizing(
+        ref=ref, w_um=w_um, l_um=l_um, ids_a=ids_a,
+        vgs_v=model.vgs(dtype, w_um, l_um, ids_a),
+        vds_sat_v=model.vds_sat(dtype, w_um, l_um, ids_a))
+
+
 # ---------------------------------------------------------------------------
 # Formulas both backends share
 # ---------------------------------------------------------------------------

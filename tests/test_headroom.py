@@ -4,7 +4,11 @@ import pytest
 from circuitgenome.sizer.physics.devices.device_model import CURRENT_SOURCE, SIGNAL
 from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
-from circuitgenome.sizer.gmid.size.headroom import _apply_headroom, _tail_gm_id_for_headroom
+from circuitgenome.sizer.gmid.size.headroom import (
+    _apply_headroom,
+    _tail_gm_id_for_headroom,
+    tail_headroom,
+)
 from circuitgenome.sizer import load_tech, SizingSpec, TransistorSizing
 from circuitgenome.synthesizer.models import Device
 
@@ -80,3 +84,12 @@ def test_headroom_ok_at_high_supply(model, tech):
     sized, warns = _apply_headroom(model, slot, allt, ids, sizing, spec, tech)
     assert warns == []
     assert sized["m1_tail_current"].w_um == w0  # untouched
+
+
+def test_tail_headroom_is_the_room_from_the_pair_source_to_its_rail():
+    """A PMOS pair's source sits a |Vgs| above its gates and its tail hangs
+    from Vdd; an NMOS pair's sits a |Vgs| below, with the tail to Vss."""
+    spec = SizingSpec(vdd=1.8, vss=0.2, ibias=10e-6, cl=1e-12)
+    assert tail_headroom("pmos", 0.5, 1.0, spec) == pytest.approx(1.8 - 1.5)
+    assert tail_headroom("nmos", 0.5, 1.0, spec) == pytest.approx(0.5 - 0.2)
+    assert tail_headroom("pmos", 0.9, 1.0, spec) < 0     # source past the rail

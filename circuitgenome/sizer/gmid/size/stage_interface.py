@@ -146,19 +146,6 @@ def _pin_level(dev, s: TransistorSizing, spec: SizingSpec) -> float | None:
     return None
 
 
-def _resize_at(model: GmIdModel, tech: TechParams, dev,
-               s: TransistorSizing, gm_id: float) -> TransistorSizing | None:
-    idw = model.lut.id_per_w(dev.type, gm_id, s.l_um)
-    if idw <= 0:
-        return None
-    w = tech.width.snap(abs(s.ids_a) / idw)
-    return TransistorSizing(
-        ref=dev.ref, w_um=w, l_um=s.l_um, ids_a=s.ids_a,
-        vgs_v=model.vgs(dev.type, w, s.l_um, s.ids_a),
-        vds_sat_v=model.vds_sat(dev.type, w, s.l_um, s.ids_a),
-    )
-
-
 def _mirror_group_devs(load_devs: list, dtype: str) -> list:
     """The load's current mirrors of one type, references and outputs alike.
 
@@ -267,7 +254,7 @@ def _check_fd_interface(
         cand = dict(sizing)
         for d in ss:
             s = cand.get(d.ref)
-            ns = _resize_at(model, tech, d, s, gm_s) if s else None
+            ns = model.resize(d.type, s, gm_s, tech.width.snap) if s else None
             if ns is None:
                 return None
             cand[d.ref] = ns
@@ -374,13 +361,13 @@ def check_stage_interface(
             base = dict(sizing)
             for d in mirror_devs:
                 s = base.get(d.ref)
-                ns = _resize_at(model, tech, d, s, gm_m) if s else None
+                ns = model.resize(d.type, s, gm_m, tech.width.snap) if s else None
                 if ns is not None:
                     base[d.ref] = ns
         for gm_s in ss_cands:
             cand = base
             if gm_s is not None:
-                ns = _resize_at(model, tech, ss_dev, s_ss, gm_s)
+                ns = model.resize(ss_dev.type, s_ss, gm_s, tech.width.snap)
                 if ns is None:
                     continue
                 cand = dict(base)

@@ -169,6 +169,24 @@ class GmIdLut:
         """Gate-source voltage magnitude in V."""
         return self._lookup(dtype, "vgs", gm_id, l_um)
 
+    def min_gm_id_for_vdsat(self, dtype: str, l_um: float,
+                            vdsat_max: float) -> float | None:
+        """Smallest gm/Id on the table whose ``VDS,sat`` is at most ``vdsat_max``.
+
+        Vdsat falls as gm/Id rises, so this is the strongest inversion that
+        still fits: the point with the most output resistance.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :param vdsat_max: the most saturation voltage allowed, in V.
+        :returns: the gm/Id in 1/V, or ``None`` when even the table's
+            weakest-inversion point needs more.
+        """
+        for gm_id in self.gm_id_axis:
+            if self.vdsat(dtype, float(gm_id), l_um) <= vdsat_max:
+                return float(gm_id)
+        return None
+
     def max_gm_id(self, dtype: str, l_um: float) -> float:
         """Largest gm/Id the table represents (weak-inversion ceiling), 1/V.
 

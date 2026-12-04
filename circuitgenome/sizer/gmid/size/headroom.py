@@ -34,7 +34,7 @@ from ...physics.devices.gmid_model import GmIdModel
 from ...physics.structure.recognition import has_cascode, tail_drain_net
 from ...models import SizingSpec, TechParams, TransistorSizing
 
-__all__ = ["check_dc_operating_point"]
+__all__ = ["check_dc_operating_point", "tail_headroom"]
 
 
 def _tail_gm_id_for_headroom(
@@ -45,10 +45,28 @@ def _tail_gm_id_for_headroom(
     Returns ``None`` when even the table's weak-inversion ceiling does not fit.
     """
     margin = 0.9 * headroom_v  # keep a little slack below the rail
-    for gm_id in model.lut.gm_id_axis:  # ascending → Vdsat descending
-        if model.lut.vdsat(dtype, float(gm_id), l_um) <= margin:
-            return float(gm_id)
-    return None
+    return model.lut.min_gm_id_for_vdsat(dtype, l_um, margin)
+
+
+def tail_headroom(pair_type: str, vgs_pair: float, vcm: float,
+                  spec: SizingSpec) -> float:
+    """Room in V between a differential pair's source and the rail its tail
+    hangs from.
+
+    The pair's gates sit at ``vcm`` and its source one ``|Vgs|`` away: above
+    the gates for a PMOS pair, whose tail goes to ``Vdd``, and below them for
+    an NMOS pair, whose tail goes to ``Vss``.
+
+    :param pair_type: the pair's device type, ``"nmos"`` or ``"pmos"``.
+    :param vgs_pair: the pair's ``|Vgs|`` in V.
+    :param vcm: the level of the pair's gates in V.
+    :param spec: the spec, read for the supply rails.
+    :returns: the headroom in V; negative when the source would sit past the
+        rail.
+    """
+    if pair_type == "pmos":
+        return spec.vdd - (vcm + vgs_pair)
+    return (vcm - vgs_pair) - spec.vss
 
 
 def _tail_stack_to_rail(tail_devs, net_tail: str) -> list:
@@ -136,11 +154,7 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
         return sizing, []
 
     vgs_pair = abs(model.vgs(ip_dev.type, s_ip.w_um, s_ip.l_um, s_ip.ids_a))
-    # PMOS pair sits above the gate (source toward vdd); NMOS pair below (toward vss).
-    if ip_dev.type == "pmos":
-        headroom = spec.vdd - (vcm + vgs_pair)
-    else:
-        headroom = (vcm - vgs_pair) - spec.vss
+    headroom = tail_headroom(ip_dev.type, vgs_pair, vcm, spec)
 
     vdsat_tail = model.vds_sat(tc_dev.type, s_tc.w_um, s_tc.l_um, s_tc.ids_a)
     if headroom >= vdsat_tail:
@@ -157,19 +171,16 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
 
     def _resize_group(base: dict[str, TransistorSizing], devs, gm_id: float,
                       ) -> dict[str, TransistorSizing]:
-        """Re-size *devs* at ``gm_id`` preserving each device's current."""
+        """Re-size *devs* at ``gm_id`` preserving each device's current.  The
+        width is not capped at the widest single device: a mirror group's
+        widths must keep their current ratio."""
         out = dict(base)
         for dev in devs:
             s = base.get(dev.ref)
-            idw = model.lut.id_per_w(dev.type, gm_id, s.l_um) if s else 0.0
-            if not s or idw <= 0:
-                continue
-            w_new = tech.width.snap_total(abs(s.ids_a) / idw)
-            out[dev.ref] = TransistorSizing(
-                ref=dev.ref, w_um=w_new, l_um=s.l_um, ids_a=s.ids_a,
-                vgs_v=model.vgs(dev.type, w_new, s.l_um, s.ids_a),
-                vds_sat_v=model.vds_sat(dev.type, w_new, s.l_um, s.ids_a),
-            )
+            resized = (model.resize(dev.type, s, gm_id, tech.width.snap_total)
+                       if s else None)
+            if resized is not None:
+                out[dev.ref] = resized
         return out
 
     # The tail current-mirror group: devices sharing the tail's gate net.
@@ -185,13 +196,12 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
     pair_devs = [d for d in ip if d.type == ip_dev.type]
     cands: list[tuple[float | None, float]] = [(None, headroom)]
     for gm_id_pair in (float(g) for g in model.lut.gm_id_axis):
-        idw = model.lut.id_per_w(ip_dev.type, gm_id_pair, s_ip.l_um)
-        if idw <= 0:
+        # Scored at one device's width (capped); _resize_group then re-sizes
+        # the pair with the cap off.
+        trial = model.resize(ip_dev.type, s_ip, gm_id_pair, tech.width.snap)
+        if trial is None:
             continue
-        w_p = tech.width.snap(abs(s_ip.ids_a) / idw)
-        vgs_p = abs(model.vgs(ip_dev.type, w_p, s_ip.l_um, s_ip.ids_a))
-        h = (spec.vdd - (vcm + vgs_p) if ip_dev.type == "pmos"
-             else (vcm - vgs_p) - spec.vss)
+        h = tail_headroom(ip_dev.type, abs(trial.vgs_v), vcm, spec)
         if h > headroom + 1e-9:
             cands.append((gm_id_pair, h))
 
@@ -260,8 +270,7 @@ def check_dc_operating_point(
         if net_tail and s_ip:
             vcm = spec.vcm
             vgs_pair = abs(model.vgs(ip_dev.type, s_ip.w_um, s_ip.l_um, s_ip.ids_a))
-            headroom = (spec.vdd - (vcm + vgs_pair) if ip_dev.type == "pmos"
-                        else (vcm - vgs_pair) - spec.vss)
+            headroom = tail_headroom(ip_dev.type, vgs_pair, vcm, spec)
             chain = _tail_stack_to_rail(tail_devs, net_tail)
             stacked_vdsat = sum(
                 model.vds_sat(d.type, sizing[d.ref].w_um, sizing[d.ref].l_um,
