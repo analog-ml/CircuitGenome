@@ -63,6 +63,19 @@ class CircuitView:
         three_stage = gain_stage_count(self.slot_transistors) == 3
         return rules_for(self.compensation_scheme, 3 if three_stage else 2)
 
+    @property
+    def mosfets(self) -> list[Device]:
+        """Every MOSFET of the circuit, each once, in ``all_transistors``
+        order."""
+        return [device for device, _slot in self.all_transistors.values()]
+
+    @property
+    def resistors(self) -> list[Device]:
+        """Every resistor of the circuit, each once: one the FBR placed in
+        two slots is listed where it first appears."""
+        return list({r.ref: r for devices in self.slot_resistors.values()
+                     for r in devices}.values())
+
 
 def _adopt_orphan_mosfets(
     slot_transistors: dict[str, list[Device]],

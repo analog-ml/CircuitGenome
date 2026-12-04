@@ -29,6 +29,7 @@ compute them the same way and they are kept here: :func:`cgs`, :func:`cdb` and
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Protocol
 
 from ...models import MosfetParams, TechParams, TransistorSizing
@@ -133,6 +134,15 @@ class DeviceModel(Protocol):
         """
         ...
 
+    def width_for_gm(self, dtype: str, gm: float, ids: float, l_um: float) -> float:
+        """The gate width in µm at which a device reaches ``gm`` (A/V) at
+        drain current ``ids`` (A) and length ``l_um`` (µm).
+
+        The inverse of :meth:`gm`.  The width is neither snapped to the grid
+        nor kept inside the technology's range.
+        """
+        ...
+
 
 def mosfet_params(tech: TechParams, dtype: str) -> MosfetParams:
     """Return the :class:`~.models.MosfetParams` for ``dtype`` (nmos/pmos).
@@ -167,6 +177,36 @@ def widest_gm(model: DeviceModel, dtype: str, s: TransistorSizing) -> float:
     """
     return min(model.gm(dtype, model.tech.width.max, s.l_um, s.ids_a),
                model.gm_ceiling(dtype, s.ids_a, s.l_um))
+
+
+def node_cap_at(model: DeviceModel, dtype: str, s: TransistorSizing,
+                c_node: float, gate_cap: Callable[[float], float],
+                *, capped: bool = True) -> Callable[[float], float]:
+    """The capacitance on a node, as a function of the gm one device gated
+    there is re-sized for.
+
+    Re-sizing the device for another gm, at its own current and length,
+    swaps its gate capacitance for the new one; the rest of the node stays.
+
+    :param model: the device model; its ``tech`` gives the width range.
+    :param dtype: the device's type, ``"nmos"`` or ``"pmos"``.
+    :param s: the device's sizing as it stands.
+    :param c_node: the node's capacitance in F at that sizing.
+    :param gate_cap: the device's gate capacitance in F at a width in µm: the
+        same reading ``c_node`` was built from (``cgs`` or ``cgg``).
+    :param capped: keep the width at or under the widest single device;
+        ``False`` for a device the geometry builds from parallel fingers.
+    :returns: a function from gm in A/V to the node's capacitance in F.
+    """
+    width = model.tech.width
+    c_now = gate_cap(s.w_um)
+
+    def at(gm: float) -> float:
+        w_um = max(model.width_for_gm(dtype, gm, s.ids_a, s.l_um), width.min)
+        if capped:
+            w_um = min(w_um, width.max)
+        return c_node - c_now + gate_cap(w_um)
+    return at
 
 
 def sized_transistor(model: DeviceModel, ref: str, dtype: str, w_um: float,

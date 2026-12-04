@@ -333,6 +333,8 @@ not its name.
            gm2, Cc2, gm3 at the third stage's input ← :obj:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`\ (...)
 
        gm_targets ← gm1 on the input pair; gm2, gm3 on the signal device of their stage
+       # reversed nested Miller's lowered gm3 goes to the third stage's input device only
+       gm3 at :obj:`~circuitgenome.sizer.physics.structure.conventions.third_stage_input_refs`\ (view) ← the lowered gm3, when the search set one
        # how much saturation voltage the swing target leaves each output device
        # of the load and of the stages rules.swing_limited_stages names
        vdsat_limits ← :obj:`~circuitgenome.sizer.physics.plan.requirements._swing_vdsat_limits`\ (view, spec, rules.swing_limited_stages)
@@ -578,8 +580,9 @@ is set.
        # the gm, output resistance and node capacitance each stage really has
        chain ← :obj:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`\ (view, sizing, plan, spec, currents)
        **if** chain has fewer than three working stages **then return** plan, unchanged
-       second ← the second stage's signal device (:obj:`~circuitgenome.sizer.physics.structure.conventions.is_signal_device`)
-       third ← the third stage's device whose gate is the second stage's output
+       # the third stage's device whose gate is the second stage's output
+       third ← the first sized device of :obj:`~circuitgenome.sizer.physics.structure.conventions.third_stage_input_refs`\ (view)
+       second ← :obj:`~circuitgenome.sizer.physics.structure.conventions.sized_signal_device`\ (view, sizing, the second-stage slots)
 
        # how far each knob may move
        gm2_max ← the gm2 it has **if** hold_gm2 **else** :obj:`model.gm_ceiling <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.gm_ceiling>`\ (second)
@@ -619,13 +622,14 @@ is set.
    **procedure** :obj:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage_plan`\ (view, currents, plan, sizing, spec)
        **if** no Miller cap is planned **then**
            **return** plan, unchanged
-       second ← the second stage's signal device (:obj:`~circuitgenome.sizer.physics.structure.conventions.is_signal_device`)
+       second ← :obj:`~circuitgenome.sizer.physics.structure.conventions.sized_signal_device`\ (view, sizing, the second-stage slots)
        chain ← :obj:`~circuitgenome.sizer.physics.extract.stage_chain.build_stage_chain`\ (view, sizing, plan, spec, currents)
        **if** chain is not two stages **then return** plan, unchanged
 
        # a stronger second stage is a wider one, and its gate loads the first
-       # stage's output (:obj:`model.cgg <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.cgg>`, :obj:`model.geometry_for <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.geometry_for>`)
-       c1_at(gm2) ← that node's capacitance with the second stage re-sized for gm2
+       # stage's output: that node's capacitance with the second stage re-sized for gm2
+       c1_at(gm2) ← :obj:`~circuitgenome.sizer.physics.devices.device_model.node_cap_at`\ (model, second, the node's capacitance now, its gate capacitance)
+       pair ← :obj:`~circuitgenome.sizer.physics.structure.conventions.sized_signal_device`\ (view, sizing, the input pair)
        # what the widest single device gives
        gm1_max ← :obj:`~circuitgenome.sizer.physics.devices.device_model.widest_gm`\ (the input pair)
        # the weak-inversion limit
@@ -709,9 +713,9 @@ be turned into a gm target up front, so both pipelines wrap their
    **procedure** :obj:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`\ (size, view, model, spec)
        # the first sizing takes no CMRR floor
        best ← size(0)
-       pair ← the input pair's signal device (:obj:`~circuitgenome.sizer.physics.structure.conventions.is_signal_device`)
        **repeat at most** _CMRR_PASSES **times**
            **if** best reports no CMRR **or** its CMRR meets the target **then stop**
+           pair ← :obj:`~circuitgenome.sizer.physics.structure.conventions.sized_signal_device`\ (view, best's sizing, the input pair)
            # the gm the pair has, and the most one device can give
            gm1 ← :obj:`~circuitgenome.sizer.physics.devices.device_model.clamped_gm`\ (model, pair as sized in best)
            gm1_max ← :obj:`~circuitgenome.sizer.physics.devices.device_model.widest_gm`\ (model, pair as sized in best)
@@ -786,8 +790,8 @@ length together.
 
        # REFINE, two-stage only: the gm/Id pipeline's search, then solve again
        **repeat at most** :obj:`~circuitgenome.sizer.square_law.pipeline._TWO_STAGE_PASSES` **times**
-           # the signal devices (:obj:`~circuitgenome.sizer.physics.structure.conventions.is_signal_device`) of the input pair and the second stage
-           pair, second ← those two devices
+           # the signal devices of the second stage and the input pair
+           second, pair ← :obj:`~circuitgenome.sizer.physics.structure.conventions.sized_signal_device`\ (view, sizing, the stage's slots) for each
            **if** either is missing **or** chain is not two stages **then stop**
            # square law: a device's width, and so its gate, grows as its gm squared
            c1_at(gm2) ← the first-stage node's capacitance with the second stage at gm2

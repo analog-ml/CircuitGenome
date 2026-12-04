@@ -24,14 +24,14 @@ from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
 from ...physics import build_stage_chain, stabilize_rnmc
-from ...physics.devices.device_model import SIGNAL
+from ...physics.devices.device_model import node_cap_at
 from ...physics.devices.gmid_model import GmIdModel
 from ...physics.loop import rnmc
 from ...physics.loop.open_loop_response import SmallSignalStage
 from ...physics.structure.conventions import (
     SECOND_STAGE_SLOTS,
-    THIRD_STAGE_SLOTS,
-    is_signal_device,
+    sized_signal_device,
+    third_stage_input_refs,
 )
 from ..plan import CurrentPlan, SizingPlan
 from ..structure import GmIdCircuitView
@@ -46,22 +46,15 @@ def _node_cap_at(model: GmIdModel, dev: Device, s: TransistorSizing,
                  c_node: float, *, capped: bool = True) -> Callable[[float], float]:
     """Gate capacitance on ``dev``'s node as a function of ``dev``'s gm.
 
-    ``c_node`` is the node's capacitance at the current sizing; re-sizing
-    ``dev`` for another gm (same current and length, LUT width) swaps its
-    own gate capacitance for the new one.  The width is clamped to the PDK's
-    widest single device unless ``capped`` is ``False`` (a device the
-    geometry builds from parallel fingers).
+    The gate is read as ``cgs``, as the RNMC stage chain reads its nodes
+    (:func:`~circuitgenome.sizer.physics.devices.device_model.node_cap_at`
+    does the swap).  The width is clamped to the PDK's widest single device
+    unless ``capped`` is ``False`` (a device the geometry builds from
+    parallel fingers).
     """
-    width = model.tech.width
-    c_now = model.cgs(dev.type, s.w_um, s.l_um)
-
-    def at(gm: float) -> float:
-        w_um = model.geometry_for(dev.type, s.ids_a, SIGNAL, gm, l_um=s.l_um).w_um
-        w_um = max(w_um, width.min)
-        if capped:
-            w_um = min(w_um, width.max)
-        return c_node - c_now + model.cgs(dev.type, w_um, s.l_um)
-    return at
+    return node_cap_at(model, dev.type, s, c_node,
+                       lambda w_um: model.cgs(dev.type, w_um, s.l_um),
+                       capped=capped)
 
 
 def refine_rnmc_plan(
@@ -98,14 +91,10 @@ def refine_rnmc_plan(
 
     # The second stage's signal device, and the third stage's *input* device
     # (gate on a second-stage output) — the gates loading the Cc nodes.
-    stage2_out = {dev.terminals.get("d") for dev, slot in view.all_transistors.values()
-                  if slot in SECOND_STAGE_SLOTS and is_signal_device(dev)}
-    ss = next(((dev, sizing[ref]) for ref, (dev, slot) in view.all_transistors.items()
-               if slot in SECOND_STAGE_SLOTS and is_signal_device(dev)
-               and ref in sizing), None)
-    ts = next(((dev, sizing[ref]) for ref, (dev, slot) in view.all_transistors.items()
-               if slot in THIRD_STAGE_SLOTS and dev.terminals.get("g") in stage2_out
-               and ref in sizing), None)
+    third_inputs = third_stage_input_refs(view.all_transistors)
+    ss = sized_signal_device(view.all_transistors, sizing, SECOND_STAGE_SLOTS)
+    ts = next(((view.all_transistors[ref][0], sizing[ref])
+               for ref in third_inputs if ref in sizing), None)
     if ss is None or ts is None:
         return plan, False
     gm1, gm2, gm3 = chain.k_fs * stages[0].gm, stages[1].gm, stages[2].gm
@@ -153,15 +142,14 @@ def refine_rnmc_plan(
     # gm3 is capped on the third stage's input device only: a non-inverting
     # stage's mirror keeps its sizing, and with it the output device's low
     # Vdsat (swing).
-    for ref, (dev, slot) in view.all_transistors.items():
+    for ref, (_dev, slot) in view.all_transistors.items():
         if not gm_req.get(ref):
             continue
         if raise_gm2 and slot in SECOND_STAGE_SLOTS:
             gm_req[ref] = max(gm_req[ref], candidate.gm2)
             if buffered:   # one PDK-width device may not reach the raised gm2
                 wide.add(ref)
-        elif (cap_gm3 and slot in THIRD_STAGE_SLOTS
-              and dev.terminals.get("g") in stage2_out):
+        elif cap_gm3 and ref in third_inputs:
             gm_req[ref] = candidate.gm3
     return replace(plan, gm_req_map=gm_req, cc2_pf=candidate.cc2_f * 1e12,
                    rnmc_advisories=advisories, wide_refs=frozenset(wide)), changed

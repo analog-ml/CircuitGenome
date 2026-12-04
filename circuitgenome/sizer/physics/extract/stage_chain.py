@@ -469,7 +469,7 @@ def build_stage_chain(
     """
     slot_transistors = view.slot_transistors
     resistor_ohms = resistor_ohms or {}
-    mosfets = [d for d, _slot in view.all_transistors.values()]
+    mosfets = view.mosfets
     ip_devs = slot_transistors.get("input_pair", [])
     later_devs = _later_stage_devices(slot_transistors)
     signal_devs = [next((d for d in devs if is_signal_device(d)), None)

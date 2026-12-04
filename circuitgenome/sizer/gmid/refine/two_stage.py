@@ -20,8 +20,8 @@ from dataclasses import replace
 
 from ...models import SizingSpec, TransistorSizing
 from ...physics import build_stage_chain, raise_two_stage_gm, two_stage_replan
-from ...physics.devices.device_model import SIGNAL, widest_gm
-from ...physics.structure.conventions import SECOND_STAGE_SLOTS, is_signal_device
+from ...physics.devices.device_model import node_cap_at, widest_gm
+from ...physics.structure.conventions import SECOND_STAGE_SLOTS, sized_signal_device
 from ..plan import CurrentPlan, SizingPlan
 from ..structure import GmIdCircuitView
 
@@ -49,9 +49,7 @@ def refine_two_stage_plan(
     """
     if not plan.cc_pf:
         return plan, False
-    ss = next(((dev, sizing[ref]) for ref, (dev, slot) in view.all_transistors.items()
-               if slot in SECOND_STAGE_SLOTS and is_signal_device(dev)
-               and ref in sizing), None)
+    ss = sized_signal_device(view.all_transistors, sizing, SECOND_STAGE_SLOTS)
     if ss is None:
         return plan, False
     chain = build_stage_chain(view, sizing, plan.model, spec, cc_pf=plan.cc_pf,
@@ -60,15 +58,13 @@ def refine_two_stage_plan(
         return plan, False
 
     model, (dev, s) = plan.model, ss
-    c_now = model.cgg(dev.type, s.w_um, s.l_um, s.ids_a)
+    # The first-stage node with the second stage re-sized: its gate read as
+    # cgg, and its width not capped (a raised second stage joins wide_refs).
+    c1_at = node_cap_at(
+        model, dev.type, s, chain.stages[0].node_cap_f,
+        lambda w_um: model.cgg(dev.type, w_um, s.l_um, s.ids_a), capped=False)
 
-    def c1_at(gm: float) -> float:
-        w_um = model.geometry_for(dev.type, s.ids_a, SIGNAL, gm, l_um=s.l_um).w_um
-        return (chain.stages[0].node_cap_f - c_now
-                + model.cgg(dev.type, max(w_um, model.tech.width.min), s.l_um, s.ids_a))
-
-    ip = next(((d, sizing[ref]) for ref, (d, slot) in view.all_transistors.items()
-               if slot == "input_pair" and is_signal_device(d) and ref in sizing), None)
+    ip = sized_signal_device(view.all_transistors, sizing, {"input_pair"})
     gm1_max = 0.0 if ip is None else widest_gm(model, ip[0].type, ip[1])
     gm1, gm2 = two_stage_replan(chain, spec, c1_at, gm1_max,
                                 model.gm_ceiling(dev.type, s.ids_a, s.l_um))

@@ -179,3 +179,7 @@ class SquareLawModel:
         w_um = math.ceil(gm_req ** 2 * l_min / (lhs * w_step)) * w_step
         w_um = min(max(w_um, self.tech.width.min), self.tech.width.max)
         return math.sqrt(lhs * w_um / l_min)
+
+    def width_for_gm(self, dtype, gm, ids, l_um):
+        """The square law solved for the width: ``W = gm²·L / (2·µCox·Id)``."""
+        return gm * gm * l_um / (2.0 * mosfet_params(self.tech, dtype).mu_cox * ids)

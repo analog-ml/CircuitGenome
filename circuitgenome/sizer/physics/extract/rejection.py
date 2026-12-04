@@ -34,7 +34,7 @@ from ..structure.recognition import (
     tail_drain_net,
     telescopic_cascode_load,
 )
-from .node_levels import device_bias, estimate_node_levels
+from .node_levels import device_bias, estimate_node_levels, quiescent_pins
 from .rout import devices_by_drain, first_stage_walk, looking_in_drain, node_rout
 
 #: A single-ended amplifier's output port.
@@ -168,12 +168,11 @@ def circuit_rejection_db(view: CircuitView, mosfets: list[Device],
     :returns: ``(CMRR, PSRR+)`` in dB; each is ``None`` when the solve does
         not give it.
     """
-    pinned = {net: spec.rail_v(net) for net in RAILS}
-    pinned.update({d.terminals.get("g"): spec.vcm for d in ip_devs})
+    pinned = quiescent_pins(view, spec)
     pinned[_SE_OUTPUT] = spec.vcm
     by_ref = {r.ref: (slot, r) for slot, rs in view.slot_resistors.items() for r in rs}
-    levels = estimate_node_levels(mosfets, [r for _, r in by_ref.values()],
-                                  resistor_ohms, sizing, model, pinned)
+    levels = estimate_node_levels(mosfets, view.resistors, resistor_ohms,
+                                  sizing, model, pinned)
     params = {}
     for d in mosfets:
         s = sizing.get(d.ref)
@@ -333,7 +332,7 @@ def closed_form_conductances(
         the circuit has nothing to read it from.
     """
     slot_transistors = view.slot_transistors
-    mosfets = [d for d, _slot in view.all_transistors.values()]
+    mosfets = view.mosfets
     ip_devs = slot_transistors.get("input_pair", [])
     tail_net = ip_devs[0].terminals.get("s") if ip_devs else None
     gd_tail = _tail_conductance(

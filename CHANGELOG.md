@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ Small circuit lookups the sizer repeated are now each written once ([#355](https://github.com/analog-ml/CircuitGenome/pull/355)).
 - ♻️ The gm/Id sizer no longer decides a bias verdict by reading its own warning text ([#354](https://github.com/analog-ml/CircuitGenome/pull/354)).
 - ♻️ The gm/Id sizer re-sizes a device at a new gm/Id through one function ([#353](https://github.com/analog-ml/CircuitGenome/pull/353)).
 - ♻️ Both sizers now share one rule for matched devices and current mirrors ([#352](https://github.com/analog-ml/CircuitGenome/pull/352)).

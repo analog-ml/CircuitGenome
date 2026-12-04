@@ -32,6 +32,7 @@ from ..structure.conventions import (
     first_present_devices,
     gain_stage_count,
     is_signal_device,
+    third_stage_input_refs,
 )
 from ..structure.recognition import first_stage_gain_factor
 
@@ -63,24 +64,22 @@ def _signal_cgs_estimate(model: DeviceModel, dtype: str, gm: float, ids: float,
     """Gate capacitance in F of a signal device sized for ``gm`` at ``ids``.
 
     Used before geometry exists, by the square-law sizer's RNMC re-plan only
-    (the gm/Id sizer re-plans RNMC on the sized circuit).  It solves the square
-    law ``W = gm²·L / (2·µCox·Id)`` at minimum length, with the width clamped
-    to the technology's range.
+    (the gm/Id sizer re-plans RNMC on the sized circuit).  The width is the
+    model's own for that gm (:meth:`~.device_model.DeviceModel.width_for_gm`)
+    at minimum length, clamped to the technology's range.
 
     :param model: the device model the sizer runs on.
     :param dtype: ``"nmos"`` or ``"pmos"``.
     :param gm: the transconductance to size for, in A/V.
     :param ids: the device's drain current in A.
-    :param tech: the technology, for its square-law parameters and its length
-        and width limits.
+    :param tech: the technology, for its length and width limits.
     :returns: the gate capacitance in F; ``0.0`` when ``gm`` or ``ids`` is
         not positive.
     """
     if gm <= 0 or ids <= 0:
         return 0.0
-    p = tech.nmos if dtype == "nmos" else tech.pmos
     l_um = tech.length.min
-    w_um = gm * gm * l_um / (2.0 * p.mu_cox * ids)
+    w_um = model.width_for_gm(dtype, gm, ids, l_um)
     w_um = min(max(w_um, tech.width.min), tech.width.max)
     return model.cgs(dtype, w_um, l_um)
 
@@ -426,12 +425,8 @@ def compute_requirements(
     if gm3_in_req is not None:
         # RNMC: the capped gm3 applies to the device gated by a second-stage
         # output; a non-inverting stage's mirror keeps its (swing) sizing.
-        stage2_out = {d.terminals.get("d") for devs in (
-            slot_transistors.get(s, []) for s in SECOND_STAGE_SLOTS)
-            for d in devs if is_signal_device(d)}
-        for ref, (device, slot) in all_transistors.items():
-            if slot in THIRD_STAGE_SLOTS and device.terminals.get("g") in stage2_out:
-                gm_req_map[ref] = gm3_in_req
+        for ref in third_stage_input_refs(all_transistors):
+            gm_req_map[ref] = gm3_in_req
 
     vod_max_map = _swing_vdsat_limits(slot_transistors, spec,
                                       compensation.swing_limited_stages)
