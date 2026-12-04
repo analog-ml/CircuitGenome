@@ -401,9 +401,9 @@ it, the tail leaves saturation and the pair gets less current than planned.
    **procedure** :obj:`~circuitgenome.sizer.gmid.size.headroom.check_dc_operating_point`\ (sizing, plan, view, spec, tech)
        # the same repair twice: under the input pair, whose gates sit at the
        # input common mode, and under the CMFB amplifier's pair, at mid-supply
-       sizing, warnings ← :obj:`~circuitgenome.sizer.gmid.size.headroom._apply_headroom`\ (sizing, plan, view, spec, tech)
-       sizing, more ← :obj:`~circuitgenome.sizer.gmid.size.headroom._apply_cmfb_headroom`\ (sizing, plan, view, spec, tech)
-       feasible ← neither left a headroom warning
+       sizing, warnings, fits ← :obj:`~circuitgenome.sizer.gmid.size.headroom._apply_headroom`\ (sizing, plan, view, spec, tech)
+       sizing, more, cmfb_fits ← :obj:`~circuitgenome.sizer.gmid.size.headroom._apply_cmfb_headroom`\ (sizing, plan, view, spec, tech)
+       feasible ← fits **and** cmfb_fits
 
        # a stacked (cascode) tail needs room for every device of the stack
        **if** :obj:`~circuitgenome.sizer.physics.structure.recognition.has_cascode`\ (the tail's devices) **then**
@@ -424,7 +424,7 @@ fits.
    **procedure** :obj:`~circuitgenome.sizer.gmid.size.headroom._repair_tail_headroom`\ (model, pair, tail, view, sizing, spec, tech, vcm, label)
        # from the rail to the pair's source, which sits one pair Vgs from vcm
        headroom ← :obj:`~circuitgenome.sizer.gmid.size.headroom.tail_headroom`\ (the pair, its Vgs, vcm, spec)
-       **if** headroom ≥ the tail's Vdsat **then return** sizing, no warning
+       **if** headroom ≥ the tail's Vdsat **then return** sizing, no warning, fits
 
        # the pair as sized, then at every table gm/Id that leaves the tail more room
        # (:obj:`model.resize <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.resize>`);
@@ -435,10 +435,10 @@ fits.
            **if** no gm/Id fits **then continue**
            # the tail's whole mirror group moves together: its current ratios hold
            repaired ← the pair at the candidate, the tail's mirror group at tail_gm_id
-           **if** the re-sized tail's Vdsat fits the headroom **then return** repaired, no warning
+           **if** the re-sized tail's Vdsat fits the headroom **then return** repaired, no warning, fits
            remember the first such attempt
        # nothing fitted: the remembered attempt, or sizing as it came
-       **return** it with an "insufficient saturation headroom" warning
+       **return** it with an "insufficient saturation headroom" warning, does not fit
 
 **Stage interface.**  The second stage's gate holds the first stage's output
 at a voltage of its own choosing.  A cascode load only works while that
@@ -594,7 +594,7 @@ is set.
        changed ← candidate has a higher gm2, a larger Cc2 **or** a lower gm3
        new_plan ← plan with the second stage's gm target raised, Cc2 replaced,
                   the third-stage input device's gm target lowered,
-                  and the advisories of :obj:`~circuitgenome.sizer.physics.loop.rnmc.candidate_warnings`
+                  and the advisories of :obj:`~circuitgenome.sizer.physics.loop.rnmc.candidate_advisories`
        **return** new_plan, changed
 
 :doc:`../../theory/rnmc_search` walks through ``stabilize_rnmc`` itself.

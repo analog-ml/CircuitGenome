@@ -1826,3 +1826,34 @@ def test_a_cmrr_lift_is_kept_only_when_it_costs_no_other_spec(pm_margin, lifted)
     result = lift_nodal_cmrr(size, {ref: (pair, "input_pair")}, model, spec)
     assert (result.metrics["cmrr_db"] >= 70) is lifted
     assert (result.transistors[ref].w_um == 1.0) is not lifted
+
+
+def test_rnmc_refine_carries_the_gm3_cap_advisory_in_its_own_field(three_stage_rnmc_se_fbr):
+    """An earlier pass's gm3-cap advisory survives a refine pass in the plan's
+    ``rnmc_advisories``, whatever it says, and the plan's other warnings are
+    left alone (#342)."""
+    from dataclasses import replace
+
+    from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
+    from circuitgenome.sizer.gmid.plan import assign_currents, plan_devices
+    from circuitgenome.sizer.gmid.refine.rnmc import refine_rnmc_plan
+    from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
+    from circuitgenome.sizer.gmid.structure import analyze_circuit
+
+    _parsed, _sr, fbr_result, topology = three_stage_rnmc_se_fbr
+    tech = load_tech("gf180mcu")
+    spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=50,
+                      gbw_min_hz=1e6, phase_margin_min_deg=55)
+    view = analyze_circuit(fbr_result, topology)
+    currents = assign_currents(view, spec, tech, DEFAULT_INTENT)
+    plan = plan_devices(view, currents, spec, tech, DEFAULT_INTENT)
+    assert plan.rnmc_advisories == (None, None)
+    sizing, _warnings, _feasible = assign_geometry_gmid(
+        plan.model, view.all_transistors, view.slot_transistors, currents.ids_map,
+        plan.tintents, plan.gm_req_map, tech, vod_max_map=plan.vod_max_map)
+
+    earlier = replace(plan, rnmc_advisories=("an earlier pass capped gm3", None))
+    refined, _changed = refine_rnmc_plan(view, currents, earlier, sizing, spec)
+    capped, _unmet = refined.rnmc_advisories
+    assert capped is not None               # carried over, or this pass's own
+    assert refined.warnings == plan.warnings

@@ -473,8 +473,10 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    `Phase 3 — Plan: requirements + per-device intent`_
    (*"…exceeds the weak-inversion ceiling…"*) also means the design falls short, but for a
    different reason — the required gm is unreachable at the bias current — and it does
-   **not** set ``bias_feasible``.  Audit by wording: *"insufficient saturation headroom"*
-   or *"cascode tail … cannot bias"* ⇒ the bias is infeasible.
+   **not** set ``bias_feasible``.  The verdict is the flag each check returns
+   with its warnings, never the wording; the wording tells a reader which
+   check failed: *"insufficient saturation headroom"* or *"cascode tail …
+   cannot bias"* ⇒ the bias is infeasible.
 
 .. note::
 
