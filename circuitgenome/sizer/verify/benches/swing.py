@@ -11,10 +11,10 @@ from __future__ import annotations
 import numpy as np
 
 from ..ngspice import _run
-from ..rig import _deck, _fb_netmap, _fd_inverting_fb, _pols
+from ..rig import Bench, _deck, _fb_netmap, _fd_inverting_fb, _pols
 
 
-def _measure_swing(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity=None):
+def _measure_swing(bench: Bench, polarity=None):
     """Inverting −1 DC sweep → ``(swing_max, swing_min)`` in V.  FD:
     :func:`_measure_swing_fd`.
 
@@ -30,15 +30,15 @@ def _measure_swing(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity=No
     and the output no longer follows).  The region's edge values are the
     reachable output extremes.
     """
+    topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     if topo.fd:
-        return _measure_swing_fd(name, ports, body_dut, topo, vdd, ibias, cl,
-                                 vcm, polarity)
+        return _measure_swing_fd(bench, polarity)
     step = max(vdd / 200.0, 1e-3)
     for inp, inn in _pols(polarity):
         netmap = _fb_netmap(topo, inp, inn)
         fb = (f"Rfb out inn 10meg\nRin src inn 10meg\n"
               f"Vp inp 0 dc {vcm}\nVin src 0 dc {vcm}\n")
-        deck = _deck(name, ports, body_dut, vdd, ibias, cl, fb, netmap,
+        deck = _deck(bench, fb, netmap,
                      f"dc Vin 0 {vdd} {step}\nwrdata __OUT__ v(out)")
         a = _run(deck, ["v(out)"])
         if a is None or a.shape[0] < 20 or a.shape[1] < 2:
@@ -58,8 +58,7 @@ def _measure_swing(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity=No
     return None, None
 
 
-def _measure_swing_fd(name, ports, body_dut, topo, vdd, ibias, cl, vcm,
-                      polarity=None):
+def _measure_swing_fd(bench: Bench, polarity=None):
     """FD output swing ``(swing_max, swing_min)`` in V, per output.
 
     DC-sweeps the differential source ``vd`` from −Vdd to +Vdd through the
@@ -72,12 +71,12 @@ def _measure_swing_fd(name, ports, body_dut, topo, vdd, ibias, cl, vcm,
     it (``Vdd − Vdsat`` / ``Vss + Vdsat`` of the output device): the lower of
     the two outputs' highs and the higher of their lows.
     """
+    topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     step = max(vdd / 200.0, 1e-3)
     src = "Vd vd 0 dc 0\n"
     for inp, inn in _pols(polarity):
         netmap = _fb_netmap(topo, inp, inn)
-        deck = _deck(name, ports, body_dut, vdd, ibias, cl,
-                     _fd_inverting_fb(vcm, src), netmap,
+        deck = _deck(bench, _fd_inverting_fb(vcm, src), netmap,
                      f"dc Vd {-vdd} {vdd} {step}\nwrdata __OUT__ v(outp) v(outn)")
         a = _run(deck, ["v(outp)", "v(outn)"])
         if a is None or a.shape[0] < 20 or a.shape[1] < 4:

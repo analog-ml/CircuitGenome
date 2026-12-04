@@ -894,15 +894,17 @@ Then one testbench per metric.
        dut ← :obj:`~circuitgenome.sizer.verify.netlist._dut`\ (tech, name, body, corner)
        # which port is which, and whether the circuit is fully differential
        topo ← :obj:`~circuitgenome.sizer.verify.rig._Topo`\ (ports)
+       # what every bench is handed: the DUT, and the spec's supply, bias current, load and common mode
+       bench ← :obj:`~circuitgenome.sizer.verify.rig.Bench`\ (dut, topo, spec)
 
        # every bench runs on its own:
        # one that fails leaves its metric empty and adds a note
-       power ← :obj:`~circuitgenome.sizer.verify.benches.power._measure_power`\ (dut, topo, spec)
-       gain, GBW, phase margin, polarity ← :obj:`~circuitgenome.sizer.verify.benches.ac._measure_ac`\ (dut, topo, spec)
+       power ← :obj:`~circuitgenome.sizer.verify.benches.power._measure_power`\ (bench)
+       gain, GBW, phase margin, polarity ← :obj:`~circuitgenome.sizer.verify.benches.ac._measure_ac`\ (bench)
        **if** the AC sweep could not be read **then**
            add :obj:`~circuitgenome.sizer.verify.op._bias_diagnostic`\ (netlist, result, tech, spec) to the notes
-       slew rate ← :obj:`~circuitgenome.sizer.verify.benches.slew._measure_sr`\ (dut, topo, spec, polarity)
-       swing max, swing min ← :obj:`~circuitgenome.sizer.verify.benches.swing._measure_swing`\ (dut, topo, spec, polarity)
+       slew rate ← :obj:`~circuitgenome.sizer.verify.benches.slew._measure_sr`\ (bench, polarity)
+       swing max, swing min ← :obj:`~circuitgenome.sizer.verify.benches.swing._measure_swing`\ (bench, polarity)
 
        # CMRR and PSRR are ratios to the differential gain,
        # so they need a clean AC reading
@@ -911,10 +913,10 @@ Then one testbench per metric.
                # a perfectly matched circuit rejects everything, so measure
                # under the PDK's device mismatch and keep the worst of several
                # random draws; skipped on a technology with no mismatch model
-               CMRR, PSRR ← :obj:`~circuitgenome.sizer.verify.benches.rejection._measure_fd_rejection`\ (the dut under each draw, topo, spec)
+               CMRR, PSRR ← :obj:`~circuitgenome.sizer.verify.benches.rejection._measure_fd_rejection`\ (bench, the dut under each draw, polarity)
            **else**
-               CMRR ← :obj:`~circuitgenome.sizer.verify.benches.rejection._measure_cmrr`\ (dut, topo, spec, polarity, gain)
-               PSRR ← :obj:`~circuitgenome.sizer.verify.benches.rejection._measure_psrr`\ (dut, topo, spec, polarity, gain)
+               CMRR ← :obj:`~circuitgenome.sizer.verify.benches.rejection._measure_cmrr`\ (bench, polarity, gain)
+               PSRR ← :obj:`~circuitgenome.sizer.verify.benches.rejection._measure_psrr`\ (bench, polarity, gain)
        **return** the metrics, none for one not measured, and the notes
 
 The keys of the returned metrics are the ones the sizer predicts, so a

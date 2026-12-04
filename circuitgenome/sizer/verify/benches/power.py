@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from ..ngspice import _run
-from ..rig import _POLARITIES, _deck, _fb_netmap, _loop_fb
+from ..rig import Bench, _deck, _fb_netmap, _loop_fb, _POLARITIES
 
 
-def _measure_power(name, ports, body_dut, topo, vdd, ibias, cl, vcm):
+def _measure_power(bench: Bench):
     """DC operating point → quiescent power.
 
     Single-ended: in unity feedback (``Lfb``/``Cfb`` loop) at both input
@@ -17,13 +17,13 @@ def _measure_power(name, ports, body_dut, topo, vdd, ibias, cl, vcm):
     Fully differential: both inputs and ``vcm_ref`` at Vcm, the CMFB owning
     the output CM.
     """
+    topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     if topo.fd:
         netmap = {"ibias": "ibias", "vdd!": "vdd", "gnd!": "0",
                   "in1": "cm", "in2": "cm", "outp": "outp", "outn": "outn"}
         if topo.has_vcm:
             netmap["vcm_ref"] = "cm"
-        deck = _deck(name, ports, body_dut, vdd, ibias, cl,
-                     f"Vcm cm 0 {vcm}\n", netmap, "op\nwrdata __OUT__ i(Vsup)")
+        deck = _deck(bench, f"Vcm cm 0 {vcm}\n", netmap, "op\nwrdata __OUT__ i(Vsup)")
         data = _run(deck, ["i(Vsup)"])
         if data is None:
             return None
@@ -31,7 +31,7 @@ def _measure_power(name, ports, body_dut, topo, vdd, ibias, cl, vcm):
     fb, _ = _loop_fb(topo, vcm, "Vid inp cm dc 0\n")
     best: tuple[float, float] | None = None   # (|vout − vcm|, power)
     for inp, inn in _POLARITIES:
-        deck = _deck(name, ports, body_dut, vdd, ibias, cl, fb,
+        deck = _deck(bench, fb,
                      _fb_netmap(topo, inp, inn),
                      "op\nwrdata __OUT__ i(Vsup) v(out)")
         data = _run(deck, ["i(Vsup)", "v(out)"])

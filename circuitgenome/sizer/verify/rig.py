@@ -1,9 +1,10 @@
 """Shared testbench rig: port classification, supplies, DUT instantiation.
 
 Every measurement wraps the same sized DUT block in a small rig; the helpers
-here remove the per-testbench boilerplate: the port→net map for a chosen input
-polarity (:func:`_fb_netmap`), and full-deck assembly (:func:`_deck`), which
-also hangs the spec load capacitance on every output.  The
+here remove the per-testbench boilerplate: the record every bench is handed
+(:class:`Bench`), the port→net map for a chosen input polarity
+(:func:`_fb_netmap`), and full-deck assembly (:func:`_deck`), which also
+hangs the spec load capacitance on every output.  The
 input polarity — which of (in1, in2) is the non-inverting input — is detected
 once by the AC testbench (via the DC-settle check) and reused by the slew,
 swing, CMRR and PSRR benches.
@@ -31,6 +32,8 @@ CMRR/PSRR benches is used by them alone and lives with them
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from ..bench_limits import LOOP_C_F, LOOP_L_H
 
 # Both input-polarity assignments: (non-inverting, inverting).
@@ -43,6 +46,30 @@ class _Topo:
         self.fd = "outp" in ports and "outn" in ports
         self.out = ["outp", "outn"] if self.fd else ["out"]
         self.has_vcm = "vcm_ref" in ports
+
+
+@dataclass(frozen=True)
+class Bench:
+    """What every measurement shares: the device under test and the
+    conditions the spec puts it in.
+
+    :param name: the DUT subcircuit's name.
+    :param ports: its ports, in subcircuit order.
+    :param body_dut: the DUT block: the model cards and the sized subcircuit.
+    :param topo: which port is which (:class:`_Topo`).
+    :param vdd: supply voltage in V.
+    :param ibias: reference bias current in A.
+    :param cl: load capacitance on each output, in F.
+    :param vcm: input common mode in V.
+    """
+    name: str
+    ports: list[str]
+    body_dut: str
+    topo: _Topo
+    vdd: float
+    ibias: float
+    cl: float
+    vcm: float
 
 
 def _xline(name: str, ports: list[str], netmap: dict) -> str:
@@ -106,8 +133,7 @@ def _fb_netmap(topo: _Topo, inp: str, inn: str) -> dict:
     return netmap
 
 
-def _deck(name: str, ports: list[str], body_dut: str, vdd: float, ibias: float,
-          cl: float, fb: str, netmap: dict, control: str,
+def _deck(bench: Bench, fb: str, netmap: dict, control: str,
           sup_ac: bool = False) -> str:
     """Assemble a full ngspice deck: DUT + supplies + load + testbench ``fb``
     + control.
@@ -118,10 +144,12 @@ def _deck(name: str, ports: list[str], body_dut: str, vdd: float, ibias: float,
     the amplifier ``evaluate_metrics`` predicts: ``cl`` *is* a single stage's
     compensation, and a Miller stage's output pole sits on it (issue #222).
     """
-    loads = "".join(f"Cload_{o} {netmap[o]} 0 {cl}\n"
+    name, ports, body_dut = bench.name, bench.ports, bench.body_dut
+    loads = "".join(f"Cload_{o} {netmap[o]} 0 {bench.cl}\n"
                     for o in _Topo(ports).out)
     return (body_dut.replace("__PORTS__", " ".join(ports))
-            + _rig(vdd, ibias, sup_ac, sink=_iref_sink(body_dut.splitlines()))
+            + _rig(bench.vdd, bench.ibias, sup_ac,
+                   sink=_iref_sink(body_dut.splitlines()))
             + loads + fb + _xline(name, ports, netmap) + "\n"
             + f".control\n{control}\n.endc\n.end\n")
 
