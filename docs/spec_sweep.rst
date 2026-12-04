@@ -3,7 +3,9 @@ Spec sweep
 
 Which topology templates the :doc:`designer <modules/designer>` can turn into
 a working op-amp for each of eleven benchmark specs — from a ``standard``
-55 dB / 5 MHz amplifier to a 140 dB ``ultragain`` one — on GF180MCU.  Every
+55 dB / 5 MHz amplifier to a 140 dB ``ultragain`` one — on GF180MCU, plus
+the three high-bandwidth specs again at five times the bias current
+(``*_100ua``).  Every
 spec is run through the same gate as ``circuitgenome design``: size the
 circuit with the gm/Id sizer, check that it biases, measure it in ngspice, and
 **accept** it only if every measured metric meets its target.
@@ -22,8 +24,9 @@ docstring.
 Key observations
 ----------------
 
-From the run recorded below (commit ``00880fc``, 13,794 circuit–spec
-evaluations, 1,157 accepted).  These notes are hand-written; re-check them
+From the run recorded below (commit ``046653a``, whose ``circuitgenome``
+package is ``00880fc``'s; 17,556 circuit–spec evaluations, 1,170
+accepted).  These notes are hand-written; re-check them
 when the snapshot is regenerated.
 
 * **Bandwidth (GBW) decides most outcomes.**  It is the most-missed target on
@@ -48,8 +51,20 @@ when the snapshot is regenerated.
   checked, and at ``standard`` on 8/8 three-stage FD, 5/8 two-stage FD and
   0/8 single-ended two- and three-stage designs.  Measured GBW at
   ``wideband`` is a median 0.38–0.39× the target on multi-stage templates.
-  A larger ``ibias`` would move these specs; this sweep holds it at the
-  GF180 example specs' 20 µA.
+  The eleven benchmark specs hold it at the GF180 example specs' 20 µA.
+* **Five times the bias current does not rescue them.**  At 100 µA the
+  single-ended designs do reach the GBW (two-stage at a median 1.26× the
+  ``highspeed`` target), but every branch current scales with ``ibias``, so
+  power scales too: three-stage single-ended designs draw a median 5.1 mW,
+  and 79–90 % of the compared circuits miss the 2.0–3.0 mW budgets.
+  ``highspeed`` drops from 15 accepted to 10, ``wideband`` rises from 0 to 3
+  (all two-stage single-ended), ``tight`` stays at 0.  About half of each
+  sample (595–613 circuits) also fails the SPICE bias check: in 1,581 of
+  them the bias generator's PMOS-reference mirror (``mnpref``) sits in
+  triode, which never happens at 20 µA — a limit of how the sizer builds the
+  bias generator, not of the templates.  The 100 µA was chosen from a
+  sizer-only probe of 6 circuits each on five templates, where 200 µA broke
+  the power budgets outright.
 * **Fully-differential templates pass only** ``ultragain``.  At 1 MHz, the
   four three-stage FD templates accept 17–33 % of their sample; on every
   other spec they accept one design in total (``highspeed``).  Beyond GBW

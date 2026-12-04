@@ -8,25 +8,27 @@ Run
 * **Technology:** ``gf180mcu`` (gm/Id sizer, foundry PDK at its
   nominal corner)
 * **Conditions, every spec:** VDD 3.3 V, VSS 0 V,
-  bias current 20 µA, load 5 pF;
+  load 5 pF, bias current as in the spec table;
   no output-swing target
 * **Sample:** 100 circuits per template, drawn at
   random (seed 0) from each template's full enumeration —
   the same circuits for every spec; a smaller template is taken whole
-* **Run:** commit ``00880fc``, ngspice-44.2,
+* **Run:** commit ``046653a``, ngspice-44.2,
   2026-12-04
 
 Specs
 -----
 
-Every target is a minimum except power, a maximum.
+Every target is a minimum except power, a maximum.  *Bias* is the
+external bias current the sizer scales every branch current from.
 
 .. list-table::
    :header-rows: 1
-   :widths: 4 14 10 10 10 10 10 10 10
+   :widths: 4 16 8 9 9 9 9 9 9 9
 
    * - #
      - Spec
+     - Bias (µA)
      - Gain (dB)
      - GBW (MHz)
      - PM (°)
@@ -36,6 +38,7 @@ Every target is a minimum except power, a maximum.
      - Power (mW)
    * - 1
      - ``standard``
+     - 20
      - 55.0
      - 5.00
      - 60.0
@@ -45,6 +48,7 @@ Every target is a minimum except power, a maximum.
      - 1.50
    * - 2
      - ``highgain``
+     - 20
      - 80.0
      - 2.00
      - 60.0
@@ -54,6 +58,7 @@ Every target is a minimum except power, a maximum.
      - 2.00
    * - 3
      - ``highspeed``
+     - 20
      - 55.0
      - 20.0
      - 55.0
@@ -63,6 +68,7 @@ Every target is a minimum except power, a maximum.
      - 2.50
    * - 4
      - ``lowpower``
+     - 20
      - 60.0
      - 5.00
      - 60.0
@@ -72,6 +78,7 @@ Every target is a minimum except power, a maximum.
      - 1.00
    * - 5
      - ``highcmrr``
+     - 20
      - 55.0
      - 5.00
      - 60.0
@@ -81,6 +88,7 @@ Every target is a minimum except power, a maximum.
      - 2.00
    * - 6
      - ``highpsrr``
+     - 20
      - 55.0
      - 5.00
      - 60.0
@@ -90,6 +98,7 @@ Every target is a minimum except power, a maximum.
      - 2.00
    * - 7
      - ``highpm``
+     - 20
      - 55.0
      - 5.00
      - 75.0
@@ -99,6 +108,7 @@ Every target is a minimum except power, a maximum.
      - 2.00
    * - 8
      - ``wideband``
+     - 20
      - 60.0
      - 35.0
      - 55.0
@@ -108,6 +118,7 @@ Every target is a minimum except power, a maximum.
      - 3.00
    * - 9
      - ``precision``
+     - 20
      - 100.0
      - 2.00
      - 60.0
@@ -117,6 +128,7 @@ Every target is a minimum except power, a maximum.
      - 2.00
    * - 10
      - ``ultragain``
+     - 20
      - 140.0
      - 1.00
      - 60.0
@@ -126,6 +138,37 @@ Every target is a minimum except power, a maximum.
      - 3.00
    * - 11
      - ``tight``
+     - 20
+     - 90.0
+     - 20.0
+     - 65.0
+     - 20.0
+     - 65.0
+     - 65.0
+     - 2.00
+   * - 12
+     - ``highspeed_100ua``
+     - 100
+     - 55.0
+     - 20.0
+     - 55.0
+     - 2.00
+     - 55.0
+     - 60.0
+     - 2.50
+   * - 13
+     - ``wideband_100ua``
+     - 100
+     - 60.0
+     - 35.0
+     - 55.0
+     - 20.0
+     - 55.0
+     - 60.0
+     - 3.00
+   * - 14
+     - ``tight_100ua``
+     - 100
      - 90.0
      - 20.0
      - 65.0
@@ -269,6 +312,36 @@ one accepted design.
      - 30
      - 0
      - 0
+   * - ``highspeed_100ua``
+     - 1254
+     - **10**
+     - 1 %
+     - 3/13
+     - 649
+     - 0
+     - 595
+     - 0
+     - 0
+   * - ``wideband_100ua``
+     - 1254
+     - **3**
+     - 0 %
+     - 1/13
+     - 650
+     - 0
+     - 601
+     - 0
+     - 0
+   * - ``tight_100ua``
+     - 1254
+     - **0**
+     - 0 %
+     - 0/13
+     - 641
+     - 0
+     - 613
+     - 0
+     - 0
 
 Accepted designs per template
 -----------------------------
@@ -281,7 +354,7 @@ Accepted circuits out of each template's sample.
 
 .. list-table::
    :header-rows: 1
-   :widths: 30 7 7 7 7 7 7 7 7 7 7 7
+   :widths: 30 7 7 7 7 7 7 7 7 7 7 7 7 7 7
 
    * - Template (sampled)
      - ``standard``
@@ -295,6 +368,9 @@ Accepted circuits out of each template's sample.
      - ``precision``
      - ``ultragain``
      - ``tight``
+     - ``highspeed_100ua``
+     - ``wideband_100ua``
+     - ``tight_100ua``
    * - ``one_stage_opamp`` (54)
      - 15
      - 30
@@ -307,7 +383,13 @@ Accepted circuits out of each template's sample.
      - 0
      - 0
      - 0
+     - 3
+     - 0
+     - 0
    * - ``two_stage_opamp_buffered_fully_differential`` (100)
+     - 0
+     - 0
+     - 0
      - 0
      - 0
      - 0
@@ -331,7 +413,13 @@ Accepted circuits out of each template's sample.
      - 23
      - 0
      - 0
+     - 2
+     - 0
+     - 0
    * - ``two_stage_opamp_fully_differential`` (100)
+     - 0
+     - 0
+     - 0
      - 0
      - 0
      - 0
@@ -355,6 +443,9 @@ Accepted circuits out of each template's sample.
      - 24
      - 0
      - 0
+     - 5
+     - 3
+     - 0
    * - ``three_stage_opamp_nmc_buffered_fully_differential`` (100)
      - 0
      - 0
@@ -366,6 +457,9 @@ Accepted circuits out of each template's sample.
      - 0
      - 0
      - 28
+     - 0
+     - 0
+     - 0
      - 0
    * - ``three_stage_opamp_nmc_buffered_single_ended`` (100)
      - 20
@@ -379,6 +473,9 @@ Accepted circuits out of each template's sample.
      - 20
      - 40
      - 0
+     - 0
+     - 0
+     - 0
    * - ``three_stage_opamp_nmc_fully_differential`` (100)
      - 0
      - 0
@@ -390,6 +487,9 @@ Accepted circuits out of each template's sample.
      - 0
      - 0
      - 33
+     - 0
+     - 0
+     - 0
      - 0
    * - ``three_stage_opamp_nmc_single_ended`` (100)
      - 36
@@ -403,6 +503,9 @@ Accepted circuits out of each template's sample.
      - 36
      - 53
      - 0
+     - 0
+     - 0
+     - 0
    * - ``three_stage_opamp_rnmc_buffered_fully_differential`` (100)
      - 0
      - 0
@@ -414,6 +517,9 @@ Accepted circuits out of each template's sample.
      - 0
      - 0
      - 17
+     - 0
+     - 0
+     - 0
      - 0
    * - ``three_stage_opamp_rnmc_buffered_single_ended`` (100)
      - 4
@@ -427,6 +533,9 @@ Accepted circuits out of each template's sample.
      - 25
      - 40
      - 0
+     - 0
+     - 0
+     - 0
    * - ``three_stage_opamp_rnmc_fully_differential`` (100)
      - 0
      - 0
@@ -438,6 +547,9 @@ Accepted circuits out of each template's sample.
      - 0
      - 0
      - 24
+     - 0
+     - 0
+     - 0
      - 0
    * - ``three_stage_opamp_rnmc_single_ended`` (100)
      - 22
@@ -451,6 +563,9 @@ Accepted circuits out of each template's sample.
      - 35
      - 38
      - 0
+     - 0
+     - 0
+     - 0
    * - **All templates**
      - **132**
      - **272**
@@ -462,6 +577,9 @@ Accepted circuits out of each template's sample.
      - **0**
      - **163**
      - **273**
+     - **0**
+     - **10**
+     - **3**
      - **0**
 
 Which targets are missed
@@ -588,6 +706,33 @@ stopped before SPICE.
      - 21 %
      - 16 %
      - 26 %
+   * - ``highspeed_100ua``
+     - 659
+     - 4 %
+     - 60 %
+     - 14 %
+     - 6 %
+     - 31 %
+     - 20 %
+     - 90 %
+   * - ``wideband_100ua``
+     - 653
+     - 5 %
+     - 89 %
+     - 14 %
+     - 63 %
+     - 29 %
+     - 19 %
+     - 90 %
+   * - ``tight_100ua``
+     - 641
+     - 24 %
+     - 51 %
+     - 25 %
+     - 49 %
+     - 30 %
+     - 16 %
+     - 79 %
 
 Accepted designs: median measured performance
 ---------------------------------------------
@@ -699,6 +844,33 @@ units.
      - 80.2
      - 1.51
    * - ``tight``
+     - 0
+     - —
+     - —
+     - —
+     - —
+     - —
+     - —
+     - —
+   * - ``highspeed_100ua``
+     - 10
+     - 81.2
+     - 25.2
+     - 82.6
+     - 27.2
+     - 86.7
+     - 93.1
+     - 1.71
+   * - ``wideband_100ua``
+     - 3
+     - 81.2
+     - 36.7
+     - 85.4
+     - 33.8
+     - 84.6
+     - 94.5
+     - 2.05
+   * - ``tight_100ua``
      - 0
      - —
      - —

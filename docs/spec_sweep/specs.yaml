@@ -1,9 +1,11 @@
-# The eleven specs of the spec-sweep page (tools/gen_spec_sweep.py).
+# The specs of the spec-sweep page (tools/gen_spec_sweep.py): the eleven
+# benchmark specs, then three of them again at a higher bias current.
 #
-# `conditions` are shared by every spec: GF180's 3.3 V core supply and the
-# easy spec's bias current and load (examples/gf180_difficulty_specs/
-# spec_01_easy.yaml).  No spec constrains output swing.  Each entry under
-# `specs` adds its targets in SizingSpec units: dB, Hz, degrees, V/s, W.
+# `conditions` are shared by every spec, and an entry may override one:
+# GF180's 3.3 V core supply and the easy spec's bias current and load
+# (examples/gf180_difficulty_specs/spec_01_easy.yaml).  No spec constrains
+# output swing.  Each entry under `specs` adds its targets in SizingSpec
+# units: dB, Hz, degrees, V/s, W, A.
 
 conditions:
   vdd: 3.3           # V
@@ -93,6 +95,38 @@ specs:
     psrr_min_db: 60
     power_max_w: 3.0e-3
   tight:
+    gain_min_db: 90
+    gbw_min_hz: 20.0e+6
+    phase_margin_min_deg: 65
+    slew_rate_min_vps: 20.0e+6
+    cmrr_min_db: 65
+    psrr_min_db: 65
+    power_max_w: 2.0e-3
+
+  # The three high-bandwidth specs again at 5× the bias current.  At 20 µA
+  # the input pair cannot reach their GBW (the sizer warns of its gm
+  # ceiling); a sizer-only probe of 6 circuits each on five templates found
+  # 100 µA the best single value -- 200 µA broke the power budgets.
+  highspeed_100ua:
+    ibias: 100.0e-6
+    gain_min_db: 55
+    gbw_min_hz: 20.0e+6
+    phase_margin_min_deg: 55
+    slew_rate_min_vps: 2.0e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 2.5e-3
+  wideband_100ua:
+    ibias: 100.0e-6
+    gain_min_db: 60
+    gbw_min_hz: 35.0e+6
+    phase_margin_min_deg: 55
+    slew_rate_min_vps: 20.0e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 3.0e-3
+  tight_100ua:
+    ibias: 100.0e-6
     gain_min_db: 90
     gbw_min_hz: 20.0e+6
     phase_margin_min_deg: 65

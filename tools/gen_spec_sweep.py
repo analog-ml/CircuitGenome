@@ -340,7 +340,7 @@ def render_tables(rows: list[dict], specs: dict, info: dict, fig_rel: str) -> st
         f"* **Technology:** ``{info['tech']}`` (gm/Id sizer, foundry PDK at its",
         "  nominal corner)",
         f"* **Conditions, every spec:** VDD {cond['vdd']:g} V, VSS {cond['vss']:g} V,",
-        f"  bias current {cond['ibias'] * 1e6:g} µA, load {cond['cl'] * 1e12:g} pF;",
+        f"  load {cond['cl'] * 1e12:g} pF, bias current as in the spec table;",
         "  no output-swing target",
         f"* **Sample:** {info['n_per_template']} circuits per template, drawn at",
         f"  random (seed {info['seed']}) from each template's full enumeration —",
@@ -351,15 +351,17 @@ def render_tables(rows: list[dict], specs: dict, info: dict, fig_rel: str) -> st
         "Specs",
         "-----",
         "",
-        "Every target is a minimum except power, a maximum.",
+        "Every target is a minimum except power, a maximum.  *Bias* is the",
+        "external bias current the sizer scales every branch current from.",
         "",
     ]
     out += _list_table(
-        ["#", "Spec"] + [f"{lbl} ({unit})" for lbl, unit, _ in METRICS.values()],
-        [[str(i), f"``{s}``"] + [_fmt_value(k, specs[s].get(SPEC_FIELDS[k]))
-                                 for k in METRICS]
+        ["#", "Spec", "Bias (µA)"]
+        + [f"{lbl} ({unit})" for lbl, unit, _ in METRICS.values()],
+        [[str(i), f"``{s}``", f"{specs[s]['ibias'] * 1e6:g}"]
+         + [_fmt_value(k, specs[s].get(SPEC_FIELDS[k])) for k in METRICS]
          for i, s in enumerate(specs, 1)],
-        "4 14 " + " ".join(["10"] * len(METRICS)))
+        "4 16 8 " + " ".join(["9"] * len(METRICS)))
 
     out += ["Outcomes per spec", "-----------------", "",
             "Where each sampled circuit stopped in the designer's gate, all",

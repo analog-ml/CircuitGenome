@@ -31,10 +31,12 @@ def test_every_spec_builds_a_sizing_spec():
     from circuitgenome.sizer import SizingSpec
 
     specs = sw.load_specs()
-    assert len(specs) == 11
+    assert len(specs) == 14
     for fields in specs.values():
         spec = SizingSpec(**fields)
         assert spec.vdd == 3.3 and spec.gain_min_db and spec.power_max_w
+    assert specs["standard"]["ibias"] == 20e-6
+    assert specs["wideband_100ua"]["ibias"] == 100e-6  # an entry overrides
 
 
 def test_evaluate_reads_the_designer_outcome_without_error(monkeypatch):
