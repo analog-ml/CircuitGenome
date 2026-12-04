@@ -29,7 +29,7 @@ design in ngspice.
    circuitgenome/sizer/
    ├── __init__.py                  front door: every name the CLI and the designer import
    ├── sizer.py                     size_circuit: picks the pipeline for a technology
-   ├── models.py                    TechParams, SizingSpec, TransistorSizing, SizingResult
+   ├── models.py                    TechParams, SizingSpec, SizingResult, the metric table
    ├── loader.py                    load_tech, load_spec
    ├── bench_limits.py              two limits of the AC bench that predictions also need
    ├── config/                      technology files: tech_*.yaml, gm/Id tables, model cards

@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ Metric names, units and spec fields now come from one table, `OPAMP_METRICS` ([#356](https://github.com/analog-ml/CircuitGenome/pull/356)).
 - ♻️ Small circuit lookups the sizer repeated are now each written once ([#355](https://github.com/analog-ml/CircuitGenome/pull/355)).
 - ♻️ The gm/Id sizer no longer decides a bias verdict by reading its own warning text ([#354](https://github.com/analog-ml/CircuitGenome/pull/354)).
 - ♻️ The gm/Id sizer re-sizes a device at a new gm/Id through one function ([#353](https://github.com/analog-ml/CircuitGenome/pull/353)).

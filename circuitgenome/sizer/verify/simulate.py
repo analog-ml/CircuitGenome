@@ -1,7 +1,7 @@
 """Public entry point: run every metric testbench on a sized circuit."""
 from __future__ import annotations
 
-from ..models import SizingResult, SizingSpec, TechParams
+from ..models import OPAMP_METRICS, SizingResult, SizingSpec, TechParams
 from .benches.ac import _measure_ac
 from .benches.power import _measure_power
 from .benches.rejection import (
@@ -20,11 +20,12 @@ from .rig import _Topo
 def simulate_metrics(netlist_text: str, result: SizingResult,
                      tech: TechParams, spec: SizingSpec,
                      corner: str | None = None) -> dict[str, float | None]:
-    """Return SPICE-measured metrics, mirroring ``evaluate_metrics`` keys.
+    """Return SPICE-measured metrics, keyed like the predicted ones.
 
-    Keys: ``power_w``, ``gain_db``, ``gbw_hz``, ``phase_margin_deg``,
-    ``slew_rate_vps``, ``output_swing_max_v``, ``output_swing_min_v``,
-    ``cmrr_db``, ``psrr_db``.  Missing/failed measurements are ``None``
+    Keys: every row of :data:`~circuitgenome.sizer.models.OPAMP_METRICS`
+    (``gain_db``, ``gbw_hz``, ``phase_margin_deg``, ``slew_rate_vps``,
+    ``power_w``, ``cmrr_db``, ``psrr_db``, ``output_swing_max_v``,
+    ``output_swing_min_v``).  Missing/failed measurements are ``None``
     (CMRR/PSRR need a measured differential gain first).  Fully-differential
     CMRR/PSRR are the worst case over seeded PDK mismatch draws (a draw that
     does not settle at a live operating point is left out, with a note), and
@@ -48,12 +49,7 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
     vcm = (spec.vdd + spec.vss) / 2.0
     args = (name, ports, body_dut, topo, vdd, ibias, spec.cl, vcm)
 
-    out: dict[str, float | None] = {
-        "power_w": None, "gain_db": None, "gbw_hz": None,
-        "phase_margin_deg": None, "slew_rate_vps": None,
-        "output_swing_max_v": None, "output_swing_min_v": None,
-        "cmrr_db": None, "psrr_db": None,
-    }
+    out: dict[str, float | None] = {metric.key: None for metric in OPAMP_METRICS}
     notes: list[str] = []
     if unsized:
         notes.append("unsized MOSFET(s) in the simulation deck (simulator "

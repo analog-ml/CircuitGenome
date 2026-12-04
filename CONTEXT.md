@@ -64,6 +64,14 @@ stage's devices at the `Vds`/`Vsb` these give, not at the gm/Id table's single
 characterisation point (`Vds = Vdd/2`, `Vsb = 0`).
 _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 
+**Metric table**:
+The one list of the metrics a sizing reports (`OPAMP_METRICS` in
+`sizer/models.py`): each row holds a metric's key, the spec field that
+constrains it, whether that field is a floor or a ceiling, and its label and
+display unit. Predicted and measured metrics are keyed by its rows, and the
+designer and the CLI read their tables from it.
+_Avoid_: Spelling a metric's key, unit or spec field out in a second table.
+
 **Measured metrics**:
 The same performance figures read back from a SPICE (ngspice) simulation of the
 sized circuit, at one process corner. The authority whenever it disagrees with the
