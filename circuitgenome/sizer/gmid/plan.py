@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..physics.devices.gmid_lut import GmIdLut
-from ..physics.devices.gmid_model import GmIdModel, GmIdPolicy
+from ..physics.devices.gmid_model import GmIdModel
 from ..models import SizingSpec, TechParams
 from ..physics import assign_ids, compute_requirements, size_load_resistors
 from ..physics.structure.conventions import gain_stage_count
@@ -87,8 +87,9 @@ def _load_seed_v(tech: TechParams, intent: GmIdIntent) -> dict[str, float]:
     hand-curated ``vth`` (issue #158).
     """
     lut = GmIdLut(tech.gmid_lut)
-    l_um = intent.signal_l_mult * tech.length.min
-    return {dt: lut.vgs(dt, intent.signal_gm_id, l_um) for dt in ("nmos", "pmos")}
+    policy = intent.role_policy()
+    l_um = policy.signal_l_mult * tech.length.min
+    return {dt: lut.vgs(dt, policy.signal_nominal_gmid, l_um) for dt in ("nmos", "pmos")}
 
 
 def assign_currents(view: GmIdCircuitView, spec: SizingSpec, tech: TechParams,
@@ -105,16 +106,14 @@ def assign_currents(view: GmIdCircuitView, spec: SizingSpec, tech: TechParams,
 
 def _model_for(tech: TechParams, intent: GmIdIntent) -> GmIdModel:
     """Build a :class:`~circuitgenome.sizer.physics.devices.gmid_model.GmIdModel`
-    whose L/region policy comes from ``intent``."""
-    policy = GmIdPolicy(
-        signal_l_mult=intent.signal_l_mult,
-        cs_l_mult=intent.current_source_l_mult,
-        cs_gmid=intent.current_source_gm_id,
-        signal_nominal_gmid=intent.signal_gm_id,
-        cascode_l_mult=intent.cascode_l_mult,
-        cascode_gmid=intent.cascode_gm_id,
-    )
-    return GmIdModel(tech, GmIdLut(tech.gmid_lut), policy)
+    whose L/region policy comes from ``intent``.
+
+    :param tech: the technology, with its gm/Id table.
+    :param intent: the design intent; its role blocks give the policy
+        (:meth:`~.intent.GmIdIntent.role_policy`).
+    :returns: the model.
+    """
+    return GmIdModel(tech, GmIdLut(tech.gmid_lut), intent.role_policy())
 
 
 def plan_devices(

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 import circuitgenome.sizer as _sz
+from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
 from circuitgenome.sizer.physics.devices import square_law_model
 from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
 from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
@@ -142,7 +143,7 @@ def test_gmid_model_reads_gds_no_deeper_than_vdsat():
     stops at the knee instead of extrapolating into triode."""
     from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
     tech = load_tech("ptm45")
-    m = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    m = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
     w, l, ids = 2.0, 0.09, 10e-6
     vdsat = m.vds_sat("nmos", w, l, ids)
     assert m.gds("nmos", w, l, ids, vds=0.0) == m.gds("nmos", w, l, ids, vds=vdsat)
@@ -165,7 +166,7 @@ def test_gmid_gate_capacitance_follows_the_inversion_level():
     Cox estimate says 166 fF.  Narrow, in strong inversion, they converge."""
     from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
     tech = load_tech("ptm45")
-    m = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    m = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
     wide = m.cgg("nmos", 100.0, 0.09, 40e-6)
     assert wide == pytest.approx(34e-15, rel=0.1)
     assert wide < 0.3 * m.cgs("nmos", 100.0, 0.09)
@@ -207,7 +208,7 @@ def test_resize_keeps_current_and_length_and_snaps_as_told():
     single device is the caller's visible choice."""
     from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
     tech = load_tech("ptm45")
-    model = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    model = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
     l_um, ids = 0.18, 400e-6
     start = model.resize("nmos", _sz.TransistorSizing("m1", 1.0, l_um, ids, 0.0, 0.0),
                          10.0, tech.width.snap_total)
@@ -230,7 +231,7 @@ def test_width_for_gm_inverts_gm_on_both_backends():
     w = square.width_for_gm("nmos", 2e-4, 2e-5, 1.0)
     assert square.gm("nmos", w, 1.0, 2e-5) == pytest.approx(2e-4)
     tech = load_tech("ptm45")
-    table = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    table = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
     assert table.width_for_gm("pmos", 3e-4, 2e-5, 0.18) == table.geometry_for(
         "pmos", 2e-5, SIGNAL, 3e-4, l_um=0.18).w_um
 

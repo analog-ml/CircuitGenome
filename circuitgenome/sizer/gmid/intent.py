@@ -60,7 +60,9 @@ Design-intent table (defaults):
      - Increase output resistance with a small Vdsat
 
 "solved" = gm/Id is not a free knob for signal devices; it is set to
-``gm_required / Id`` to meet the spec (see :meth:`GmIdModel.geometry_for`).  The
+``gm_required / Id`` to meet the spec (see :meth:`GmIdModel.geometry_for`).  Before
+that requirement is known, the device model assumes the input stage's
+``nominal_gm_id`` for every signal device (:meth:`GmIdIntent.role_policy`).  The
 source-follower output stage is the exception: it is a signal device (its gate is
 the signal) but carries a *fixed* gm/Id, because it never gets a gm requirement —
 its job is buffering, not gain.
@@ -70,6 +72,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from ..physics.devices.device_model import CASCODE, CURRENT_SOURCE, SIGNAL
+from ..physics.devices.gmid_model import GmIdPolicy
 from ..physics.structure.conventions import is_signal_device
 
 # --- gm/Id inversion regions used as the block defaults (1/V) ----------------
@@ -97,11 +100,16 @@ class BlockIntent:
     :param l_mult: channel length as a multiple of ``length.min``.
     :param rationale: why this region/length — carried onto each device's
         :class:`TransistorIntent` so the choice is explainable, not implicit.
+    :param nominal_gm_id: gm/Id in 1/V assumed for a block whose ``gm_id`` is
+        solved, before the gm requirement that solves it is known; ``None`` on
+        every block but ``input_stage``, the one :meth:`GmIdIntent.role_policy`
+        reads it from.
     """
     role: str
     gm_id: float | None
     l_mult: float
     rationale: str
+    nominal_gm_id: float | None = None
 
 
 @dataclass(frozen=True)
@@ -126,7 +134,8 @@ DEFAULT_BLOCK_INTENTS: dict[str, BlockIntent] = {
         SIGNAL, None, _L_SIGNAL,
         "Convert the differential input voltage to current with high gm, low "
         "noise and good matching. gm/Id is solved to meet GBW/gain (moderate "
-        "inversion); a small L multiple balances gain and ft."),
+        "inversion); a small L multiple balances gain and ft.",
+        nominal_gm_id=_MODERATE),
     "gain_stage": BlockIntent(
         SIGNAL, None, _L_SIGNAL,
         "Increase voltage gain while maintaining stability. gm/Id is solved "
@@ -226,21 +235,16 @@ def resolve_transistor_intents(
 
 @dataclass(frozen=True)
 class GmIdIntent:
-    """Circuit-wide gm/Id knobs that are *not* per building block.
+    """Circuit-wide gm/Id design intent: the block registry and two resistor knobs.
 
-    The per-block gm/Id and L choices live in ``block_intents`` (defaulting to
-    :data:`DEFAULT_BLOCK_INTENTS`); the role-level fields here remain the fallback
-    the device model uses for its pre-geometry ``gds`` estimate (via
-    ``GmIdPolicy``), and the two resistor knobs configure the resistor network the
-    block registry does not cover.  To retune a single building block, pass a copy
-    of ``block_intents`` with that entry replaced.
+    Every L and gm/Id choice lives once, in ``block_intents`` (defaulting to
+    :data:`DEFAULT_BLOCK_INTENTS`).  Where the device model needs one choice per
+    *role* rather than per block, it reads three of those blocks
+    (:meth:`role_policy`).  The two resistor knobs configure the resistor network
+    the block registry does not cover.  To retune a single building block, pass a
+    copy of ``block_intents`` with that entry replaced.
 
     :param block_intents: per-functional-block design intent (Level 2).
-    :param signal_gm_id: nominal signal gm/Id for the pre-geometry gds estimate.
-    :param current_source_gm_id: fallback current-source gm/Id.
-    :param cascode_gm_id: fallback cascode gm/Id.
-    :param signal_l_mult / current_source_l_mult / cascode_l_mult: fallback L
-        multiples per role.
     :param degeneration_factor: ``gm1·R`` for a source-degenerated input pair —
         sets each degeneration resistor to ``factor/gm1`` and the effective input
         transconductance to ``gm1/(1+factor)`` (0 = no degeneration).
@@ -249,14 +253,33 @@ class GmIdIntent:
     """
     block_intents: dict[str, BlockIntent] = field(
         default_factory=lambda: dict(DEFAULT_BLOCK_INTENTS))
-    signal_gm_id: float = _MODERATE
-    current_source_gm_id: float = _STRONG
-    cascode_gm_id: float = _STRONG_CASCODE
-    signal_l_mult: float = _L_SIGNAL
-    current_source_l_mult: float = _L_CS
-    cascode_l_mult: float = _L_CASCODE
     degeneration_factor: float = 0.5  # gm1·R for a degenerated input pair (0 = none)
     cmfb_sense_r: float = 1.0e6       # CMFB resistive-sense averager R (Ω, large)
+
+    def role_policy(self) -> GmIdPolicy:
+        """The L and gm/Id per role that the device model falls back on.
+
+        The model uses them where it knows a device's role but not its block:
+        the gds estimate made before any size exists, and a device sized
+        without its own L or gm/Id.  A signal device reads the ``input_stage``
+        block (its ``l_mult`` and ``nominal_gm_id``), a current source the
+        ``current_source`` block and a cascode the ``cascode`` block.
+
+        :returns: the policy that
+            :class:`~circuitgenome.sizer.physics.devices.gmid_model.GmIdModel`
+            is built with.
+        """
+        signal = self.block_intents["input_stage"]
+        current_source = self.block_intents["current_source"]
+        cascode = self.block_intents["cascode"]
+        return GmIdPolicy(
+            signal_l_mult=signal.l_mult,
+            cs_l_mult=current_source.l_mult,
+            cascode_l_mult=cascode.l_mult,
+            signal_nominal_gmid=signal.nominal_gm_id,
+            cs_gmid=current_source.gm_id,
+            cascode_gmid=cascode.gm_id,
+        )
 
 
 DEFAULT_INTENT = GmIdIntent()
@@ -273,22 +296,28 @@ def make_intent(
     cascode_gm_id: float = _STRONG_CASCODE,
     follower_gm_id: float = _FOLLOWER,
 ) -> GmIdIntent:
-    """Build a :class:`GmIdIntent` whose per-block intents and flat role fallbacks
-    share one set of L / gm-Id knobs.
-
-    This matters because the two live in different places: ``block_intents`` drive
-    the *actual* geometry (``geometry.py`` passes each device's ``l_mult``/``gm_id``
-    into :meth:`GmIdModel.geometry_for`), while the flat ``signal_l_mult`` etc. feed
-    only the *pre-geometry* gds estimate.  Setting one without the other would move
-    the estimate but not the sizing (or vice versa); this helper keeps them
-    consistent so a per-tech override actually retunes the design.
+    """Build a :class:`GmIdIntent` with one L and gm/Id per role, applied to every
+    block of that role in :data:`DEFAULT_BLOCK_INTENTS`.
 
     Signal-block gm/Id stays *solved* (``None``); the follower ``output_stage``
     keeps its own fixed gm/Id and (short) L, tunable via ``follower_*``.
+
+    :param signal_l_mult: L multiple of the signal blocks.
+    :param cs_l_mult: L multiple of the current-source blocks.
+    :param cascode_l_mult: L multiple of the ``cascode`` block.
+    :param follower_l_mult: L multiple of the ``output_stage`` follower.
+    :param signal_gm_id: the ``input_stage`` block's ``nominal_gm_id``, assumed
+        for every signal device before its gm/Id is solved.
+    :param cs_gm_id: gm/Id of the current-source blocks.
+    :param cascode_gm_id: gm/Id of the ``cascode`` block.
+    :param follower_gm_id: gm/Id of the ``output_stage`` follower.
+    :returns: the intent, its resistor knobs at their defaults.
     """
     def _tune(name: str, bi: BlockIntent) -> BlockIntent:
         if name == "output_stage":                 # source-follower buffer
             return replace(bi, l_mult=follower_l_mult, gm_id=follower_gm_id)
+        if name == "input_stage":                  # also the signal role's nominal gm/Id
+            return replace(bi, l_mult=signal_l_mult, nominal_gm_id=signal_gm_id)
         if bi.role == SIGNAL:                        # gm/Id solved → leave None
             return replace(bi, l_mult=signal_l_mult)
         if bi.role == CASCODE:
@@ -296,21 +325,13 @@ def make_intent(
         return replace(bi, l_mult=cs_l_mult, gm_id=cs_gm_id)   # current sources
 
     blocks = {n: _tune(n, bi) for n, bi in DEFAULT_BLOCK_INTENTS.items()}
-    return GmIdIntent(
-        block_intents=blocks,
-        signal_gm_id=signal_gm_id,
-        current_source_gm_id=cs_gm_id,
-        cascode_gm_id=cascode_gm_id,
-        signal_l_mult=signal_l_mult,
-        current_source_l_mult=cs_l_mult,
-        cascode_l_mult=cascode_l_mult,
-    )
+    return GmIdIntent(block_intents=blocks)
 
 
 # --- per-technology gm/Id intent registry (issue #77) ------------------------
 # The DEFAULT_INTENT knobs were tuned for ptm45 (45 nm, low intrinsic gain at
 # L_min); a tech with a larger L_min can register its own SPICE-tuned intent
-# here (build it with make_intent so block and flat knobs stay in lockstep).
+# here (build it with make_intent to retune every block of a role at once).
 # Any tech not listed falls back to DEFAULT_INTENT (ptm45 included).
 #
 # Intentionally empty for now: a SPICE sweep of the two-stage SE spec (#77)
