@@ -9,6 +9,10 @@ predict the *prediction error* (SPICE measured minus analytic predicted)
 clearly better than a constant offset?  If yes, Bayesian optimisation for the
 many-circuit yield loop; if no, CMA-ES only.
 
+The knobs, their ranges and how a knob vector becomes the sizer's input are
+the library's (:mod:`circuitgenome.sizer.opamp.knob_space`); this script
+draws the samples, sizes and simulates them, and analyses the results.
+
 The data live in ``examples/knob_search_benchmark/``:
 
 * ``pool.json`` -- the circuits, each with its spec, flat netlist, the metrics
@@ -41,9 +45,15 @@ import statistics
 import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+
+from circuitgenome.sizer.opamp.knob_space import (
+    Knob,
+    circuit_knobs,
+    decode_knobs,
+    round_sig,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "examples" / "knob_search_benchmark"
@@ -58,18 +68,7 @@ END_MARK = "<!-- END tables written by scripts/gen_knob_search_benchmark.py anal
 TECH = "gf180mcu"
 N_SAMPLES = 100
 SEED = 0
-# Every knob is sampled log-uniformly over [default / 2, default × 2], clipped
-# to what the technology allows (L from L_min to the table's longest L, gm/Id
-# within the table).
-RANGE_FACTOR = 2.0
-KNOB_DIGITS = 4     # knob values are rounded before sizing, so a row re-sizes exactly
 METRIC_DIGITS = 6
-
-# Stage current ratio → the slots whose presence makes it a knob.
-_RATIO_SLOTS = {
-    "second_stage_current_ratio": ("second_stage", "second_stage_p", "second_stage_n"),
-    "third_stage_current_ratio": ("third_stage", "third_stage_p", "third_stage_n"),
-}
 
 # The analysis.  Prediction-error scale per analysed metric: "additive"
 # (measured − predicted) for dB, degrees and volts; "log" (ln
@@ -102,137 +101,7 @@ STATUSES = ("simulated", "sizing_failed", "bias_infeasible_sizer",
             "bias_infeasible_spice", "error")
 
 
-@dataclass(frozen=True)
-class Knob:
-    """One knob of the knob search and the range it is sampled over.
-
-    :param name: ``"<block>.l_mult"`` or ``"<block>.gm_id"`` for a block
-        intent field, or a :class:`~circuitgenome.sizer.SizingSpec` field name
-        for a stage current ratio.
-    :param default: the value the sizer uses when nobody overrides it.
-    :param low: the smallest sampled value.
-    :param high: the largest sampled value.
-    """
-    name: str
-    default: float
-    low: float
-    high: float
-
-    def value_at(self, u: float) -> float:
-        """The knob value at position ``u`` of its log-uniform range.
-
-        :param u: the position, 0 at ``low`` and 1 at ``high``.
-        :returns: the value, rounded to :data:`KNOB_DIGITS` significant digits.
-        """
-        return round_sig(self.low * (self.high / self.low) ** u, KNOB_DIGITS)
-
-    def unit_of(self, value: float) -> float:
-        """Where ``value`` sits in the log-uniform range, 0 at ``low``, 1 at ``high``.
-
-        :param value: a knob value.
-        :returns: its normalised position (the surrogate's input).
-        """
-        return math.log(value / self.low) / math.log(self.high / self.low)
-
-
-def round_sig(value: float, digits: int) -> float:
-    """``value`` rounded to ``digits`` significant digits.
-
-    :param value: the number.
-    :param digits: how many significant digits to keep.
-    :returns: the rounded number.
-    """
-    return float(f"{value:.{digits}g}")
-
-
 # --------------------------------------------------------------------- knobs --
-
-def knob_space(blocks: set[str], ratio_fields: list[str], spec,
-               l_mult_max: float, gm_id_min: float, gm_id_max: float) -> list[Knob]:
-    """The knobs of one circuit, with their ranges.
-
-    Every block the circuit uses gets an ``l_mult`` knob; a block whose default
-    gm/Id is fixed (current sources, cascodes, the follower) also gets a
-    ``gm_id`` knob, while a signal block's gm/Id is solved by the sizer and is
-    no knob.  Each stage current ratio the circuit has is a knob too.
-
-    :param blocks: the functional-block names the circuit's devices resolve to.
-    :param ratio_fields: the stage current ratio fields the circuit has.
-    :param spec: the circuit's spec, whose ratios are the ratio defaults.
-    :param l_mult_max: the longest L the technology's table has, in L_min.
-    :param gm_id_min: the table's smallest gm/Id in 1/V.
-    :param gm_id_max: the table's largest gm/Id in 1/V.
-    :returns: the knobs, blocks in the registry's order, then the ratios.
-    """
-    from circuitgenome.sizer.opamp.gmid import DEFAULT_BLOCK_INTENTS
-
-    def knob(name, default, floor, ceiling):
-        """The knob ``name`` spanning ``default`` ÷/× :data:`RANGE_FACTOR`,
-        clipped to ``[floor, ceiling]``."""
-        return Knob(name, default, max(default / RANGE_FACTOR, floor),
-                    min(default * RANGE_FACTOR, ceiling))
-
-    knobs = []
-    for block, intent in DEFAULT_BLOCK_INTENTS.items():
-        if block not in blocks:
-            continue
-        knobs.append(knob(f"{block}.l_mult", intent.l_mult, 1.0, l_mult_max))
-        if intent.gm_id is not None:
-            knobs.append(knob(f"{block}.gm_id", intent.gm_id, gm_id_min, gm_id_max))
-    for field in ratio_fields:
-        knobs.append(knob(field, getattr(spec, field), 0.0, math.inf))
-    return knobs
-
-
-def circuit_knobs(netlist: str, topology, tech, spec) -> list[Knob]:
-    """The knobs of one circuit, read from its recognised structure.
-
-    :param netlist: the flat unsized netlist.
-    :param topology: the template it was built from.
-    :param tech: the technology, for the length and gm/Id limits.
-    :param spec: the circuit's spec.
-    :returns: :func:`knob_space` for the blocks and stages it has.
-    """
-    from circuitgenome.recognizer import assign_slots, parse, recognize
-    from circuitgenome.sizer.opamp.gmid import resolve_transistor_intents
-    from circuitgenome.sizer.opamp.gmid.structure import analyze_circuit
-    from circuitgenome.sizer.devices.gmid_lut import GmIdLut
-
-    sr = recognize(parse(netlist))
-    view = analyze_circuit(assign_slots(sr, topology), topology)
-    blocks = {ti.block for ti in resolve_transistor_intents(
-        view.all_transistors, view.cascode_refs).values()}
-    ratio_fields = [field for field, slots in _RATIO_SLOTS.items()
-                    if any(view.slot_transistors.get(s) for s in slots)]
-    axis = GmIdLut(tech.gmid_lut).gm_id_axis
-    return knob_space(blocks, ratio_fields, spec,
-                      tech.length.max / tech.length.min,
-                      float(axis[0]), float(axis[-1]))
-
-
-def apply_knobs(knobs: list[Knob], values: list[float], spec):
-    """The intent and spec that size a circuit at one knob vector.
-
-    :param knobs: the circuit's knobs.
-    :param values: one value per knob.
-    :param spec: the circuit's spec.
-    :returns: ``(intent, spec)``: a
-        :class:`~circuitgenome.sizer.opamp.gmid.GmIdIntent` with the knobbed blocks
-        replaced and every other block at its default, and the spec with the
-        stage current ratios replaced.
-    """
-    from circuitgenome.sizer.opamp.gmid import DEFAULT_BLOCK_INTENTS, GmIdIntent
-
-    blocks = dict(DEFAULT_BLOCK_INTENTS)
-    ratios = {}
-    for knob, value in zip(knobs, values):
-        if "." in knob.name:
-            block, field = knob.name.split(".")
-            blocks[block] = replace(blocks[block], **{field: value})
-        else:
-            ratios[knob.name] = value
-    return GmIdIntent(block_intents=blocks), replace(spec, **ratios)
-
 
 def latin_hypercube(n: int, dims: int, seed_text: str) -> list[list[float]]:
     """A Latin hypercube in the unit cube: each axis cut into ``n`` equal
@@ -430,17 +299,19 @@ def run_circuit(entry: dict, spec_fields: dict, n: int, seed: int) -> str:
     :param seed: the experiment's seed.
     :returns: a one-line summary.
     """
+    from circuitgenome.recognizer import assign_slots, parse, recognize
     from circuitgenome.sizer import SizingSpec, load_tech
     from circuitgenome.synthesizer.loader import load_topologies
 
     topology = next(t for t in load_topologies() if t.name == entry["template"])
     tech = load_tech(TECH)
     spec = SizingSpec(**spec_fields)
-    knobs = circuit_knobs(entry["netlist"], topology, tech, spec)
+    fbr = assign_slots(recognize(parse(entry["netlist"])), topology)
+    knobs = circuit_knobs(fbr, topology, tech, spec)
     rows, reference = [], None
     t0 = time.monotonic()
     for i, values in enumerate(knob_vectors(knobs, n, seed, entry["id"])):
-        intent, sample_spec = apply_knobs(knobs, values, spec)
+        intent, sample_spec = decode_knobs(knobs, values, spec)
         row, result = evaluate(entry["netlist"], topology, tech, sample_spec, intent)
         if i == 0:
             reference = result

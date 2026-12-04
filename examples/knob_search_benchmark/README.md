@@ -88,7 +88,12 @@ still has the old names.
   circuit. Each knob is sampled log-uniformly over [default ÷ 2, default × 2],
   clipped to the technology (L from L_min to the gm/Id table's longest L;
   gm/Id within the table). Knob values are rounded to 4 significant digits
-  before sizing, so every row re-sizes exactly.
+  before sizing, so every row re-sizes exactly. This knob space is defined
+  once, in the library:
+  [`circuitgenome/sizer/opamp/knob_space.py`](../../circuitgenome/sizer/opamp/knob_space.py)
+  holds the knobs, their ranges and how a knob vector becomes the sizer's
+  input. The script imports it, so the benchmark and the knob search share
+  one definition.
 - **Sampling:** per circuit, the default knobs plus a 100-point Latin
   hypercube seeded by `"0:<circuit id>"`. Each knob vector is sized through
   `size_circuit(..., intent=...)`; a bias-sound sizing is simulated with
