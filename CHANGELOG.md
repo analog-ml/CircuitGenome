@@ -77,6 +77,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ **Breaking:** op-amp code moves to `sizer/opamp`, apart from the general toolbox ([#374](https://github.com/analog-ml/CircuitGenome/pull/374)).
 - ♻️ The CMRR/PSRR and CMFB solves now share one transistor stamp on `Network` ([#363](https://github.com/analog-ml/CircuitGenome/pull/363)).
 - ♻️ **Breaking:** both sizers now pass their plans and metrics in one shared shape ([#362](https://github.com/analog-ml/CircuitGenome/pull/362)).
 - ♻️ **Breaking:** `GmIdIntent` keeps its L and gm/Id choices in block intents only ([#361](https://github.com/analog-ml/CircuitGenome/pull/361)).
