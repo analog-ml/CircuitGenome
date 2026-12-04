@@ -1,0 +1,243 @@
+The Retarget Loop
+=================
+
+*What does the designer do with a circuit that SPICE says just misses the
+spec, and why does moving the target the sizer is given fix it?*
+
+This page explains :mod:`circuitgenome.sizer.closed_loop`, tier 1 of issue
+#364.  Its main function,
+:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`, measures a
+sized circuit, moves the targets it missed by the shortfall, sizes it again
+and measures again.  The designer runs it when ``design`` is called with
+``retarget_rounds`` above 0 (``--retarget-rounds`` on the command line).
+
+----
+
+What it is for
+--------------
+
+The sizer works from a device model: a table of how each transistor behaves,
+or the square-law formulas.  It picks widths and lengths so that its
+*predicted* metrics meet the spec.  ngspice then *measures* the sized
+circuit, and the two disagree a little.  The
+:doc:`prediction-error page <../prediction_error>` puts the typical gaps on
+GF180 at about a dB of gain, about 5 % of GBW and a fraction of a degree of
+phase margin.
+
+The designer accepts a circuit only on the measurement.  So a circuit
+predicted to clear a 92 dB gain floor that measures 90.5 dB is rejected,
+although a slightly harder sizing would have passed.  Many near misses like
+this one are the same few dB, or the same few percent, off every time.
+
+That is the idea of the loop.  Think of a rifle whose sight is set a little
+low: a shot aimed at the bullseye lands 2 cm under it.  The shooter does not
+need to understand the sight.  Aiming 2 cm higher puts the next shot on
+target.  The loop does the same with the spec it hands the sizer: when gain
+lands 1.5 dB short, it asks the sizer for 1.5 dB more (plus a small safety
+margin), and measures again.
+
+The loop changes **only** the targets handed to the sizer.  The circuit, the
+bias current ``ibias``, and the spec the result is judged against stay as
+they were.  Every round is judged against the *original* spec, by the same
+two rules the designer uses: the normalised margin
+(:func:`~circuitgenome.sizer.models.normalized_margins`) and the DC bias
+gate (:func:`~circuitgenome.sizer.verify.op.bias_verdict`).
+
+----
+
+The picture
+-----------
+
+.. code-block:: text
+
+   spec ──► size ──► bias gate ──► measure ──► margins vs the original spec
+              ▲                                          │
+              │                            missed a target the sizer steers on?
+              │                                          │
+              └──── targets moved by the shortfall ◄─────┘
+
+   stops when: every target is met · the new circuit fails the bias gate ·
+               the worst margin did not improve · the round limit is reached
+   returns:    the best round, or the starting sizing when none beat it
+
+----
+
+Which targets it may move
+-------------------------
+
+A target can only help if the sizer reads it.  The sizer steers on gain,
+GBW, phase margin, CMRR, both output-swing edges and slew rate.  It never
+reads ``power_max_w`` or ``psrr_min_db``, so moving those would change
+nothing.  Each metric's row in the metric table says how its target moves,
+in the field ``retarget_scale``:
+
+.. literalinclude:: ../../circuitgenome/sizer/models.py
+   :language: python
+   :start-at: OPAMP_METRICS: tuple[MetricDef, ...] = (
+   :end-before: #: :data:`OPAMP_METRICS` by key.
+
+``None`` means the sizer does not steer on that target.  The two scales
+follow how each metric is usually off:
+
+* **additive** for metrics in dB, degrees and volts.  A model that reads gain
+  1.5 dB high reads it 1.5 dB high at 80 dB and at 95 dB alike, so the
+  shortfall is *added* to the target.
+* **ratio** for metrics in Hz and V/s.  A model that reads GBW 5 % high reads
+  it 5 % high at 1 MHz and at 10 MHz alike, so the target is *multiplied* by
+  the shortfall.
+
+Slew rate is steerable only in a weak sense: the sizer uses its target just to
+cap the compensation capacitor (``Cc ≤ ibias / slew``), so few slew misses
+can be fixed this way.
+
+----
+
+The rule
+--------
+
+For each steerable metric the last round missed, the loop first works out the
+value it *wants* to measure: the one that would clear the spec by the guard
+band, a named constant in normalised margin units:
+
+.. literalinclude:: ../../circuitgenome/sizer/closed_loop.py
+   :language: python
+   :start-at: #: How far past the spec
+   :end-at: GUARD_BAND = 0.02
+
+A normalised margin is the margin as a fraction of the limit: ``0.02`` clears
+the spec by 2 %.  For a 92 dB gain floor that is 92 × 1.02 = 93.84 dB.  For
+the low output-swing edge, which is a *ceiling* (the output must get down to
+at least 0.35 V), it is 0.35 × 0.98 = 0.343 V: past a ceiling means below it.
+:meth:`~circuitgenome.sizer.models.MetricDef.value_at_margin` does this in
+both directions.
+
+The new target is the last target moved by the gap between that wanted
+value and the measurement:
+
+.. literalinclude:: ../../circuitgenome/sizer/closed_loop.py
+   :language: python
+   :pyobject: _retargeted
+   :start-at: out = dict(targets)
+   :end-at: return out
+   :dedent: 4
+
+Three things follow from it.
+
+* **Corrections add up.**  The correction is applied to the *last* target,
+  not the original one, so a sizer that delivers only part of each raise is
+  asked for more again in the next round.
+* **A met target is never loosened.**  A metric that cleared the spec keeps
+  the target it had, even when it cleared it with room to spare.
+* **Floors go up, ceilings go down.**  Because the wanted value lies past the
+  limit on the metric's own side, a missed floor is always raised and a
+  missed ceiling always lowered.
+
+A worked example
+~~~~~~~~~~~~~~~~
+
+Take the hard GF180 spec (``examples/gf180_difficulty_specs/spec_03_hard.yaml``:
+92 dB gain, 5 MHz GBW, the output down to 0.35 V), and a circuit whose gain
+measures 1.5 dB below the prediction, whose GBW measures 5 % low and whose
+output stops 50 mV above where the sizer said:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 18 18 18 24
+
+   * - Metric
+     - Round 0 measures
+     - Margin
+     - Wanted value
+     - Round 1 target
+   * - Gain (additive)
+     - 90.5 dB
+     - −1.6 %
+     - 93.84 dB
+     - 92 + (93.84 − 90.5) = 95.34 dB
+   * - GBW (ratio)
+     - 4.75 MHz
+     - −5 %
+     - 5.1 MHz
+     - 5 × 5.1 / 4.75 = 5.368 MHz
+   * - Swing low edge (additive, a ceiling)
+     - 0.40 V
+     - −14.3 %
+     - 0.343 V
+     - 0.35 + (0.343 − 0.40) = 0.293 V
+
+If the gaps stay the same at the new targets, round 1 measures exactly the
+wanted values, 93.84 dB, 5.1 MHz and 0.343 V, each 2 % clear of the spec, and
+the loop stops.  ``tests/test_closed_loop.py::test_docs_retarget_loop`` runs
+this example and checks every number in the table.
+
+----
+
+When it runs, and when it stops
+-------------------------------
+
+**It runs** only on a circuit that was simulated and missed at least one
+metric.  If any miss is a metric the sizer does not steer on (power or PSRR),
+it does not run at all: the loop cannot fix that miss, so the circuit would
+be rejected anyway.
+
+**Each round** sizes the circuit at the new targets, puts it through the
+designer's bias gate, and only then measures it.  The round stops the loop
+when:
+
+1. **every target is met**: every constrained metric was measured and clears
+   the original spec, so the designer will accept it;
+2. **the re-sized circuit is not bias-sound**: it fails the bias gate, so
+   there is nothing to measure.  A re-sizing that raises an error, for a
+   target past what the sizer can handle, stops the loop the same way;
+3. **the worst margin did not improve** on the last round: the loop is not
+   getting closer, so more rounds would only cost simulations;
+4. **the round limit** is reached.  The issue's plan is three rounds, four
+   simulations in all with the first.
+
+**It returns** the bias-sound round with the best worst margin.  If no round
+beats the starting sizing, the starting sizing comes back unchanged, so
+turning the loop on never makes a run accept fewer circuits.
+
+A constrained metric that a round could not measure counts as the worst
+possible miss (a worst margin of minus infinity): the designer does not
+accept a circuit with an unmeasured spec, so such a round must not look better
+than one where everything was measured.
+
+Every round is recorded in the trace
+(:class:`~circuitgenome.sizer.closed_loop.RetargetRound`): the targets the
+sizer was given, the measurement, and each margin, so the size of every miss
+is on record.  There is no "near miss only" window yet: the loop runs on any
+miss of a steerable metric, and the trace is there so a window can be set
+from data.
+
+----
+
+What it cannot fix
+------------------
+
+* **Power and PSRR**: the sizer does not read their targets.
+* **Most CMRR and PSRR misses**: they are steerable (CMRR) or not (PSRR), but
+  the model is often 16 to 48 dB off for them, far more than a constant gap.
+* **A circuit that cannot bias**: the loop starts only from a circuit that
+  passed the bias gate, and a round that fails it ends the loop.
+* **The bias current**: ``ibias`` is the current the circuit is given at its
+  bias pin, a contract with whatever drives it, so the loop never changes it.
+
+For those, issue #364 plans a second tier: a black-box search over the
+sizer's own knobs (block lengths, gm/Id values and stage current ratios).
+
+----
+
+Using it
+--------
+
+From Python, pass ``retarget_rounds`` to
+:func:`~circuitgenome.designer.designer.design`; on the command line, pass
+``--retarget-rounds``.  Both default to 0, which turns the loop off.  The
+report then counts, per template, the circuits accepted only because of the
+loop
+(:attr:`TemplateStats.accepted_by_retarget <circuitgenome.designer.models.TemplateStats>`),
+and each accepted design records how many rounds it took
+(:attr:`DesignSolution.retarget_rounds <circuitgenome.designer.models.DesignSolution>`).
+:doc:`../modules/designer` shows where the loop sits in the designer's flow,
+and :doc:`../api/sizer/closed_loop` has the full API.

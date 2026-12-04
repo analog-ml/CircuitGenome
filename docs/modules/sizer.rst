@@ -30,6 +30,9 @@ Entry points
 - :func:`~circuitgenome.sizer.loader.load_tech` /
   :func:`~circuitgenome.sizer.loader.load_spec` — load a technology
   config or a performance spec.
+- :func:`~circuitgenome.sizer.closed_loop.retarget_and_resize` — size a
+  circuit again at corrected targets after ngspice measures a miss
+  (:doc:`../theory/retarget_loop`).
 
 Performance specification
 -------------------------
@@ -316,6 +319,7 @@ Further reading
    ../api/sizer/layout
    ../api/sizer/pseudocode
    ../api/sizer/sizer
+   ../api/sizer/closed_loop
    ../api/sizer/models
    ../api/sizer/loader
    ../api/sizer/bench_limits
