@@ -20,7 +20,7 @@ import math
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
-from ..devices.device_model import DeviceModel, clamped_gm
+from ..devices.device_model import DeviceModel, SizedDevice, clamped_gm
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import (
     RAILS,
@@ -180,10 +180,10 @@ def circuit_rejection_db(view: CircuitView, mosfets: list[Device],
         if s is None:
             continue
         vds, vsb = device_bias(d, levels)
-        gmb = (model.gmb(d.type, s.w_um, s.l_um, s.ids_a, vsb or 0.0)
+        sd = SizedDevice(model, d, s)
+        gmb = (sd.gmb(vsb or 0.0)
                if d.terminals.get("b") != d.terminals.get("s") else 0.0)
-        params[d.ref] = (clamped_gm(model, d.type, s),
-                         model.gds(d.type, s.w_um, s.l_um, s.ids_a, vds=vds), gmb)
+        params[d.ref] = (clamped_gm(model, d.type, s), sd.gds(vds), gmb)
     resistors = []
     for ref, (slot, r) in by_ref.items():
         ohms = (resistor_ohms.get(ref)
@@ -243,7 +243,7 @@ def _second_stage_load_gds(devs: list[Device], sizing: dict[str, TransistorSizin
     for d in devs:
         s = sizing.get(d.ref)
         if s is not None and not is_signal_device(d):
-            gds = model.gds(d.type, s.w_um, s.l_um, s.ids_a)
+            gds = SizedDevice(model, d, s).gds()
     return gds
 
 

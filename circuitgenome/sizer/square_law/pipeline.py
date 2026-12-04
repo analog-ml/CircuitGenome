@@ -35,7 +35,7 @@ from ..physics import (
     two_stage_replan,
     vdd_supply_currents,
 )
-from ..physics.devices.device_model import sized_transistor, widest_gm
+from ..physics.devices.device_model import SizedDevice, sized_transistor, widest_gm
 from ..physics.devices.square_law_model import SquareLawModel
 from ..models import SizingResult, SizingSpec, TechParams
 from ..physics.structure.conventions import (
@@ -159,7 +159,7 @@ def _size_planned(
         if ss is None or ip is None or len(chain.stages) != 2:
             break
         gm_now = chain.stages[1].gm
-        c_own = dev_model.cgs(ss[0].type, ss[1].w_um, ss[1].l_um)
+        c_own = SizedDevice(dev_model, *ss).cgs
         c1_now = chain.stages[0].node_cap_f
         gm1, gm2 = two_stage_replan(
             chain, spec, lambda gm: c1_now + c_own * ((gm / gm_now) ** 2 - 1.0),

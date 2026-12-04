@@ -150,10 +150,10 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
     if not (s_ip and s_tc):
         return sizing, [], True
 
-    vgs_pair = abs(model.vgs(ip_dev.type, s_ip.w_um, s_ip.l_um, s_ip.ids_a))
+    vgs_pair = abs(s_ip.vgs_v)
     headroom = tail_headroom(ip_dev.type, vgs_pair, vcm, spec)
 
-    vdsat_tail = model.vds_sat(tc_dev.type, s_tc.w_um, s_tc.l_um, s_tc.ids_a)
+    vdsat_tail = s_tc.vds_sat_v
     if headroom >= vdsat_tail:
         return sizing, [], True  # tail already fits
 
@@ -212,9 +212,8 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
         repaired = sizing if gm_id_pair is None \
             else _resize_group(sizing, pair_devs, gm_id_pair)
         repaired = _resize_group(repaired, tail_group, gm_id_tail)
-        s_tc2 = repaired[tc_dev.ref]
         # Verify the repair actually fit (snapping can leave a small residual).
-        if model.vds_sat(tc_dev.type, s_tc2.w_um, s_tc2.l_um, s_tc2.ids_a) <= h:
+        if repaired[tc_dev.ref].vds_sat_v <= h:
             return repaired, [], True
         best = best or repaired  # keep the closest-fitting attempt
 
@@ -266,13 +265,11 @@ def check_dc_operating_point(
         s_ip = sizing.get(ip_dev.ref)
         if net_tail and s_ip:
             vcm = spec.vcm
-            vgs_pair = abs(model.vgs(ip_dev.type, s_ip.w_um, s_ip.l_um, s_ip.ids_a))
+            vgs_pair = abs(s_ip.vgs_v)
             headroom = tail_headroom(ip_dev.type, vgs_pair, vcm, spec)
             chain = _tail_stack_to_rail(tail_devs, net_tail)
-            stacked_vdsat = sum(
-                model.vds_sat(d.type, sizing[d.ref].w_um, sizing[d.ref].l_um,
-                              sizing[d.ref].ids_a)
-                for d in chain if d.ref in sizing)
+            stacked_vdsat = sum(sizing[d.ref].vds_sat_v
+                                for d in chain if d.ref in sizing)
             if stacked_vdsat > headroom:
                 warnings.append(
                     f"cascode tail current source cannot bias: needs "

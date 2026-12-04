@@ -30,7 +30,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
+
+from circuitgenome.synthesizer.models import Device
 
 from ...models import MosfetParams, TechParams, TransistorSizing
 
@@ -177,6 +180,75 @@ def widest_gm(model: DeviceModel, dtype: str, s: TransistorSizing) -> float:
     """
     return min(model.gm(dtype, model.tech.width.max, s.l_um, s.ids_a),
                model.gm_ceiling(dtype, s.ids_a, s.l_um))
+
+
+@dataclass(frozen=True)
+class SizedDevice:
+    """One transistor at its solved size, read through a device model.
+
+    A model's primitives take a type, a width, a length and a current.  This
+    record holds what a caller already has -- the model, the device and its
+    sizing -- and passes those on, so no call site spells the argument list
+    out.  The device's ``Vgs`` and ``Vdsat`` need no read: its sizing carries
+    them (``sizing.vgs_v``, ``sizing.vds_sat_v``).
+
+    :param model: the device model.
+    :param device: the transistor.
+    :param sizing: its solved sizing.
+    """
+    model: DeviceModel
+    device: Device
+    sizing: TransistorSizing
+
+    @property
+    def gm(self) -> float:
+        """Transconductance in A/V."""
+        s = self.sizing
+        return self.model.gm(self.device.type, s.w_um, s.l_um, s.ids_a)
+
+    def gds(self, vds: float | None = None) -> float:
+        """Output conductance in A/V.
+
+        :param vds: the device's quiescent ``|Vds|`` in V when known; ``None``
+            keeps the model's single-point value.
+        """
+        s = self.sizing
+        return self.model.gds(self.device.type, s.w_um, s.l_um, s.ids_a, vds=vds)
+
+    def gmb(self, vsb: float) -> float:
+        """Body transconductance in A/V at source-to-bulk voltage ``vsb`` (V)."""
+        s = self.sizing
+        return self.model.gmb(self.device.type, s.w_um, s.l_um, s.ids_a, vsb)
+
+    @property
+    def cgs(self) -> float:
+        """Gate-source capacitance in F."""
+        return self.model.cgs(self.device.type, self.sizing.w_um, self.sizing.l_um)
+
+    @property
+    def cgg(self) -> float:
+        """Total gate capacitance in F at the device's inversion level."""
+        s = self.sizing
+        return self.model.cgg(self.device.type, s.w_um, s.l_um, s.ids_a)
+
+    @property
+    def cdb(self) -> float:
+        """Drain-bulk junction capacitance in F."""
+        return self.model.cdb(self.device.type, self.sizing.w_um)
+
+
+def sized(model: DeviceModel, sizing: dict[str, TransistorSizing],
+          device: Device) -> SizedDevice | None:
+    """``device`` with its sizing, ready to read.
+
+    :param model: the device model.
+    :param sizing: ref -> the device's sizing.
+    :param device: the transistor to look up.
+    :returns: the :class:`SizedDevice`, or ``None`` when ``device`` has no
+        sizing.
+    """
+    s = sizing.get(device.ref)
+    return SizedDevice(model, device, s) if s is not None else None
 
 
 def node_cap_at(model: DeviceModel, dtype: str, s: TransistorSizing,
