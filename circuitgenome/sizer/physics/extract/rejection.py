@@ -30,12 +30,13 @@ from ..structure.conventions import (
     is_signal_device,
 )
 from ..structure.recognition import (
+    devices_by_drain,
     first_stage_output,
     tail_drain_net,
     telescopic_cascode_load,
 )
 from .node_levels import device_bias, estimate_node_levels, quiescent_pins
-from .rout import devices_by_drain, first_stage_walk, looking_in_drain, node_rout
+from .rout import first_stage_walk, looking_in_drain, node_rout
 
 #: A single-ended amplifier's output port.
 _SE_OUTPUT = "out"

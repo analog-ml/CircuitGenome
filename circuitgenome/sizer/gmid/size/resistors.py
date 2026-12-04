@@ -30,6 +30,7 @@ from ...physics.structure.conventions import (
     THIRD_STAGE_ORDER,
     is_signal_device,
 )
+from ...physics.structure.recognition import first_by_drain, stack_from
 from ..intent import GmIdIntent
 from .headroom import tail_headroom
 
@@ -286,16 +287,11 @@ def _stack_node_v(node: str, consumer: Device, mosfets: list[Device],
     sign = 1.0 if consumer.type == "nmos" else -1.0
     vcm = spec.vcm
     acc = 0.0
-    seen: set[str] = set()
-    while node not in RAILS:
-        if node in seen:
-            return None
-        seen.add(node)
-        dev = next((d for d in mosfets
-                    if d.type == consumer.type and d.ref != consumer.ref
-                    and d.terminals.get("d") == node), None)
-        s = sizing.get(dev.ref) if dev else None
-        if not (dev and s and s.vgs_v and s.vds_sat_v):
+    below = first_by_drain((d for d in mosfets if d.ref != consumer.ref),
+                           consumer.type)
+    for dev in stack_from(node, below):
+        s = sizing.get(dev.ref)
+        if not (s and s.vgs_v and s.vds_sat_v):
             return None
         # The Vcm anchor is for an input-pair device riding the tail node; it
         # only applies when the signal device's source is an internal node.
@@ -310,6 +306,8 @@ def _stack_node_v(node: str, consumer: Device, mosfets: list[Device],
                     + sign * acc)
         acc += abs(s.vds_sat_v) + _CASCODE_SAT_MARGIN_V
         node = dev.terminals.get("s")
+    if node not in RAILS:
+        return None  # the stack ends short of a rail: no device below, or a loop
     if (consumer.type == "nmos") == (node == "vdd!"):
         return None  # stack terminated on the wrong supply
     return spec.rail_v(node) + sign * acc

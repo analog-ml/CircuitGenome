@@ -16,20 +16,8 @@ from ...models import SizingSpec, TransistorSizing
 from ..devices.device_model import DeviceModel
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import RAILS
+from ..structure.recognition import devices_by_drain
 from .node_levels import device_bias, estimate_node_levels, quiescent_pins
-
-
-def devices_by_drain(mosfets: list[Device]) -> dict[str, list[Device]]:
-    """Net -> every MOSFET whose drain sits on it.
-
-    :param mosfets: the devices to index; one that is not a MOSFET is skipped.
-    :returns: drain net -> the MOSFETs that drain onto it.
-    """
-    by_drain: dict[str, list[Device]] = {}
-    for d in mosfets:
-        if d.type in ("nmos", "pmos"):
-            by_drain.setdefault(d.terminals.get("d"), []).append(d)
-    return by_drain
 
 
 def _parallel_rout(devices, by_drain, model, sizing, stop, degen, levels) -> float:
@@ -77,7 +65,7 @@ def looking_in_drain(device, by_drain, model, sizing, stop, degen,
 
     :param device: the MOSFET whose drain is looked into.
     :param by_drain: net -> the MOSFETs that drain onto it
-        (:func:`devices_by_drain`).
+        (:func:`~.recognition.devices_by_drain`).
     :param model: the device model, read for ``gm``, ``gds`` and ``gmb``.
     :param sizing: each device's sizing by ref.
     :param stop: nets treated as AC ground.
