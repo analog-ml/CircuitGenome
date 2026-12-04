@@ -15,6 +15,8 @@ and a performance spec to the right sizer and returns a
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from circuitgenome.recognizer.models import (
     FunctionalBlockRecognitionResult,
     ParsedNetlist,
@@ -23,6 +25,9 @@ from circuitgenome.recognizer.models import (
 from circuitgenome.synthesizer.models import TopologyTemplate
 
 from .models import SizingResult, SizingSpec, TechParams, UnsupportedTechError
+
+if TYPE_CHECKING:
+    from .gmid.intent import GmIdIntent
 
 
 def size_circuit(
@@ -34,6 +39,7 @@ def size_circuit(
     spec: SizingSpec,
     *,
     time_limit_s: float = 30.0,
+    intent: GmIdIntent | None = None,
 ) -> SizingResult:
     """Compute initial transistor W/L values satisfying ``spec``.
 
@@ -47,14 +53,21 @@ def size_circuit(
     :param tech: Technology parameters (from :func:`~.loader.load_tech`).
     :param spec: Performance specification.
     :param time_limit_s: CP-SAT solver time limit in seconds (square-law path only).
+    :param intent: the gm/Id and channel length each kind of block is designed
+        at (gm/Id path only); ``None`` uses the technology's own intent,
+        :func:`~.gmid.intent.intent_for_tech`.
     :returns: :class:`~.models.SizingResult` with per-transistor sizing,
         compensation cap, computed metrics, and safety margins.
+    :raises ValueError: when ``intent`` is given for a technology without a
+        gm/Id LUT; the square-law sizer has no gm/Id knobs to apply it to.
     """
     # gm/Id technologies (LUT present) use the block-based pipeline.
     if getattr(tech, "gmid_lut", None):
         from .gmid import intent_for_tech, size_gmid
+        if intent is None:
+            intent = intent_for_tech(tech.name)
         return size_gmid(parsed, sr_result, fbr_result, topology, tech, spec,
-                         intent=intent_for_tech(tech.name))
+                         intent=intent)
 
     # A PTM/SPICE-model node without a gm/Id LUT must not silently fall through
     # to the square-law sizer — those are the inaccurate numbers gm/Id
@@ -65,6 +78,12 @@ def size_circuit(
             f"LUT. The analytical (square-law) sizer is not valid for PTM nodes — "
             f"characterize a gm/Id LUT first (see issue #73). Only the 'generic' "
             f"technology uses the analytical sizer.")
+
+    if intent is not None:
+        raise ValueError(
+            f"Technology '{tech.name}' has no gm/Id LUT, so it is sized by the "
+            f"square-law sizer, which has no gm/Id intent to override. Pass "
+            f"intent=None, or use a technology with a gm/Id LUT.")
 
     from .square_law.pipeline import size_square_law
     return size_square_law(parsed, sr_result, fbr_result, topology, tech, spec,

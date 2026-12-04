@@ -208,7 +208,8 @@ current-source load — they resolve to different blocks
    ``block_intents`` registry, so a caller or optimizer can retune a single block
    (e.g. push the ``tail_current`` gm/Id lower for more headroom) while the rest
    fall back to the defaults — the extension seam for gm/Id tuning and topology
-   mutation.
+   mutation.  The caller hands the retuned intent to
+   :func:`~circuitgenome.sizer.sizer.size_circuit` as its ``intent`` argument.
 
    The registry is the only place an L or gm/Id choice is kept.  Where the
    device model needs one choice per *role* rather than per block — its ``gds``
