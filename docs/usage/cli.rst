@@ -413,7 +413,7 @@ so ngspice must be on ``PATH``.
    # up to three times, before rejecting it
    circuitgenome design \
      --topology two_stage_opamp_single_ended \
-     --spec examples/gf180_difficulty_specs/spec_03_hard.yaml \
+     --spec examples/two_stage_se_specs/spec_gf180.yaml \
      --output-dir designs/ --limit 50 --retarget-rounds 3
 
 The surviving sized netlists and a ``report.json`` (per-template statistics and

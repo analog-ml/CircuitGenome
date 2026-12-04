@@ -135,8 +135,8 @@ Three things follow from it.
 A worked example
 ~~~~~~~~~~~~~~~~
 
-Take the hard GF180 spec (``examples/gf180_difficulty_specs/spec_03_hard.yaml``:
-92 dB gain, 5 MHz GBW, the output down to 0.35 V), and a circuit whose gain
+Take a hard GF180 spec (the one of the issue #364 A/B run: at least 92 dB of
+gain and 5 MHz of GBW, the output down to 0.35 V), and a circuit whose gain
 measures 1.5 dB below the prediction, whose GBW measures 5 % low and whose
 output stops 50 mV above where the sizer said:
 

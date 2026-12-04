@@ -12,7 +12,7 @@ import pytest
 from circuitgenome.sizer import OPAMP_METRIC, OPAMP_METRICS, SizingResult, SizingSpec
 from circuitgenome.sizer.closed_loop import GUARD_BAND, retarget_and_resize
 
-#: The hard GF180 spec of the A/B run (``spec_03_hard.yaml``).
+#: The hard GF180 spec of the A/B run in issue #364.
 SPEC = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12,
                   gain_min_db=92.0, gbw_min_hz=5e6, phase_margin_min_deg=66.0,
                   slew_rate_min_vps=6e5, power_max_w=0.9e-3,
