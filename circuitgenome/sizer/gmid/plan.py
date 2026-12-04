@@ -50,6 +50,12 @@ class SizingPlan:
     :param tintents: ref → resolved :class:`~.intent.TransistorIntent`.
     :param warnings: gm-ceiling advisories (a spec that needs more gm than the
         device can physically deliver at its bias current).
+    :param rnmc_advisories: ``(gm3 capped, targets unmet)`` from the RNMC
+        re-plan on the sized circuit
+        (:func:`~circuitgenome.sizer.physics.loop.rnmc.candidate_advisories`),
+        each ``None`` when it does not apply.  Kept apart from ``warnings``
+        because every refine pass replaces them; :attr:`all_warnings` joins
+        the two for the result.
     :param wide_refs: signal devices whose width may exceed the PDK's widest
         single device, built from parallel fingers: a buffered RNMC
         amplifier's second stage once the refinement raises its gm past what
@@ -63,6 +69,12 @@ class SizingPlan:
     tintents: dict[str, TransistorIntent]
     warnings: list[str]
     wide_refs: frozenset[str] = frozenset()
+    rnmc_advisories: tuple[str | None, str | None] = (None, None)
+
+    @property
+    def all_warnings(self) -> list[str]:
+        """``warnings`` followed by the RNMC advisories that apply."""
+        return self.warnings + [a for a in self.rnmc_advisories if a]
 
 
 def _load_seed_v(tech: TechParams, intent: GmIdIntent) -> dict[str, float]:

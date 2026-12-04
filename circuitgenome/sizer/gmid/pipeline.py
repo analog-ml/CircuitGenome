@@ -163,7 +163,7 @@ def _size_planned(
             metrics.get("gain_db"), gbw_hz=metrics.get("gbw_hz")),
         # The swing verdicts lead: each is decisive on its own, and the
         # designer reports a bias rejection by the first warning.
-        warnings=(fol_warnings + cm_warnings + view.warnings + plan.warnings
+        warnings=(fol_warnings + cm_warnings + view.warnings + plan.all_warnings
                   + size_warnings + eval_notes
                   + adoption_warnings(view.adopted)),
     )

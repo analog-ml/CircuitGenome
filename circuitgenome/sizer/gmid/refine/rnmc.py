@@ -36,9 +36,6 @@ from ...physics.structure.conventions import (
 from ..plan import CurrentPlan, SizingPlan
 from ..structure import GmIdCircuitView
 
-_ADVISORY_PREFIX = "RNMC compensation:"
-_CAP_PREFIX = _ADVISORY_PREFIX + " third-stage gm capped"
-
 #: Re-plan/re-size rounds for an RNMC inner loop: a second round settles what
 #: the first moved.  :func:`refine_rnmc` allows one more for a retry with gm2
 #: held.
@@ -84,7 +81,7 @@ def refine_rnmc_plan(
     plan's ``wide_refs``: the geometry then builds it past the widest single
     PDK device, so it delivers the gm2 the design was scored with (issue
     #266).  Without one it stays capped.
-    The plan's RNMC advisories are updated for this design.  A plan
+    The plan's ``rnmc_advisories`` are updated for this design.  A plan
     without both caps, or a circuit without three live stages, comes back
     unchanged.
     ``hold_gm2`` caps gm2 at its sized value — for when raising it has broken
@@ -148,11 +145,9 @@ def refine_rnmc_plan(
     changed = raise_gm2 or cap_gm3 or candidate.cc2_f > cc2_f
     # The unmet-target advisory always reflects this pass; a gm3-cap advisory
     # from an earlier pass survives until a later pass caps gm3 again.
-    new = rnmc.candidate_warnings(candidate, gm3, spec.phase_margin_min_deg)
-    caps = ([w for w in new if w.startswith(_CAP_PREFIX)]
-            or [w for w in plan.warnings if w.startswith(_CAP_PREFIX)])
-    warnings = [w for w in plan.warnings if not w.startswith(_ADVISORY_PREFIX)]
-    warnings += caps + [w for w in new if not w.startswith(_CAP_PREFIX)]
+    capped, unmet = rnmc.candidate_advisories(candidate, gm3,
+                                              spec.phase_margin_min_deg)
+    advisories = (capped or plan.rnmc_advisories[0], unmet)
     gm_req = dict(plan.gm_req_map)
     wide = set(plan.wide_refs)
     # gm3 is capped on the third stage's input device only: a non-inverting
@@ -169,7 +164,7 @@ def refine_rnmc_plan(
               and dev.terminals.get("g") in stage2_out):
             gm_req[ref] = candidate.gm3
     return replace(plan, gm_req_map=gm_req, cc2_pf=candidate.cc2_f * 1e12,
-                   warnings=warnings, wide_refs=frozenset(wide)), changed
+                   rnmc_advisories=advisories, wide_refs=frozenset(wide)), changed
 
 
 def refine_rnmc(

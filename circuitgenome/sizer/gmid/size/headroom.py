@@ -91,8 +91,9 @@ def _apply_headroom(
     sizing: dict[str, TransistorSizing],
     spec: SizingSpec,
     tech: TechParams,
-) -> tuple[dict[str, TransistorSizing], list[str]]:
-    """Check/repair tail saturation headroom; return ``(sizing, warnings)``.
+) -> tuple[dict[str, TransistorSizing], list[str], bool]:
+    """Check/repair tail saturation headroom; return ``(sizing, warnings,
+    fits)``, ``fits`` being ``False`` when the tail is left short of room.
 
     Part of the gm/Id pipeline, so ``model`` is always a
     :class:`~.gmid_model.GmIdModel`.  Never mutates the input ``sizing`` — a
@@ -103,7 +104,7 @@ def _apply_headroom(
     ip = slot_transistors.get("input_pair", [])
     tc = slot_transistors.get("tail_current", [])
     if not (ip and tc):
-        return sizing, []
+        return sizing, [], True
     return _repair_tail_headroom(model, ip, tc[0], all_transistors, sizing,
                                  spec, tech, spec.vcm, "tail current source")
 
@@ -133,7 +134,7 @@ def _apply_cmfb_headroom(model, slot_transistors, all_transistors, sizing,
     devs = [d for d in slot_transistors.get("cmfb", []) if d.type in ("nmos", "pmos")]
     pair, tail = _cmfb_pair_and_tail(devs)
     if not (pair and tail):
-        return sizing, []
+        return sizing, [], True
     return _repair_tail_headroom(model, pair, tail, all_transistors, sizing,
                                  spec, tech, (spec.vdd + spec.vss) / 2.0,
                                  "CMFB tail current source")
@@ -147,18 +148,22 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
     group toward weaker inversion (smaller Vdsat), and when that alone cannot
     fit, move the pair toward weak inversion too (smaller ``|Vgs|`` → more
     tail headroom).  ``label`` names the tail in the warning.
+
+    :returns: ``(sizing, warnings, fits)``.  ``fits`` is ``False`` when no
+        repair gives the tail its Vdsat of room; the closest attempt and a
+        warning come back with it.
     """
     ip_dev = ip[0]
     s_ip, s_tc = sizing.get(ip_dev.ref), sizing.get(tc_dev.ref)
     if not (s_ip and s_tc):
-        return sizing, []
+        return sizing, [], True
 
     vgs_pair = abs(model.vgs(ip_dev.type, s_ip.w_um, s_ip.l_um, s_ip.ids_a))
     headroom = tail_headroom(ip_dev.type, vgs_pair, vcm, spec)
 
     vdsat_tail = model.vds_sat(tc_dev.type, s_tc.w_um, s_tc.l_um, s_tc.ids_a)
     if headroom >= vdsat_tail:
-        return sizing, []  # tail already fits
+        return sizing, [], True  # tail already fits
 
     def _warn() -> list[str]:
         return [
@@ -218,10 +223,10 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
         s_tc2 = repaired[tc_dev.ref]
         # Verify the repair actually fit (snapping can leave a small residual).
         if model.vds_sat(tc_dev.type, s_tc2.w_um, s_tc2.l_um, s_tc2.ids_a) <= h:
-            return repaired, []
+            return repaired, [], True
         best = best or repaired  # keep the closest-fitting attempt
 
-    return (best, _warn()) if best is not None else (sizing, _warn())
+    return (best if best is not None else sizing), _warn(), False
 
 
 def check_dc_operating_point(
@@ -250,12 +255,12 @@ def check_dc_operating_point(
     :param tech: the technology.
     :returns: ``(sizing, warnings, bias_feasible)``.
     """
-    sizing, warnings = _apply_headroom(
+    sizing, warnings, tail_fits = _apply_headroom(
         model, slot_transistors, all_transistors, ids_map, sizing, spec, tech)
-    sizing, cmfb_warnings = _apply_cmfb_headroom(
+    sizing, cmfb_warnings, cmfb_tail_fits = _apply_cmfb_headroom(
         model, slot_transistors, all_transistors, sizing, spec, tech)
     warnings += cmfb_warnings
-    bias_feasible = not any("headroom" in w for w in warnings)
+    bias_feasible = tail_fits and cmfb_tail_fits
 
     # Cascode-aware budget: a stacked tail needs the *sum* of its devices' Vdsat.
     # The walk starts at the tail's drain, which a source-degenerated pair
@@ -276,7 +281,7 @@ def check_dc_operating_point(
                 model.vds_sat(d.type, sizing[d.ref].w_um, sizing[d.ref].l_um,
                               sizing[d.ref].ids_a)
                 for d in chain if d.ref in sizing)
-            if stacked_vdsat > headroom and not any("cascode" in w for w in warnings):
+            if stacked_vdsat > headroom:
                 warnings.append(
                     f"cascode tail current source cannot bias: needs "
                     f"{stacked_vdsat * 1e3:.0f} mV of stacked Vdsat but only "

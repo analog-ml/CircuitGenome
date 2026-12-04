@@ -15,7 +15,8 @@ This module repairs it:
 * :func:`stabilize_rnmc` picks ``gm2``, ``Cc2`` and ``gm3`` for an
   :class:`RnmcAmplifier` so the pair is damped (``DAMPING_TARGET``) and the
   phase margin meets the spec, and returns the :class:`RnmcCandidate` it chose;
-* :func:`candidate_warnings` says what the search had to change.
+* :func:`candidate_advisories` says what the search had to change;
+  :func:`candidate_warnings` is the same as a list.
 
 Each candidate's phase margin is read the way the metrics read an RNMC
 amplifier: through its compensation rules
@@ -195,20 +196,22 @@ def stabilize_rnmc(
     return max(tried, key=lambda c: c.damping)
 
 
-def candidate_warnings(candidate: RnmcCandidate, gm3_start: float,
-                       phase_margin_min_deg: float | None) -> list[str]:
+def candidate_advisories(candidate: RnmcCandidate, gm3_start: float,
+                         phase_margin_min_deg: float | None,
+                         ) -> tuple[str | None, str | None]:
     """Plain-language advisories for what :func:`stabilize_rnmc` had to
-    change.
+    change, each kind in a slot of its own.
 
     :param candidate: the candidate the search returned.
     :param gm3_start: the third-stage gm the search started from, in A/V.
     :param phase_margin_min_deg: the phase-margin spec in degrees, or ``None``.
-    :returns: one advisory when gm3 was capped, one when the design misses
-        its targets; empty when neither happened.
+    :returns: ``(gm3 capped, targets unmet)``: the advisory for a capped gm3
+        and the one for a design that misses its targets, each ``None`` when
+        it did not happen.
     """
-    out: list[str] = []
+    capped = unmet = None
     if candidate.gm3 < gm3_start * (1 - 1e-9):
-        out.append(
+        capped = (
             f"RNMC compensation: third-stage gm capped at {candidate.gm3 * 1e3:.3g} mS "
             f"— the second stage (gm {candidate.gm2 * 1e3:.3g} mS) cannot match more, "
             f"and gm3 ≥ gm2·(1+CL/Cc1) puts the inner pole pair in the right "
@@ -218,9 +221,23 @@ def candidate_warnings(candidate: RnmcCandidate, gm3_start: float,
               else f"{candidate.phase_margin_deg:.1f}°")
         target = (f"PM ≥ {phase_margin_min_deg:.0f}°"
                   if phase_margin_min_deg is not None else "a positive PM")
-        out.append(
+        unmet = (
             f"RNMC compensation: no gm2/Cc2/gm3 choice reaches ζ ≥ "
             f"{DAMPING_TARGET} and {target} at this bias (best: ζ = "
             f"{candidate.damping:.2f}, PM {pm}) — raise the second-stage current or the "
             f"compensation cap Cc1.")
-    return out
+    return capped, unmet
+
+
+def candidate_warnings(candidate: RnmcCandidate, gm3_start: float,
+                       phase_margin_min_deg: float | None) -> list[str]:
+    """The advisories of :func:`candidate_advisories` that apply, as a list.
+
+    :param candidate: the candidate the search returned.
+    :param gm3_start: the third-stage gm the search started from, in A/V.
+    :param phase_margin_min_deg: the phase-margin spec in degrees, or ``None``.
+    :returns: one advisory when gm3 was capped, one when the design misses
+        its targets; empty when neither happened.
+    """
+    return [advisory for advisory in candidate_advisories(
+        candidate, gm3_start, phase_margin_min_deg) if advisory]

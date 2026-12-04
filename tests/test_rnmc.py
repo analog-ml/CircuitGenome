@@ -568,6 +568,7 @@ def test_docs_rnmc_search(monkeypatch):
     assert result is scored[76]
     assert 20 * math.log10(GM3 / result.gm3) == pytest.approx(11, abs=0.5)
     capped, unmet = rnmc.candidate_warnings(result, GM3, 60)
+    assert rnmc.candidate_advisories(result, GM3, 60) == (capped, unmet)
     assert capped.startswith("RNMC compensation: third-stage gm capped at 0.471 mS — "
                              "the second stage (gm 0.9 mS) cannot match more")
     assert "(best: ζ = 0.57, PM 60.1°)" in unmet
@@ -728,3 +729,16 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
         loop(GM1, 1.5e-3, gm3, C_NODES, (1 / 2e6, 1 / 7e4, 1 / 3e4)),
         *CAPS, comp_r=(1 / gm3, 0.0)).phase_margin_deg
     assert pm == pytest.approx(expected)
+
+
+def test_candidate_advisories_keep_the_two_kinds_apart():
+    """The gm3-cap advisory and the unmet-target advisory each have a slot of
+    their own, ``None`` when it does not apply, so a caller never has to tell
+    them apart by their wording (#342)."""
+    met = rnmc.RnmcCandidate(gm2=1e-3, cc2_f=1e-12, gm3=2e-3, damping=0.8,
+                             phase_margin_deg=65.0, meets_targets=True)
+    assert rnmc.candidate_advisories(met, 2e-3, 60) == (None, None)
+    assert rnmc.candidate_warnings(met, 2e-3, 60) == []
+    capped, unmet = rnmc.candidate_advisories(met, 4e-3, 60)
+    assert capped is not None and unmet is None
+    assert rnmc.candidate_warnings(met, 4e-3, 60) == [capped]

@@ -170,9 +170,11 @@ What is in ``rnmc.py``
        means the loop is unstable.
    * - :func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`
      - The search.
-   * - :func:`~circuitgenome.sizer.physics.loop.rnmc.candidate_warnings`
-     - Up to two plain-language advisories: third-stage gm capped (DC gain is
-       lower), and targets not met.
+   * - :func:`~circuitgenome.sizer.physics.loop.rnmc.candidate_advisories`
+     - Up to two plain-language advisories, each in a slot of its own:
+       third-stage gm capped (DC gain is lower), and targets not met.
+       :func:`~circuitgenome.sizer.physics.loop.rnmc.candidate_warnings`
+       returns the ones that apply as a list.
 
 The search solves every candidate with the RNMC compensation rules
 (:data:`~circuitgenome.sizer.physics.loop.compensation.REVERSED_NESTED_MILLER` in
@@ -570,6 +572,9 @@ Reference
 
 .. autoclass:: circuitgenome.sizer.physics.loop.compensation.CompensationRules
    :members: solve
+   :no-index:
+
+.. autofunction:: circuitgenome.sizer.physics.loop.rnmc.candidate_advisories
    :no-index:
 
 .. autofunction:: circuitgenome.sizer.physics.loop.rnmc.candidate_warnings
