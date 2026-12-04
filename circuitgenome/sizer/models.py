@@ -130,7 +130,7 @@ class TechParams:
         path synthesises a square-law model from ``mu_cox``/``vth``/``lam``.
     :param gmid_lut: Optional path (relative to the config dir, or absolute) to a
         committed gm/Id lookup table (``*_gmid.npz`` from
-        ``tools/extract_tech.py --gm-id``). When present, sizing uses the
+        ``scripts/extract_tech.py --gm-id``). When present, sizing uses the
         procedural gm/Id path instead of the square-law analytical sizer.
     :param spice_lib: Optional :class:`SpiceLib` for a corner-based foundry PDK.
         Mutually exclusive with ``spice_model``.

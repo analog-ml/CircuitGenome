@@ -190,7 +190,7 @@ A PTM node or foundry PDK sizes from its gm/Id LUT (LUT-accurate
 ``gm``/``gds``/``Vdsat`` from the BSIM4 device), while the card-less ``generic``
 tech uses *effective* square-law fits.  FinFET nodes (≤16 nm in silicon)
 need a different device model and are not covered.  Add another PTM node — or
-regenerate an existing one's LUT — with ``tools/extract_tech.py`` (requires
+regenerate an existing one's LUT — with ``scripts/extract_tech.py`` (requires
 ngspice); see :doc:`../references` for the ASU Predictive Technology Model
 citation.
 

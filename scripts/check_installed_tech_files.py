@@ -9,7 +9,7 @@ the wheel was installed into::
     uv build
     uv venv /tmp/wheel-env
     uv pip install --python /tmp/wheel-env dist/*.whl
-    /tmp/wheel-env/bin/python tools/check_installed_tech_files.py
+    /tmp/wheel-env/bin/python scripts/check_installed_tech_files.py
 
 Build from a clean checkout: setuptools reuses the file list of a leftover
 ``circuitgenome.egg-info/``, so a stale one can ship files the package data
