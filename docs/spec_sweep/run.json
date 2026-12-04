@@ -1,0 +1,8 @@
+{
+  "tech": "gf180mcu",
+  "n_per_template": 100,
+  "seed": 0,
+  "commit": "00880fc",
+  "ngspice": "ngspice-44.2",
+  "date": "2026-12-04"
+}

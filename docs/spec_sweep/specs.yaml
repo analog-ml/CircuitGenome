@@ -1,0 +1,102 @@
+# The eleven specs of the spec-sweep page (tools/gen_spec_sweep.py).
+#
+# `conditions` are shared by every spec: GF180's 3.3 V core supply and the
+# easy spec's bias current and load (examples/gf180_difficulty_specs/
+# spec_01_easy.yaml).  No spec constrains output swing.  Each entry under
+# `specs` adds its targets in SizingSpec units: dB, Hz, degrees, V/s, W.
+
+conditions:
+  vdd: 3.3           # V
+  vss: 0.0           # V
+  ibias: 20.0e-6     # A
+  cl: 5.0e-12        # F
+
+specs:
+  standard:
+    gain_min_db: 55
+    gbw_min_hz: 5.0e+6
+    phase_margin_min_deg: 60
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 1.5e-3
+  highgain:
+    gain_min_db: 80
+    gbw_min_hz: 2.0e+6
+    phase_margin_min_deg: 60
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 2.0e-3
+  highspeed:
+    gain_min_db: 55
+    gbw_min_hz: 20.0e+6
+    phase_margin_min_deg: 55
+    slew_rate_min_vps: 2.0e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 2.5e-3
+  lowpower:
+    gain_min_db: 60
+    gbw_min_hz: 5.0e+6
+    phase_margin_min_deg: 60
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 1.0e-3
+  highcmrr:
+    gain_min_db: 55
+    gbw_min_hz: 5.0e+6
+    phase_margin_min_deg: 60
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 80
+    psrr_min_db: 60
+    power_max_w: 2.0e-3
+  highpsrr:
+    gain_min_db: 55
+    gbw_min_hz: 5.0e+6
+    phase_margin_min_deg: 60
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 55
+    psrr_min_db: 80
+    power_max_w: 2.0e-3
+  highpm:
+    gain_min_db: 55
+    gbw_min_hz: 5.0e+6
+    phase_margin_min_deg: 75
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 2.0e-3
+  wideband:
+    gain_min_db: 60
+    gbw_min_hz: 35.0e+6
+    phase_margin_min_deg: 55
+    slew_rate_min_vps: 20.0e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 3.0e-3
+  precision:
+    gain_min_db: 100
+    gbw_min_hz: 2.0e+6
+    phase_margin_min_deg: 60
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 70
+    psrr_min_db: 70
+    power_max_w: 2.0e-3
+  ultragain:
+    gain_min_db: 140
+    gbw_min_hz: 1.0e+6
+    phase_margin_min_deg: 60
+    slew_rate_min_vps: 0.2e+6
+    cmrr_min_db: 55
+    psrr_min_db: 60
+    power_max_w: 3.0e-3
+  tight:
+    gain_min_db: 90
+    gbw_min_hz: 20.0e+6
+    phase_margin_min_deg: 65
+    slew_rate_min_vps: 20.0e+6
+    cmrr_min_db: 65
+    psrr_min_db: 65
+    power_max_w: 2.0e-3
