@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...physics.devices.device_model import CASCODE, SIGNAL
+from ...physics.devices.device_model import CASCODE, SIGNAL, sized_transistor
 from ...physics.devices.gmid_model import GmIdModel
 from ...models import TechParams, TransistorSizing
 from ...physics.plan.matching import matched_groups, mirror_ratios
@@ -65,12 +65,11 @@ def swing_gm_id_floor(
     cannot fit the *raw* budget — the output stage cannot meet the swing
     spec at all.
     """
-    axis = [float(g) for g in model.lut.gm_id_axis]
-    target = vod_max * _SWING_VDSAT_FRACTION
-    for g in axis:
-        if model.lut.vdsat(dtype, g, l_um) <= target:
-            return g, True
-    weakest = axis[-1]
+    floor = model.lut.min_gm_id_for_vdsat(dtype, l_um,
+                                          vod_max * _SWING_VDSAT_FRACTION)
+    if floor is not None:
+        return floor, True
+    weakest = float(model.lut.gm_id_axis[-1])
     return weakest, model.lut.vdsat(dtype, weakest, l_um) <= vod_max
 
 
@@ -260,15 +259,8 @@ def assign_geometry_gmid(
     # --- 6: build TransistorSizing with final geometry ---
     sizing: dict[str, TransistorSizing] = {}
     for ref, (device, _slot) in all_transistors.items():
-        ids = ids_map[ref]
-        sizing[ref] = TransistorSizing(
-            ref=ref,
-            w_um=W[ref],
-            l_um=L[ref],
-            ids_a=ids,
-            vgs_v=model.vgs(device.type, W[ref], L[ref], ids),
-            vds_sat_v=model.vds_sat(device.type, W[ref], L[ref], ids),
-        )
+        sizing[ref] = sized_transistor(model, ref, device.type, W[ref], L[ref],
+                                       ids_map[ref])
 
     # --- 7: raw swing budget on mirror-tied output devices (post-mirror W) ---
     for ref, (_device, slot) in all_transistors.items():

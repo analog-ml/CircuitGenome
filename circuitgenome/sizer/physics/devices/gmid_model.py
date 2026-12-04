@@ -10,9 +10,10 @@ gm/Id of each device role set by a :class:`GmIdPolicy`.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from ...models import TechParams
+from ...models import TechParams, TransistorSizing
 from .device_model import (
     CASCODE,
     CURRENT_SOURCE,
@@ -21,6 +22,7 @@ from .device_model import (
     cdb,
     cgs,
     mosfet_params,
+    sized_transistor,
 )
 from .gmid_lut import GmIdLut
 
@@ -228,3 +230,25 @@ class GmIdModel:
         idw = self.lut.id_per_w(dtype, gm_id, l_um)
         w_um = abs(ids) / idw if idw > 0 else self.tech.width.max
         return GeomResult(w_um=w_um, l_um=l_um, gm_id=gm_id, gm_id_capped=capped)
+
+    def resize(self, dtype: str, s: TransistorSizing, gm_id: float,
+               snap: Callable[[float], float]) -> TransistorSizing | None:
+        """A sized device moved to another gm/Id, at the same current and length.
+
+        The width is read from the table, ``W = |Id| / (Id/W)`` at ``gm_id``,
+        and ``Vgs`` and ``Vdsat`` are read again at that width.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param s: the device's sizing; its ref, length and current are kept.
+        :param gm_id: the gm/Id to run at, in 1/V.
+        :param snap: puts the width on the grid.  ``tech.width.snap`` caps it
+            at the widest single device; ``tech.width.snap_total`` leaves a
+            wider total, which the netlist builds from parallel fingers.
+        :returns: the new sizing, or ``None`` when the table gives no current
+            density at ``gm_id``.
+        """
+        idw = self.lut.id_per_w(dtype, gm_id, s.l_um)
+        if idw <= 0:
+            return None
+        return sized_transistor(self, s.ref, dtype, snap(abs(s.ids_a) / idw),
+                                s.l_um, s.ids_a)

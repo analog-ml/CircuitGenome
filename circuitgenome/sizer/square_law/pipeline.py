@@ -35,9 +35,9 @@ from ..physics import (
     two_stage_replan,
     vdd_supply_currents,
 )
-from ..physics.devices.device_model import widest_gm
+from ..physics.devices.device_model import sized_transistor, widest_gm
 from ..physics.devices.square_law_model import SquareLawModel
-from ..models import SizingResult, SizingSpec, TechParams, TransistorSizing
+from ..models import SizingResult, SizingSpec, TechParams
 from ..physics.structure.conventions import (
     SECOND_STAGE_SLOTS,
     gain_stage_count,
@@ -123,14 +123,10 @@ def _size_planned(
         # Extract solution: convert integer step-units back to µm.
         sizing = {}
         for ref, (device, _slot) in all_transistors.items():
-            w_um = solver.value(W_vars[ref]) * tech.width.step
-            l_um = solver.value(L_vars[ref]) * tech.length.step
-            ids_a = ids_map[ref]
-            sizing[ref] = TransistorSizing(
-                ref=ref, w_um=w_um, l_um=l_um, ids_a=ids_a,
-                vgs_v=dev_model.vgs(device.type, w_um, l_um, ids_a),
-                vds_sat_v=dev_model.vds_sat(device.type, w_um, l_um, ids_a),
-            )
+            sizing[ref] = sized_transistor(
+                dev_model, ref, device.type,
+                solver.value(W_vars[ref]) * tech.width.step,
+                solver.value(L_vars[ref]) * tech.length.step, ids_map[ref])
         return solver.status_name(status), sizing
 
     status_name, transistor_sizing = _solve(gm_req_map)

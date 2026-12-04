@@ -176,3 +176,46 @@ def test_gmid_gate_capacitance_follows_the_inversion_level():
 def test_square_law_gate_capacitance_is_the_cox_estimate():
     m = SquareLawModel(load_tech("generic"))
     assert m.cgg("nmos", 4.0, 0.5, 5e-6) == m.cgs("nmos", 4.0, 0.5)
+
+
+@pytest.mark.parametrize("dtype", ["nmos", "pmos"])
+def test_min_gm_id_for_vdsat_is_the_first_table_point_that_fits(lut, dtype):
+    """Vdsat falls as gm/Id rises, so the answer is the lowest gm/Id on the
+    axis at or under the limit, and ``None`` when no point is."""
+    l_um = 0.18
+    axis = [float(g) for g in lut.gm_id_axis]
+    limit = lut.vdsat(dtype, axis[len(axis) // 2], l_um)
+    found = lut.min_gm_id_for_vdsat(dtype, l_um, limit)
+    assert found == next(g for g in axis if lut.vdsat(dtype, g, l_um) <= limit)
+    assert lut.vdsat(dtype, found, l_um) <= limit
+    assert lut.min_gm_id_for_vdsat(dtype, l_um, 1e-6) is None
+
+
+def test_sized_transistor_reads_vgs_and_vdsat_from_the_model():
+    """Both sizers build a device's record through one function."""
+    from circuitgenome.sizer.physics.devices.device_model import sized_transistor
+    model = SquareLawModel(load_tech("generic"))
+    s = sized_transistor(model, "m1", "pmos", 12.0, 1.0, 5e-6)
+    assert (s.ref, s.w_um, s.l_um, s.ids_a, s.fingers) == ("m1", 12.0, 1.0, 5e-6, 1)
+    assert s.vgs_v == model.vgs("pmos", 12.0, 1.0, 5e-6)
+    assert s.vds_sat_v == model.vds_sat("pmos", 12.0, 1.0, 5e-6)
+
+
+def test_resize_keeps_current_and_length_and_snaps_as_told():
+    """A device moved to another gm/Id keeps its ref, current and length; its
+    width goes through the snap the caller passes, so capping it at the widest
+    single device is the caller's visible choice."""
+    from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
+    tech = load_tech("ptm45")
+    model = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    l_um, ids = 0.18, 400e-6
+    start = model.resize("nmos", _sz.TransistorSizing("m1", 1.0, l_um, ids, 0.0, 0.0),
+                         10.0, tech.width.snap_total)
+    weak = float(model.lut.gm_id_axis[-1])
+    capped = model.resize("nmos", start, weak, tech.width.snap)
+    total = model.resize("nmos", start, weak, tech.width.snap_total)
+    assert (total.ref, total.l_um, total.ids_a) == ("m1", l_um, ids)
+    assert total.w_um > tech.width.max == capped.w_um
+    assert total.w_um == tech.width.snap_total(ids / model.lut.id_per_w("nmos", weak, l_um))
+    assert total.vgs_v == model.vgs("nmos", total.w_um, l_um, ids)
+    assert total.vds_sat_v == model.vds_sat("nmos", total.w_um, l_um, ids)

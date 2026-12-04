@@ -384,7 +384,8 @@ not a search.
        # a single-ended current-source load gets :obj:`~circuitgenome.sizer.gmid.size.geometry._LOAD_CS_MARGIN` more width
        :obj:`~circuitgenome.sizer.gmid.size.geometry._apply_load_current_margin`\ (W, view)
 
-       sizing ← per device: :obj:`~circuitgenome.sizer.models.TransistorSizing`\ (W, L, current, Vgs and Vdsat from the table)
+       # Vgs and Vdsat from the table
+       sizing ← per device: :obj:`~circuitgenome.sizer.physics.devices.device_model.sized_transistor`\ (model, device, W, L, current)
        **for each** device in output_slots and mirror_outputs **do**
            **if** its Vdsat is over its limit **then** feasible ← false, with a warning
        **return** sizing, warnings, feasible
@@ -407,8 +408,10 @@ it, the tail leaves saturation and the pair gets less current than planned.
        # a stacked (cascode) tail needs room for every device of the stack
        **if** :obj:`~circuitgenome.sizer.physics.structure.recognition.has_cascode`\ (the tail's devices) **then**
            tail_net ← :obj:`~circuitgenome.sizer.physics.structure.recognition.tail_drain_net`\ (the pair's source, its degeneration resistors)
+           # from the rail to the pair's source
+           room ← :obj:`~circuitgenome.sizer.gmid.size.headroom.tail_headroom`\ (the pair, its Vgs, spec.vcm, spec)
            stack ← :obj:`~circuitgenome.sizer.gmid.size.headroom._tail_stack_to_rail`\ (the tail's devices, tail_net)
-           **if** the whole stack's Vdsat > the room from the rail to the pair's source **then**
+           **if** the whole stack's Vdsat > room **then**
                feasible ← false, with a warning
        **return** sizing, warnings, feasible
 
@@ -419,10 +422,12 @@ fits.
 .. parsed-literal::
 
    **procedure** :obj:`~circuitgenome.sizer.gmid.size.headroom._repair_tail_headroom`\ (model, pair, tail, view, sizing, spec, tech, vcm, label)
-       headroom ← from the rail to the pair's source, which sits one pair Vgs from vcm
+       # from the rail to the pair's source, which sits one pair Vgs from vcm
+       headroom ← :obj:`~circuitgenome.sizer.gmid.size.headroom.tail_headroom`\ (the pair, its Vgs, vcm, spec)
        **if** headroom ≥ the tail's Vdsat **then return** sizing, no warning
 
-       # the pair as sized, then at every table gm/Id that leaves the tail more room;
+       # the pair as sized, then at every table gm/Id that leaves the tail more room
+       # (:obj:`model.resize <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.resize>`);
        # a gm target is a minimum, so a pair in weaker inversion still meets it
        **for each** candidate for the pair **do**
            # the lowest gm/Id whose Vdsat fits the headroom with a little slack
@@ -467,7 +472,7 @@ that depend on the sizes.
        **for each** mirror gm/Id: as sized, then every table value **do**
            # the second stage may only move where it still meets its gm target
            **for each** second-stage gm/Id: as sized, then every allowed table value **do**
-               candidate ← sizing with those devices re-sized (:obj:`~circuitgenome.sizer.gmid.size.stage_interface._resize_at`)
+               candidate ← sizing with those devices re-sized (:obj:`model.resize <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.resize>`)
                **if** its pin is inside its window by the margin **then return** candidate, feasible
                remember the candidate with the most room
        # inside the window but short of the margin: keep it, and let SPICE decide
@@ -487,9 +492,9 @@ has only some of them.
            # what is left of the pair's gm
            gm1_factor ← 1 / (1 + intent.degeneration_factor)
        **if** the tail is a resistor **then**
-           # it drops the distance from its rail to the pair's source,
+           # it drops the room from its rail to the pair's source,
            # one pair Vgs (:obj:`model.vgs <circuitgenome.sizer.physics.devices.gmid_model.GmIdModel.vgs>`) from the input common mode
-           R ← that distance / spec.ibias
+           R ← :obj:`~circuitgenome.sizer.gmid.size.headroom.tail_headroom`\ (the pair, its Vgs, spec.vcm, spec) / spec.ibias
            # a resistor is a leaky current source
            gd_tail_override ← 1 / R
        **for each** bias-leg resistor **do**
@@ -769,7 +774,7 @@ length together.
            run the CP-SAT solver on program for at most time_limit
            **if** it finds no assignment **then return** its status, none
            # Vgs and Vdsat from the formulas
-           **return** its status, per device: :obj:`~circuitgenome.sizer.models.TransistorSizing`\ (W, L, current, Vgs, Vdsat)
+           **return** its status, per device: :obj:`~circuitgenome.sizer.physics.devices.device_model.sized_transistor`\ (model, device, W, L, current)
 
        status, sizing ← SOLVE(gm_targets)
        **if** sizing is none **then**
