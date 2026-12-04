@@ -117,6 +117,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 ### Added
 
 - ✨ `design --retarget-rounds` re-sizes a circuit that misses its spec in SPICE ([#366](https://github.com/analog-ml/CircuitGenome/pull/366)).
+- ✨ `size_circuit` now takes an `intent`, to size a circuit at your own gm/Id choices ([#365](https://github.com/analog-ml/CircuitGenome/pull/365)).
 - 🔧 Continuous integration: every pull request now runs the tests and a wheel check ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
 - ✨ The ngspice verification functions can now be imported from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
 

@@ -70,18 +70,23 @@ The dispatcher
 
 .. parsed-literal::
 
-   **procedure** :obj:`~circuitgenome.sizer.sizer.size_circuit`\ (circuit, topology, tech, spec)
+   **procedure** :obj:`~circuitgenome.sizer.sizer.size_circuit`\ (circuit, topology, tech, spec, intent = none)
        **if** tech has a gm/Id table **then**
-           intent ← :obj:`~circuitgenome.sizer.gmid.intent.intent_for_tech`\ (tech.name)
+           **if** intent is none **then**
+               intent ← :obj:`~circuitgenome.sizer.gmid.intent.intent_for_tech`\ (tech.name)
            **return** :obj:`~circuitgenome.sizer.gmid.pipeline.size_gmid`\ (circuit, topology, tech, spec, intent)
        **if** tech has a SPICE model card **then**
            # a real process without a table: the square law would give wrong numbers
            **raise** :obj:`~circuitgenome.sizer.models.UnsupportedTechError`
+       **if** intent is given **then**
+           # the square law has no gm/Id knobs, so the intent would be ignored
+           **raise** ValueError
        **return** :obj:`~circuitgenome.sizer.square_law.pipeline.size_square_law`\ (circuit, topology, tech, spec)
 
-The ``intent`` is the design intent of that technology: the gm/Id and the
-channel length each kind of block is designed at
-(:mod:`~circuitgenome.sizer.gmid.intent`).
+The ``intent`` is the design intent: the gm/Id and the channel length each
+kind of block is designed at (:mod:`~circuitgenome.sizer.gmid.intent`).  A
+caller may pass its own, for example to size one circuit under several
+intents; without one, the circuit is sized at its technology's intent.
 
 ----
 
