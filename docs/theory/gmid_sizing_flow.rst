@@ -409,7 +409,7 @@ verdict — the input sizing is never mutated.
    from circuitgenome.sizer.gmid.size.headroom import check_dc_operating_point
    sizing, dc_warn, bias_feasible = check_dc_operating_point(
        plan.model, view.slot_transistors, view.slot_resistors,
-       view.all_transistors, currents.ids_map, sizing, spec, tech)
+       view.all_transistors, sizing, spec, tech)
    print(bias_feasible, dc_warn)
 
 .. code-block:: text

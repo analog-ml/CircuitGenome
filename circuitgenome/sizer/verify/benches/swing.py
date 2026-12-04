@@ -40,7 +40,7 @@ def _measure_swing(bench: Bench, polarity=None):
               f"Vp inp 0 dc {vcm}\nVin src 0 dc {vcm}\n")
         deck = _deck(bench, fb, netmap,
                      f"dc Vin 0 {vdd} {step}\nwrdata __OUT__ v(out)")
-        a = _run(deck, ["v(out)"])
+        a = _run(deck)
         if a is None or a.shape[0] < 20 or a.shape[1] < 2:
             continue
         vin, vo = a[:, 0], a[:, 1]           # ideal: vo = 2·vcm − vin
@@ -78,7 +78,7 @@ def _measure_swing_fd(bench: Bench, polarity=None):
         netmap = _fb_netmap(topo, inp, inn)
         deck = _deck(bench, _fd_inverting_fb(vcm, src), netmap,
                      f"dc Vd {-vdd} {vdd} {step}\nwrdata __OUT__ v(outp) v(outn)")
-        a = _run(deck, ["v(outp)", "v(outn)"])
+        a = _run(deck)
         if a is None or a.shape[0] < 20 or a.shape[1] < 4:
             continue
         vd, vp, vn = a[:, 0], a[:, 1], a[:, 3]

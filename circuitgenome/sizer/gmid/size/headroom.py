@@ -79,7 +79,6 @@ def _apply_headroom(
     model,
     slot_transistors: dict[str, list],
     all_transistors: dict[str, tuple],
-    ids_map: dict[str, float],
     sizing: dict[str, TransistorSizing],
     spec: SizingSpec,
     tech: TechParams,
@@ -92,6 +91,14 @@ def _apply_headroom(
     repaired tail mirror group (and, when needed, a weaker-inversion input pair)
     comes back in a new mapping (kept even when the snapped repair leaves a
     small residual, so the tail sits as close to fitting as the table allows).
+
+    :param model: the gm/Id device model.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, warnings, fits)``.
     """
     ip = slot_transistors.get("input_pair", [])
     tc = slot_transistors.get("tail_current", [])
@@ -225,7 +232,6 @@ def check_dc_operating_point(
     slot_transistors: dict[str, list],
     slot_resistors: dict[str, list],
     all_transistors: dict[str, tuple],
-    ids_map: dict[str, float],
     sizing: dict[str, TransistorSizing],
     spec: SizingSpec,
     tech: TechParams,
@@ -240,14 +246,13 @@ def check_dc_operating_point(
     :param slot_resistors: FBR slot name -> resistors in that slot; the input
         pair's degeneration resistors move the tail's drain.
     :param all_transistors: ref -> ``(Device, slot)``.
-    :param ids_map: ref -> planned drain current in A.
     :param sizing: ref -> the device's sizing.
     :param spec: the performance spec.
     :param tech: the technology.
     :returns: ``(sizing, warnings, bias_feasible)``.
     """
     sizing, warnings, tail_fits = _apply_headroom(
-        model, slot_transistors, all_transistors, ids_map, sizing, spec, tech)
+        model, slot_transistors, all_transistors, sizing, spec, tech)
     sizing, cmfb_warnings, cmfb_tail_fits = _apply_cmfb_headroom(
         model, slot_transistors, all_transistors, sizing, spec, tech)
     warnings += cmfb_warnings
