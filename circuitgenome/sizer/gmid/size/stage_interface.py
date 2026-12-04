@@ -54,8 +54,18 @@ from __future__ import annotations
 
 from ...physics.devices.gmid_model import GmIdModel
 from ...models import SizingSpec, TechParams, TransistorSizing
-from ...physics.structure.conventions import RAILS
-from ..structure import OpAmpBlocks
+from ...physics.structure.conventions import (
+    RAILS,
+    is_fully_differential,
+    is_signal_device,
+    next_stage_signal_device,
+)
+from ...physics.structure.recognition import (
+    first_by_drain,
+    has_cascode,
+    mirror_groups,
+    stack_from,
+)
 
 __all__ = ["check_stage_interface"]
 
@@ -64,21 +74,21 @@ _MARGIN_V = 0.05
 
 
 def _diode_level(net: str | None, diode_by_net: dict, sizing: dict,
-                 spec: SizingSpec, _depth: int = 0) -> float | None:
-    """DC level of ``net`` when a diode chain ties it to a rail, else ``None``."""
-    if net is None or _depth > 8:
+                 spec: SizingSpec) -> float | None:
+    """DC level of ``net`` when a diode chain ties it to a rail, else ``None``.
+
+    Each diode of the chain sits one ``V_GS`` further from the rail, so the
+    drops are added from the rail outward.
+    """
+    diodes = list(stack_from(net, diode_by_net))
+    end = diodes[-1].terminals.get("s") if diodes else net
+    if end not in RAILS or any(d.ref not in sizing for d in diodes):
         return None
-    if net in RAILS:
-        return spec.rail_v(net)
-    d = diode_by_net.get(net)
-    s = sizing.get(d.ref) if d is not None else None
-    if s is None:
-        return None
-    base = _diode_level(d.terminals.get("s"), diode_by_net, sizing, spec,
-                        _depth + 1)
-    if base is None:
-        return None
-    return base + abs(s.vgs_v) if d.type == "nmos" else base - abs(s.vgs_v)
+    level = spec.rail_v(end)
+    for d in reversed(diodes):
+        vgs = abs(sizing[d.ref].vgs_v)
+        level = level + vgs if d.type == "nmos" else level - vgs
+    return level
 
 
 def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
@@ -97,19 +107,12 @@ def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
     """
     sgn = 1.0 if dtype == "nmos" else -1.0
     vcm = spec.vcm
-    by_drain: dict[str, object] = {}
-    diode_by_net: dict[str, object] = {}
-    for d in devs:
-        if d.type != dtype:
-            continue
-        by_drain.setdefault(d.terminals.get("d"), d)
-        if d.terminals.get("g") == d.terminals.get("d"):
-            diode_by_net.setdefault(d.terminals.get("d"), d)
-    node, floor, seen = net, 0.0, set()
-    while node not in seen:
-        seen.add(node)
-        dev = by_drain.get(node)
-        s = sizing.get(dev.ref) if dev is not None else None
+    by_drain = first_by_drain(devs, dtype)
+    diode_by_net = first_by_drain(
+        (d for d in devs if d.terminals.get("g") == d.terminals.get("d")), dtype)
+    floor = 0.0
+    for dev in stack_from(net, by_drain):
+        s = sizing.get(dev.ref)
         if s is None:
             return None
         floor += abs(s.vds_sat_v)
@@ -117,13 +120,12 @@ def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
             return vcm - sgn * abs(s.vgs_v) + sgn * floor
         gate = dev.terminals.get("g")
         g_lvl = (_diode_level(gate, diode_by_net, sizing, spec)
-                 if gate != node else None)
+                 if gate != dev.terminals.get("d") else None)
         if g_lvl is not None:
             return g_lvl - sgn * abs(s.vgs_v) + sgn * floor
         src = dev.terminals.get("s")
         if src in RAILS:
             return spec.rail_v(src) + sgn * floor
-        node = src
     return None
 
 
@@ -141,44 +143,36 @@ def _pin_level(dev, s: TransistorSizing, spec: SizingSpec) -> float | None:
     return None
 
 
-def _resize_at(model: GmIdModel, tech: TechParams, dev,
-               s: TransistorSizing, gm_id: float) -> TransistorSizing | None:
-    idw = model.lut.id_per_w(dev.type, gm_id, s.l_um)
-    if idw <= 0:
-        return None
-    w = tech.width.snap(abs(s.ids_a) / idw)
-    return TransistorSizing(
-        ref=dev.ref, w_um=w, l_um=s.l_um, ids_a=s.ids_a,
-        vgs_v=model.vgs(dev.type, w, s.l_um, s.ids_a),
-        vds_sat_v=model.vds_sat(dev.type, w, s.l_um, s.ids_a),
-    )
-
-
 def _mirror_group_devs(load_devs: list, dtype: str) -> list:
-    """Load devices of ``dtype`` in gate groups that contain a diode member."""
-    groups: dict[str, list] = {}
-    for d in load_devs:
-        gate = d.terminals.get("g")
-        if d.type == dtype and gate:
-            groups.setdefault(gate, []).append(d)
-    return [d for gate, devs in groups.items()
-            if any(m.terminals.get("d") == gate for m in devs)
-            for d in devs]
+    """The load's current mirrors of one type, references and outputs alike.
+
+    :param load_devs: the ``load`` slot's MOSFETs.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :returns: every device of each ``dtype`` mirror
+        (:func:`~.recognition.mirror_groups`) among ``load_devs``.
+    """
+    return [d for reference, outputs in mirror_groups(load_devs)
+            if reference.type == dtype for d in (reference, *outputs)]
 
 
-def _fd_ss_devices(blocks: OpAmpBlocks) -> list:
-    """Both sides' second-stage signal devices (the symmetric FD pair)."""
+def _fd_ss_devices(slot_transistors: dict[str, list]) -> list:
+    """Both sides' second-stage signal devices (the symmetric FD pair).
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: the signal device of each of ``second_stage_p`` and
+        ``second_stage_n`` that has one.
+    """
     devs = []
     for slot in ("second_stage_p", "second_stage_n"):
-        b = blocks.blocks.get(slot)
-        sig = b.signal_device if b else None
+        sig = next((d for d in slot_transistors.get(slot, [])
+                    if is_signal_device(d)), None)
         if sig is not None:
             devs.append(sig)
     return devs
 
 
 def _fd_interface_target(
-    blocks: OpAmpBlocks, spec: SizingSpec, iface_nets: set[str],
+    cmfb_devs: list, spec: SizingSpec, iface_nets: set[str],
 ) -> float | None:
     """The level the FD first-stage output CM is servoed to, when pinned.
 
@@ -188,15 +182,18 @@ def _fd_interface_target(
     the loop around this node itself, and a mirror/diode load without CMFB
     leaves its high-impedance side floating (absorbing the mismatch), so no
     equality holds — see the module docstring and issue #162.
+
+    :param cmfb_devs: the ``cmfb`` slot's MOSFETs and resistors; empty
+        without a CMFB.
+    :param spec: the performance spec, for the rails.
+    :param iface_nets: the first-stage output nets.
+    :returns: the level in V, or ``None`` when the CM is not pinned there.
     """
-    cmfb = blocks.blocks.get("cmfb")
-    if cmfb is None:
+    if not cmfb_devs:
         return None
     touched: set[str] = set()
-    for d in cmfb.mosfets:
+    for d in cmfb_devs:
         touched.update(d.terminals.values())
-    for r in cmfb.resistors:
-        touched.update(r.terminals.values())
     if touched & iface_nets:
         # Deliberately not spec.vcm: the CMFB holds the *output* CM at mid-rail.
         # An explicit input-CM field on SizingSpec must not move it.
@@ -206,7 +203,8 @@ def _fd_interface_target(
 
 def _check_fd_interface(
     model: GmIdModel,
-    blocks: OpAmpBlocks,
+    slot_transistors: dict[str, list],
+    slot_resistors: dict[str, list],
     sizing: dict[str, TransistorSizing],
     gm_req_map: dict[str, float],
     spec: SizingSpec,
@@ -219,16 +217,26 @@ def _check_fd_interface(
     ``_MARGIN_V`` → feasible; within twice that after the best repair → keep
     the closest sizing and let the SPICE gate decide; beyond → honest
     ``bias_feasible = False``.
+
+    :param model: the gm/Id device model.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot.
+    :param sizing: ref -> the device's sizing.
+    :param gm_req_map: ref -> required gm in A/V, which a repair keeps.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, warnings, feasible)``.
     """
-    ss = _fd_ss_devices(blocks)
-    ld = blocks.load
-    if len(ss) != 2 or not (ld and ld.mosfets):
+    ss = _fd_ss_devices(slot_transistors)
+    if len(ss) != 2 or not slot_transistors.get("load"):
         return sizing, [], True
     s0 = sizing.get(ss[0].ref)
     if s0 is None:
         return sizing, [], True
     iface_nets = {d.terminals.get("g") for d in ss}
-    target = _fd_interface_target(blocks, spec, iface_nets)
+    target = _fd_interface_target(
+        slot_transistors.get("cmfb", []) + slot_resistors.get("cmfb", []),
+        spec, iface_nets)
     if target is None:
         return sizing, [], True
     pin = _pin_level(ss[0], s0, spec)
@@ -243,7 +251,7 @@ def _check_fd_interface(
         cand = dict(sizing)
         for d in ss:
             s = cand.get(d.ref)
-            ns = _resize_at(model, tech, d, s, gm_s) if s else None
+            ns = model.resize(d.type, s, gm_s, tech.width.snap) if s else None
             if ns is None:
                 return None
             cand[d.ref] = ns
@@ -280,7 +288,8 @@ def _check_fd_interface(
 
 def check_stage_interface(
     model: GmIdModel,
-    blocks: OpAmpBlocks,
+    slot_transistors: dict[str, list],
+    slot_resistors: dict[str, list],
     sizing: dict[str, TransistorSizing],
     gm_req_map: dict[str, float],
     spec: SizingSpec,
@@ -291,20 +300,32 @@ def check_stage_interface(
     A repaired sizing (mirror stack and/or second-stage device moved to a
     fitting gm/Id) comes back in a new mapping.  ``feasible`` is ``False``
     only when no LUT point clears the raw bounds.
+
+    :param model: the gm/Id device model.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot; a CMFB's
+        sense resistors decide whether it pins the interface.
+    :param sizing: ref -> the device's sizing.
+    :param gm_req_map: ref -> required gm in A/V, which a repair keeps.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, warnings, feasible)``.
     """
-    if blocks.is_fully_differential:
-        return _check_fd_interface(model, blocks, sizing, gm_req_map, spec, tech)
-    if not blocks.has_cascode_load():
+    if is_fully_differential(slot_transistors):
+        return _check_fd_interface(model, slot_transistors, slot_resistors, sizing,
+                                   gm_req_map, spec, tech)
+    load_devs = slot_transistors.get("load", [])
+    if not has_cascode(load_devs):
         return sizing, [], True
-    net_mid = blocks.first_stage_out_net()
-    ss_dev = blocks.next_stage_signal_device()
-    ld, ip = blocks.load, blocks.input_pair
+    ss_dev = next_stage_signal_device(slot_transistors)
+    net_mid = ss_dev.terminals.get("g") if ss_dev is not None else None
     s_ss = sizing.get(ss_dev.ref) if ss_dev is not None else None
-    if not (net_mid and ld and ld.mosfets and s_ss):
+    if not (net_mid and s_ss):
         return sizing, [], True
 
-    pair_refs = {d.ref for d in ip.mosfets} if ip else set()
-    stack_devs = ld.mosfets + (ip.mosfets if ip else [])
+    ip_devs = slot_transistors.get("input_pair", [])
+    pair_refs = {d.ref for d in ip_devs}
+    stack_devs = load_devs + ip_devs
 
     def window(szg):
         return (_stack_bound(net_mid, "nmos", stack_devs, pair_refs, szg, spec),
@@ -324,9 +345,9 @@ def check_stage_interface(
     axis = [float(g) for g in model.lut.gm_id_axis]
     mirror_devs = []
     if lo is not None and pin < lo + _MARGIN_V:
-        mirror_devs += _mirror_group_devs(ld.mosfets, "nmos")
+        mirror_devs += _mirror_group_devs(load_devs, "nmos")
     if hi is not None and pin > hi - _MARGIN_V:
-        mirror_devs += _mirror_group_devs(ld.mosfets, "pmos")
+        mirror_devs += _mirror_group_devs(load_devs, "pmos")
     gm_req_ss = gm_req_map.get(ss_dev.ref, 0.0)
     ss_cands = [None] + [g for g in axis if g * abs(s_ss.ids_a) >= gm_req_ss]
 
@@ -337,13 +358,13 @@ def check_stage_interface(
             base = dict(sizing)
             for d in mirror_devs:
                 s = base.get(d.ref)
-                ns = _resize_at(model, tech, d, s, gm_m) if s else None
+                ns = model.resize(d.type, s, gm_m, tech.width.snap) if s else None
                 if ns is not None:
                     base[d.ref] = ns
         for gm_s in ss_cands:
             cand = base
             if gm_s is not None:
-                ns = _resize_at(model, tech, ss_dev, s_ss, gm_s)
+                ns = model.resize(ss_dev.type, s_ss, gm_s, tech.width.snap)
                 if ns is None:
                     continue
                 cand = dict(base)

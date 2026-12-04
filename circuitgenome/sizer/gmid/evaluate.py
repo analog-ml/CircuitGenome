@@ -11,24 +11,22 @@ tests/programmatic callers.  The CLI measures PTM performance with ngspice
 """
 from __future__ import annotations
 
-from ..physics import (
-    build_stage_chain,
-    evaluate_metrics,
-    output_swing_headroom,
-    rejection_db,
-    vdd_supply_currents,
-)
+from ..physics import CurrentPlan, build_stage_chain, evaluate_sizing
 from ..models import SizingSpec, TechParams, TransistorSizing
-from ..physics.structure.conventions import RAILS
+from ..physics.structure.conventions import (
+    RAILS,
+    is_fully_differential,
+    next_stage_signal_device,
+)
 from .structure import GmIdCircuitView
-from .plan import CurrentPlan, SizingPlan
+from .plan import SizingPlan
 from .size.resistors import MetricModifiers
 
 
 def _driven_cs_device(view: GmIdCircuitView):
     """The next stage's signal device when it is a common-source stage (source
     on a rail), else ``None`` — the device the first-stage output must bias."""
-    sig = view.blocks.next_stage_signal_device()
+    sig = next_stage_signal_device(view.slot_transistors)
     return sig if sig is not None and sig.terminals.get("s") in RAILS else None
 
 
@@ -59,7 +57,7 @@ def _resistor_load_bias(
     single-ended resistor loads feeding a common-source stage are in scope (a
     fully-differential node is held by CMFB, not the driven gate).
     """
-    if currents.gd_load_r <= 0 or view.blocks.is_fully_differential:
+    if currents.gd_load_r <= 0 or is_fully_differential(view.slot_transistors):
         return False, []
     drv = _driven_cs_device(view)
     s = sizing.get(drv.ref) if drv is not None else None
@@ -109,7 +107,20 @@ def evaluate_circuit(
     chain is built ``bias_aware``: the first stage's devices are read at
     their own ``Vds``/``Vsb`` (issue #273).  Of the ``modifiers``, the
     degeneration factor and the CMFB loading go into the chain, and the
-    resistor tail's conductance into the rejection reading.
+    resistor tail's conductance into the rejection reading.  The metrics
+    themselves come from
+    :func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing`,
+    which the square-law sizer calls too.
+
+    :param view: the circuit, by slot.
+    :param currents: its bias currents and load resistors.
+    :param plan: the plan it was sized against, with the device model and caps.
+    :param sizing: ref -> the device's solved sizing.
+    :param modifiers: the resistor network's effects on the metrics.
+    :param spec: the spec the margins are measured against.
+    :param tech: the technology.
+    :param resistor_ohms: the sized ``{ref: Ω}`` resistor network, or ``None``.
+    :returns: ``(metrics, margins, notes)``.
     """
     chain = build_stage_chain(
         view, sizing, plan.model, spec,
@@ -118,14 +129,10 @@ def evaluate_circuit(
         gm1_factor=modifiers.gm1_factor, gd_out_extra=modifiers.gd_out_extra,
     )
     invalid, notes = _resistor_load_bias(view, currents, sizing, spec)
-    metrics, margins = evaluate_metrics(
-        chain, spec,
-        supply_currents=vdd_supply_currents(view, sizing),
-        swing_headroom=output_swing_headroom(view, sizing, plan.model, spec),
-        rejection=rejection_db(
-            view, sizing, plan.model, spec, chain,
-            gd_load_r=currents.gd_load_r, resistor_ohms=resistor_ohms,
-            bias_aware=True, gd_tail_override=modifiers.gd_tail_override),
+    metrics, margins = evaluate_sizing(
+        view, sizing, plan.model, spec, chain,
+        gd_load_r=currents.gd_load_r, resistor_ohms=resistor_ohms,
+        bias_aware=True, gd_tail_override=modifiers.gd_tail_override,
         gain_measurable=not invalid,
     )
     return metrics, margins, notes

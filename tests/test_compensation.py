@@ -1,4 +1,5 @@
 """Compensation rules: one row per scheme, picked by name and stage count."""
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,12 @@ from circuitgenome.sizer.physics.loop.compensation import (
     rules_for,
 )
 from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
+from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
+from circuitgenome.sizer.physics.plan.requirements import compute_requirements
+from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+from circuitgenome.sizer.gmid.refine import REFINERS
+from circuitgenome.sizer.gmid.refine.rnmc import refine_rnmc
+from circuitgenome.sizer.gmid.refine.two_stage import refine_two_stage
 
 REPO = Path(__file__).resolve().parents[1]
 S = olr.SmallSignalStage
@@ -68,6 +75,50 @@ def test_the_chain_and_the_view_pick_their_rows():
                        ).compensation is TWO_STAGE_MILLER
 
 
+def test_requirements_read_the_scheme_off_its_row_not_its_name():
+    """The plan follows the row's fields: a renamed nested-Miller row plans a
+    circuit the same, a row without the inner-loop rule falls back to
+    ``Cc2 = Cc1/4``, and a row that bounds the second stage puts a swing
+    limit on it."""
+    topology = next(t for t in load_topologies()
+                    if t.name == "three_stage_opamp_nmc_single_ended")
+    parsed = parse(to_flat_spice(next(iter(enumerate_circuits(topology, load_modules())))))
+    view = analyze_circuit(assign_slots(recognize(parsed), topology), topology)
+    tech = load_tech()
+    spec = load_spec(REPO / "examples/three_stage_se_specs/spec_generic.yaml")
+
+    def plan(rules):
+        return compute_requirements(view.slot_transistors, view.all_transistors,
+                                    tech, spec, SquareLawModel(tech),
+                                    compensation=rules)
+
+    nmc = plan(NESTED_MILLER)
+    assert plan(replace(NESTED_MILLER, name="renamed")) == nmc
+    fallback = plan(replace(NESTED_MILLER, inner_gm_ratio=None, inner_zeta=None))
+    assert fallback.cc2_pf == pytest.approx(fallback.cc_pf / 4)
+    assert nmc.cc2_pf != pytest.approx(fallback.cc2_pf)
+    second = {d.ref for d in view.slot_transistors["second_stage"]}
+    assert not second & set(nmc.vod_max_map)
+    assert second & set(plan(replace(NESTED_MILLER, swing_limited_stages=(1, 2))).vod_max_map)
+
+
+def test_each_scheme_gets_its_re_plan_on_the_sized_circuit():
+    """The gm/Id sizer re-plans a two-stage GBW and phase margin and an RNMC
+    inner loop on the sized circuit; nested Miller plans its inner loop from
+    closed forms and has none."""
+    assert REFINERS == {TWO_STAGE_MILLER: refine_two_stage,
+                        REVERSED_NESTED_MILLER: refine_rnmc}
+
+
+def test_docs_sizing_flow_quotes_the_nested_miller_rules():
+    """The analytical-flow page quotes the nested-Miller row's inner-loop rule."""
+    page = (REPO / "docs/theory/sizing_flow.rst").read_text()
+    assert NESTED_MILLER.inner_gm_ratio == 3.5
+    assert r"g_{m3} \geq 3.5\,g_{m2}" in page
+    assert NESTED_MILLER.inner_zeta == 0.3
+    assert r"\zeta = 0.3" in page
+
+
 @pytest.mark.parametrize("tech", ["generic", "gf180mcu"])
 def test_docs_extending_cascade_example_is_refused_before_sizing(tech):
     """The extending guide's cascade_miller template synthesizes, but both
@@ -82,9 +133,9 @@ def test_docs_extending_cascade_example_is_refused_before_sizing(tech):
                      load_spec(REPO / "examples/three_stage_se_specs/spec_generic.yaml"))
 
 
-def readings(responses):
-    """Each response's GBW, phase margin and damping."""
-    return [(r.gbw_hz, r.phase_margin_deg, r.damping) for r in responses]
+def readings(response):
+    """The response's GBW, phase margin and damping."""
+    return response.gbw_hz, response.phase_margin_deg, response.damping
 
 
 def by_hand(scheme, halves, **kw):
@@ -98,31 +149,26 @@ def test_nested_miller_solves_both_halves_together_against_cl():
     halves through the CMFB in one network."""
     cmfb = (1e-4, 50e6)
     r1, r2 = (compensation.nulling_resistor_ohm(c, CL_F, STAGES[-1].gm) for c in CAPS_F)
-    halves = NESTED_MILLER.solve(Amplifier(STAGES, CAPS_F, CL_F, buffer=BUFFER,
-                                           comp_resistors=MISMATCHED, cmfb=cmfb))
+    loop = NESTED_MILLER.solve(Amplifier(STAGES, CAPS_F, CL_F, buffer=BUFFER,
+                                         comp_resistors=MISMATCHED, cmfb=cmfb))
     expected = by_hand(olr.NESTED_MILLER, ((0.0, r2), (r1, 0.0)), cmfb=cmfb)
-    assert readings(halves) == readings([expected])
+    assert readings(loop) == readings(expected)
 
 
-def test_reversed_nested_miller_solves_each_half_alone_against_the_buffer_gate():
-    """RNMC sizes each resistor against the buffer's gate and solves every
-    distinct half on its own, ignoring the CMFB."""
+def test_reversed_nested_miller_solves_both_halves_together_against_the_buffer_gate():
+    """RNMC sizes each resistor against the buffer's gate and, like the
+    Miller schemes, couples the halves through the CMFB in one network
+    (#315)."""
+    cmfb = (1e-4, 50e6)
     r1, r2 = (compensation.nulling_resistor_ohm(c, BUFFER.cgs, STAGES[-1].gm) for c in CAPS_F)
-
-    def solved(comp_resistors):
-        return readings(REVERSED_NESTED_MILLER.solve(Amplifier(
-            STAGES, CAPS_F, CL_F, buffer=BUFFER, comp_resistors=comp_resistors,
-            cmfb=(1e-4, 50e6))))
-
-    assert solved(MISMATCHED) == readings([
-        by_hand(olr.REVERSED_NESTED_MILLER, ((0.0, r2),)),
-        by_hand(olr.REVERSED_NESTED_MILLER, ((r1, 0.0),))])
-    assert solved(((True, True), (True, True))) == readings([
-        by_hand(olr.REVERSED_NESTED_MILLER, ((r1, r2),))])
+    loop = REVERSED_NESTED_MILLER.solve(Amplifier(
+        STAGES, CAPS_F, CL_F, buffer=BUFFER, comp_resistors=MISMATCHED, cmfb=cmfb))
+    expected = by_hand(olr.REVERSED_NESTED_MILLER, ((0.0, r2), (r1, 0.0)), cmfb=cmfb)
+    assert readings(loop) == readings(expected)
 
 
 def test_no_halves_is_one_half_with_bare_caps():
     for rules in (NESTED_MILLER, REVERSED_NESTED_MILLER):
         bare = Amplifier(STAGES, CAPS_F, CL_F, buffer=BUFFER)
         expected = by_hand(rules.loop, ((0.0, 0.0),))
-        assert readings(rules.solve(bare)) == readings([expected])
+        assert readings(rules.solve(bare)) == readings(expected)

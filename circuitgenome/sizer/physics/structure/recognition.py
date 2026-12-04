@@ -5,7 +5,8 @@ questions here need the connections between devices:
 
 * which device is a current-mirror load's reference, and whether the first
   stage therefore delivers its full gain (:func:`mirror_reference`,
-  :func:`first_stage_gain_factor`);
+  :func:`first_stage_gain_factor`); which devices copy which reference's
+  current anywhere in the circuit (:func:`mirror_groups`);
 * where the input pair's signal goes: the net its tail really drains from, the
   nets it drives, and the one that is the amplifier output
   (:func:`tail_drain_net`, :func:`signal_path_nets`,
@@ -13,12 +14,15 @@ questions here need the connections between devices:
 * what kind of load a slot holds, and which of its devices are cascodes
   (:class:`LoadKind`, :func:`classify_load`, :func:`cascode_device_refs`,
   :func:`telescopic_cascode_load`);
-* which device is the output buffer's follower (:func:`output_follower`).
+* which device is the output buffer's follower (:func:`output_follower`);
+* which devices are stacked between a net and a rail
+  (:func:`devices_by_drain`, :func:`first_by_drain`, :func:`stack_from`).
 
 Each is answered once, here, for both sizers and every later phase.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from enum import Enum
 
 from circuitgenome.synthesizer.models import Device
@@ -68,6 +72,34 @@ def mirror_reference(load_devs: list[Device]) -> tuple[Device, str] | None:
                      for c in mos if c is not d):
             return d, g
     return None
+
+
+def mirror_groups(mosfets: list[Device]) -> list[tuple[Device, list[Device]]]:
+    """Every current mirror among ``mosfets``: a reference and the devices
+    that copy its current.
+
+    Devices of one type on one gate net form a group.  A group with a
+    diode-connected member (``g == d``) is a mirror: that member sets the
+    gate voltage, and every other member carries its current scaled by its
+    width.  The first diode in the group is the reference.
+
+    :param mosfets: the devices to group; one that is not a MOSFET, or has no
+        gate net, is skipped.
+    :returns: ``(reference, outputs)`` per mirror, in the order the groups'
+        first members appear; ``outputs`` keeps the members' order and is
+        empty for a diode alone on its net.
+    """
+    groups: dict[tuple[str, str], list[Device]] = {}
+    for d in mosfets:
+        gate = d.terminals.get("g")
+        if d.type in ("nmos", "pmos") and gate:
+            groups.setdefault((gate, d.type), []).append(d)
+    mirrors = []
+    for (gate, _dtype), members in groups.items():
+        reference = next((d for d in members if d.terminals.get("d") == gate), None)
+        if reference is not None:
+            mirrors.append((reference, [d for d in members if d is not reference]))
+    return mirrors
 
 
 def first_stage_gain_factor(slot_transistors: dict[str, list[Device]]) -> float:
@@ -318,3 +350,57 @@ def output_follower(
     devs = first_present_devices(slot_transistors, OUTPUT_STAGE_ORDER)
     fol = next((d for d in devs if is_signal_device(d)), None)
     return fol, [d for d in devs if d is not fol]
+
+
+# ---------------------------------------------------------------------------
+# Stacks: the devices between a net and a rail
+# ---------------------------------------------------------------------------
+
+
+def devices_by_drain(mosfets: Iterable[Device]) -> dict[str, list[Device]]:
+    """Net -> every MOSFET whose drain sits on it.
+
+    :param mosfets: the devices to index; one that is not a MOSFET is skipped.
+    :returns: drain net -> the MOSFETs that drain onto it.
+    """
+    by_drain: dict[str, list[Device]] = {}
+    for d in mosfets:
+        if d.type in ("nmos", "pmos"):
+            by_drain.setdefault(d.terminals.get("d"), []).append(d)
+    return by_drain
+
+
+def first_by_drain(mosfets: Iterable[Device],
+                   dtype: str | None = None) -> dict[str, Device]:
+    """Net -> the first MOSFET whose drain sits on it.
+
+    :param mosfets: the devices to index, in netlist order.
+    :param dtype: keep only ``"nmos"`` or ``"pmos"`` devices; ``None`` keeps
+        both.
+    :returns: drain net -> the first such device, the lookup
+        :func:`stack_from` walks.
+    """
+    return {net: devices[0] for net, devices in devices_by_drain(
+        d for d in mosfets if dtype is None or d.type == dtype).items()}
+
+
+def stack_from(net: str | None, by_drain: dict[str, Device]) -> Iterator[Device]:
+    """The devices stacked between ``net`` and a rail, nearest first.
+
+    A stack is walked drain to source: the device draining onto ``net``,
+    then the one draining onto that device's source, and so on.  The walk
+    stops at a rail, at a net no device drains onto, and before it would
+    visit a net twice.
+
+    :param net: the net the stack hangs from.
+    :param by_drain: drain net -> the device to follow there, e.g.
+        :func:`first_by_drain` of the devices that may be in the stack.
+    :returns: the stack's devices.  The source of the last one says where the
+        walk ended: on a rail, or short of one.
+    """
+    seen: set[str | None] = set()
+    while net not in RAILS and net not in seen and net in by_drain:
+        seen.add(net)
+        device = by_drain[net]
+        yield device
+        net = device.terminals.get("s")

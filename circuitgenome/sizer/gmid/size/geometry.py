@@ -21,31 +21,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ...physics.devices.device_model import CASCODE, SIGNAL
+from ...physics.devices.device_model import CASCODE, SIGNAL, sized_transistor
 from ...physics.devices.gmid_model import GmIdModel
 from ...models import TechParams, TransistorSizing
+from ...physics.plan.matching import matched_groups, mirror_ratios
 from ...physics.structure.conventions import (
     STAGE_SLOTS,
     gain_stage_count,
     is_fully_differential,
 )
-from ...physics.structure.recognition import LoadKind, classify_load
+from ...physics.structure.recognition import LoadKind, classify_load, mirror_groups
 
 if TYPE_CHECKING:
     from ..intent import TransistorIntent
-
-# Same matched-pair slots CP-SAT treats as symmetric (constraints.build_model).
-_SYMMETRY_SLOTS = frozenset({"input_pair", "load", "tail_current"})
-# FD cross-slot matched pairs (second_stage_p ↔ _n, third_stage_p ↔ _n).
-# The follower buffer slots (output_stage_p/_n) are deliberately excluded: their
-# p/n devices already match device-for-device from identical per-device intent
-# (same follower gm/Id + L, same series IDS), so no equalization is needed.  And
-# _apply_symmetry groups a pair's devices by *type* alone — correct for a CS gain
-# stage (signal + opposite-polarity load) but wrong for a common_drain, whose
-# follower and bias current source share polarity: a type-only group would fuse
-# them to one geometry (issue #175).
-_FD_PAIRS = (("second_stage_p", "second_stage_n"),
-             ("third_stage_p", "third_stage_n"))
 
 #: Deliberate strength margin for a plain current-source load that balances a
 #: mirrored tail current.  A single-ended first stage with a non-mirror
@@ -77,12 +65,11 @@ def swing_gm_id_floor(
     cannot fit the *raw* budget — the output stage cannot meet the swing
     spec at all.
     """
-    axis = [float(g) for g in model.lut.gm_id_axis]
-    target = vod_max * _SWING_VDSAT_FRACTION
-    for g in axis:
-        if model.lut.vdsat(dtype, g, l_um) <= target:
-            return g, True
-    weakest = axis[-1]
+    floor = model.lut.min_gm_id_for_vdsat(dtype, l_um,
+                                          vod_max * _SWING_VDSAT_FRACTION)
+    if floor is not None:
+        return floor, True
+    weakest = float(model.lut.gm_id_axis[-1])
     return weakest, model.lut.vdsat(dtype, weakest, l_um) <= vod_max
 
 
@@ -105,57 +92,31 @@ def _mirror_tied_refs(all_transistors: dict[str, tuple]) -> set[str]:
     A per-device gm/Id floor cannot stick on a mirror *output* — its geometry
     tracks the diode reference's inversion level — so such devices are only
     checked against the raw budget after the mirror pass.
+
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :returns: the refs of every current-mirror output
+        (:func:`~.recognition.mirror_groups`).
     """
-    groups: dict[tuple, list[str]] = {}
-    diodes: dict[tuple, str] = {}
-    for ref, (device, _slot) in all_transistors.items():
-        gate = device.terminals.get("g")
-        if not gate:
-            continue
-        key = (gate, device.type)
-        groups.setdefault(key, []).append(ref)
-        if device.terminals.get("d") == gate:
-            diodes.setdefault(key, ref)
-    tied: set[str] = set()
-    for key, members in groups.items():
-        if len(members) >= 2 and key in diodes:
-            tied.update(m for m in members if m != diodes[key])
-    return tied
+    mosfets = [d for d, _slot in all_transistors.values()]
+    return {d.ref for _reference, outputs in mirror_groups(mosfets) for d in outputs}
 
 
 def _apply_symmetry(
     W: dict[str, float], L: dict[str, float], slot_transistors: dict[str, list],
     ids_map: dict[str, float],
 ) -> None:
-    """Matched pairs share the anchor device's geometry (plain assignment).
+    """Matched devices share the first one's geometry (plain assignment).
 
-    Devices match only at the same planned IDS — a folded-cascode load's
-    folding sinks (pair + cascode current) and its cascode devices (cascode
-    current only) are distinct groups.
+    :param W: ref -> width in µm, updated in place.
+    :param L: ref -> length in µm, updated in place.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param ids_map: ref -> planned drain current in A; devices match only at
+        the same current (:func:`~.matching.matched_groups`).
     """
-    def equalize(refs: list[str]) -> None:
-        anchor = refs[0]
-        for r in refs[1:]:
-            W[r], L[r] = W[anchor], L[anchor]
-
-    for slot, devices in slot_transistors.items():
-        if slot not in _SYMMETRY_SLOTS:
-            continue
-        groups: dict[tuple, list[str]] = {}
-        for d in devices:
-            if d.type in ("nmos", "pmos") and d.ref in W:
-                groups.setdefault((d.type, ids_map.get(d.ref)), []).append(d.ref)
-        for grp in groups.values():
-            equalize(grp)
-
-    for sp, sn in _FD_PAIRS:
-        p_devs, n_devs = slot_transistors.get(sp, []), slot_transistors.get(sn, [])
-        if not (p_devs and n_devs):
-            continue
-        for dtype in ("nmos", "pmos"):
-            grp = [d.ref for d in (*p_devs, *n_devs) if d.type == dtype and d.ref in W]
-            if grp:
-                equalize(grp)
+    for group in matched_groups(slot_transistors, ids_map):
+        anchor = group[0].ref
+        for d in group[1:]:
+            W[d.ref], L[d.ref] = W[anchor], L[anchor]
 
 
 def _apply_mirror_ratios(
@@ -167,38 +128,23 @@ def _apply_mirror_ratios(
 ) -> None:
     """Current-mirror outputs track the reference W by the exact current ratio.
 
-    MOSFETs are grouped by (gate-net, type); a diode-connected member (g == d)
-    is the reference.  Output W is the current ratio times the reference's W at
-    matched L (no ``Fraction`` rounding).  ``snap`` must not cap the result: a
-    mirror output's current *is* its width ratio, so one clamped to the widest
-    single device carries less than planned -- a total width is built from
-    parallel fingers instead (:meth:`~..models.GridSpec.snap_total`).
+    Output W is the current ratio (:func:`~.matching.mirror_ratios`) times the
+    reference's W at matched L (no ``Fraction`` rounding).  ``snap`` must not
+    cap the result: a mirror output's current *is* its width ratio, so one
+    clamped to the widest single device carries less than planned -- a total
+    width is built from parallel fingers instead
+    (:meth:`~circuitgenome.sizer.models.GridSpec.snap_total`).
+
+    :param W: ref -> width in µm, updated in place.
+    :param L: ref -> length in µm, updated in place.
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :param ids_map: ref -> planned drain current in A.
+    :param snap: snaps a total width to the grid.
     """
-    groups: dict[tuple, list[str]] = {}
-    for ref, (device, _slot) in all_transistors.items():
-        gate = device.terminals.get("g")
-        if gate:
-            groups.setdefault((gate, device.type), []).append(ref)
-    for members in groups.values():
-        if len(members) < 2:
-            continue
-        diodes = [m for m in members
-                  if all_transistors[m][0].terminals.get("g")
-                  == all_transistors[m][0].terminals.get("d")]
-        if not diodes:
-            continue
-        ref0 = diodes[0]
-        i_ref = ids_map.get(ref0, 0.0)
-        if i_ref <= 0:
-            continue
-        for m in members:
-            if m == ref0:
-                continue
-            i_m = ids_map.get(m, 0.0)
-            if i_m <= 0:
-                continue
-            L[m] = L[ref0]
-            W[m] = snap((i_m / i_ref) * W[ref0])
+    mosfets = [d for d, _slot in all_transistors.values()]
+    for reference, output, ratio in mirror_ratios(mosfets, ids_map):
+        L[output.ref] = L[reference.ref]
+        W[output.ref] = snap(ratio * W[reference.ref])
 
 
 def _apply_load_current_margin(
@@ -313,15 +259,8 @@ def assign_geometry_gmid(
     # --- 6: build TransistorSizing with final geometry ---
     sizing: dict[str, TransistorSizing] = {}
     for ref, (device, _slot) in all_transistors.items():
-        ids = ids_map[ref]
-        sizing[ref] = TransistorSizing(
-            ref=ref,
-            w_um=W[ref],
-            l_um=L[ref],
-            ids_a=ids,
-            vgs_v=model.vgs(device.type, W[ref], L[ref], ids),
-            vds_sat_v=model.vds_sat(device.type, W[ref], L[ref], ids),
-        )
+        sizing[ref] = sized_transistor(model, ref, device.type, W[ref], L[ref],
+                                       ids_map[ref])
 
     # --- 7: raw swing budget on mirror-tied output devices (post-mirror W) ---
     for ref, (_device, slot) in all_transistors.items():

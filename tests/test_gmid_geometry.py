@@ -6,6 +6,7 @@ from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
 from circuitgenome.sizer.gmid.intent import (
+    DEFAULT_INTENT,
     TransistorIntent,
     resolve_transistor_intents,
 )
@@ -20,7 +21,7 @@ def tech():
 
 @pytest.fixture(scope="module")
 def model(tech):
-    return GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    return GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
 
 
 def _snap_w(tech, w):
@@ -106,7 +107,7 @@ def test_wide_signal_device_is_not_capped():
     builds it from parallel fingers); any other device stays capped.  gf180:
     its 3.3 V devices need hundreds of µm for weak inversion at 40 µA."""
     tech = load_tech("gf180mcu")
-    model = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    model = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
     d = Device(ref="m1", type="pmos", terminals={"d": "o1", "g": "n1", "s": "vdd!"})
     all_t = {"m1": (d, "second_stage")}
     slot_t = {"second_stage": [d]}

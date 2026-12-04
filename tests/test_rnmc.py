@@ -374,10 +374,9 @@ def test_no_crossing_returns_none():
                     *CAPS).phase_margin_deg is None
 
 
-def test_an_unstable_loop_under_zero_db_reads_by_its_scheme():
-    """A right-half-plane pair on a loop whose gain never reaches 0 dB: RNMC
-    reads 0°, like any unstable loop; a scheme whose ``unstable_needs_crossing``
-    is set (the Miller ones) reads no margin."""
+def test_an_unstable_loop_under_zero_db_reads_zero():
+    """A right-half-plane pair on a loop whose gain never reaches 0 dB reads
+    0°, like any unstable loop."""
     stages = loop(1.1e-6, 9e-6, 2.8e-4, c=(2e-15, 14e-15, 97e-15),
                   g=(2.8e-5, 3.7e-6, 1.3e-4))
     caps = ((4.5e-12, 0.84e-12), 2.3e-12)
@@ -385,8 +384,6 @@ def test_an_unstable_loop_under_zero_db_reads_by_its_scheme():
     unstable = olr.OpenLoopResponse(rnmc_row, stages, *caps)
     assert unstable.gbw_hz is None and unstable.damping < 0
     assert unstable.phase_margin_deg == 0.0
-    needs_crossing = rnmc_row._replace(unstable_needs_crossing=True)
-    assert olr.OpenLoopResponse(needs_crossing, stages, *caps).phase_margin_deg is None
 
 
 _GF180 = loop(60e-6, 0.913e-3, 1.15e-3, (161e-15, 57.5e-15, 0.0),
@@ -425,7 +422,7 @@ def test_metrics_use_the_rnmc_model_for_rnmc_chains():
     nmc = evaluate_metrics(StageChain(stages=stages, **kw,
                                       compensation_scheme="nested_miller"), spec)[0]
     rn = evaluate_metrics(StageChain(stages=loaded, **kw,
-                                     compensation_scheme=rnmc.RNMC), spec)[0]
+                                     compensation_scheme=compensation.REVERSED_NESTED_MILLER.name), spec)[0]
     assert nmc["phase_margin_deg"] > 55          # the optimistic two-pole model
     assert rn["phase_margin_deg"] == 0.0         # the RHP pair, reported honestly
 
@@ -568,6 +565,7 @@ def test_docs_rnmc_search(monkeypatch):
     assert result is scored[76]
     assert 20 * math.log10(GM3 / result.gm3) == pytest.approx(11, abs=0.5)
     capped, unmet = rnmc.candidate_warnings(result, GM3, 60)
+    assert rnmc.candidate_advisories(result, GM3, 60) == (capped, unmet)
     assert capped.startswith("RNMC compensation: third-stage gm capped at 0.471 mS — "
                              "the second stage (gm 0.9 mS) cannot match more")
     assert "(best: ζ = 0.57, PM 60.1°)" in unmet
@@ -627,8 +625,8 @@ def test_third_stage_output_capacitance_damps_the_buffered_pair():
 
 def test_rnmc_solve_follows_the_sizing_rule_per_half():
     """Each half gets the resistor size_resistors would give its branch
-    (≈ 1/gm3 behind a buffer), a bare cap none; identical halves are solved
-    once."""
+    (≈ 1/gm3 behind a buffer), a bare cap none, and both halves are solved
+    in one network."""
     caps = (1.25e-12, 0.6e-12, 5e-12)
     cc1, cc2, _cl = caps
     gm3, cbuf = _BUF[2].gm, _BUF_KW["buffer"].cgs
@@ -636,20 +634,39 @@ def test_rnmc_solve_follows_the_sizing_rule_per_half():
     r2 = compensation.nulling_resistor_ohm(cc2, cbuf, gm3)
     assert r1 == pytest.approx((cc1 + cbuf) / (gm3 * cc1))
 
-    def readings(halves):
-        return [(h.damping, h.phase_margin_deg) for h in halves]
+    def readings(loop):
+        return loop.damping, loop.phase_margin_deg
 
     def solved(comp_resistors):
         amplifier = compensation.Amplifier(_BUF, (cc1, cc2), caps[2],
                                            comp_resistors=comp_resistors, **_BUF_KW)
         return readings(compensation.REVERSED_NESTED_MILLER.solve(amplifier))
 
-    def expected(*pairs):
-        return readings(response(_BUF, *caps, **_BUF_KW, comp_r=r) for r in pairs)
+    def expected(*halves):
+        return readings(olr.OpenLoopResponse(olr.REVERSED_NESTED_MILLER, _BUF,
+                                             (cc1, cc2), caps[2], comp_r=halves,
+                                             **_BUF_KW))
 
     assert solved(((False, True), (True, False))) == expected((0.0, r2), (r1, 0.0))
-    assert solved(((True, True), (True, True))) == expected((r1, r2))
+    assert solved(((True, True), (True, True))) == expected((r1, r2), (r1, r2))
     assert solved(()) == expected((0.0, 0.0))
+
+
+def test_stabilize_judges_damping_without_the_cmfb():
+    """Issue #315: the CMFB loop's own poles lower the coupled network's
+    damping (0.49 here) but are not the pair DAMPING_TARGET is for; the
+    search reads damping on the halves (0.86) and leaves a stable amplifier
+    alone, with the coupled phase margin."""
+    amplifier = rnmc.RnmcAmplifier(_BUF, _BUF_CAPS[:2], _BUF_CAPS[2],
+                                   comp_resistors=((True, True), (True, True)),
+                                   cmfb=(50e-6, 20e6), **_BUF_KW)
+    coupled = compensation.REVERSED_NESTED_MILLER.solve(amplifier)
+    assert coupled.damping < rnmc.DAMPING_TARGET
+    candidate = rnmc.stabilize_rnmc(amplifier, gm2_max=2e-3, phase_margin_min_deg=45)
+    assert candidate.meets_targets
+    assert candidate.gm2 == _BUF[1].gm
+    assert candidate.damping == pytest.approx(0.857, abs=0.001)
+    assert candidate.phase_margin_deg == coupled.phase_margin_deg
 
 
 def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
@@ -668,14 +685,15 @@ def test_rnmc_gbw_is_the_open_loop_models_first_crossing():
     assert fast == pytest.approx(nominal, rel=0.01)
 
 
-def test_metrics_report_the_worse_half():
+def test_a_ringing_half_zeroes_the_metrics_phase_margin():
     """The halves of an FD amplifier can carry different compensation
-    variants; one ringing half makes the whole amplifier ring."""
+    variants; one ringing half makes the whole amplifier ring, and its
+    right-half-plane pair stays in the network both halves are solved in."""
     cc1, cc2, cl = _BUF_CAPS
     stages = tuple(Stage(s.gm, 1 / s.g, node_cap_f=s.c) for s in _BUF)
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=cl)
     chain = StageChain(stages=stages, cc_pf=cc1 * 1e12, cc2_pf=cc2 * 1e12,
-                       compensation_scheme=rnmc.RNMC,
+                       compensation_scheme=compensation.REVERSED_NESTED_MILLER.name,
                        mirror_pole_hz=_BUF_KW["mirror_pole_hz"],
                        output_buffer=_BUF_KW["buffer"])
 
@@ -692,7 +710,7 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
     -- it no longer leaves them out."""
     gm3 = 0.6e-3
     bare = loop(GM1, 1.5e-3, gm3)
-    [half] = compensation.REVERSED_NESTED_MILLER.solve(
+    half = compensation.REVERSED_NESTED_MILLER.solve(
         compensation.Amplifier(bare, (CC1, CC2), CL, comp_resistors=((True, True),)))
     assert half.phase_margin_deg == pytest.approx(
         response(bare, *CAPS, comp_r=(1 / gm3, 1 / gm3)).phase_margin_deg)
@@ -700,7 +718,7 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
               Stage(gm3, 3e4))
     spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=CL)
     chain = StageChain(stages=stages, cc_pf=CC1 * 1e12, cc2_pf=CC2 * 1e12,
-                       compensation_scheme=rnmc.RNMC)
+                       compensation_scheme=compensation.REVERSED_NESTED_MILLER.name)
 
     pm = evaluate_metrics(replace(chain, comp_resistors=((True, False),)),
                           spec)[0]["phase_margin_deg"]
@@ -708,3 +726,16 @@ def test_unbuffered_rnmc_models_its_resistors_at_one_over_gm3():
         loop(GM1, 1.5e-3, gm3, C_NODES, (1 / 2e6, 1 / 7e4, 1 / 3e4)),
         *CAPS, comp_r=(1 / gm3, 0.0)).phase_margin_deg
     assert pm == pytest.approx(expected)
+
+
+def test_candidate_advisories_keep_the_two_kinds_apart():
+    """The gm3-cap advisory and the unmet-target advisory each have a slot of
+    their own, ``None`` when it does not apply, so a caller never has to tell
+    them apart by their wording (#342)."""
+    met = rnmc.RnmcCandidate(gm2=1e-3, cc2_f=1e-12, gm3=2e-3, damping=0.8,
+                             phase_margin_deg=65.0, meets_targets=True)
+    assert rnmc.candidate_advisories(met, 2e-3, 60) == (None, None)
+    assert rnmc.candidate_warnings(met, 2e-3, 60) == []
+    capped, unmet = rnmc.candidate_advisories(met, 4e-3, 60)
+    assert capped is not None and unmet is None
+    assert rnmc.candidate_warnings(met, 4e-3, 60) == [capped]

@@ -10,9 +10,10 @@ gm/Id of each device role set by a :class:`GmIdPolicy`.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from ...models import TechParams
+from ...models import TechParams, TransistorSizing
 from .device_model import (
     CASCODE,
     CURRENT_SOURCE,
@@ -21,6 +22,7 @@ from .device_model import (
     cdb,
     cgs,
     mosfet_params,
+    sized_transistor,
 )
 from .gmid_lut import GmIdLut
 
@@ -29,17 +31,18 @@ from .gmid_lut import GmIdLut
 class GmIdPolicy:
     """L / gm-Id selection policy for the procedural gm/Id sizer.
 
-    Defaults are starting points tuned during SPICE validation.  At L_min the
-    45 nm intrinsic gain gm/gds is only ~7, so gain-critical (``signal``) devices
-    use a moderate L multiple; current sources use a longer L for output
-    resistance and a low gm/Id for headroom.
+    One L and gm/Id per device role, used where the model knows a device's role
+    but not its own choice.  It has no defaults: the gm/Id sizer builds it from
+    its design-intent registry
+    (:meth:`~circuitgenome.sizer.gmid.intent.GmIdIntent.role_policy`), which
+    keeps each value and the reason for it.
     """
-    signal_l_mult: float = 2.0       # signal-device L as a multiple of L_min
-    cs_l_mult: float = 4.0           # current-source L as a multiple of L_min
-    cascode_l_mult: float = 3.0      # cascode-device L as a multiple of L_min
-    signal_nominal_gmid: float = 14.0  # gm/Id used for pre-geometry gds estimate
-    cs_gmid: float = 10.0            # nominal current-source gm/Id (1/V)
-    cascode_gmid: float = 8.0        # cascode gm/Id (strong inversion → small Vdsat)
+    signal_l_mult: float        # signal-device L as a multiple of L_min
+    cs_l_mult: float            # current-source L as a multiple of L_min
+    cascode_l_mult: float       # cascode-device L as a multiple of L_min
+    signal_nominal_gmid: float  # gm/Id used for pre-geometry gds estimate
+    cs_gmid: float              # nominal current-source gm/Id (1/V)
+    cascode_gmid: float         # cascode gm/Id (strong inversion → small Vdsat)
 
 
 @dataclass
@@ -61,11 +64,16 @@ class GeomResult:
 class GmIdModel:
     """LUT-backed primitives + geometry inversion and L-policy."""
 
-    def __init__(self, tech: TechParams, lut: GmIdLut, policy: GmIdPolicy | None = None):
-        """Bind a tech, its gm/Id ``lut``, and an L-policy (default :class:`GmIdPolicy`)."""
+    def __init__(self, tech: TechParams, lut: GmIdLut, policy: GmIdPolicy):
+        """Bind a tech, its gm/Id table and an L-policy.
+
+        :param tech: the technology.
+        :param lut: the technology's gm/Id table.
+        :param policy: the L and gm/Id per device role (:class:`GmIdPolicy`).
+        """
         self.tech = tech
         self.lut = lut
-        self.policy = policy or GmIdPolicy()
+        self.policy = policy
 
     # -- geometry / grid helpers -------------------------------------------
     def role_length(self, role: str) -> float:
@@ -178,6 +186,11 @@ class GmIdModel:
         """
         return max(gm_req, float(self.lut.gm_id_axis[0]) * abs(ids))
 
+    def width_for_gm(self, dtype, gm, ids, l_um):
+        """The table width of a signal device sized for ``gm``
+        (:meth:`geometry_for`)."""
+        return self.geometry_for(dtype, ids, SIGNAL, gm, l_um=l_um).w_um
+
     # -- geometry inversion (procedural sizer) -----------------------------
     def geometry_for(
         self, dtype: str, ids: float, role: str, gm_target: float | None = None,
@@ -228,3 +241,25 @@ class GmIdModel:
         idw = self.lut.id_per_w(dtype, gm_id, l_um)
         w_um = abs(ids) / idw if idw > 0 else self.tech.width.max
         return GeomResult(w_um=w_um, l_um=l_um, gm_id=gm_id, gm_id_capped=capped)
+
+    def resize(self, dtype: str, s: TransistorSizing, gm_id: float,
+               snap: Callable[[float], float]) -> TransistorSizing | None:
+        """A sized device moved to another gm/Id, at the same current and length.
+
+        The width is read from the table, ``W = |Id| / (Id/W)`` at ``gm_id``,
+        and ``Vgs`` and ``Vdsat`` are read again at that width.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param s: the device's sizing; its ref, length and current are kept.
+        :param gm_id: the gm/Id to run at, in 1/V.
+        :param snap: puts the width on the grid.  ``tech.width.snap`` caps it
+            at the widest single device; ``tech.width.snap_total`` leaves a
+            wider total, which the netlist builds from parallel fingers.
+        :returns: the new sizing, or ``None`` when the table gives no current
+            density at ``gm_id``.
+        """
+        idw = self.lut.id_per_w(dtype, gm_id, s.l_um)
+        if idw <= 0:
+            return None
+        return sized_transistor(self, s.ref, dtype, snap(abs(s.ids_a) / idw),
+                                s.l_um, s.ids_a)

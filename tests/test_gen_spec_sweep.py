@@ -1,4 +1,4 @@
-"""Tests for tools/gen_spec_sweep.py — the fast, SPICE-free parts.
+"""Tests for scripts/gen_spec_sweep.py — the fast, SPICE-free parts.
 
 The ``run`` command itself (hours of ngspice) is exercised by regenerating
 the docs page, not here.
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-_TOOL = Path(__file__).resolve().parent.parent / "tools" / "gen_spec_sweep.py"
+_TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_spec_sweep.py"
 _spec = importlib.util.spec_from_file_location("gen_spec_sweep", _TOOL)
 sw = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sw)

@@ -13,23 +13,11 @@ from __future__ import annotations
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
-from ..devices.device_model import DeviceModel
+from ..devices.device_model import DeviceModel, sized
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import RAILS
-from .node_levels import device_bias, estimate_node_levels
-
-
-def devices_by_drain(mosfets: list[Device]) -> dict[str, list[Device]]:
-    """Net -> every MOSFET whose drain sits on it.
-
-    :param mosfets: the devices to index; one that is not a MOSFET is skipped.
-    :returns: drain net -> the MOSFETs that drain onto it.
-    """
-    by_drain: dict[str, list[Device]] = {}
-    for d in mosfets:
-        if d.type in ("nmos", "pmos"):
-            by_drain.setdefault(d.terminals.get("d"), []).append(d)
-    return by_drain
+from ..structure.recognition import devices_by_drain
+from .node_levels import device_bias, estimate_node_levels, quiescent_pins
 
 
 def _parallel_rout(devices, by_drain, model, sizing, stop, degen, levels) -> float:
@@ -77,7 +65,7 @@ def looking_in_drain(device, by_drain, model, sizing, stop, degen,
 
     :param device: the MOSFET whose drain is looked into.
     :param by_drain: net -> the MOSFETs that drain onto it
-        (:func:`devices_by_drain`).
+        (:func:`~.recognition.devices_by_drain`).
     :param model: the device model, read for ``gm``, ``gds`` and ``gmb``.
     :param sizing: each device's sizing by ref.
     :param stop: nets treated as AC ground.
@@ -87,19 +75,19 @@ def looking_in_drain(device, by_drain, model, sizing, stop, degen,
     :returns: the resistance in Ω; infinite when the device has no sizing or
         nothing below it conducts.
     """
-    s = sizing.get(device.ref)
-    if s is None:
+    sd = sized(model, sizing, device)
+    if sd is None:
         return float("inf")
     vds, vsb = device_bias(device, levels or {})
-    gds = model.gds(device.type, s.w_um, s.l_um, s.ids_a, vds=vds)
+    gds = sd.gds(vds)
     ro = 1.0 / gds if gds > 0 else float("inf")
     src = device.terminals.get("s")
     r_deg = degen.get(src)
 
     def gm_boost() -> float:
-        gm = model.gm(device.type, s.w_um, s.l_um, s.ids_a)
+        gm = sd.gm
         if vsb is not None and device.terminals.get("b") != src:
-            gm += model.gmb(device.type, s.w_um, s.l_um, s.ids_a, vsb)
+            gm += sd.gmb(vsb)
         return gm
 
     if r_deg:
@@ -197,10 +185,6 @@ def first_stage_walk(
         ip_devs, view.slot_resistors.get("input_pair", []), resistor_ohms)
     if not bias_aware:
         return stop, degen, {}
-    mosfets = [d for d, _slot in view.all_transistors.values()]
-    pinned = {net: spec.rail_v(net) for net in RAILS}
-    pinned.update({d.terminals.get("g"): spec.vcm for d in ip_devs})
-    resistors = list({r.ref: r for rs in view.slot_resistors.values()
-                      for r in rs}.values())
-    return stop, degen, estimate_node_levels(mosfets, resistors, resistor_ohms,
-                                             sizing, model, pinned)
+    return stop, degen, estimate_node_levels(
+        view.mosfets, view.resistors, resistor_ohms, sizing, model,
+        quiescent_pins(view, spec))

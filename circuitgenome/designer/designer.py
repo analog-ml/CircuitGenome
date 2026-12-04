@@ -31,6 +31,7 @@ from typing import Callable, Iterable, Iterator
 
 from ..recognizer import assign_slots, parse, recognize
 from ..sizer import (
+    OPAMP_METRICS,
     SizingSpec,
     TechParams,
     check_bias_soundness,
@@ -48,20 +49,11 @@ from ..synthesizer.models import TopologyTemplate
 from .models import DesignReport, DesignSolution, TemplateStats
 
 # Metric key → (SizingSpec attribute, is_min_spec) for every metric the ngspice
-# rig measures (mirrors the CLI's spice_keys).  A constrained spec whose
+# rig measures: the rows of the sizer's metric table.  A constrained spec whose
 # measurement comes back None rejects the candidate (stage "unverified") and is
 # reported in DesignReport.unverified_specs.
 _MEASURED_SPECS: dict[str, tuple[str, bool]] = {
-    "gain_db": ("gain_min_db", True),
-    "gbw_hz": ("gbw_min_hz", True),
-    "phase_margin_deg": ("phase_margin_min_deg", True),
-    "slew_rate_vps": ("slew_rate_min_vps", True),
-    "power_w": ("power_max_w", False),
-    "cmrr_db": ("cmrr_min_db", True),
-    "psrr_db": ("psrr_min_db", True),
-    "output_swing_max_v": ("output_swing_max_v", True),
-    "output_swing_min_v": ("output_swing_min_v", False),
-}
+    metric.key: (metric.spec_field, metric.is_min) for metric in OPAMP_METRICS}
 
 # criterion name → (metric key, pick the max?) for the best-points table.
 _BEST_CRITERIA: dict[str, tuple[str, bool]] = {

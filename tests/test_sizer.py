@@ -936,8 +936,9 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
     """RNMC re-plans gm2 so the inner pair is damped, not left in the RHP.
 
     The generic three-stage rules push gm3 to its ceiling on the gain spec and
-    leave gm2 tiny — gm3 far above gm2·(1 + CL/Cc1).  With the scheme
-    threaded, gm2 is raised (the preferred knob) and the pair is stable.
+    leave gm2 tiny — gm3 far above gm2·(1 + CL/Cc1).  With the RNMC row's
+    search run on the estimates, gm2 is raised (the preferred knob) and the
+    pair is stable.
     """
     from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
     from circuitgenome.sizer.physics.loop import compensation
@@ -950,10 +951,12 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
     view = analyze_circuit(fbr_result, topology)
     assert view.compensation_scheme == "reversed_nested_miller"
 
-    def gms(scheme):
-        gm, _v, cc, cc2, _w = compute_requirements(
+    def gms(search):
+        req = compute_requirements(
             view.slot_transistors, view.all_transistors, tech, spec,
-            SquareLawModel(tech), compensation_scheme=scheme)
+            SquareLawModel(tech), compensation=view.compensation,
+            search_on_estimates=search)
+        gm, cc, cc2 = req.gm_req_map, req.cc_pf, req.cc2_pf
         sig = {slot: max(gm[d.ref] for d in view.slot_transistors[slot]
                          if is_signal_device(d))
                for slot in ("second_stage", "third_stage")}
@@ -962,8 +965,8 @@ def test_rnmc_requirements_damp_the_inner_pole_pair(three_stage_rnmc_se_fbr):
                                               view.slot_transistors["second_stage"]})
         return sig["second_stage"], gm[ts_in.ref], cc * 1e-12, cc2 * 1e-12
 
-    gm2_old, gm3_old, cc1, _ = gms(None)
-    gm2_new, gm3_new, _, cc2_new = gms("reversed_nested_miller")
+    gm2_old, gm3_old, cc1, _ = gms(False)
+    gm2_new, gm3_new, _, cc2_new = gms(True)
     assert gm3_old > gm2_old * (1 + spec.cl / cc1)       # pole pair in the RHP
     assert gm2_new > gm2_old
     assert gm3_new < gm2_new * (1 + spec.cl / cc1)       # pole pair stable
@@ -1285,6 +1288,30 @@ def test_wideswing_telescopic_cascode_load_current_plan():
         assert ids[ref] == pytest.approx(10e-6)
 
 
+def test_current_plan_biases_a_resistor_load_at_the_seed_it_is_given():
+    """The bias-current plan both sizers share drops the turn-on voltage a
+    sizer passes across each load resistor (the gm/Id sizer passes its
+    table's), and ``|vth| + Vov`` without one (the square-law sizer); the
+    plan's load conductance is the smallest resistor's."""
+    from circuitgenome.sizer.physics.plan.currents import assign_currents
+    from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
+    _parsed, _sr, fbr_result, topology = _fbr("two_stage_opamp_single_ended", {
+        "input_pair": "differential_pair_pmos", "load": "resistor_load_gnd"})
+    view = analyze_circuit(fbr_result, topology)
+    tech = _tech()
+    spec = SizingSpec(vdd=5.0, vss=0.0, ibias=20e-6, cl=5e-12)
+    branch_i = spec.ibias / 2.0
+
+    seeded = assign_currents(view, spec, tech, seed_v={"nmos": 0.6, "pmos": 0.7})
+    estimated = assign_currents(view, spec, tech)
+    assert set(seeded.load_resistors) == {"r1_load", "r2_load"}
+    assert all(r == pytest.approx(0.6 / branch_i) for r in seeded.load_resistors.values())
+    assert all(r == pytest.approx((abs(tech.nmos.vth) + 0.15) / branch_i)
+               for r in estimated.load_resistors.values())
+    assert seeded.gd_load_r == pytest.approx(branch_i / 0.6)
+    assert seeded.ids_map == estimated.ids_map
+
+
 def test_simple_load_current_plan_unchanged():
     """Non-cascode loads keep the generic ibias/2-per-device rule."""
     ids = _ids_plan("two_stage_opamp_single_ended", {
@@ -1537,14 +1564,13 @@ def test_resistor_load_bias_gate_fires_when_tail_cannot_feed_load():
     metrics must be gated.  The function is exercised directly because the
     LUT seed (#158) keeps real designs well inside the bound."""
     from types import SimpleNamespace
-    from circuitgenome.sizer.gmid.structure import GmIdCircuitView, build_blocks
+    from circuitgenome.sizer.gmid.structure import GmIdCircuitView
     from circuitgenome.sizer.gmid.evaluate import _resistor_load_bias
 
     def _inputs(gd_load_r, vgs, vdsat):
         drv = Device(ref="m2_second_stage", type="nmos",
                      terminals={"g": "o1", "d": "o2", "s": "gnd!"})
-        blocks = build_blocks({"second_stage": [drv]}, {})
-        return (GmIdCircuitView(blocks=blocks),
+        return (GmIdCircuitView(slot_transistors={"second_stage": [drv]}),
                 SimpleNamespace(gd_load_r=gd_load_r),
                 {"m2_second_stage": SimpleNamespace(vgs_v=vgs, vds_sat_v=vdsat)},
                 SimpleNamespace(ibias=40e-6))
@@ -1648,7 +1674,7 @@ def test_fd_cmfb_couples_mismatched_compensation_halves():
     halves' independent average (~72°) and the worse half (~51°), because the
     CMFB feeds the outputs' common mode back into both first-stage nodes.
     The chain reads that loop off the CMFB devices."""
-    from circuitgenome.sizer.gmid import evaluate as ev
+    from circuitgenome.sizer.physics.evaluate import metrics as ev
     from circuitgenome.sizer.physics.loop import compensation
     from circuitgenome.sizer.physics.loop import open_loop_response as olr
     captured = {}
@@ -1785,7 +1811,7 @@ def test_closed_form_cmrr_designs_keep_the_tail_only_gm1_floor(template, variant
     def gm1(cmrr):
         spec = SizingSpec(vdd=5.0, vss=0.0, ibias=10e-6, cl=20e-12, cmrr_min_db=cmrr)
         gm = compute_requirements(view.slot_transistors, view.all_transistors,
-                                  tech, spec, SquareLawModel(tech))[0]
+                                  tech, spec, SquareLawModel(tech)).gm_req_map
         return max(gm[d.ref] for d in view.slot_transistors["input_pair"])
 
     assert gm1(None) == 0.0
@@ -1825,3 +1851,35 @@ def test_a_cmrr_lift_is_kept_only_when_it_costs_no_other_spec(pm_margin, lifted)
     result = lift_nodal_cmrr(size, {ref: (pair, "input_pair")}, model, spec)
     assert (result.metrics["cmrr_db"] >= 70) is lifted
     assert (result.transistors[ref].w_um == 1.0) is not lifted
+
+
+def test_rnmc_refine_carries_the_gm3_cap_advisory_in_its_own_field(three_stage_rnmc_se_fbr):
+    """An earlier pass's gm3-cap advisory survives a refine pass in the plan's
+    ``rnmc_advisories``, whatever it says, and the plan's other warnings are
+    left alone (#342)."""
+    from dataclasses import replace
+
+    from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
+    from circuitgenome.sizer.gmid.plan import plan_devices
+    from circuitgenome.sizer.gmid.refine.rnmc import refine_rnmc_plan
+    from circuitgenome.sizer.physics.plan.currents import assign_currents
+    from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
+    from circuitgenome.sizer.gmid.structure import analyze_circuit
+
+    _parsed, _sr, fbr_result, topology = three_stage_rnmc_se_fbr
+    tech = load_tech("gf180mcu")
+    spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=50,
+                      gbw_min_hz=1e6, phase_margin_min_deg=55)
+    view = analyze_circuit(fbr_result, topology)
+    currents = assign_currents(view, spec, tech)
+    plan = plan_devices(view, currents, spec, tech, DEFAULT_INTENT)
+    assert plan.rnmc_advisories == (None, None)
+    sizing, _warnings, _feasible = assign_geometry_gmid(
+        plan.model, view.all_transistors, view.slot_transistors, currents.ids_map,
+        plan.tintents, plan.gm_req_map, tech, vod_max_map=plan.vod_max_map)
+
+    earlier = replace(plan, rnmc_advisories=("an earlier pass capped gm3", None))
+    refined, _changed = refine_rnmc_plan(view, currents, earlier, sizing, spec)
+    capped, _unmet = refined.rnmc_advisories
+    assert capped is not None               # carried over, or this pass's own
+    assert refined.warnings == plan.warnings

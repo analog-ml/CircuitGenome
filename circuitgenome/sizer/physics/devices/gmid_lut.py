@@ -2,7 +2,7 @@
 length, what did the simulator measure for this transistor?
 
 A technology sized on the gm/Id path ships one ``*_gmid.npz``, written by
-``tools/extract_tech.py --gm-id`` from the PDK's own SPICE models.
+``scripts/extract_tech.py --gm-id`` from the PDK's own SPICE models.
 :class:`GmIdLut` loads it and reads between its grid points.  On that path it
 is the source of truth for device physics: it replaces the square-law
 ``gm``/``gds``/``vds_sat`` and the ``25·Id`` weak-inversion ceiling.
@@ -168,6 +168,24 @@ class GmIdLut:
     def vgs(self, dtype: str, gm_id: float, l_um: float) -> float:
         """Gate-source voltage magnitude in V."""
         return self._lookup(dtype, "vgs", gm_id, l_um)
+
+    def min_gm_id_for_vdsat(self, dtype: str, l_um: float,
+                            vdsat_max: float) -> float | None:
+        """Smallest gm/Id on the table whose ``VDS,sat`` is at most ``vdsat_max``.
+
+        Vdsat falls as gm/Id rises, so this is the strongest inversion that
+        still fits: the point with the most output resistance.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :param vdsat_max: the most saturation voltage allowed, in V.
+        :returns: the gm/Id in 1/V, or ``None`` when even the table's
+            weakest-inversion point needs more.
+        """
+        for gm_id in self.gm_id_axis:
+            if self.vdsat(dtype, float(gm_id), l_um) <= vdsat_max:
+                return float(gm_id)
+        return None
 
     def max_gm_id(self, dtype: str, l_um: float) -> float:
         """Largest gm/Id the table represents (weak-inversion ceiling), 1/V.

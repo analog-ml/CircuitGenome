@@ -7,5 +7,6 @@ Plan
    :maxdepth: 1
 
    plan/currents
+   plan/matching
    plan/passives
    plan/requirements

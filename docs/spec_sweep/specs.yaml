@@ -1,4 +1,4 @@
-# The specs of the spec-sweep page (tools/gen_spec_sweep.py): the eleven
+# The specs of the spec-sweep page (scripts/gen_spec_sweep.py): the eleven
 # benchmark specs, then three of them again at a higher bias current.
 #
 # `conditions` are shared by every spec, and an entry may override one:

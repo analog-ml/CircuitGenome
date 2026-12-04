@@ -4,7 +4,6 @@ import math
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
-from circuitgenome.sizer.gmid.structure import build_blocks
 from circuitgenome.sizer.gmid.intent import GmIdIntent
 from circuitgenome.sizer.gmid.size.resistors import size_resistors
 from circuitgenome.sizer.physics.structure.circuit_view import analyze_circuit
@@ -67,11 +66,10 @@ def test_size_resistors_degeneration_factor():
           Device(ref="m2", type="pmos", terminals={"d": "o2", "g": "in2", "s": "s2"})]
     rdev = [Device(ref="r1", type="resistor", terminals={"t1": "s1", "t2": "tail"}),
             Device(ref="r2", type="resistor", terminals={"t1": "s2", "t2": "tail"})]
-    blocks = build_blocks({"input_pair": ip}, {"input_pair": rdev})
     sizing = {"m1": _sz("m1"), "m2": _sz("m2")}
     intent = GmIdIntent(degeneration_factor=0.5)
     out, modifiers = size_resistors(
-        blocks, {"input_pair": rdev}, {}, sizing, _FakeModel(),
+        {"input_pair": ip}, {"input_pair": rdev}, {}, sizing, _FakeModel(),
         _spec(), load_tech("ptm45"), intent)
     assert out["r1"] == pytest.approx(0.5 / 1e-3)     # R = factor/gm1 = 500 Ω
     assert modifiers.gm1_factor == pytest.approx(1.0 / 1.5)
@@ -85,12 +83,11 @@ def _casc_sz(ref, vgs, vdsat):
                             vgs_v=vgs, vds_sat_v=vdsat)
 
 
-def _bias_leg_r(blocks_mosfets, sizing, rail="net_bias2"):
+def _bias_leg_r(slot_mosfets, sizing, rail="net_bias2"):
     """Run size_resistors with one tunable bias-leg resistor on *rail*."""
     from circuitgenome.synthesizer.models import Device
     r = Device(ref="r2_bias_gen", type="resistor", terminals={"t1": rail, "t2": "gnd!"})
-    blocks = build_blocks(blocks_mosfets, {"bias_gen": [r]})
-    out, _ = size_resistors(blocks, {"bias_gen": [r]}, {}, sizing, _FakeModel(),
+    out, _ = size_resistors(slot_mosfets, {"bias_gen": [r]}, {}, sizing, _FakeModel(),
                             _spec(), load_tech("ptm45"), GmIdIntent())
     return out["r2_bias_gen"]
 
@@ -290,10 +287,9 @@ def test_comp_resistor_zero_on_output_pole():
                  terminals={"d": "out", "g": "net_mid", "s": "gnd!"})]
     r = Device(ref="r1_compensation", type="resistor",
                terminals={"t1": "net_mid", "t2": "cn"})
-    blocks = build_blocks({"second_stage": ss}, {"compensation": [r]})
     sizing = {"m1_second_stage": _sz("m1_second_stage", "nmos")}
     out, _ = size_resistors(
-        blocks, {"compensation": [r]}, {}, sizing, _FakeModel(),
+        {"second_stage": ss}, {"compensation": [r]}, {}, sizing, _FakeModel(),
         _spec(), load_tech("ptm45"), GmIdIntent(), cc_pf=2.0)
     # (2p + 2p) / (1 mS · 2p) = 2 kΩ
     assert out["r1_compensation"] == pytest.approx((2e-12 + 2e-12) / (1e-3 * 2e-12))
@@ -321,12 +317,11 @@ def test_comp_resistor_behind_a_buffer(rules, c_out):
                   terminals={"d": "vdd!", "g": "out", "s": "vout", "b": "gnd!"})]
     r = Device(ref="r1_compensation", type="resistor",
                terminals={"t1": "net_mid", "t2": "cn"})
-    blocks = build_blocks({"second_stage": ss, "output_stage": fol},
-                          {"compensation": [r]})
     sizing = {"m1_second_stage": _sz("m1_second_stage", "nmos"),
               "m1_output_stage": _sz("m1_output_stage", "nmos")}
     out, _ = size_resistors(
-        blocks, {"compensation": [r]}, {}, sizing, _Model(),
+        {"second_stage": ss, "output_stage": fol}, {"compensation": [r]}, {},
+        sizing, _Model(),
         _spec(), load_tech("ptm45"), GmIdIntent(), cc_pf=2.0,
         compensation=rules)
     # RNMC: (2p + 10f) / (1 mS · 2p) = 1.005 kΩ; otherwise CL's 2 kΩ
@@ -348,9 +343,8 @@ def test_unbuffered_rnmc_comp_resistor_is_one_over_gm(rules, r_expected):
                  terminals={"d": "out", "g": "net_mid", "s": "gnd!"})]
     r = Device(ref="r1_compensation", type="resistor",
                terminals={"t1": "net_mid", "t2": "cn"})
-    blocks = build_blocks({"second_stage": ss}, {"compensation": [r]})
     out, _ = size_resistors(
-        blocks, {"compensation": [r]}, {},
+        {"second_stage": ss}, {"compensation": [r]}, {},
         {"m1_second_stage": _sz("m1_second_stage", "nmos")}, _FakeModel(),
         _spec(), load_tech("ptm45"), GmIdIntent(), cc_pf=2.0,
         compensation=rules)

@@ -29,7 +29,7 @@ design in ngspice.
    circuitgenome/sizer/
    ├── __init__.py                  front door: every name the CLI and the designer import
    ├── sizer.py                     size_circuit: picks the pipeline for a technology
-   ├── models.py                    TechParams, SizingSpec, TransistorSizing, SizingResult
+   ├── models.py                    TechParams, SizingSpec, SizingResult, the metric table
    ├── loader.py                    load_tech, load_spec
    ├── bench_limits.py              two limits of the AC bench that predictions also need
    ├── config/                      technology files: tech_*.yaml, gm/Id tables, model cards
@@ -52,9 +52,10 @@ design in ngspice.
    │   │   ├── circuit_view.py      CircuitView: the per-slot device lists
    │   │   └── recognition.py       questions the wiring answers: mirror, signal path, load kind
    │   ├── plan/                    PHASE 2: before W/L exists, spec -> targets
-   │   │   ├── currents.py          the quiescent current of every transistor
+   │   │   ├── currents.py          CurrentPlan: every transistor's current, and the load resistors
+   │   │   ├── matching.py          matched devices and current-mirror ratios
    │   │   ├── passives.py          load resistors and compensation caps
-   │   │   └── requirements.py      a gm target and a Vdsat limit per device
+   │   │   └── requirements.py      Requirements: a gm target and a Vdsat limit per device
    │   ├── extract/                 PHASE 3: after W/L exists, circuit -> small-signal model
    │   │   ├── stage_chain.py       StageChain, and build_stage_chain that fills it
    │   │   ├── rout.py              cascode-aware output resistance
@@ -64,7 +65,7 @@ design in ngspice.
    │   │   ├── swing.py             output swing, and the two swing checks
    │   │   └── supply.py            the current drawn from the supply
    │   ├── evaluate/                PHASE 4: small-signal model -> numbers
-   │   │   ├── metrics.py           evaluate_metrics: predicted metrics and spec margins
+   │   │   ├── metrics.py           evaluate_sizing: predicted metrics and spec margins
    │   │   └── closed_forms.py      textbook gain, GBW, phase margin, slew, CMRR, PSRR
    │   └── refine/                  PHASE 5: targets re-planned on the sized circuit
    │       ├── two_stage.py         the gm a two-stage needs for its GBW and phase margin
@@ -74,8 +75,8 @@ design in ngspice.
    │   ├── __init__.py              size_gmid and the design-intent types
    │   ├── pipeline.py              size_gmid: runs the phases in order
    │   ├── intent.py                design intent: gm/Id and length per block
-   │   ├── structure.py             STRUCTURE: the circuit as typed blocks
-   │   ├── plan.py                  PLAN: CurrentPlan and SizingPlan
+   │   ├── structure.py             STRUCTURE: the view plus its cascode refs
+   │   ├── plan.py                  PLAN: SizingPlan, and the load resistors' turn-on voltage
    │   ├── size/                    SIZE: pick W/L and check it can bias
    │   │   ├── geometry.py          W/L from the table
    │   │   ├── headroom.py          DC headroom check, tail repair
@@ -127,13 +128,13 @@ half in that sizer's folder.  In ``gmid/`` that half has the phase's name.
      - Square-law sizer
    * - 1 Structure
      - :mod:`~circuitgenome.sizer.physics.structure`
-     - :mod:`~circuitgenome.sizer.gmid.structure` adds the typed blocks
+     - :mod:`~circuitgenome.sizer.gmid.structure` adds the cascode refs
      - none
    * - 2 Plan
      - :mod:`~circuitgenome.sizer.physics.plan`
      - :mod:`~circuitgenome.sizer.gmid.plan`, driven by
        :mod:`~circuitgenome.sizer.gmid.intent`
-     - inline in :mod:`~circuitgenome.sizer.square_law.pipeline`
+     - none
    * - Size
      - none: physics never picks a width
      - :mod:`~circuitgenome.sizer.gmid.size`
@@ -185,7 +186,8 @@ indented lines are the shared physics each one reaches.
       ├─ analyze_circuit                         gmid/structure.py         1 structure
       │    └─ analyze_circuit                    physics/structure/circuit_view.py
       │
-      ├─ assign_currents                         gmid/plan.py              2 plan
+      ├─ _load_seed_v                            gmid/plan.py              2 plan
+      ├─ assign_currents                         physics/plan/currents.py
       │    ├─ assign_ids                         physics/plan/currents.py
       │    └─ size_load_resistors                physics/plan/passives.py
       ├─ plan_devices                            gmid/plan.py
@@ -195,11 +197,12 @@ indented lines are the shared physics each one reaches.
       ├─ check_dc_operating_point                gmid/size/headroom.py
       ├─ check_stage_interface                   gmid/size/stage_interface.py
       │
-      ├─ refine_two_stage_plan                   gmid/refine/two_stage.py  5 refine
-      │    ├─ build_stage_chain                  physics/extract/stage_chain.py
-      │    ├─ two_stage_replan                   physics/refine/two_stage.py
-      │    └─ raise_two_stage_gm                 physics/refine/two_stage.py
-      │         then geometry, bias and stage interface run again
+      ├─ refine_two_stage                        gmid/refine/two_stage.py  5 refine
+      │    └─ refine_two_stage_plan              gmid/refine/two_stage.py
+      │         ├─ build_stage_chain             physics/extract/stage_chain.py
+      │         ├─ two_stage_replan              physics/refine/two_stage.py
+      │         └─ raise_two_stage_gm            physics/refine/two_stage.py
+      │    then geometry, bias and stage interface run again
       │
       ├─ size_resistors                          gmid/size/resistors.py    size
       ├─ tune_bias_levels                        gmid/size/bias_levels.py
@@ -208,20 +211,28 @@ indented lines are the shared physics each one reaches.
       │
       └─ evaluate_circuit                        gmid/evaluate.py          3 extract
            ├─ build_stage_chain                  physics/extract/stage_chain.py
-           ├─ vdd_supply_currents                physics/extract/supply.py
-           ├─ output_swing_headroom              physics/extract/swing.py
-           ├─ rejection_db                       physics/evaluate/metrics.py   4 evaluate
-           └─ evaluate_metrics                   physics/evaluate/metrics.py
+           └─ evaluate_sizing                    physics/evaluate/metrics.py
+                ├─ vdd_supply_currents           physics/extract/supply.py
+                ├─ output_swing_headroom         physics/extract/swing.py
+                ├─ rejection_db                  physics/evaluate/metrics.py   4 evaluate
+                └─ evaluate_metrics              physics/evaluate/metrics.py
+
+The trace lists the calls.  :doc:`pseudocode` shows the logic between them:
+the branches, the loops and what each step decides.
 
 The result is a :class:`~circuitgenome.sizer.models.SizingResult`.  A caller
 that wants it checked passes it to
 :func:`~circuitgenome.sizer.verify.simulate.simulate_metrics`, which runs
 one ngspice testbench per metric (:mod:`~circuitgenome.sizer.verify.benches`).
 
-Two variations use the same folders.  A three-stage reversed-nested-Miller
-amplifier takes :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`
-before the two-stage step, which runs
-:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`.  A CMRR target
+Two variations use the same folders.  The refine step is picked by the
+circuit's compensation rules
+(:data:`~circuitgenome.sizer.gmid.refine.REFINERS`): a three-stage
+reversed-nested-Miller amplifier takes
+:func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc` in place of the
+two-stage step, which runs
+:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`, and a nested
+Miller one takes none.  A CMRR target
 on a single-ended amplifier wraps everything after the currents in
 :func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`, which sizes,
 reads the CMRR the circuit reports, and sizes again.
@@ -229,10 +240,10 @@ reads the CMRR the circuit reports, and sizes again.
 The built-in ``generic`` technology has no table, so ``size_circuit`` sends it
 to :func:`~circuitgenome.sizer.square_law.pipeline.size_square_law`
 instead.  That function makes the same physics calls -- ``analyze_circuit``,
-``assign_ids``, ``compute_requirements``, ``build_stage_chain``,
-``vdd_supply_currents``, ``output_swing_headroom``, ``rejection_db``,
-``evaluate_metrics`` -- and replaces the whole Size block with one CP-SAT
-solve (:func:`~circuitgenome.sizer.square_law.constraints.build_model`).
+``assign_currents`` (with no turn-on voltage from a table),
+``compute_requirements``, ``build_stage_chain``, ``evaluate_sizing`` -- and
+replaces the whole Size block with one CP-SAT solve
+(:func:`~circuitgenome.sizer.square_law.constraints.build_model`).
 
 ----
 

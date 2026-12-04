@@ -7,11 +7,12 @@ device model.  Gain, GBW, phase margin and slew rate come from the
 swing from three readings the sizer takes off the sized circuit and passes in
 -- :func:`~.supply.vdd_supply_currents`,
 :func:`~.swing.output_swing_headroom` and :func:`rejection_db`.  Both sizers
-reach it the same way.
+reach it the same way, through :func:`evaluate_sizing`, which takes those
+readings and passes them in.
 """
 from __future__ import annotations
 
-from ...models import SizingSpec, TransistorSizing
+from ...models import OPAMP_METRIC, SizingSpec, TransistorSizing
 from ..devices.device_model import DeviceModel
 from ..extract.rejection import (
     circuit_rejection_db,
@@ -19,6 +20,8 @@ from ..extract.rejection import (
     reports_nodal_rejection,
 )
 from ..extract.stage_chain import StageChain
+from ..extract.supply import vdd_supply_currents
+from ..extract.swing import output_swing_headroom
 from ..structure.circuit_view import CircuitView
 from ..loop import open_loop_response as olr
 from ..loop.compensation import Amplifier
@@ -37,11 +40,6 @@ def _loop_stages(chain: StageChain, gm1_loop: float,
                  for gm, st in zip(gms, s))
 
 
-def _lowest(values: list[float | None]) -> float | None:
-    """The lowest of ``values``, or ``None`` when any of them is ``None``."""
-    return None if None in values else min(values)
-
-
 def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
                cc2_f: float | None, cl_f: float) -> tuple[float | None, float | None]:
     """``(GBW, PM)`` of a compensated chain from its open-loop model,
@@ -50,10 +48,9 @@ def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
 
     The chain's scheme (:attr:`~.stage_chain.StageChain.compensation`) says
     how its stages and caps are wired, which stage's current mirror adds a
-    pole, what each series resistor is sized against, and whether a
+    pole and what each series resistor is sized against.  A
     fully-differential chain's halves are solved together, coupled by the
-    CMFB, or each on its own.  Over several halves the lower GBW and phase
-    margin count.
+    CMFB.
 
     :param chain: The stage chain; a three-stage one when ``cc2_f`` is given.
     :param gm1_loop: The input pair's transconductance as the loop sees it,
@@ -66,13 +63,12 @@ def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
     """
     rules = chain.compensation
     caps_f = (cc_f, cc2_f)[:len(rules.loop.cap_nodes)]
-    halves = rules.solve(Amplifier(
+    loop = rules.solve(Amplifier(
         stages=_loop_stages(chain, gm1_loop, len(caps_f) + 1), caps_f=caps_f,
         cl_f=cl_f, mirror_pole_hz=chain.mirror_pole_hz,
         buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
         cmfb=chain.cmfb_coupling))
-    return (_lowest([h.gbw_hz for h in halves]),
-            _lowest([h.phase_margin_deg for h in halves]))
+    return loop.gbw_hz, loop.phase_margin_deg
 
 
 def _slew_rate(chain: StageChain, cc_f: float, cc2_f: float | None,
@@ -198,7 +194,7 @@ def rejection_db(
     slot_transistors = view.slot_transistors
     if reports_nodal_rejection(slot_transistors):
         return circuit_rejection_db(
-            view, [d for d, _slot in view.all_transistors.values()],
+            view, view.mosfets,
             slot_transistors.get("input_pair", []), sizing, model, spec,
             resistor_ohms or {}, gd_load_r)
     gd_tail, gd_output_load = closed_form_conductances(
@@ -220,8 +216,10 @@ def evaluate_metrics(
 ) -> tuple[dict[str, float], dict[str, float]]:
     """Return ``(metrics, margins)`` for a sized circuit against ``spec``.
 
-    A margin is present only when the spec constrains that metric, and is
-    always signed so **positive means the spec is met**.  A metric that
+    The keys, and which spec field constrains each, are the rows of
+    :data:`~circuitgenome.sizer.models.OPAMP_METRICS`.  A margin is present
+    only when the spec constrains that metric, and is always signed so
+    **positive means the spec is met**.  A metric that
     cannot be supported (no compensation cap, a railed operating point, an
     absent stage, a mirror pole that cannot be placed, a reading that is
     ``None``) is omitted rather than reported as zero.
@@ -255,11 +253,13 @@ def evaluate_metrics(
     metrics: dict[str, float] = {}
     margins: dict[str, float] = {}
 
-    def _record(key: str, value: float, limit: float | None,
-                *, is_max: bool = False) -> None:
+    def _record(key: str, value: float) -> None:
+        """Report ``value`` under ``key``, with its margin when the spec
+        constrains that metric (:meth:`~.models.MetricDef.margin`)."""
         metrics[key] = value
-        if limit is not None:
-            margins[key] = (limit - value) if is_max else (value - limit)
+        margin = OPAMP_METRIC[key].margin(value, spec)
+        if margin is not None:
+            margins[key] = margin
 
     stages = chain.stages
     k_fs = chain.k_fs
@@ -282,7 +282,7 @@ def evaluate_metrics(
         stage_gains = [s.gm * s.rout for s in stages[:usable]]
         stage_gains[0] *= k_fs
         if all(g > 0 for g in stage_gains):
-            _record("gain_db", closed_forms.open_loop_gain_db(stage_gains), spec.gain_min_db)
+            _record("gain_db", closed_forms.open_loop_gain_db(stage_gains))
 
     # --- GBW, phase margin, slew rate ---
     # Two compensation regimes, deliberately not sharing a formula (#221).  A
@@ -309,17 +309,16 @@ def evaluate_metrics(
                 gbw, pm = open_loop_gbw_pm(chain, gm1_loop, cc_f, None, spec.cl)
             elif gm2 > 0:   # a three-stage chain with no Cc2 or no third stage
                 pm = closed_forms.phase_margin_two_stage_deg(gm1_loop, gm2, cc_f, spec.cl)
-            _record("gbw_hz", gbw or closed_forms.unity_gain_bw(gm1_loop, cc_f, gain=fol_gain),
-                    spec.gbw_min_hz)
+            _record("gbw_hz", gbw or closed_forms.unity_gain_bw(gm1_loop, cc_f, gain=fol_gain))
             if pm is not None:
-                _record("phase_margin_deg", pm, spec.phase_margin_min_deg)
+                _record("phase_margin_deg", pm)
 
         # Slew is set by bias currents and caps alone, so a railed small-signal
         # operating point does not invalidate it (#148 gates only gain-derived
         # metrics).
         slew = _slew_rate(chain, cc_f, cc2_f, spec.cl)
         if slew is not None:
-            _record("slew_rate_vps", slew, spec.slew_rate_min_vps)
+            _record("slew_rate_vps", slew)
     elif len(stages) == 1 and gm1 > 0 and spec.cl > 0:
         # Load-compensated: every equation above still applies with CL in the
         # place of Cc, because CL is what the tail current drives and what sets
@@ -327,36 +326,79 @@ def evaluate_metrics(
         # mirror pole, which the chain reports only when it can be placed.
         if gain_measurable:
             gbw = closed_forms.unity_gain_bw(gm1_loop, spec.cl)
-            _record("gbw_hz", gbw, spec.gbw_min_hz)
+            _record("gbw_hz", gbw)
             if chain.mirror_pole_hz:
                 _record("phase_margin_deg",
                         closed_forms.phase_margin_single_stage_deg(
-                            gbw, chain.mirror_pole_hz),
-                        spec.phase_margin_min_deg)
+                            gbw, chain.mirror_pole_hz))
 
         if stages[0].ids > 0:
             _record("slew_rate_vps",
-                    closed_forms.slew_rate_vps(stages[0].ids, spec.cl),
-                    spec.slew_rate_min_vps)
+                    closed_forms.slew_rate_vps(stages[0].ids, spec.cl))
 
     # --- Power (always available; a railed output still burns current) ---
     _record("power_w",
-            closed_forms.quiescent_power(spec.vdd, spec.vss, list(supply_currents)),
-            spec.power_max_w, is_max=True)
+            closed_forms.quiescent_power(spec.vdd, spec.vss, list(supply_currents)))
 
     # --- Output swing: each rail minus the output's headroom to it ---
     head_hi, head_lo = swing_headroom
     if spec.output_swing_max_v is not None and head_hi is not None:
-        _record("output_swing_max_v", spec.vdd - head_hi, spec.output_swing_max_v)
+        _record("output_swing_max_v", spec.vdd - head_hi)
     if spec.output_swing_min_v is not None and head_lo is not None:
-        _record("output_swing_min_v", spec.vss + head_lo,
-                spec.output_swing_min_v, is_max=True)
+        _record("output_swing_min_v", spec.vss + head_lo)
 
     # --- CMRR and PSRR ---
     if gain_measurable:
-        for key, value, limit in zip(("cmrr_db", "psrr_db"), rejection,
-                                     (spec.cmrr_min_db, spec.psrr_min_db)):
+        for key, value in zip(("cmrr_db", "psrr_db"), rejection):
             if value is not None:
-                _record(key, value, limit)
+                _record(key, value)
 
     return metrics, margins
+
+
+def evaluate_sizing(
+    view: CircuitView,
+    sizing: dict[str, TransistorSizing],
+    model: DeviceModel,
+    spec: SizingSpec,
+    chain: StageChain,
+    *,
+    gd_load_r: float = 0.0,
+    resistor_ohms: dict[str, float] | None = None,
+    bias_aware: bool = False,
+    gd_tail_override: float | None = None,
+    gain_measurable: bool = True,
+) -> tuple[dict[str, float], dict[str, float]]:
+    """``(metrics, margins)`` of a sized circuit, the way both sizers read them.
+
+    Takes the supply currents (:func:`~.supply.vdd_supply_currents`), the
+    output's headroom to each rail (:func:`~.swing.output_swing_headroom`)
+    and the rejection (:func:`rejection_db`) off the sized circuit, and hands
+    them with ``chain`` to :func:`evaluate_metrics`.  The keyword arguments
+    after ``gd_load_r`` are the ones only the gm/Id sizer sets.
+
+    :param view: the circuit, by slot.
+    :param sizing: ref -> the device's solved sizing.
+    :param model: the device model.
+    :param spec: the spec the margins are measured against.
+    :param chain: the circuit's stage chain.
+    :param gd_load_r: the first-stage load resistor's conductance in A/V,
+        ``0.0`` without one.
+    :param resistor_ohms: the sized ``{ref: Ω}`` map, or ``None``.
+    :param bias_aware: read a single stage's load for the closed-form PSRR+ at
+        each device's own bias; pass what the chain was built with.
+    :param gd_tail_override: ``1/R`` of a resistor tail in A/V, or ``None``
+        (:func:`rejection_db`).
+    :param gain_measurable: ``False`` to withhold every gain-derived metric
+        (:func:`evaluate_metrics`).
+    :returns: ``(metrics, margins)``, each keyed by metric name.
+    """
+    return evaluate_metrics(
+        chain, spec,
+        supply_currents=vdd_supply_currents(view, sizing),
+        swing_headroom=output_swing_headroom(view, sizing, model, spec),
+        rejection=rejection_db(
+            view, sizing, model, spec, chain,
+            gd_load_r=gd_load_r, resistor_ohms=resistor_ohms,
+            bias_aware=bias_aware, gd_tail_override=gd_tail_override),
+        gain_measurable=gain_measurable)

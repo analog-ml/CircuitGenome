@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 import circuitgenome.sizer as _sz
+from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
 from circuitgenome.sizer.physics.devices import square_law_model
 from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
 from circuitgenome.sizer.physics.devices.gmid_lut import GmIdLut
@@ -142,7 +143,7 @@ def test_gmid_model_reads_gds_no_deeper_than_vdsat():
     stops at the knee instead of extrapolating into triode."""
     from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
     tech = load_tech("ptm45")
-    m = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    m = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
     w, l, ids = 2.0, 0.09, 10e-6
     vdsat = m.vds_sat("nmos", w, l, ids)
     assert m.gds("nmos", w, l, ids, vds=0.0) == m.gds("nmos", w, l, ids, vds=vdsat)
@@ -165,7 +166,7 @@ def test_gmid_gate_capacitance_follows_the_inversion_level():
     Cox estimate says 166 fF.  Narrow, in strong inversion, they converge."""
     from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
     tech = load_tech("ptm45")
-    m = GmIdModel(tech, GmIdLut(tech.gmid_lut))
+    m = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
     wide = m.cgg("nmos", 100.0, 0.09, 40e-6)
     assert wide == pytest.approx(34e-15, rel=0.1)
     assert wide < 0.3 * m.cgs("nmos", 100.0, 0.09)
@@ -176,3 +177,99 @@ def test_gmid_gate_capacitance_follows_the_inversion_level():
 def test_square_law_gate_capacitance_is_the_cox_estimate():
     m = SquareLawModel(load_tech("generic"))
     assert m.cgg("nmos", 4.0, 0.5, 5e-6) == m.cgs("nmos", 4.0, 0.5)
+
+
+@pytest.mark.parametrize("dtype", ["nmos", "pmos"])
+def test_min_gm_id_for_vdsat_is_the_first_table_point_that_fits(lut, dtype):
+    """Vdsat falls as gm/Id rises, so the answer is the lowest gm/Id on the
+    axis at or under the limit, and ``None`` when no point is."""
+    l_um = 0.18
+    axis = [float(g) for g in lut.gm_id_axis]
+    limit = lut.vdsat(dtype, axis[len(axis) // 2], l_um)
+    found = lut.min_gm_id_for_vdsat(dtype, l_um, limit)
+    assert found == next(g for g in axis if lut.vdsat(dtype, g, l_um) <= limit)
+    assert lut.vdsat(dtype, found, l_um) <= limit
+    assert lut.min_gm_id_for_vdsat(dtype, l_um, 1e-6) is None
+
+
+def test_sized_transistor_reads_vgs_and_vdsat_from_the_model():
+    """Both sizers build a device's record through one function."""
+    from circuitgenome.sizer.physics.devices.device_model import sized_transistor
+    model = SquareLawModel(load_tech("generic"))
+    s = sized_transistor(model, "m1", "pmos", 12.0, 1.0, 5e-6)
+    assert (s.ref, s.w_um, s.l_um, s.ids_a, s.fingers) == ("m1", 12.0, 1.0, 5e-6, 1)
+    assert s.vgs_v == model.vgs("pmos", 12.0, 1.0, 5e-6)
+    assert s.vds_sat_v == model.vds_sat("pmos", 12.0, 1.0, 5e-6)
+
+
+def test_resize_keeps_current_and_length_and_snaps_as_told():
+    """A device moved to another gm/Id keeps its ref, current and length; its
+    width goes through the snap the caller passes, so capping it at the widest
+    single device is the caller's visible choice."""
+    from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
+    tech = load_tech("ptm45")
+    model = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
+    l_um, ids = 0.18, 400e-6
+    start = model.resize("nmos", _sz.TransistorSizing("m1", 1.0, l_um, ids, 0.0, 0.0),
+                         10.0, tech.width.snap_total)
+    weak = float(model.lut.gm_id_axis[-1])
+    capped = model.resize("nmos", start, weak, tech.width.snap)
+    total = model.resize("nmos", start, weak, tech.width.snap_total)
+    assert (total.ref, total.l_um, total.ids_a) == ("m1", l_um, ids)
+    assert total.w_um > tech.width.max == capped.w_um
+    assert total.w_um == tech.width.snap_total(ids / model.lut.id_per_w("nmos", weak, l_um))
+    assert total.vgs_v == model.vgs("nmos", total.w_um, l_um, ids)
+    assert total.vds_sat_v == model.vds_sat("nmos", total.w_um, l_um, ids)
+
+
+def test_width_for_gm_inverts_gm_on_both_backends():
+    """The width a device needs for a gm, at its current and length: the
+    square law's closed form, and the table lookup behind ``geometry_for``."""
+    from circuitgenome.sizer.physics.devices.device_model import SIGNAL
+    from circuitgenome.sizer.physics.devices.gmid_model import GmIdModel
+    square = SquareLawModel(load_tech("generic"))
+    w = square.width_for_gm("nmos", 2e-4, 2e-5, 1.0)
+    assert square.gm("nmos", w, 1.0, 2e-5) == pytest.approx(2e-4)
+    tech = load_tech("ptm45")
+    table = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
+    assert table.width_for_gm("pmos", 3e-4, 2e-5, 0.18) == table.geometry_for(
+        "pmos", 2e-5, SIGNAL, 3e-4, l_um=0.18).w_um
+
+
+def test_node_cap_at_swaps_the_device_gate_for_the_resized_one():
+    """A node's capacitance once one device on it is re-sized for another gm:
+    the node as it is, less the device's gate now, plus its gate then."""
+    from circuitgenome.sizer.physics.devices.device_model import node_cap_at
+    model = SquareLawModel(load_tech("generic"))
+    width = model.tech.width
+    s = _sz.TransistorSizing("m1", 10.0, 1.0, 2e-5, 0.0, 0.0)
+
+    def gate(w_um):
+        return model.cgs("nmos", w_um, s.l_um)
+
+    at = node_cap_at(model, "nmos", s, 5e-13, gate)
+    gm_now = model.gm("nmos", s.w_um, s.l_um, s.ids_a)
+    assert at(gm_now) == pytest.approx(5e-13)
+    assert at(2 * gm_now) == pytest.approx(5e-13 + 3 * gate(s.w_um))   # W grows as gm squared
+    assert at(1e3 * gm_now) == pytest.approx(5e-13 - gate(s.w_um) + gate(width.max))
+    uncapped = node_cap_at(model, "nmos", s, 5e-13, gate, capped=False)
+    assert uncapped(1e3 * gm_now) > at(1e3 * gm_now)
+
+
+def test_sized_device_reads_the_model_at_the_solved_size():
+    """One record holds the model, the device and its sizing, so a caller
+    asks for ``gm`` or ``gds`` without spelling the argument list out."""
+    from circuitgenome.sizer.physics.devices.device_model import SizedDevice, sized
+    from circuitgenome.synthesizer.models import Device
+    model = SquareLawModel(load_tech("generic"))
+    device = Device(ref="m1", type="pmos", terminals={"d": "o", "g": "i", "s": "vdd!"})
+    s = _sz.TransistorSizing("m1", 12.0, 1.0, 5e-6, -0.9, 0.2)
+    sd = SizedDevice(model, device, s)
+    args = ("pmos", 12.0, 1.0, 5e-6)
+    assert sd.gm == model.gm(*args)
+    assert sd.gds() == model.gds(*args) and sd.gds(0.3) == model.gds(*args, vds=0.3)
+    assert sd.gmb(0.4) == model.gmb(*args, 0.4)
+    assert sd.cgs == model.cgs("pmos", 12.0, 1.0) and sd.cgg == model.cgg(*args)
+    assert sd.cdb == model.cdb("pmos", 12.0)
+    assert sized(model, {"m1": s}, device) == sd
+    assert sized(model, {}, device) is None

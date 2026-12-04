@@ -13,7 +13,7 @@ import numpy as np
 
 from ...bench_limits import AC_START_HZ
 from ..ngspice import _run
-from ..rig import _POLARITIES, _deck, _fb_netmap, _loop_fb
+from ..rig import Bench, _deck, _fb_netmap, _loop_fb, _POLARITIES
 
 
 def _pm_plausible(pm: float | None) -> bool:
@@ -51,7 +51,7 @@ def _zero_db_crossings(f, gdb, phase) -> list[tuple[float, float]]:
     return out
 
 
-def _measure_ac(name, ports, body_dut, topo, vdd, ibias, cl, vcm):
+def _measure_ac(bench: Bench):
     """Open-loop AC: returns ``(gain_db, gbw_hz, pm_deg, reason, polarity)``.
 
     AC-coupled feedback: huge L closes the loop at DC (sets bias ≈ CM), huge C
@@ -79,6 +79,7 @@ def _measure_ac(name, ports, body_dut, topo, vdd, ibias, cl, vcm):
     instability and is returned as measured (issue #236).  ``reason`` is ``None`` on a normal
     (positive-gain) measurement.
     """
+    topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     settled = False
     best: tuple[float, float | None, float | None] | None = None
     best_rank: tuple[bool, float] | None = None
@@ -89,9 +90,9 @@ def _measure_ac(name, ports, body_dut, topo, vdd, ibias, cl, vcm):
         drive = ("Vid inp inn ac 1\n" if topo.fd else "Vid inp cm ac 1\n")
         fb, outexpr = _loop_fb(topo, vcm, drive)
         # DC check: output must settle near CM (negative feedback), else swap.
-        dc = _deck(name, ports, body_dut, vdd, ibias, cl, fb, netmap,
+        dc = _deck(bench, fb, netmap,
                    f"op\nlet vchk={outexpr}\nwrdata __OUT__ vchk")
-        d = _run(dc, ["vchk"])
+        d = _run(dc)
         if d is None:
             continue
         vchk = float(d.flatten()[-1])
@@ -105,10 +106,10 @@ def _measure_ac(name, ports, body_dut, topo, vdd, ibias, cl, vcm):
         # sub-Hz dominant pole (high-gain designs): the phase baseline and the
         # reported low-frequency gain are then genuinely DC values — starting
         # at 1 Hz skews the phase reference (and thus PM) by tens of degrees.
-        ac = _deck(name, ports, body_dut, vdd, ibias, cl, fb, netmap,
+        ac = _deck(bench, fb, netmap,
                    f"ac dec 30 {AC_START_HZ:g} 1e10\nlet vod={outexpr}\n"
                    "wrdata __OUT__ real(vod) imag(vod)")
-        a = _run(ac, ["re", "im"])
+        a = _run(ac)
         if a is None or a.shape[0] < 5 or a.shape[1] < 4:
             continue
         f, re, im = a[:, 0], a[:, 1], a[:, 3]

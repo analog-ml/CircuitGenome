@@ -118,8 +118,7 @@ def _stage_swing_headroom(
     s_fol = sizing.get(fol.ref)
     own = _vdsat_of(bias_devs, sizing, fol.type)
     gate = fol.terminals.get("g")
-    drivers = [d for d, _slot in view.all_transistors.values()
-               if d.terminals.get("d") == gate]
+    drivers = [d for d in view.mosfets if d.terminals.get("d") == gate]
     drv = _vdsat_of(drivers, sizing,
                     "nmos" if fol.type == "pmos" else "pmos")
     shifted = None
@@ -158,8 +157,7 @@ def cmfb_sense_range(
     cmfb = [d for d in view.slot_transistors.get("cmfb", [])
             if d.type in ("nmos", "pmos")]
     own = {d.ref for d in cmfb}
-    driven = {d.terminals.get("d") for d, _slot in view.all_transistors.values()
-              if d.ref not in own}
+    driven = {d.terminals.get("d") for d in view.mosfets if d.ref not in own}
     vdsats = [sizing[d.ref].vds_sat_v for d in cmfb
               if is_signal_device(d) and d.terminals.get("g") in driven
               and d.ref in sizing]

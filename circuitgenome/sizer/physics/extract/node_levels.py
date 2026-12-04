@@ -31,13 +31,29 @@ from __future__ import annotations
 
 from circuitgenome.synthesizer.models import Device
 
-from ...models import TransistorSizing
+from ...models import SizingSpec, TransistorSizing
 from ..devices.device_model import DeviceModel
+from ..structure.circuit_view import CircuitView
 from ..structure.conventions import RAILS
 
 #: Fixed-point passes for a source set by its own body-shifted ``|Vgs|``; the
 #: shift grows far slower than ``Vsb``, so a few passes settle it.
 _BODY_PASSES = 4
+
+
+def quiescent_pins(view: CircuitView, spec: SizingSpec) -> dict[str, float]:
+    """The levels fixed from outside the circuit: every rail net at its
+    supply, and the input pair's gates at the input common mode.
+
+    :param view: the circuit, by slot.
+    :param spec: the spec, read for the rails and the input common mode.
+    :returns: net -> level in V, as a new dict the caller may add to before
+        handing it to :func:`estimate_node_levels` as ``pinned``.
+    """
+    pinned = {net: spec.rail_v(net) for net in RAILS}
+    pinned.update({d.terminals.get("g"): spec.vcm
+                   for d in view.slot_transistors.get("input_pair", [])})
+    return pinned
 
 
 def _vgs_mag(dev: Device, s: TransistorSizing, model: DeviceModel,

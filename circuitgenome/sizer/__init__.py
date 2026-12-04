@@ -29,6 +29,9 @@ The sized design is verified against ngspice through the same interface::
 """
 from .loader import load_spec, load_tech
 from .models import (
+    OPAMP_METRIC,
+    OPAMP_METRICS,
+    MetricDef,
     SizingResult,
     SizingSpec,
     TechParams,
@@ -53,6 +56,9 @@ __all__ = [
     "pdk_netlist",
     "simulate_metrics",
     "sized_netlist",
+    "MetricDef",
+    "OPAMP_METRIC",
+    "OPAMP_METRICS",
     "SizingResult",
     "SizingSpec",
     "TechParams",

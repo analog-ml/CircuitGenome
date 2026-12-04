@@ -64,6 +64,14 @@ stage's devices at the `Vds`/`Vsb` these give, not at the gm/Id table's single
 characterisation point (`Vds = Vdd/2`, `Vsb = 0`).
 _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 
+**Metric table**:
+The one list of the metrics a sizing reports (`OPAMP_METRICS` in
+`sizer/models.py`): each row holds a metric's key, the spec field that
+constrains it, whether that field is a floor or a ceiling, and its label and
+display unit. Predicted and measured metrics are keyed by its rows, and the
+designer and the CLI read their tables from it.
+_Avoid_: Spelling a metric's key, unit or spec field out in a second table.
+
 **Measured metrics**:
 The same performance figures read back from a SPICE (ngspice) simulation of the
 sized circuit, at one process corner. The authority whenever it disagrees with the
@@ -110,8 +118,9 @@ numerical model, SPICE model (SPICE gives *measured metrics*).
 What the sizer does differently for one compensation scheme (two-stage Miller,
 nested Miller, RNMC), kept as one row per scheme in `compensation.py`: the
 open-loop model's wiring row, plus the facts SPICE taught — what a
-compensation series resistor is sized against, and whether a
-fully-differential amplifier's halves are solved together or each on its own.
-A shared sizing step asks the row instead of testing the scheme's name.
+compensation series resistor is sized against, how the inner loop is planned
+(nested Miller's damping rule, RNMC's search), which stages the swing targets
+bound, and how a node's gate capacitance is read. A shared sizing step asks
+the row instead of testing the scheme's name.
 _Avoid_: Scheme config (`compensation_scheme` is only the topology-config
 string that picks a row).

@@ -13,6 +13,7 @@ can then sit in the right half plane.
 :func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc` on the sized circuit's real
 small-signal values and, when it asks for a different gm2/Cc2/gm3, returns a
 plan with the new requirements for the caller to re-size against.
+:func:`refine_rnmc` runs those re-plans and re-sizes for the pipeline.
 """
 from __future__ import annotations
 
@@ -22,43 +23,38 @@ from dataclasses import replace
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TransistorSizing
-from ...physics import build_stage_chain, stabilize_rnmc
-from ...physics.devices.device_model import SIGNAL
+from ...physics import CurrentPlan, build_stage_chain, stabilize_rnmc
+from ...physics.devices.device_model import node_cap_at
 from ...physics.devices.gmid_model import GmIdModel
 from ...physics.loop import rnmc
 from ...physics.loop.open_loop_response import SmallSignalStage
 from ...physics.structure.conventions import (
     SECOND_STAGE_SLOTS,
-    THIRD_STAGE_SLOTS,
-    is_signal_device,
+    sized_signal_device,
+    third_stage_input_refs,
 )
-from ..plan import CurrentPlan, SizingPlan
+from ..plan import SizingPlan
 from ..structure import GmIdCircuitView
 
-_ADVISORY_PREFIX = "RNMC compensation:"
-_CAP_PREFIX = _ADVISORY_PREFIX + " third-stage gm capped"
+#: Re-plan/re-size rounds for an RNMC inner loop: a second round settles what
+#: the first moved.  :func:`refine_rnmc` allows one more for a retry with gm2
+#: held.
+_PASSES = 2
 
 
 def _node_cap_at(model: GmIdModel, dev: Device, s: TransistorSizing,
                  c_node: float, *, capped: bool = True) -> Callable[[float], float]:
     """Gate capacitance on ``dev``'s node as a function of ``dev``'s gm.
 
-    ``c_node`` is the node's capacitance at the current sizing; re-sizing
-    ``dev`` for another gm (same current and length, LUT width) swaps its
-    own gate capacitance for the new one.  The width is clamped to the PDK's
-    widest single device unless ``capped`` is ``False`` (a device the
-    geometry builds from parallel fingers).
+    The gate is read as ``cgs``, as the RNMC stage chain reads its nodes
+    (:func:`~circuitgenome.sizer.physics.devices.device_model.node_cap_at`
+    does the swap).  The width is clamped to the PDK's widest single device
+    unless ``capped`` is ``False`` (a device the geometry builds from
+    parallel fingers).
     """
-    width = model.tech.width
-    c_now = model.cgs(dev.type, s.w_um, s.l_um)
-
-    def at(gm: float) -> float:
-        w_um = model.geometry_for(dev.type, s.ids_a, SIGNAL, gm, l_um=s.l_um).w_um
-        w_um = max(w_um, width.min)
-        if capped:
-            w_um = min(w_um, width.max)
-        return c_node - c_now + model.cgs(dev.type, w_um, s.l_um)
-    return at
+    return node_cap_at(model, dev.type, s, c_node,
+                       lambda w_um: model.cgs(dev.type, w_um, s.l_um),
+                       capped=capped)
 
 
 def refine_rnmc_plan(
@@ -78,14 +74,14 @@ def refine_rnmc_plan(
     plan's ``wide_refs``: the geometry then builds it past the widest single
     PDK device, so it delivers the gm2 the design was scored with (issue
     #266).  Without one it stays capped.
-    The plan's RNMC advisories are updated for this design.  A
-    non-RNMC circuit, or one without three live stages, comes back unchanged.
+    The plan's ``rnmc_advisories`` are updated for this design.  A plan
+    without both caps, or a circuit without three live stages, comes back
+    unchanged.
     ``hold_gm2`` caps gm2 at its sized value — for when raising it has broken
     the bias (the second stage's input also sets the first-stage output
     level), leaving Cc2 and gm3 as the knobs.
     """
-    if (view.compensation_scheme != rnmc.RNMC or not plan.cc_pf
-            or not plan.cc2_pf):
+    if not plan.cc_pf or not plan.cc2_pf:
         return plan, False
     chain = build_stage_chain(view, sizing, plan.model, spec, cc_pf=plan.cc_pf,
                               cc2_pf=plan.cc2_pf, gd_load_r=currents.gd_load_r)
@@ -95,14 +91,10 @@ def refine_rnmc_plan(
 
     # The second stage's signal device, and the third stage's *input* device
     # (gate on a second-stage output) — the gates loading the Cc nodes.
-    stage2_out = {dev.terminals.get("d") for dev, slot in view.all_transistors.values()
-                  if slot in SECOND_STAGE_SLOTS and is_signal_device(dev)}
-    ss = next(((dev, sizing[ref]) for ref, (dev, slot) in view.all_transistors.items()
-               if slot in SECOND_STAGE_SLOTS and is_signal_device(dev)
-               and ref in sizing), None)
-    ts = next(((dev, sizing[ref]) for ref, (dev, slot) in view.all_transistors.items()
-               if slot in THIRD_STAGE_SLOTS and dev.terminals.get("g") in stage2_out
-               and ref in sizing), None)
+    third_inputs = third_stage_input_refs(view.all_transistors)
+    ss = sized_signal_device(view.all_transistors, sizing, SECOND_STAGE_SLOTS)
+    ts = next(((view.all_transistors[ref][0], sizing[ref])
+               for ref in third_inputs if ref in sizing), None)
     if ss is None or ts is None:
         return plan, False
     gm1, gm2, gm3 = chain.k_fs * stages[0].gm, stages[1].gm, stages[2].gm
@@ -129,6 +121,7 @@ def refine_rnmc_plan(
         caps_f=(cc1_f, cc2_f), cl_f=spec.cl,
         mirror_pole_hz=chain.mirror_pole_hz,
         buffer=chain.output_buffer, comp_resistors=chain.comp_resistors,
+        cmfb=chain.cmfb_coupling,
         c1_of_gm2=_node_cap_at(plan.model, *ss, stages[0].node_cap_f,
                                capped=not buffered),
         c2_of_gm3=_node_cap_at(plan.model, *ts, stages[1].node_cap_f))
@@ -141,25 +134,61 @@ def refine_rnmc_plan(
     changed = raise_gm2 or cap_gm3 or candidate.cc2_f > cc2_f
     # The unmet-target advisory always reflects this pass; a gm3-cap advisory
     # from an earlier pass survives until a later pass caps gm3 again.
-    new = rnmc.candidate_warnings(candidate, gm3, spec.phase_margin_min_deg)
-    caps = ([w for w in new if w.startswith(_CAP_PREFIX)]
-            or [w for w in plan.warnings if w.startswith(_CAP_PREFIX)])
-    warnings = [w for w in plan.warnings if not w.startswith(_ADVISORY_PREFIX)]
-    warnings += caps + [w for w in new if not w.startswith(_CAP_PREFIX)]
+    capped, unmet = rnmc.candidate_advisories(candidate, gm3,
+                                              spec.phase_margin_min_deg)
+    advisories = (capped or plan.rnmc_advisories[0], unmet)
     gm_req = dict(plan.gm_req_map)
     wide = set(plan.wide_refs)
     # gm3 is capped on the third stage's input device only: a non-inverting
     # stage's mirror keeps its sizing, and with it the output device's low
     # Vdsat (swing).
-    for ref, (dev, slot) in view.all_transistors.items():
+    for ref, (_dev, slot) in view.all_transistors.items():
         if not gm_req.get(ref):
             continue
         if raise_gm2 and slot in SECOND_STAGE_SLOTS:
             gm_req[ref] = max(gm_req[ref], candidate.gm2)
             if buffered:   # one PDK-width device may not reach the raised gm2
                 wide.add(ref)
-        elif (cap_gm3 and slot in THIRD_STAGE_SLOTS
-              and dev.terminals.get("g") in stage2_out):
+        elif cap_gm3 and ref in third_inputs:
             gm_req[ref] = candidate.gm3
     return replace(plan, gm_req_map=gm_req, cc2_pf=candidate.cc2_f * 1e12,
-                   warnings=warnings, wide_refs=frozenset(wide)), changed
+                   rnmc_advisories=advisories, wide_refs=frozenset(wide)), changed
+
+
+def refine_rnmc(
+    view: GmIdCircuitView,
+    currents: CurrentPlan,
+    plan: SizingPlan,
+    sized: tuple[dict[str, TransistorSizing], list[str], bool],
+    spec: SizingSpec,
+    size: Callable[[SizingPlan], tuple[dict[str, TransistorSizing], list[str], bool]],
+) -> tuple[SizingPlan, tuple[dict[str, TransistorSizing], list[str], bool]]:
+    """Re-plan an RNMC inner loop on the sized circuit and re-size against it.
+
+    Each round re-plans with :func:`refine_rnmc_plan` and re-sizes when the
+    plan changed, for at most :data:`_PASSES` rounds.  A gm2 raise that
+    breaks a sound bias (the stage-interface window) is undone once: the
+    round is retried with gm2 held where the bias works, and Cc2 and gm3 do
+    the damping.
+
+    :param view: the circuit.
+    :param currents: its bias currents.
+    :param plan: the plan ``sized`` was sized against.
+    :param sized: ``(sizing, warnings, feasible)`` of ``plan``, as ``size``
+        returns it.
+    :param spec: the performance spec.
+    :param size: sizes a plan, returning ``(sizing, warnings, feasible)``.
+    :returns: ``(plan, sized)``: the last plan kept, and its sizing.
+    """
+    hold_gm2 = False
+    for _ in range(_PASSES + 1):
+        refined, changed = refine_rnmc_plan(view, currents, plan, sized[0], spec,
+                                            hold_gm2=hold_gm2)
+        if not changed:
+            return refined, sized
+        resized = size(refined)
+        if sized[2] and not resized[2] and not hold_gm2:
+            hold_gm2 = True
+            continue
+        plan, sized = refined, resized
+    return plan, sized

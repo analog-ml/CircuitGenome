@@ -157,7 +157,10 @@ flow described below is unchanged for the card-less generic tech.
 Operating-point assignment
 --------------------------
 
-Reference: :func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`
+Reference: :func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`, which
+:func:`~circuitgenome.sizer.physics.plan.currents.assign_currents` runs for both
+sizers before it sizes the first-stage load resistors; the two come back as a
+:class:`~circuitgenome.sizer.physics.plan.currents.CurrentPlan`.
 
 :math:`I_{DS}` for every transistor is determined by **KCL and the external
 bias current** before any W/L is chosen.  This is the critical insight that
@@ -198,7 +201,9 @@ linearises in W and L (see `CP-SAT integer linearisation`_).
 Five-step constraint derivation
 --------------------------------
 
-Reference: :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`
+Reference: :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`,
+which returns the gm targets, the saturation-voltage limits and the caps as one
+:class:`~circuitgenome.sizer.physics.plan.requirements.Requirements`.
 
 Each step below follows the same structure: **equation → derivation →
 intuition → why this position in the ordering → numerical example** using
@@ -625,6 +630,8 @@ Post-sizing performance metrics
 --------------------------------
 
 After the solver returns W/L values,
+:func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing` reads the
+supply current, the output swing and the rejection off the sized circuit, and
 :func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`
 computes all performance metrics and their margins against spec.  The
 implementing function for each is in
@@ -679,8 +686,11 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
      - Single-ended: :math:`A_{dm}/A_{cm}` from a DC nodal solve of the whole
        sized circuit, every device at its own bias with the output at
        :math:`V_{cm}` -- on a mirror load the pair's drain imbalance, not the
-       tail, sets it.  Fully differential, and single-ended telescopic cascode
-       loads (kept on the closed form, see the follow-up in issue #290):
+       tail, sets it.  Each transistor is stamped whole, the rails and inputs
+       are held, and one solve gives :math:`A_{dm}`, :math:`A_{cm}` and
+       :math:`A_{vdd}` (:ref:`open-loop-named-nets`).  Fully differential,
+       and single-ended telescopic cascode loads (kept on the closed form,
+       see the follow-up in issue #290):
        :math:`g_{m1}\,/\,(2\,g_{d,\text{tail}})`, dB
      - :func:`~circuitgenome.sizer.physics.extract.rejection._se_rejection_db`,
        :func:`~circuitgenome.sizer.physics.evaluate.closed_forms.cmrr_db`
@@ -1025,7 +1035,9 @@ bench, which only measures the global loop.  With :math:`r \approx 2`
 (equal gm/Id, :math:`I_3 = 2 I_2`) and :math:`C_{c2} = C_{c1}/4`,
 :math:`\zeta \approx 0.09`: gf180 NMC FD designs ring at ~25 MHz after a
 kick while the AC bench reads PM ≈ 88° (issue #208).  For NMC templates
-(``compensation_scheme: nested_miller``) the sizer therefore
+(``compensation_scheme: nested_miller``) the sizer therefore follows the
+nested-Miller rules row
+(:data:`~circuitgenome.sizer.physics.loop.compensation.NESTED_MILLER`): it
 
 * floors :math:`g_{m3} \geq 3.5\,g_{m2}`, with :math:`g_{m2}` the gm the
   second stage will really deliver (``DeviceModel.realized_gm`` — on the
@@ -1143,7 +1155,8 @@ sweep (:attr:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopRespo
 including the stage-output parasitics, the third stage's mirror pole, each
 compensation branch's series resistor and — on the ``*_buffered_*`` templates
 — the source-follower output buffer and the drains on the third stage's output
-(on the worse half of a fully-differential amplifier, issues #266 and #269),
+(on both halves of a fully-differential amplifier, coupled by the CMFB, issues
+#266, #269 and #315),
 and is the
 **worst over every 0 dB crossing** — a lightly damped pair that lifts
 the gain back above 0 dB after the phase has passed :math:`-180^{\circ}` is a

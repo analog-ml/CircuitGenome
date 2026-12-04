@@ -17,7 +17,7 @@ estimates for each template, and a template with no accepted design in its
 sample may still have a few among its unsampled circuits.
 
 The tables and figures are a checked-in snapshot.  Re-render them with
-``python tools/gen_spec_sweep.py render`` (needs ``uv sync --group
+``python scripts/gen_spec_sweep.py render`` (needs ``uv sync --group
 docs-data``) and re-sample with its ``run`` command; see the script's
 docstring.
 

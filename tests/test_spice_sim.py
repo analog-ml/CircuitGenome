@@ -84,7 +84,8 @@ def test_deck_sinks_iref_for_pmos_referenced_dut():
     for diode, expect in (("mp1 ibias ibias vdd! vdd! pmos", "Iref ibias 0"),
                           ("mn1 ibias ibias gnd! gnd! nmos", "Iref 0 ibias")):
         body_dut = f"* t\n.subckt dut __PORTS__\n{diode}\n.ends\n"
-        d = rig._deck("dut", ports, body_dut, 3.3, 2e-5, 5e-12, "", netmap, "op")
+        bench = rig.Bench("dut", ports, body_dut, rig._Topo(ports), 3.3, 2e-5, 5e-12, 1.65)
+        d = rig._deck(bench, "", netmap, "op")
         assert expect in d
 
 
@@ -105,7 +106,8 @@ def test_deck_loads_every_output_with_cl(outs):
     netmap = {"ibias": "ibias", "vdd!": "vdd", "gnd!": "0",
               **{o: o for o in outs}}
     body_dut = "* t\n.subckt dut __PORTS__\n.ends\n"
-    d = rig._deck("dut", ports, body_dut, 3.3, 2e-5, 5e-12, "", netmap, "op")
+    bench = rig.Bench("dut", ports, body_dut, rig._Topo(ports), 3.3, 2e-5, 5e-12, 1.65)
+    d = rig._deck(bench, "", netmap, "op")
     assert _top_level_caps(d) == {(o, "0", 5e-12) for o in outs}
 
 
@@ -813,8 +815,9 @@ def test_predicted_power_matches_the_supply_current(build):
     text, result, tech, spec = build()
     name, ports, body = netlist._parse_subckt(text)
     body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
-    measured = power._measure_power(name, ports, body_dut, rig._Topo(ports),
-                                      spec.vdd, spec.ibias, spec.cl, spec.vdd / 2)
+    measured = power._measure_power(rig.Bench(
+        name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias, spec.cl,
+        spec.vdd / 2))
     assert measured is not None
     assert result.metrics["power_w"] == pytest.approx(measured, rel=0.1)
 
@@ -1385,8 +1388,9 @@ def test_follower_swing_model_tracks_spice(template, follower):
 
     name, ports, body = netlist._parse_subckt(text)
     body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
-    hi, lo = swing._measure_swing(name, ports, body_dut, rig._Topo(ports),
-                                    spec.vdd, spec.ibias, spec.cl, spec.vdd / 2)
+    hi, lo = swing._measure_swing(rig.Bench(
+        name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias, spec.cl,
+        spec.vdd / 2))
     if hi is None or lo is None:
         pytest.skip("swing bench did not complete in this environment")
     if follower == "common_drain_pmos":      # low edge lifted by |Vgs|
@@ -1428,8 +1432,9 @@ def test_dda_cmfb_swing_model_tracks_spice(load, cmfb):
 
     name, ports, body = netlist._parse_subckt(text)
     body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
-    hi, lo = swing._measure_swing(name, ports, body_dut, rig._Topo(ports),
-                                    spec.vdd, spec.ibias, spec.cl, spec.vdd / 2)
+    hi, lo = swing._measure_swing(rig.Bench(
+        name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias, spec.cl,
+        spec.vdd / 2))
     if hi is None or lo is None:
         pytest.skip("swing bench did not complete in this environment")
     assert hi < 2.2 and lo > 1.1                  # far short of either rail
@@ -1615,7 +1620,7 @@ def test_ngspice_runs_single_threaded():
     """The bench runs ngspice with ``num_threads=1``: the system spinit may ask
     for one OpenMP thread per core, and parallel benches then oversubscribe
     the machine until healthy simulations time out."""
-    a = ngspice_runner._run(_TINY_DECK.format(step="10n", stop="4u"), ["v(out)"])
+    a = ngspice_runner._run(_TINY_DECK.format(step="10n", stop="4u"))
     assert a is not None and a.shape[0] > 10
     out = ngspice_runner._run_capture("* echo\n.control\necho threads=$num_threads\n.endc\n.end\n")
     assert "threads=1" in out
@@ -1628,7 +1633,7 @@ def test_ngspice_cpu_limit_stops_a_runaway_simulation(monkeypatch):
     import time
     monkeypatch.setattr(ngspice_runner, "_CPU_LIMIT_S", 1)
     t0 = time.monotonic()
-    a = ngspice_runner._run(_TINY_DECK.format(step="1f", stop="1"), ["v(out)"])
+    a = ngspice_runner._run(_TINY_DECK.format(step="1f", stop="1"))
     assert a is None
     assert time.monotonic() - t0 < 30
 
@@ -1852,11 +1857,11 @@ def test_se_cmrr_psrr_model_tracks_spice(template, want):
 
     name, ports, body = netlist._parse_subckt(text)
     body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
-    args = (name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias,
-            spec.cl, spec.vdd / 2)
-    gain, *_, polarity = ac._measure_ac(*args)
-    cmrr = rejection._measure_cmrr(*args, polarity=polarity, adm_db=gain)
-    psrr = rejection._measure_psrr(*args, polarity=polarity, adm_db=gain)
+    bench = rig.Bench(name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias,
+                      spec.cl, spec.vdd / 2)
+    gain, *_, polarity = ac._measure_ac(bench)
+    cmrr = rejection._measure_cmrr(bench, polarity=polarity, adm_db=gain)
+    psrr = rejection._measure_psrr(bench, polarity=polarity, adm_db=gain)
     assert cmrr is not None and psrr is not None
     assert result.metrics["cmrr_db"] == pytest.approx(cmrr, abs=4.0)
     assert result.metrics["psrr_db"] == pytest.approx(psrr, abs=4.0)

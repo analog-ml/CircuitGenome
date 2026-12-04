@@ -4,7 +4,8 @@ saturation-voltage limit, and the compensation caps.
 :func:`compute_requirements` works the spec backwards through the amplifier:
 GBW and CMRR set the input pair's gm, phase margin and gain the later stages',
 the swing targets cap each output device's saturation voltage, and the
-stability rules of the compensation scheme pick the caps.  It runs before
+stability rules of the compensation scheme pick the caps.  It returns them
+as one :class:`Requirements`.  It runs before
 geometry exists, so output conductances are estimates read through a
 :class:`~.device_model.DeviceModel` -- LUT-accurate for gm/Id, ``λ·Id`` for
 the square law.  The circuit's *structure* comes from
@@ -16,23 +17,24 @@ Shared by both the square-law analytical sizer and the gm/Id pipeline.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec, TechParams
 from ..devices.device_model import CURRENT_SOURCE, SIGNAL, DeviceModel
 from ..loop import rnmc
+from ..loop.compensation import TWO_STAGE_MILLER, CompensationRules
 from ..loop.open_loop_response import SmallSignalStage
-from ..loop.rnmc import RNMC
 from ..structure.conventions import (
     SECOND_STAGE_ORDER,
     SECOND_STAGE_SLOTS,
-    STAGE_SLOTS,
     THIRD_STAGE_ORDER,
     THIRD_STAGE_SLOTS,
     first_present_devices,
     gain_stage_count,
     is_signal_device,
+    third_stage_input_refs,
 )
 from ..structure.recognition import first_stage_gain_factor
 
@@ -41,12 +43,33 @@ from ..structure.recognition import first_stage_gain_factor
 # Cc > 0.22·CL, rounded up for margin).
 _CC_STABILITY_RATIO = 0.25
 
+# The slots of each gain stage after the input pair, by the stage's number
+# (the input pair is 0), as CompensationRules.swing_limited_stages counts them.
+_LATER_STAGE_SLOTS = {1: SECOND_STAGE_SLOTS, 2: THIRD_STAGE_SLOTS}
 
-# Three-stage nested-Miller inner loop (issue #208 follow-up): floor on
-# gm3/gm2 and the damping Cc2 is sized for.  gf180 SPICE (open-loop kick)
-# rings at gm3/gm2 ≈ 2 for any Cc2, and at ζ ≲ 0.2 even with gm3/gm2 ≈ 3.8.
-_NMC_GM3_OVER_GM2 = 3.5
-_NMC_INNER_ZETA = 0.3
+
+@dataclass
+class Requirements:
+    """What the spec asks of each device, before any geometry exists
+    (:func:`compute_requirements`).
+
+    :param gm_req_map: ref -> required gm in A/V (``0.0`` for a device of a
+        gain stage that is not its signal device; absent for the other slots).
+    :param vod_max_map: ref -> max VDS_sat in V from the output-swing targets
+        (absent = unconstrained).
+    :param cc_pf: the outer compensation cap in pF, ``None`` when the
+        amplifier has none.
+    :param cc2_pf: the inner compensation cap in pF, ``None`` when the
+        amplifier has none.
+    :param warnings: the advisories, among them any gm requirement clamped to
+        the weak-inversion ceiling (the spec cannot be met at this bias
+        current).
+    """
+    gm_req_map: dict[str, float]
+    vod_max_map: dict[str, float]
+    cc_pf: float | None
+    cc2_pf: float | None
+    warnings: list[str]
 
 
 def rout(gd_top: float, gd_bot: float) -> float:
@@ -67,45 +90,43 @@ def _signal_cgs_estimate(model: DeviceModel, dtype: str, gm: float, ids: float,
     """Gate capacitance in F of a signal device sized for ``gm`` at ``ids``.
 
     Used before geometry exists, by the square-law sizer's RNMC re-plan only
-    (the gm/Id sizer re-plans RNMC on the sized circuit).  It solves the square
-    law ``W = gm²·L / (2·µCox·Id)`` at minimum length, with the width clamped
-    to the technology's range.
+    (the gm/Id sizer re-plans RNMC on the sized circuit).  The width is the
+    model's own for that gm (:meth:`~.device_model.DeviceModel.width_for_gm`)
+    at minimum length, clamped to the technology's range.
 
     :param model: the device model the sizer runs on.
     :param dtype: ``"nmos"`` or ``"pmos"``.
     :param gm: the transconductance to size for, in A/V.
     :param ids: the device's drain current in A.
-    :param tech: the technology, for its square-law parameters and its length
-        and width limits.
+    :param tech: the technology, for its length and width limits.
     :returns: the gate capacitance in F; ``0.0`` when ``gm`` or ``ids`` is
         not positive.
     """
     if gm <= 0 or ids <= 0:
         return 0.0
-    p = tech.nmos if dtype == "nmos" else tech.pmos
     l_um = tech.length.min
-    w_um = gm * gm * l_um / (2.0 * p.mu_cox * ids)
+    w_um = model.width_for_gm(dtype, gm, ids, l_um)
     w_um = min(max(w_um, tech.width.min), tech.width.max)
     return model.cgs(dtype, w_um, l_um)
 
 
 def _swing_vdsat_limits(
-    slot_transistors: dict[str, list[Device]], spec: SizingSpec, nested_miller: bool,
+    slot_transistors: dict[str, list[Device]], spec: SizingSpec,
+    swing_limited_stages: tuple[int, ...],
 ) -> dict[str, float]:
     """Max VDS_sat per device that the output swing targets allow.
 
     The output only gets within a device's VDS_sat of the rail that device
     sits on, so ``Vdd − output_swing_max_v`` caps the load devices and every
-    output-path stage's PMOS, and ``output_swing_min_v − Vss`` every
-    output-path stage's NMOS.  NMC leaves its second stage out: it never
-    drives the output, and a swing floor there only inflates gm2 (gm/Id ↑ at
-    fixed Id), squeezing the gm3/gm2 ratio its inner loop needs.  (RNMC keeps
-    it: its inner loop wraps the second stage, and gf180 SPICE rings without
-    the floor.)
+    swing-limited stage's PMOS, and ``output_swing_min_v − Vss`` every
+    swing-limited stage's NMOS.  Which stages those are is the compensation
+    scheme's rule
+    (:attr:`~.compensation.CompensationRules.swing_limited_stages`).
 
     :param slot_transistors: slot name -> the slot's transistors.
     :param spec: the swing targets and the rails.
-    :param nested_miller: whether the amplifier is nested-Miller compensated.
+    :param swing_limited_stages: the gain stages, numbered from the input
+        pair's ``0``, whose devices the swing targets bound.
     :returns: ``{ref: volts}`` for each device a swing target bounds; a device
         in two slots keeps the tighter bound.
     """
@@ -117,7 +138,8 @@ def _swing_vdsat_limits(
     if high > 0.0:
         for d in slot_transistors.get("load", []):
             limits[d.ref] = high
-    for slot in THIRD_STAGE_SLOTS if nested_miller else STAGE_SLOTS:
+    for slot in (s for stage in swing_limited_stages
+                 for s in _LATER_STAGE_SLOTS[stage]):
         for d in slot_transistors.get(slot, []):
             limit = high if d.type == "pmos" else low
             if limit > 0.0:
@@ -132,9 +154,10 @@ def compute_requirements(
     spec: SizingSpec,
     model: DeviceModel,
     gd_load_r: float = 0.0,
-    compensation_scheme: str | None = None,
+    compensation: CompensationRules = TWO_STAGE_MILLER,
+    search_on_estimates: bool = True,
     cmrr_gm1: float | None = None,
-) -> tuple[dict[str, float], dict[str, float], float | None, float | None, list[str]]:
+) -> Requirements:
     """Compute required gm and max VDS_sat per transistor; also Cc1 and Cc2.
 
     Output conductances come through ``model`` so the gm/Id path uses
@@ -151,19 +174,22 @@ def compute_requirements(
     that reports the nodal CMRR is sized against that
     (:func:`~.cmrr.lift_nodal_cmrr`, issue #296).  Ignored without a CMRR target.
 
-    ``compensation_scheme`` is the template's three-stage compensation
-    (``topology.config["compensation_scheme"]``):
+    ``compensation`` is the rules row of the amplifier's compensation scheme
+    (:attr:`~.circuit_view.CircuitView.compensation`).  A three-stage inner
+    loop takes ``Cc2 = Cc1/4`` unless the row says otherwise:
 
-    * ``"nested_miller"`` (NMC) — its inner loop (Cc2 around the third stage)
-      is sized for damping: ``gm3 ≥ _NMC_GM3_OVER_GM2·gm2`` and Cc2 for
-      ``_NMC_INNER_ZETA`` — instead of the ``Cc2 = Cc1/4`` default.
-    * ``"reversed_nested_miller"`` (RNMC) — gm2, Cc2 and gm3 are re-planned
-      with :func:`~.rnmc.stabilize_rnmc` (raise gm2, then Cc2, then cap gm3) so
-      the inner pole pair is damped and in the left half plane; its
-      advisories join ``warnings``.  Only the square-law sizer asks for this:
-      the gm/Id pipeline's geometry moves gm1 far from this estimate (bias
-      repair), so it re-plans RNMC on the sized circuit instead
+    * ``inner_gm_ratio`` (nested Miller) sizes it for damping:
+      ``gm3 ≥ inner_gm_ratio·gm2``, and Cc2 for ``inner_zeta`` at that ratio.
+    * ``inner_pair_search`` (reversed nested Miller) re-plans gm2, Cc2 and
+      gm3 with :func:`~.rnmc.stabilize_rnmc` (raise gm2, then Cc2, then cap
+      gm3) so the inner pole pair is damped and in the left half plane; its
+      advisories join ``warnings``.  ``search_on_estimates`` turns the search
+      off: the gm/Id pipeline's geometry moves gm1 far from this estimate
+      (bias repair), so it searches on the sized circuit instead
       (:mod:`~circuitgenome.sizer.gmid.refine.rnmc`).
+
+    The row's ``swing_limited_stages`` says which stages the swing targets
+    bound.
 
     :param slot_transistors: slot name -> the slot's transistors.
     :param all_transistors: ``{ref: (device, slot)}``, each device once.
@@ -172,17 +198,15 @@ def compute_requirements(
     :param model: the device model the sizer runs on.
     :param gd_load_r: conductance in A/V of a resistor load on the first-stage
         output; ``0.0`` without one.
-    :param compensation_scheme: the three-stage scheme whose rules apply, or
-        ``None`` for the default rules.
+    :param compensation: the rules of the amplifier's compensation scheme.
+    :param search_on_estimates: run the scheme's inner-pair search on these
+        pre-geometry estimates when its row asks for one.
     :param cmrr_gm1: the CMRR target's gm1 floor found on the sized circuit,
         or ``None`` for the tail-only closed form.
-    :returns: ``(gm_req_map, vod_max_map, cc_pf, cc2_pf, warnings)``: gm in
-        A/V and max VDS_sat in V per device ref, Cc1 and Cc2 in pF (``None``
-        when the amplifier has no such cap), and the advisories, among them
-        any gm requirement clamped to the weak-inversion ceiling (the spec
-        cannot be met at this bias current).
+    :returns: the gm targets, the VDS_sat limits, Cc1 and Cc2, and the
+        advisories, as a :class:`Requirements`.
     """
-    nested_miller = compensation_scheme == "nested_miller"
+    inner_gm_ratio = compensation.inner_gm_ratio
     stage_count = gain_stage_count(slot_transistors)
     is_three_stage = stage_count == 3
     has_second_stage = stage_count >= 2
@@ -279,14 +303,14 @@ def compute_requirements(
     cc2_f: float = 0.0
 
     if is_three_stage:
-        # Inner cap = Cc1/4, except NMC: its non-dominant poles form a pair
-        # with damping ζ = (r−1)/2·√(Cc2/(r·CL)), r = gm3/gm2 (Leung &
-        # Mok), so size Cc2 for ζ = _NMC_INNER_ZETA at the gm3/gm2 floor
-        # enforced below (a larger realized r only damps it more).
+        # Inner cap = Cc1/4, unless the scheme damps its inner loop: size Cc2
+        # for inner_zeta at the gm3/gm2 floor enforced below (a larger
+        # realized ratio only damps it more).
         cc2_f = cc_f / 4.0
-        if nested_miller:
-            r = _NMC_GM3_OVER_GM2
-            cc2_f = min(cc_f, 4.0 * _NMC_INNER_ZETA ** 2 * r * spec.cl / (r - 1.0) ** 2)
+        if inner_gm_ratio is not None:
+            r = inner_gm_ratio
+            cc2_f = min(cc_f, 4.0 * compensation.inner_zeta ** 2 * r * spec.cl
+                        / (r - 1.0) ** 2)
         cc2_pf = cc2_f * 1e12
 
         # Phase margin (split phase budget equally between two non-dominant poles).
@@ -313,9 +337,9 @@ def compute_requirements(
         # second stage will really deliver.  At gm3 ≈ 2·gm2 the inner loop
         # rings above GBW, which the open-loop AC bench cannot see (#208).
         ss_sig = next((d for d in ss_devices if is_signal_device(d)), None)
-        if nested_miller and ss_sig is not None:
+        if inner_gm_ratio is not None and ss_sig is not None:
             gm2_real = model.realized_gm(ss_sig.type, gm2_req, ids_2)
-            gm3_req = max(gm3_req, _NMC_GM3_OVER_GM2 * gm2_real)
+            gm3_req = max(gm3_req, inner_gm_ratio * gm2_real)
 
     elif has_second_stage:
         # Two-stage: gain A0 = k_fs·gm1·Rout1·gm2·Rout2.
@@ -384,10 +408,11 @@ def compute_requirements(
         "third-stage gm requirement exceeds the weak-inversion ceiling — "
         "increase third_stage_current_ratio/ibias or relax gain.")
 
-    # --- RNMC: damp the inner pole pair (raise gm2, then Cc2, cap gm3) ---
+    # --- Inner-pair search: damp the pair (raise gm2, then Cc2, cap gm3) ---
     # A gm3 cap lands on the third stage's input device only (see below).
     gm3_in_req: float | None = None
-    if (compensation_scheme == RNMC and is_three_stage and cc2_f > 0
+    if (compensation.inner_pair_search and search_on_estimates
+            and is_three_stage and cc2_f > 0
             and gm1_req > 0 and gm3_req > 0 and ip_devices):
         gm1_loop = k_fs * model.realized_gm(ip_devices[0].type, gm1_req, ids_1)
         ts_sig = next((d for d in ts_devices if is_signal_device(d)), None)
@@ -423,12 +448,10 @@ def compute_requirements(
     if gm3_in_req is not None:
         # RNMC: the capped gm3 applies to the device gated by a second-stage
         # output; a non-inverting stage's mirror keeps its (swing) sizing.
-        stage2_out = {d.terminals.get("d") for devs in (
-            slot_transistors.get(s, []) for s in SECOND_STAGE_SLOTS)
-            for d in devs if is_signal_device(d)}
-        for ref, (device, slot) in all_transistors.items():
-            if slot in THIRD_STAGE_SLOTS and device.terminals.get("g") in stage2_out:
-                gm_req_map[ref] = gm3_in_req
+        for ref in third_stage_input_refs(all_transistors):
+            gm_req_map[ref] = gm3_in_req
 
-    vod_max_map = _swing_vdsat_limits(slot_transistors, spec, nested_miller)
-    return gm_req_map, vod_max_map, cc_pf, cc2_pf, gm_ceiling_warnings
+    vod_max_map = _swing_vdsat_limits(slot_transistors, spec,
+                                      compensation.swing_limited_stages)
+    return Requirements(gm_req_map=gm_req_map, vod_max_map=vod_max_map,
+                        cc_pf=cc_pf, cc2_pf=cc2_pf, warnings=gm_ceiling_warnings)

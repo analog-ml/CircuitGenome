@@ -4,20 +4,41 @@ The bias current ``spec.ibias`` and Kirchhoff's current law fix most of them:
 each side of the input pair carries half the tail current, a later stage its
 ratio of the bias current.  Two blocks need the wiring too -- a folded or
 telescopic cascode load, and the CMFB amplifier -- and get their own plan.
-:func:`assign_ids` puts them together.
+:func:`assign_ids` puts them together.  :func:`assign_currents` adds the
+first-stage load resistors those currents flow through, and returns both as
+the :class:`CurrentPlan` each sizer plans against.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from circuitgenome.synthesizer.models import Device
 
-from ...models import SizingSpec
+from ...models import SizingSpec, TechParams
+from ..structure.circuit_view import CircuitView
 from ..structure.conventions import (
     FULL_BIAS_SLOTS,
     HALF_BIAS_SLOTS,
     RAILS,
     SECOND_STAGE_SLOTS,
     THIRD_STAGE_SLOTS,
+    gain_stage_count,
 )
+from .passives import size_load_resistors
+
+
+@dataclass
+class CurrentPlan:
+    """Quiescent currents and passive loads (:func:`assign_currents`).
+
+    :param ids_map: ref → quiescent IDS in A, assigned from KCL + ``spec.ibias``.
+    :param load_resistors: ref → Ω for the rail-referenced ``load`` resistors.
+    :param gd_load_r: conductance (1/R) the load resistors add at the
+        first-stage output node; 0.0 when the load is active.
+    """
+    ids_map: dict[str, float]
+    load_resistors: dict[str, float]
+    gd_load_r: float
 
 
 def _cascode_load_current_plan(
@@ -137,3 +158,28 @@ def assign_ids(
         else:
             ids_map[ref] = spec.ibias  # conservative default
     return ids_map
+
+
+def assign_currents(view: CircuitView, spec: SizingSpec, tech: TechParams,
+                    seed_v: dict[str, float] | None = None) -> CurrentPlan:
+    """Assign per-device quiescent currents and size the load resistors.
+
+    :param view: the circuit, by slot.
+    :param spec: the bias current, the per-stage current ratios and the rails.
+    :param tech: the technology, for the load resistors' fallback turn-on
+        voltage.
+    :param seed_v: the turn-on ``|Vgs|`` in V of the device a load resistor
+        drives, per polarity (``{"nmos": …, "pmos": …}``), or ``None`` for
+        the ``|vth| + Vov`` estimate
+        (:func:`~.passives.size_load_resistors`).  The gm/Id sizer passes the
+        one its table gives; the square-law sizer passes none.
+    :returns: the currents, the load resistors and the conductance they add,
+        as a :class:`CurrentPlan`.
+    """
+    ids_map = assign_ids(view.slot_transistors, view.all_transistors, spec)
+    single_stage = gain_stage_count(view.slot_transistors) == 1
+    load_resistors = size_load_resistors(view.slot_resistors, spec, tech,
+                                         seed_v, single_stage)
+    gd_load_r = (1.0 / min(load_resistors.values())) if load_resistors else 0.0
+    return CurrentPlan(ids_map=ids_map, load_resistors=load_resistors,
+                       gd_load_r=gd_load_r)

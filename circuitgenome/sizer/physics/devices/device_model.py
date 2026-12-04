@@ -29,7 +29,11 @@ compute them the same way and they are kept here: :func:`cgs`, :func:`cdb` and
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
+
+from circuitgenome.synthesizer.models import Device
 
 from ...models import MosfetParams, TechParams, TransistorSizing
 
@@ -133,6 +137,15 @@ class DeviceModel(Protocol):
         """
         ...
 
+    def width_for_gm(self, dtype: str, gm: float, ids: float, l_um: float) -> float:
+        """The gate width in µm at which a device reaches ``gm`` (A/V) at
+        drain current ``ids`` (A) and length ``l_um`` (µm).
+
+        The inverse of :meth:`gm`.  The width is neither snapped to the grid
+        nor kept inside the technology's range.
+        """
+        ...
+
 
 def mosfet_params(tech: TechParams, dtype: str) -> MosfetParams:
     """Return the :class:`~.models.MosfetParams` for ``dtype`` (nmos/pmos).
@@ -167,6 +180,124 @@ def widest_gm(model: DeviceModel, dtype: str, s: TransistorSizing) -> float:
     """
     return min(model.gm(dtype, model.tech.width.max, s.l_um, s.ids_a),
                model.gm_ceiling(dtype, s.ids_a, s.l_um))
+
+
+@dataclass(frozen=True)
+class SizedDevice:
+    """One transistor at its solved size, read through a device model.
+
+    A model's primitives take a type, a width, a length and a current.  This
+    record holds what a caller already has -- the model, the device and its
+    sizing -- and passes those on, so no call site spells the argument list
+    out.  The device's ``Vgs`` and ``Vdsat`` need no read: its sizing carries
+    them (``sizing.vgs_v``, ``sizing.vds_sat_v``).
+
+    :param model: the device model.
+    :param device: the transistor.
+    :param sizing: its solved sizing.
+    """
+    model: DeviceModel
+    device: Device
+    sizing: TransistorSizing
+
+    @property
+    def gm(self) -> float:
+        """Transconductance in A/V."""
+        s = self.sizing
+        return self.model.gm(self.device.type, s.w_um, s.l_um, s.ids_a)
+
+    def gds(self, vds: float | None = None) -> float:
+        """Output conductance in A/V.
+
+        :param vds: the device's quiescent ``|Vds|`` in V when known; ``None``
+            keeps the model's single-point value.
+        """
+        s = self.sizing
+        return self.model.gds(self.device.type, s.w_um, s.l_um, s.ids_a, vds=vds)
+
+    def gmb(self, vsb: float) -> float:
+        """Body transconductance in A/V at source-to-bulk voltage ``vsb`` (V)."""
+        s = self.sizing
+        return self.model.gmb(self.device.type, s.w_um, s.l_um, s.ids_a, vsb)
+
+    @property
+    def cgs(self) -> float:
+        """Gate-source capacitance in F."""
+        return self.model.cgs(self.device.type, self.sizing.w_um, self.sizing.l_um)
+
+    @property
+    def cgg(self) -> float:
+        """Total gate capacitance in F at the device's inversion level."""
+        s = self.sizing
+        return self.model.cgg(self.device.type, s.w_um, s.l_um, s.ids_a)
+
+    @property
+    def cdb(self) -> float:
+        """Drain-bulk junction capacitance in F."""
+        return self.model.cdb(self.device.type, self.sizing.w_um)
+
+
+def sized(model: DeviceModel, sizing: dict[str, TransistorSizing],
+          device: Device) -> SizedDevice | None:
+    """``device`` with its sizing, ready to read.
+
+    :param model: the device model.
+    :param sizing: ref -> the device's sizing.
+    :param device: the transistor to look up.
+    :returns: the :class:`SizedDevice`, or ``None`` when ``device`` has no
+        sizing.
+    """
+    s = sizing.get(device.ref)
+    return SizedDevice(model, device, s) if s is not None else None
+
+
+def node_cap_at(model: DeviceModel, dtype: str, s: TransistorSizing,
+                c_node: float, gate_cap: Callable[[float], float],
+                *, capped: bool = True) -> Callable[[float], float]:
+    """The capacitance on a node, as a function of the gm one device gated
+    there is re-sized for.
+
+    Re-sizing the device for another gm, at its own current and length,
+    swaps its gate capacitance for the new one; the rest of the node stays.
+
+    :param model: the device model; its ``tech`` gives the width range.
+    :param dtype: the device's type, ``"nmos"`` or ``"pmos"``.
+    :param s: the device's sizing as it stands.
+    :param c_node: the node's capacitance in F at that sizing.
+    :param gate_cap: the device's gate capacitance in F at a width in µm: the
+        same reading ``c_node`` was built from (``cgs`` or ``cgg``).
+    :param capped: keep the width at or under the widest single device;
+        ``False`` for a device the geometry builds from parallel fingers.
+    :returns: a function from gm in A/V to the node's capacitance in F.
+    """
+    width = model.tech.width
+    c_now = gate_cap(s.w_um)
+
+    def at(gm: float) -> float:
+        w_um = max(model.width_for_gm(dtype, gm, s.ids_a, s.l_um), width.min)
+        if capped:
+            w_um = min(w_um, width.max)
+        return c_node - c_now + gate_cap(w_um)
+    return at
+
+
+def sized_transistor(model: DeviceModel, ref: str, dtype: str, w_um: float,
+                     l_um: float, ids_a: float) -> TransistorSizing:
+    """One device's sizing record, with its ``Vgs`` and ``Vdsat`` read from
+    the model at that size.
+
+    :param model: the device model.
+    :param ref: the device's reference in the netlist.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param w_um: gate width in µm.
+    :param l_um: gate length in µm.
+    :param ids_a: quiescent drain current in A.
+    :returns: the sizing, as one device (``fingers`` is 1).
+    """
+    return TransistorSizing(
+        ref=ref, w_um=w_um, l_um=l_um, ids_a=ids_a,
+        vgs_v=model.vgs(dtype, w_um, l_um, ids_a),
+        vds_sat_v=model.vds_sat(dtype, w_um, l_um, ids_a))
 
 
 # ---------------------------------------------------------------------------

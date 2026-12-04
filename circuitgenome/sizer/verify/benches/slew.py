@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..ngspice import _run
-from ..rig import _deck, _fb_netmap, _fd_inverting_fb, _pols
+from ..rig import Bench, _deck, _fb_netmap, _fd_inverting_fb, _pols
 
 _SR_SPAN = 0.2   # fraction of the total edge swing the slew window spans
 _SR_RANGE = (0.1, 0.9)   # the part of the swing a slew window must lie within
@@ -112,8 +112,7 @@ def _sr_window(vdd, sr_hint: float | None) -> float:
     return max(3.0 * 0.3 * vdd / sr_hint, 60e-9) if sr_hint else 1e-6
 
 
-def _measure_sr(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity=None,
-                sr_hint: float | None = None):
+def _measure_sr(bench: Bench, polarity=None, sr_hint: float | None = None):
     """Unity-gain large-signal pulse → slew rate (V/s), the **min of the
     rising and falling edges** (best-effort).  FD: :func:`_measure_sr_fd`.
 
@@ -146,21 +145,21 @@ def _measure_sr(name, ports, body_dut, topo, vdd, ibias, cl, vcm, polarity=None,
     halves that excursion, so the edges measure slewing rather than the
     input common-mode range.
     """
+    topo, vdd = bench.topo, bench.vdd
     pulse = _measure_sr_fd if topo.fd else _measure_sr_se
-    args = (name, ports, body_dut, topo, vdd, ibias, cl, vcm)
-    sr, polarity = pulse(*args, _pols(polarity), _sr_window(vdd, sr_hint))
+    sr, polarity = pulse(bench, _pols(polarity), _sr_window(vdd, sr_hint))
     if sr is not None and _sr_window(vdd, sr / 3) < _sr_window(vdd, sr_hint):
-        fine, _ = pulse(*args, (polarity,), _sr_window(vdd, sr / 3))
+        fine, _ = pulse(bench, (polarity,), _sr_window(vdd, sr / 3))
         if fine is not None:
             sr = fine
     return sr
 
 
-def _measure_sr_se(name, ports, body_dut, topo, vdd, ibias, cl, vcm, pols,
-                   t_edge):
+def _measure_sr_se(bench: Bench, pols, t_edge):
     """One SE unity-buffer pulse of half-width ``t_edge`` (s), trying the
     polarities ``pols`` in turn → ``(slew rate, polarity)``, or
     ``(None, None)`` when every polarity is rejected (see :func:`_measure_sr`)."""
+    topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     step = 0.3 * vdd
     t0 = 0.02 * t_edge                     # settle margin before the step
     for inp, inn in pols:
@@ -170,10 +169,10 @@ def _measure_sr_se(name, ports, body_dut, topo, vdd, ibias, cl, vcm, pols,
         lo, hi = vcm - step / 2, vcm + step / 2
         fb = (f"Rfb out inn 1\n"
               f"Vstep inp 0 pulse({lo} {hi} {t0} 10p 10p {t_edge} 1)\n")
-        deck = _deck(name, ports, body_dut, vdd, ibias, cl, fb, netmap,
+        deck = _deck(bench, fb, netmap,
                      f"tran {(t0 + 2 * t_edge) / 2000} {t0 + 2 * t_edge}\n"
                      "wrdata __OUT__ v(out)")
-        a = _run(deck, ["v(out)"])
+        a = _run(deck)
         if a is None or a.shape[0] < 10:
             continue
         t, vo = a[:, 0], a[:, 1]
@@ -191,8 +190,7 @@ def _measure_sr_se(name, ports, body_dut, topo, vdd, ibias, cl, vcm, pols,
     return None, None
 
 
-def _measure_sr_fd(name, ports, body_dut, topo, vdd, ibias, cl, vcm, pols,
-                   t_edge):
+def _measure_sr_fd(bench: Bench, pols, t_edge):
     """FD slew rate (V/s): a differential step through the gain −1 rig
     (:func:`~.rig._fd_inverting_fb`), the **min over the rising and falling edge of
     each output** → ``(slew rate, polarity)``, or ``(None, None)``.
@@ -203,16 +201,16 @@ def _measure_sr_fd(name, ports, body_dut, topo, vdd, ibias, cl, vcm, pols,
     pulse of half-width ``t_edge`` (s), trying the polarities ``pols`` in turn;
     :func:`_measure_sr` sizes the window and runs it twice.
     """
+    topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     step = 0.3 * vdd
     t0 = 0.02 * t_edge
     src = f"Vd vd 0 pulse(0 {2 * step} {t0} 10p 10p {t_edge} 1)\n"
     for inp, inn in pols:
         netmap = _fb_netmap(topo, inp, inn)
-        deck = _deck(name, ports, body_dut, vdd, ibias, cl,
-                     _fd_inverting_fb(vcm, src), netmap,
+        deck = _deck(bench, _fd_inverting_fb(vcm, src), netmap,
                      f"tran {(t0 + 2 * t_edge) / 2000} {t0 + 2 * t_edge}\n"
                      "wrdata __OUT__ v(outp) v(outn)")
-        a = _run(deck, ["v(outp)", "v(outn)"])
+        a = _run(deck)
         if a is None or a.shape[0] < 10 or a.shape[1] < 4:
             continue
         t, vp, vn = a[:, 0], a[:, 1], a[:, 3]

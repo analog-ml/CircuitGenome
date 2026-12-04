@@ -31,8 +31,9 @@ from __future__ import annotations
 
 from ...physics.devices.gmid_model import GmIdModel
 from ...models import SizingSpec, TechParams, TransistorSizing
+from circuitgenome.synthesizer.models import Device
+
 from ...physics.structure.conventions import RAILS
-from ..structure import OpAmpBlocks
 from .resistors import _bias_rail_target_v
 
 __all__ = ["tune_bias_levels"]
@@ -41,60 +42,60 @@ __all__ = ["tune_bias_levels"]
 _MARGIN_V = 0.05
 
 
-def _sized(model: GmIdModel, ref: str, dtype: str, w_um: float, l_um: float,
-           ids_a: float) -> TransistorSizing:
-    return TransistorSizing(
-        ref=ref, w_um=w_um, l_um=l_um, ids_a=ids_a,
-        vgs_v=model.vgs(dtype, w_um, l_um, ids_a),
-        vds_sat_v=model.vds_sat(dtype, w_um, l_um, ids_a),
-    )
-
-
-def _diode_candidates(model: GmIdModel, tech: TechParams, dtype: str,
-                      l_um: float, ids_a: float) -> list[tuple[float, float]]:
-    """``(w_um, |vgs|)`` per LUT gm/Id point, weak to strong ``|vgs|`` order."""
-    out = []
-    for gm_id in model.lut.gm_id_axis:
-        idw = model.lut.id_per_w(dtype, float(gm_id), l_um)
-        if idw <= 0:
-            continue
-        w = tech.width.snap(abs(ids_a) / idw)
-        out.append((w, abs(model.vgs(dtype, w, l_um, ids_a))))
-    return out
-
-
 def _size_diode_for_vgs(model: GmIdModel, tech: TechParams, dtype: str,
-                        l_um: float, ids_a: float, target_vgs: float,
-                        cap_vgs: float | None = None) -> float | None:
-    """Width whose ``|vgs|`` lands closest to ``target_vgs`` (≤ ``cap_vgs``).
+                        s: TransistorSizing, target_vgs: float,
+                        cap_vgs: float | None = None) -> TransistorSizing | None:
+    """``s`` re-sized so its ``|vgs|`` lands closest to ``target_vgs``.
 
-    Returns ``None`` when no LUT point satisfies the cap.
+    Every gm/Id on the table is tried, at the device's own current and
+    length, with the width capped at the widest single device.
+
+    :param model: the gm/Id device model.
+    :param tech: the technology, for the width grid.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param s: the diode's sizing as it stands.
+    :param target_vgs: the ``|vgs|`` to land on, in V.
+    :param cap_vgs: the most ``|vgs|`` allowed, in V; ``None`` for no cap.
+    :returns: the re-sized diode, or ``None`` when no table point is at or
+        under the cap.
     """
-    cands = _diode_candidates(model, tech, dtype, l_um, ids_a)
+    cands = [c for gm_id in model.lut.gm_id_axis
+             if (c := model.resize(dtype, s, float(gm_id), tech.width.snap))
+             is not None]
     if cap_vgs is not None:
-        capped = [c for c in cands if c[1] <= cap_vgs]
-        cands = capped or []
+        cands = [c for c in cands if abs(c.vgs_v) <= cap_vgs]
     if not cands:
         return None
-    return min(cands, key=lambda c: abs(c[1] - target_vgs))[0]
+    return min(cands, key=lambda c: abs(abs(c.vgs_v) - target_vgs))
 
 
-def _tune_cascode_legs(bg, consumers, ids_map, sizing, model, spec, tech,
+def _tune_cascode_legs(bg_mosfets: list[Device], bg_resistors: list[Device],
+                       consumers, ids_map, sizing, model, spec, tech,
                        out_r: dict[str, float]) -> None:
     """Re-size each cascode leg's level diode and floor resistor in place.
 
     A cascode leg is a bias_gen resistor with one end on a supply and the
     other end (``mid``) under a bias_gen diode's source; the diode's drain
     is the rail.
+
+    :param bg_mosfets: the ``bias_gen`` slot's MOSFETs.
+    :param bg_resistors: the ``bias_gen`` slot's resistors.
+    :param consumers: every MOSFET outside the bias generator.
+    :param ids_map: ref -> planned drain current in A.
+    :param sizing: ref -> sizing, updated in place.
+    :param model: the gm/Id device model.
+    :param spec: the performance spec, for the rail levels.
+    :param tech: the technology, for the width grid.
+    :param out_r: ref -> floor-resistor value in Ω, filled in place.
     """
-    for r in bg.resistors:
+    for r in bg_resistors:
         t1, t2 = r.terminals.get("t1"), r.terminals.get("t2")
         supply = next((t for t in (t1, t2) if t in RAILS), None)
         mid = next((t for t in (t1, t2) if t and t not in RAILS), None)
         if supply is None or mid is None:
             continue
         diode = next(
-            (d for d in bg.mosfets
+            (d for d in bg_mosfets
              if d.terminals.get("s") == mid
              and d.terminals.get("d") == d.terminals.get("g")),
             None,
@@ -117,11 +118,9 @@ def _tune_cascode_legs(bg, consumers, ids_map, sizing, model, spec, tech,
         target_vgs = sum(vgs_targets) / len(vgs_targets)
         i_leg = abs(ids_map.get(diode.ref, spec.ibias)) or spec.ibias
 
-        w = _size_diode_for_vgs(model, tech, diode.type, s.l_um, s.ids_a,
-                                target_vgs)
-        if w is not None:
-            sizing[diode.ref] = _sized(model, diode.ref, diode.type, w,
-                                       s.l_um, s.ids_a)
+        tuned = _size_diode_for_vgs(model, tech, diode.type, s, target_vgs)
+        if tuned is not None:
+            sizing[diode.ref] = tuned
         vgs_actual = abs(sizing[diode.ref].vgs_v)
         span = (target_abs - spec.vss) if supply != "vdd!" \
             else (spec.vdd - target_abs)
@@ -129,16 +128,23 @@ def _tune_cascode_legs(bg, consumers, ids_map, sizing, model, spec, tech,
         out_r[r.ref] = floor / i_leg if floor > 0 else 1.0
 
 
-def _tune_pref_cascode(bg, sizing, model, spec, tech) -> None:
+def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
+                       tech) -> None:
     """Re-size the pref branch's wide-swing ``ncasc`` level in place.
 
     The chain is found structurally: the master diode names the ibias net;
     the pref mirror (gate on ibias, source on gnd) carries a same-slot
     cascode on its drain, topped by a diode-connected PMOS (the pref diode);
     the cascode's gate names the ``ncasc`` diode.
+
+    :param bg_mosfets: the ``bias_gen`` slot's MOSFETs.
+    :param sizing: ref -> sizing, updated in place.
+    :param model: the gm/Id device model.
+    :param spec: the performance spec, for the supply rails.
+    :param tech: the technology, for the width grid.
     """
     master = next(
-        (d for d in bg.mosfets
+        (d for d in bg_mosfets
          if d.type == "nmos"
          and d.terminals.get("d") == d.terminals.get("g")
          and d.terminals.get("s") in RAILS),
@@ -147,14 +153,14 @@ def _tune_pref_cascode(bg, sizing, model, spec, tech) -> None:
     if master is None:
         return
     ibias_net = master.terminals["g"]
-    for mirror in bg.mosfets:
+    for mirror in bg_mosfets:
         if (mirror.type != "nmos" or mirror.ref == master.ref
                 or mirror.terminals.get("g") != ibias_net
                 or mirror.terminals.get("s") not in RAILS):
             continue
         drain = mirror.terminals.get("d")
         cascode = next(
-            (c for c in bg.mosfets
+            (c for c in bg_mosfets
              if c.type == "nmos" and c.terminals.get("s") == drain
              and c.terminals.get("g") not in (ibias_net, None)),
             None,
@@ -163,14 +169,14 @@ def _tune_pref_cascode(bg, sizing, model, spec, tech) -> None:
             continue
         ncasc_net = cascode.terminals["g"]
         ncasc_diode = next(
-            (d for d in bg.mosfets
+            (d for d in bg_mosfets
              if d.type == "nmos" and d.ref != cascode.ref
              and d.terminals.get("d") == ncasc_net
              and d.terminals.get("g") == ncasc_net),
             None,
         )
         pref_diode = next(
-            (p for p in bg.mosfets
+            (p for p in bg_mosfets
              if p.type == "pmos"
              and p.terminals.get("d") == cascode.terminals.get("d")
              and p.terminals.get("g") == cascode.terminals.get("d")),
@@ -185,13 +191,10 @@ def _tune_pref_cascode(bg, sizing, model, spec, tech) -> None:
 
         # Cascode to the weak-inversion end: lowest V_GS and Vdsat maximize
         # how high the ncasc diode can push the pinned node.
-        gm_id_weak = float(model.lut.gm_id_axis[-1])
-        idw = model.lut.id_per_w("nmos", gm_id_weak, s_c.l_um)
-        if idw > 0:
-            w_c = tech.width.snap(abs(s_c.ids_a) / idw)
-            sizing[cascode.ref] = _sized(model, cascode.ref, "nmos", w_c,
-                                         s_c.l_um, s_c.ids_a)
-            s_c = sizing[cascode.ref]
+        weak = model.resize("nmos", s_c, float(model.lut.gm_id_axis[-1]),
+                            tech.width.snap)
+        if weak is not None:
+            sizing[cascode.ref] = s_c = weak
 
         # Pin the mirror's Vds (= vgs_ncasc - vgs_cascode) as close to the
         # master's V_GS as the LUT reaches, under the pref node's headroom.
@@ -200,15 +203,15 @@ def _tune_pref_cascode(bg, sizing, model, spec, tech) -> None:
         n1_max = v_pref - abs(s_c.vds_sat_v) - _MARGIN_V - spec.vss
         target = vgs_master + abs(s_c.vgs_v)
         cap = n1_max + abs(s_c.vgs_v)
-        w_d = _size_diode_for_vgs(model, tech, "nmos", s_d.l_um, s_d.ids_a,
-                                  target, cap_vgs=cap)
-        if w_d is not None:
-            sizing[ncasc_diode.ref] = _sized(model, ncasc_diode.ref, "nmos",
-                                             w_d, s_d.l_um, s_d.ids_a)
+        tuned = _size_diode_for_vgs(model, tech, "nmos", s_d, target,
+                                    cap_vgs=cap)
+        if tuned is not None:
+            sizing[ncasc_diode.ref] = tuned
 
 
 def tune_bias_levels(
-    blocks: OpAmpBlocks,
+    slot_transistors: dict[str, list[Device]],
+    slot_resistors: dict[str, list[Device]],
     ids_map: dict[str, float],
     sizing: dict[str, TransistorSizing],
     model: GmIdModel,
@@ -221,16 +224,25 @@ def tune_bias_levels(
     cascode legs' floor-resistor values; merge it *over* the generic values
     from :func:`~.resistors.size_resistors` (which cannot derive a level for
     a ``mid`` net and falls back to its representative value).
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot.
+    :param ids_map: ref -> planned drain current in A.
+    :param sizing: ref -> the device's sizing.
+    :param model: the gm/Id device model.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, level_resistors)``.
     """
-    bg = blocks.blocks.get("bias_gen")
-    if bg is None or not bg.mosfets:
+    bg_mosfets = slot_transistors.get("bias_gen", [])
+    if not bg_mosfets:
         return sizing, {}
 
     tuned = dict(sizing)
     level_r: dict[str, float] = {}
-    consumers = [d for name, b in blocks.blocks.items() if name != "bias_gen"
-                 for d in b.mosfets]
-    _tune_cascode_legs(bg, consumers, ids_map, tuned, model, spec, tech,
-                       level_r)
-    _tune_pref_cascode(bg, tuned, model, spec, tech)
+    consumers = [d for slot, devs in slot_transistors.items() if slot != "bias_gen"
+                 for d in devs]
+    _tune_cascode_legs(bg_mosfets, slot_resistors.get("bias_gen", []), consumers,
+                       ids_map, tuned, model, spec, tech, level_r)
+    _tune_pref_cascode(bg_mosfets, tuned, model, spec, tech)
     return tuned, level_r

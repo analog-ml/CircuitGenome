@@ -1,8 +1,9 @@
 """
 Data models for the Initial Sizing module (Layer 3).
 
-All structures are plain dataclasses — they carry no logic and can be freely
-inspected or passed between pipeline stages.
+All structures are plain dataclasses that can be freely inspected or passed
+between pipeline stages.  The table of metric definitions
+(:data:`OPAMP_METRICS`) is here too, next to the spec whose fields it names.
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
@@ -127,7 +128,7 @@ class TechParams:
         path synthesises a square-law model from ``mu_cox``/``vth``/``lam``.
     :param gmid_lut: Optional path (relative to the config dir, or absolute) to a
         committed gm/Id lookup table (``*_gmid.npz`` from
-        ``tools/extract_tech.py --gm-id``). When present, sizing uses the
+        ``scripts/extract_tech.py --gm-id``). When present, sizing uses the
         procedural gm/Id path instead of the square-law analytical sizer.
     :param spice_lib: Optional :class:`SpiceLib` for a corner-based foundry PDK.
         Mutually exclusive with ``spice_model``.
@@ -211,6 +212,64 @@ class SizingSpec:
         return self.vdd if net == "vdd!" else self.vss
 
 
+@dataclass(frozen=True)
+class MetricDef:
+    """One performance metric: its key, the spec field that constrains it and
+    how a report shows it.
+
+    :param key: the metric's key in ``SizingResult.metrics``, in the dict
+        ``simulate_metrics`` returns and in every margins dict, e.g.
+        ``"gbw_hz"``.
+    :param label: its name in a report, e.g. ``"GBW"``.
+    :param spec_field: the :class:`SizingSpec` field that constrains it, e.g.
+        ``"gbw_min_hz"``.
+    :param is_min: ``True`` when that field is a floor the metric must reach,
+        ``False`` when it is a ceiling the metric must stay under.
+    :param display_unit: the unit a report shows it in, e.g. ``"MHz"``.
+    :param display_scale: what the stored value, in SI units, is multiplied by
+        to get ``display_unit``, e.g. ``1e-6``.
+    """
+    key: str
+    label: str
+    spec_field: str
+    is_min: bool
+    display_unit: str
+    display_scale: float = 1.0
+
+    def margin(self, value: float, spec: SizingSpec) -> float | None:
+        """How far ``value`` clears the spec, in the metric's own unit.
+
+        :param value: the metric, predicted or measured, in SI units.
+        :param spec: the spec to hold it against.
+        :returns: ``value − limit`` for a floor and ``limit − value`` for a
+            ceiling, so a positive margin means the spec is met; ``None``
+            when the spec does not constrain this metric.
+        """
+        limit = getattr(spec, self.spec_field)
+        if limit is None:
+            return None
+        return value - limit if self.is_min else limit - value
+
+
+#: The op-amp's metrics, in the order a report lists them.  The high output
+#: edge is a floor (the output must reach at least ``output_swing_max_v``) and
+#: the low edge a ceiling.
+OPAMP_METRICS: tuple[MetricDef, ...] = (
+    MetricDef("gain_db", "Open-loop gain", "gain_min_db", True, "dB"),
+    MetricDef("gbw_hz", "GBW", "gbw_min_hz", True, "MHz", 1e-6),
+    MetricDef("phase_margin_deg", "Phase margin", "phase_margin_min_deg", True, "°"),
+    MetricDef("slew_rate_vps", "Slew rate", "slew_rate_min_vps", True, "V/µs", 1e-6),
+    MetricDef("power_w", "Quiescent power", "power_max_w", False, "mW", 1e3),
+    MetricDef("cmrr_db", "CMRR", "cmrr_min_db", True, "dB"),
+    MetricDef("psrr_db", "PSRR+", "psrr_min_db", True, "dB"),
+    MetricDef("output_swing_max_v", "Output swing max", "output_swing_max_v", True, "V"),
+    MetricDef("output_swing_min_v", "Output swing min", "output_swing_min_v", False, "V"),
+)
+
+#: :data:`OPAMP_METRICS` by key.
+OPAMP_METRIC: dict[str, MetricDef] = {m.key: m for m in OPAMP_METRICS}
+
+
 @dataclass
 class TransistorSizing:
     r"""Sizing result for a single transistor.
@@ -248,7 +307,8 @@ class SizingResult:
         Cc2 (Cc1 when none was planned); every other ``comp*`` capacitor gets the
         outer Miller cap Cc1. Empty for an uncompensated (single-stage) circuit.
     :param metrics: **Predicted** performance metrics, e.g.
-        ``{"gain_db": 90.1, "gbw_hz": 3.0e6, ...}`` — computed from the device
+        ``{"gain_db": 90.1, "gbw_hz": 3.0e6, ...}``, keyed as
+        :data:`OPAMP_METRICS` lists them — computed from the device
         model (square-law or gm/Id LUT), never from a circuit
         simulation. SPICE-measured metrics come from
         :func:`~circuitgenome.sizer.verify.simulate.simulate_metrics` as a

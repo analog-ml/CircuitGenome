@@ -101,3 +101,17 @@ def test_pinned_levels_are_never_overwritten():
     lv = estimate_node_levels(devs, [], {}, {"mn": _sz("mn", 0.8)}, _Model(),
                               {**_RAILS, "a": 1.0})
     assert lv["a"] == 1.0
+
+
+def test_quiescent_pins_are_the_rails_and_the_input_pair_gates():
+    """The levels set from outside the device graph: every rail net at its
+    supply, and the input pair's gates at the input common mode."""
+    from circuitgenome.sizer import SizingSpec
+    from circuitgenome.sizer.physics.extract.node_levels import quiescent_pins
+    from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
+    pair = [D("m1_input_pair", "pmos", d="o1", g="in1", s="net_tail"),
+            D("m2_input_pair", "pmos", d="o2", g="in2", s="net_tail")]
+    spec = SizingSpec(vdd=3.3, vss=0.0, ibias=1e-5, cl=1e-12)
+    pins = quiescent_pins(CircuitView(slot_transistors={"input_pair": pair}), spec)
+    assert pins == {"vdd!": 3.3, "vss!": 0.0, "gnd!": 0.0, "0": 0.0,
+                    "in1": spec.vcm, "in2": spec.vcm}

@@ -112,5 +112,3 @@ heuristics, bug fixes, and documentation improvements.
 4. **Constraint-Programmed Initial Sizing of Analog Operational Amplifiers** —
    I. Abel, M. Neuner, H. Graeb. *IEEE International Conference on Computer
    Design (ICCD)*, 2019.
-
-PDFs of all four papers are in [`docs/papers/`](docs/papers/).

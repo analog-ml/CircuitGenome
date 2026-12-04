@@ -21,7 +21,11 @@ Shared by the square-law analytical sizer and the gm/Id pipeline.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from circuitgenome.synthesizer.models import Device
+
+from ...models import TransistorSizing
 
 # KCL
 # -----------
@@ -47,7 +51,6 @@ FD_STAGE_SLOTS = STAGE_SLOTS - {"second_stage", "third_stage"}
 
 # Source follower stage is not a gain stage, so it is not included in STAGE_SLOTS.
 OUTPUT_STAGE_ORDER = ("output_stage", "output_stage_p", "output_stage_n")
-OUTPUT_STAGE_SLOTS = frozenset(OUTPUT_STAGE_ORDER)
 
 # Rails and AC grounds
 # -----------
@@ -129,3 +132,42 @@ def next_stage_signal_device(slot_transistors: dict[str, list[Device]]) -> Devic
     return None
 
 
+# Structure read from the deduplicated device map
+# -----------
+# ``all_transistors`` is ref -> (device, owning slot), each device once.
+def sized_signal_device(
+    all_transistors: dict[str, tuple[Device, str]],
+    sizing: dict[str, TransistorSizing],
+    slots: Collection[str],
+) -> tuple[Device, TransistorSizing] | None:
+    """The first signal device of ``slots`` that has a sizing.
+
+    :param all_transistors: ref -> ``(device, slot)``, each device once.
+    :param sizing: ref -> the device's sizing.
+    :param slots: the slot names to look in, e.g. ``SECOND_STAGE_SLOTS``
+        or ``{"input_pair"}``.
+    :returns: ``(device, its sizing)``, or ``None`` when no signal device of
+        those slots is sized.
+    """
+    return next(((device, sizing[ref]) for ref, (device, slot) in all_transistors.items()
+                 if slot in slots and is_signal_device(device) and ref in sizing),
+                None)
+
+
+def third_stage_input_refs(all_transistors: dict[str, tuple[Device, str]]) -> list[str]:
+    """Refs of the third-stage devices gated by a second-stage output.
+
+    A non-inverting third stage has more than one signal device: its input
+    device and the mirror that turns the signal around.  Reversed nested
+    Miller caps ``gm3`` on the input device only, so the mirror keeps its
+    sizing, and with it the output device's low Vdsat.
+
+    :param all_transistors: ref -> ``(device, slot)``, each device once.
+    :returns: the refs, in ``all_transistors`` order.
+    """
+    second_stage_outputs = {
+        device.terminals.get("d") for device, slot in all_transistors.values()
+        if slot in SECOND_STAGE_SLOTS and is_signal_device(device)}
+    return [ref for ref, (device, slot) in all_transistors.items()
+            if slot in THIRD_STAGE_SLOTS
+            and device.terminals.get("g") in second_stage_outputs]
