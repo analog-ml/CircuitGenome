@@ -28,10 +28,11 @@ Package layout:
 """
 from .netlist import pdk_netlist, sized_netlist
 from .ngspice import ngspice_available
-from .op import check_bias_soundness, read_op_operating_point
+from .op import bias_verdict, check_bias_soundness, read_op_operating_point
 from .simulate import simulate_metrics
 
 __all__ = [
+    "bias_verdict",
     "check_bias_soundness",
     "ngspice_available",
     "pdk_netlist",

@@ -30,6 +30,8 @@ class DesignSolution:
     :param netlist_path: the sized flat SPICE netlist written for this design.
     :param notes: advisory lines from the measurement rig (e.g. why an
         unconstrained metric could not be extracted).
+    :param retarget_rounds: how many retarget rounds the design took: 0 when
+        its first sizing met the spec.
     """
     name: str
     topology: str
@@ -39,6 +41,7 @@ class DesignSolution:
     worst_margin: float
     netlist_path: str
     notes: list[str] = field(default_factory=list)
+    retarget_rounds: int = 0
 
 
 @dataclass
@@ -50,6 +53,9 @@ class TemplateStats:
     stage that rejected the circuit.  ``rejection_reasons`` histograms the
     per-candidate rejection details (numerals collapsed to ``#`` so identical
     failure classes aggregate), ordered most-common first.
+    ``accepted_by_retarget`` counts the accepted circuits whose first sizing
+    missed the spec and a retarget round fixed (always 0 unless ``design``
+    ran with ``retarget_rounds``).
     """
     template: str
     enumerated: int = 0
@@ -59,6 +65,7 @@ class TemplateStats:
     unverified: int = 0        # a constrained spec could not be SPICE-measured
     errors: int = 0            # unexpected per-circuit exceptions
     accepted: int = 0
+    accepted_by_retarget: int = 0  # of accepted: only after a retarget round
     runtime_s: float = 0.0
     rejection_reasons: dict[str, int] = field(default_factory=dict)
 

@@ -253,6 +253,28 @@ def _op_bias_problems(op: dict[str, dict[str, float]]) -> tuple[list[str], list[
     return triode, starved
 
 
+def bias_verdict(netlist_text: str, result: SizingResult,
+                 tech: TechParams, spec: SizingSpec) -> tuple[bool, str]:
+    """The DC bias gate a sized circuit must pass before it is measured.
+
+    The sizer's own verdict (``result.bias_feasible``) comes first; only a
+    circuit it calls feasible is checked in SPICE
+    (:func:`check_bias_soundness`).  The designer gates every candidate with
+    it, and the retarget loop every re-sized circuit.
+
+    :param netlist_text: the circuit's flat netlist, unsized.
+    :param result: its sizing.
+    :param tech: the technology it was sized in.
+    :param spec: the spec whose supply, bias current and load the check uses.
+    :returns: ``(sound, reason)``; ``reason`` is the sizer's first warning or
+        the SPICE check's explanation when the bias is not sound, else ``""``.
+    """
+    if not result.bias_feasible:
+        return False, next(iter(result.warnings), "")
+    sound, reason = check_bias_soundness(netlist_text, result, tech, spec)
+    return sound, reason or ""
+
+
 def check_bias_soundness(netlist_text: str, result: SizingResult,
                          tech: TechParams, spec: SizingSpec) -> tuple[bool, str | None]:
     """SPICE-grounded DC bias verdict: ``(sound, reason)``.

@@ -90,6 +90,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "tails or FD circuits without a CMFB). For "
                              "design-space exploration; these are "
                              "expected to be rejected at the DC bias gate.")
+    design.add_argument("--retarget-rounds", type=int, default=0,
+                        dest="retarget_rounds", metavar="N",
+                        help="Re-size a simulated circuit that missed only "
+                             "metrics the sizer steers on at corrected "
+                             "targets, up to N times (default: 0, off)")
 
     return parser.parse_args(argv)
 
@@ -421,7 +426,7 @@ def _cmd_design(args: argparse.Namespace) -> None:
         report = design(args.spec_file, args.output_dir, templates=templates,
                         tech=args.tech, limit=args.limit, workers=args.workers,
                         include_infeasible=args.include_infeasible,
-                        progress=print)
+                        progress=print, retarget_rounds=args.retarget_rounds)
     except (RuntimeError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
@@ -439,6 +444,10 @@ def _cmd_design(args: argparse.Namespace) -> None:
     rate = (accepted / total * 100) if total else 0.0
     print(f"\n  {accepted}/{total} circuits meet the spec ({rate:.1f}%)  |  "
           f"runtime {report.runtime_s:.1f}s")
+    if args.retarget_rounds:
+        retargeted = sum(s.accepted_by_retarget for s in report.stats.values())
+        print(f"  {retargeted} of them only after retargeting "
+              f"(at most {args.retarget_rounds} rounds each)")
     if report.unverified_specs:
         print(f"  ⚠ rejected candidates had constrained spec(s) ngspice could "
               f"not measure: {', '.join(report.unverified_specs)}")

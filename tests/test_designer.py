@@ -7,8 +7,8 @@ from itertools import islice
 import pytest
 
 from circuitgenome.designer import design
-from circuitgenome.designer.designer import _evaluate_candidate, _margins
-from circuitgenome.sizer import load_tech, ngspice_available, SizingSpec
+from circuitgenome.designer.designer import _evaluate_candidate
+from circuitgenome.sizer import load_tech, ngspice_available, normalized_margins, SizingSpec
 from circuitgenome.synthesizer import enumerate_circuits, to_flat_spice
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 
@@ -23,14 +23,14 @@ def _spec(**kw):
 
 def test_margins_min_and_max_specs():
     spec = _spec(gain_min_db=50, power_max_w=1e-3)
-    m = _margins({"gain_db": 60.0, "power_w": 5e-4}, spec)
+    m = normalized_margins({"gain_db": 60.0, "power_w": 5e-4}, spec)
     assert m["gain_db"] == pytest.approx(0.2)   # (60-50)/50
     assert m["power_w"] == pytest.approx(0.5)   # (1m-0.5m)/1m
 
 
 def test_margins_failing_spec_is_negative():
     spec = _spec(gbw_min_hz=2e6)
-    m = _margins({"gbw_hz": 1e6}, spec)
+    m = normalized_margins({"gbw_hz": 1e6}, spec)
     assert m["gbw_hz"] == pytest.approx(-0.5)
 
 
@@ -38,7 +38,7 @@ def test_margins_unmeasured_metric_is_skipped_not_failed():
     # A constrained metric ngspice returned None for must not appear (it is
     # unverified, not failed) — and unconstrained metrics never appear.
     spec = _spec(slew_rate_min_vps=1e6, gain_min_db=40)
-    m = _margins({"slew_rate_vps": None, "gain_db": 50.0, "gbw_hz": 1e6}, spec)
+    m = normalized_margins({"slew_rate_vps": None, "gain_db": 50.0, "gbw_hz": 1e6}, spec)
     assert "slew_rate_vps" not in m
     assert "gbw_hz" not in m
     assert m == {"gain_db": pytest.approx(0.25)}
@@ -82,8 +82,8 @@ def test_analytic_gain_gate_skips_spice(monkeypatch):
     if item is None:
         pytest.skip("no GMID-feasible candidate with a computed gain in the first 60")
 
-    monkeypatch.setattr("circuitgenome.designer.designer.check_bias_soundness",
-                        lambda *a, **k: (True, None))
+    monkeypatch.setattr("circuitgenome.designer.designer.bias_verdict",
+                        lambda *a, **k: (True, ""))
 
     def _no_spice(*a, **k):
         raise AssertionError("simulate_metrics must not run for a "
@@ -107,8 +107,8 @@ def test_analytic_gain_gate_within_band_reaches_spice(monkeypatch):
     if item is None:
         pytest.skip("no GMID-feasible candidate in the first 60")
 
-    monkeypatch.setattr("circuitgenome.designer.designer.check_bias_soundness",
-                        lambda *a, **k: (True, None))
+    monkeypatch.setattr("circuitgenome.designer.designer.bias_verdict",
+                        lambda *a, **k: (True, ""))
     calls = []
 
     def _fake_sim(*a, **k):
@@ -122,6 +122,61 @@ def test_analytic_gain_gate_within_band_reaches_spice(monkeypatch):
     out = _evaluate_candidate(item, topo, tech, spec)
     assert calls, "simulate_metrics should have run"
     assert out.stage == "accepted"
+
+
+# ---------------------------------------------------------------------------
+# Retarget loop wiring (issue #364) — no ngspice needed
+# ---------------------------------------------------------------------------
+
+def _fake_pipeline(monkeypatch):
+    """Swap the designer's sizing, bias, SPICE and retarget steps for fakes.
+
+    Every circuit sizes, biases and first measures a 40 dB gain; the fake
+    loop brings it to 60 dB in two rounds.
+
+    :param monkeypatch: pytest's fixture.
+    :returns: the ``rounds`` argument of every call the fake loop received.
+    """
+    from circuitgenome.designer import designer as designer_module
+    from circuitgenome.sizer import SizingResult, TransistorSizing
+    from circuitgenome.sizer.closed_loop import RetargetResult
+
+    sizing = SizingResult(
+        transistors={"m1": TransistorSizing("m1", 1.0, 1.0, 1e-5, 0.8, 0.2)},
+        resistors={}, capacitors={}, metrics={}, margins={}, solver_status="GMID")
+    calls = []
+
+    def fake_loop(*args):
+        calls.append(args[-1])
+        return RetargetResult(sizing, {"gain_db": 60.0}, 2, "met", [])
+    for name, fake in (("ngspice_available", lambda: True),
+                       ("size_circuit", lambda *a, **k: sizing),
+                       ("bias_verdict", lambda *a, **k: (True, "")),
+                       ("simulate_metrics", lambda *a, **k: {"gain_db": 40.0}),
+                       ("sized_netlist", lambda *a, **k: "* sized"),
+                       ("pdk_netlist", lambda *a, **k: "* sized"),
+                       ("retarget_and_resize", fake_loop)):
+        monkeypatch.setattr(designer_module, name, fake)
+    return calls
+
+
+def test_design_counts_circuits_accepted_only_after_retargeting(monkeypatch, tmp_path):
+    calls = _fake_pipeline(monkeypatch)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=2,
+                    retarget_rounds=3)
+    st = report.stats[_TOPO]
+    assert (st.accepted, st.accepted_by_retarget, calls) == (2, 2, [3, 3])
+    assert [s.retarget_rounds for s in report.solutions] == [2, 2]
+    data = json.loads((tmp_path / "report.json").read_text())
+    assert data["templates"][_TOPO]["accepted_by_retarget"] == 2
+    assert [s["retarget_rounds"] for s in data["solutions"]] == [2, 2]
+
+
+def test_design_without_retarget_rounds_never_enters_the_loop(monkeypatch, tmp_path):
+    calls = _fake_pipeline(monkeypatch)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=2)
+    st = report.stats[_TOPO]
+    assert (calls, st.spec_failed, st.accepted, st.accepted_by_retarget) == ([], 2, 0, 0)
 
 
 # ---------------------------------------------------------------------------
@@ -244,6 +299,13 @@ def test_design_counts_candidate_exception_as_error(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
+def test_cli_design_retarget_rounds_defaults_to_off():
+    from circuitgenome.cli import _parse_args
+    args = ["design", "--spec", "spec.yaml", "--all", "-o", "out"]
+    assert _parse_args(args).retarget_rounds == 0
+    assert _parse_args(args + ["--retarget-rounds", "3"]).retarget_rounds == 3
+
 
 def test_cli_design_requires_topology_or_all(tmp_path, capsys):
     from circuitgenome.cli import main

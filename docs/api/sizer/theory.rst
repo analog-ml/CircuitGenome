@@ -22,7 +22,9 @@ a small nodal model, :doc:`../../theory/rnmc_search` walks through the search
 that keeps an RNMC amplifier stable, step by step and with its code, and
 :doc:`../../theory/rnmc_buffered_oscillation` gives
 the analog background for one case of it: why buffered RNMC op-amps
-oscillated (issue #266) and how the sizer now avoids it.  Which path runs for a given technology is decided in
+oscillated (issue #266) and how the sizer now avoids it.
+:doc:`../../theory/retarget_loop` explains the loop that corrects a sizing
+from its SPICE measurement.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
 
 .. toctree::
@@ -38,3 +40,4 @@ oscillated (issue #266) and how the sizer now avoids it.  Which path runs for a 
    ../../theory/rnmc_stability
    ../../theory/rnmc_search
    ../../theory/rnmc_buffered_oscillation
+   ../../theory/retarget_loop

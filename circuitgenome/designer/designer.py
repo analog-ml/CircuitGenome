@@ -15,6 +15,11 @@ this includes structurally unmeasurable cases such as swing/slew on
 fully-differential topologies).  The affected spec fields are surfaced in the
 report's ``unverified_specs``, and every rejection's detail is histogrammed in
 each template's ``rejection_reasons``.
+
+With ``retarget_rounds`` above 0, a simulated circuit that missed only
+metrics the sizer steers on is first re-sized at corrected targets
+(:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`), and its best
+round is judged by the same rules.
 """
 from __future__ import annotations
 
@@ -34,11 +39,13 @@ from ..sizer import (
     OPAMP_METRICS,
     SizingSpec,
     TechParams,
-    check_bias_soundness,
+    bias_verdict,
     load_spec,
     load_tech,
     ngspice_available,
+    normalized_margins,
     pdk_netlist,
+    retarget_and_resize,
     simulate_metrics,
     size_circuit,
     sized_netlist,
@@ -74,24 +81,6 @@ _PROGRESS_EVERY = 25
 _ANALYTIC_GAIN_TOL_DB = 3.0
 
 
-def _margins(sim: dict[str, float | None], spec: SizingSpec) -> dict[str, float]:
-    """Normalized margin per constrained spec that ngspice measured.
-
-    ``(meas − min)/min`` for min-specs, ``(max − meas)/max`` for max-specs, so
-    margins are comparable across metrics; a constrained metric whose
-    measurement is ``None`` is skipped (unverified, not failed).
-    """
-    out: dict[str, float] = {}
-    for key, (attr, is_min) in _MEASURED_SPECS.items():
-        target = getattr(spec, attr)
-        meas = sim.get(key)
-        if target is None or meas is None:
-            continue
-        raw = (meas - target) if is_min else (target - meas)
-        out[key] = raw / abs(target) if target else raw
-    return out
-
-
 def _normalize_reason(detail: str) -> str:
     """Collapse numerals to ``#`` so identical failure classes aggregate."""
     return re.sub(r"[-+]?\d+\.?\d*([eE][-+]?\d+)?", "#", detail)[:160] or "(no detail)"
@@ -109,6 +98,7 @@ class _Outcome:
     detail: str = ""
     notes: list[str] = field(default_factory=list)
     unverified_attrs: list[str] = field(default_factory=list)  # spec fields not measured
+    retarget_rounds: int = 0  # the retarget round the final sizing came from
 
 
 def _evaluate_candidate(
@@ -116,8 +106,20 @@ def _evaluate_candidate(
     topology: TopologyTemplate,
     tech: TechParams,
     spec: SizingSpec,
+    retarget_rounds: int = 0,
 ) -> _Outcome:
-    """Run one circuit through recognize → size → bias check → simulate → gate."""
+    """Run one circuit through recognize → size → bias check → simulate →
+    retarget → gate.
+
+    :param item: ``(enumeration index, flat netlist text, variant names)``.
+    :param topology: the circuit's topology template.
+    :param tech: the technology to size and simulate in.
+    :param spec: the target spec.
+    :param retarget_rounds: the most retarget rounds
+        (:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`) a
+        simulated circuit that missed the spec may take; 0 skips the loop.
+    :returns: the candidate's outcome.
+    """
     index, netlist_text, variants = item
     try:
         parsed = parse(netlist_text)
@@ -128,14 +130,9 @@ def _evaluate_candidate(
                 "GMID", "OPTIMAL", "FEASIBLE"):
             return _Outcome(index, variants, "sizing_failed",
                             detail=result.solver_status)
-        if result.bias_feasible:
-            ok, reason = check_bias_soundness(netlist_text, result, tech, spec)
-            if not ok:
-                return _Outcome(index, variants, "bias_infeasible",
-                                detail=reason or "")
-        else:
-            return _Outcome(index, variants, "bias_infeasible",
-                            detail=next(iter(result.warnings), ""))
+        sound, reason = bias_verdict(netlist_text, result, tech, spec)
+        if not sound:
+            return _Outcome(index, variants, "bias_infeasible", detail=reason)
         analytic_gain = result.metrics.get("gain_db")
         if (spec.gain_min_db is not None and analytic_gain is not None
                 and analytic_gain < spec.gain_min_db - _ANALYTIC_GAIN_TOL_DB):
@@ -145,9 +142,14 @@ def _evaluate_candidate(
                         f"{spec.gain_min_db:.1f} - {_ANALYTIC_GAIN_TOL_DB:.0f} "
                         f"tolerance — SPICE skipped"))
         sim = simulate_metrics(netlist_text, result, tech, spec)
+        rounds_taken = 0
+        if retarget_rounds:
+            loop = retarget_and_resize(parsed, sr, fbr, topology, tech, spec,
+                                       netlist_text, result, sim, retarget_rounds)
+            result, sim, rounds_taken = loop.sizing, loop.measured, loop.round
         metrics = {k: sim.get(k) for k in _MEASURED_SPECS}
         notes = list(sim.get("notes") or [])
-        margins = _margins(sim, spec)
+        margins = normalized_margins(sim, spec)
         if any(m < 0 for m in margins.values()):
             missed = sorted(k for k, m in margins.items() if m < 0)
             return _Outcome(index, variants, "spec_failed",
@@ -166,7 +168,8 @@ def _evaluate_candidate(
                             unverified_attrs=unmeasured)
         return _Outcome(index, variants, "accepted", metrics=metrics,
                         margins=margins, notes=notes,
-                        netlist=sized_netlist(netlist_text, result))
+                        netlist=sized_netlist(netlist_text, result),
+                        retarget_rounds=rounds_taken)
     except Exception as e:  # count, report, and keep the run going
         return _Outcome(index, variants, "errors",
                         detail=f"{type(e).__name__}: {e}")
@@ -257,6 +260,7 @@ def design(
     workers: int = 1,
     include_infeasible: bool = False,
     progress: Callable[[str], None] | None = None,
+    retarget_rounds: int = 0,
 ) -> DesignReport:
     """Synthesize, size and SPICE-verify circuits against ``spec``; export the
     designs that meet it.
@@ -277,6 +281,12 @@ def design(
         design-space exploration; these are expected to be rejected at the DC
         bias gate (the ``"bias_infeasible"`` outcome).
     :param progress: optional line sink (e.g. ``print``) for progress output.
+    :param retarget_rounds: when above 0, a circuit that was simulated and
+        missed only metrics the sizer steers on is re-sized at corrected
+        targets, up to this many times
+        (:func:`~circuitgenome.sizer.closed_loop.retarget_and_resize`), and
+        then judged against ``spec`` as before.  ``0`` (the default) turns
+        the loop off.
     :returns: the :class:`~.models.DesignReport` (also written as ``report.json``).
     :raises RuntimeError: when ngspice is not on PATH (acceptance is
         SPICE-measured by definition).
@@ -314,7 +324,8 @@ def design(
         t0 = time.perf_counter()
         stats = TemplateStats(template=topology.name)
         reasons: Counter[str] = Counter()
-        worker = partial(_evaluate_candidate, topology=topology, tech=tech, spec=spec)
+        worker = partial(_evaluate_candidate, topology=topology, tech=tech, spec=spec,
+                         retarget_rounds=retarget_rounds)
         tdir = output_dir / topology.name
 
         for outcome in _outcomes(_candidates(topology, modules, limit,
@@ -323,6 +334,8 @@ def design(
             stats.enumerated += 1
             if outcome.stage == "accepted":
                 stats.accepted += 1
+                if outcome.retarget_rounds:
+                    stats.accepted_by_retarget += 1
                 tdir.mkdir(parents=True, exist_ok=True)
                 name = f"circuit_{outcome.index:04d}"
                 path = tdir / f"{name}_sized.ckt"
@@ -337,7 +350,8 @@ def design(
                     name=name, topology=topology.name, variants=outcome.variants,
                     metrics=outcome.metrics, margins=outcome.margins,
                     worst_margin=min(outcome.margins.values(), default=float("inf")),
-                    netlist_path=str(path), notes=outcome.notes))
+                    netlist_path=str(path), notes=outcome.notes,
+                    retarget_rounds=outcome.retarget_rounds))
             else:
                 setattr(stats, outcome.stage, getattr(stats, outcome.stage) + 1)
                 reasons[_normalize_reason(outcome.detail)] += 1

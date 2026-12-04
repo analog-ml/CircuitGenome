@@ -32,6 +32,7 @@ MAY_IMPORT = {
     "models": set(),
     "bench_limits": set(),
     "loader": {"models"},
+    "closed_loop": {"sizer", "verify", "models"},
 }
 
 
@@ -172,8 +173,9 @@ def test_docs_sizer_layout_trace_names_the_defining_files():
 
 
 def test_docs_sizer_import_rules():
-    """Rules 1-3 of the page: physics knows no sizer, the pipelines do not
-    know each other, and verification stands apart."""
+    """Rules 1-3 and 5 of the page: physics knows no sizer, the pipelines do
+    not know each other, verification stands apart, and the retarget loop
+    imports only the dispatcher, verification and the models."""
     for path in _source_files():
         part = path.parts[0].removesuffix(".py")
         if part not in MAY_IMPORT:
