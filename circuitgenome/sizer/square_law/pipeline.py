@@ -18,29 +18,25 @@ from circuitgenome.synthesizer.models import TopologyTemplate
 
 from ..physics import (
     CircuitView,
+    CurrentPlan,
     adoption_warnings,
     analyze_circuit,
-    assign_ids,
+    assign_currents,
     build_stage_chain,
     compute_requirements,
-    evaluate_metrics,
+    evaluate_sizing,
     lift_nodal_cmrr,
     open_loop_gain_measurable,
-    output_swing_headroom,
     raise_two_stage_gm,
-    rejection_db,
     reports_nodal_rejection,
     size_compensation_caps,
-    size_load_resistors,
     two_stage_replan,
-    vdd_supply_currents,
 )
 from ..physics.devices.device_model import SizedDevice, sized_transistor, widest_gm
 from ..physics.devices.square_law_model import SquareLawModel
 from ..models import SizingResult, SizingSpec, TechParams
 from ..physics.structure.conventions import (
     SECOND_STAGE_SLOTS,
-    gain_stage_count,
     sized_signal_device,
 )
 from .constraints import build_model
@@ -65,31 +61,32 @@ def size_square_law(
     A CMRR target on a chain that reports the nodal CMRR is sized against
     that CMRR by re-solving (:func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`,
     issue #296); any other chain takes it in the gm requirements.
+
+    :param parsed: the parsed netlist.
+    :param sr_result: its subcircuit recognition.
+    :param fbr_result: its functional-block recognition, with the slots.
+    :param topology: the template the circuit was built from.
+    :param tech: the technology.
+    :param spec: the performance targets and bias.
+    :param time_limit_s: the CP-SAT solver's time limit per solve, in s.
+    :returns: the sized circuit, with the solver's status.
     """
     view = analyze_circuit(fbr_result, topology)
-    slot_transistors = view.slot_transistors
-    all_transistors = view.all_transistors
-    ids_map = assign_ids(slot_transistors, all_transistors, spec)
-    # Size resistor loads (deterministic) and model them in the first-stage Rout.
-    single_stage = gain_stage_count(slot_transistors) == 1
-    resistors = size_load_resistors(view.slot_resistors, spec, tech,
-                                    single_stage=single_stage)
-    gd_load_r = (1.0 / min(resistors.values())) if resistors else 0.0
+    # Currents, and the resistor loads (deterministic) the first-stage Rout sees.
+    currents = assign_currents(view, spec, tech)
 
     # Square-law model; discrete W/L via CP-SAT.
     dev_model = SquareLawModel(tech)
-    args = (view, ids_map, resistors, gd_load_r, dev_model, tech, spec, time_limit_s)
-    if not (spec.cmrr_min_db and reports_nodal_rejection(slot_transistors)):
+    args = (view, currents, dev_model, tech, spec, time_limit_s)
+    if not (spec.cmrr_min_db and reports_nodal_rejection(view.slot_transistors)):
         return _size_planned(*args)
     return lift_nodal_cmrr(lambda gm1: _size_planned(*args, cmrr_gm1=gm1),
-                           all_transistors, dev_model, spec)
+                           view.all_transistors, dev_model, spec)
 
 
 def _size_planned(
     view: CircuitView,
-    ids_map: dict[str, float],
-    resistors: dict[str, float],
-    gd_load_r: float,
+    currents: CurrentPlan,
     dev_model: SquareLawModel,
     tech: TechParams,
     spec: SizingSpec,
@@ -98,22 +95,35 @@ def _size_planned(
 ) -> SizingResult:
     """gm requirements, the CP-SAT geometry and its two-stage re-solve, and
     the metrics; ``cmrr_gm1`` replaces the CMRR target's tail-only gm1 floor
-    (:func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`)."""
+    (:func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`).
+
+    :param view: the circuit, by slot.
+    :param currents: its bias currents and load resistors.
+    :param dev_model: the square-law device model.
+    :param tech: the technology, for its geometry grid.
+    :param spec: the performance targets and bias.
+    :param time_limit_s: the CP-SAT solver's time limit per solve, in s.
+    :param cmrr_gm1: the CMRR target's gm1 floor in A/V, or ``None``.
+    :returns: the sized circuit; no transistors or metrics when CP-SAT finds
+        no assignment.
+    """
     slot_transistors = view.slot_transistors
     all_transistors = view.all_transistors
-    gm_req_map, vod_max_map, cc_pf, cc2_pf, gm_ceiling_warnings = compute_requirements(
-        slot_transistors, all_transistors, tech, spec, dev_model, gd_load_r,
+    requirements = compute_requirements(
+        slot_transistors, all_transistors, tech, spec, dev_model, currents.gd_load_r,
         compensation=view.compensation, cmrr_gm1=cmrr_gm1,
     )
-    all_warnings = (view.warnings + gm_ceiling_warnings
+    all_warnings = (view.warnings + requirements.warnings
                     + adoption_warnings(view.adopted))
-    capacitors = size_compensation_caps(view.slot_capacitors, cc_pf, cc2_pf)
+    capacitors = size_compensation_caps(view.slot_capacitors, requirements.cc_pf,
+                                        requirements.cc2_pf)
 
     def _solve(gm_req_map):
         """CP-SAT geometry for ``gm_req_map``: ``(status_name, sizing)``, the
         sizing ``None`` when no assignment was found."""
         cp_mdl, W_vars, L_vars = build_model(
-            all_transistors, slot_transistors, ids_map, gm_req_map, vod_max_map, tech
+            all_transistors, slot_transistors, currents.ids_map, gm_req_map,
+            requirements.vod_max_map, tech
         )
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = time_limit_s
@@ -126,14 +136,14 @@ def _size_planned(
             sizing[ref] = sized_transistor(
                 dev_model, ref, device.type,
                 solver.value(W_vars[ref]) * tech.width.step,
-                solver.value(L_vars[ref]) * tech.length.step, ids_map[ref])
+                solver.value(L_vars[ref]) * tech.length.step, currents.ids_map[ref])
         return solver.status_name(status), sizing
 
-    status_name, transistor_sizing = _solve(gm_req_map)
+    status_name, transistor_sizing = _solve(requirements.gm_req_map)
     if transistor_sizing is None:
         return SizingResult(
             transistors={},
-            resistors=resistors,
+            resistors=currents.load_resistors,
             capacitors=capacitors,
             metrics={},
             margins={},
@@ -143,7 +153,8 @@ def _size_planned(
 
     def _chain(sizing):
         return build_stage_chain(view, sizing, dev_model, spec,
-                                 cc_pf=cc_pf, cc2_pf=cc2_pf, gd_load_r=gd_load_r)
+                                 cc_pf=requirements.cc_pf, cc2_pf=requirements.cc2_pf,
+                                 gd_load_r=currents.gd_load_r)
 
     # Two-stage: re-solve at the gm1/gm2 the open-loop model's GBW and phase margin
     # need (issue #274).  Square law: W, and with it the second stage's own
@@ -152,7 +163,7 @@ def _size_planned(
     # the gm1 the first one delivered.
     chain = _chain(transistor_sizing)
 
-    req = dict(gm_req_map)
+    req = dict(requirements.gm_req_map)
     for _ in range(_TWO_STAGE_PASSES):
         ss = sized_signal_device(all_transistors, transistor_sizing, SECOND_STAGE_SLOTS)
         ip = sized_signal_device(all_transistors, transistor_sizing, {"input_pair"})
@@ -174,16 +185,11 @@ def _size_planned(
         status_name, transistor_sizing = status2, sizing2
         chain = _chain(sizing2)
 
-    metrics, margins = evaluate_metrics(
-        chain, spec,
-        supply_currents=vdd_supply_currents(view, transistor_sizing),
-        swing_headroom=output_swing_headroom(view, transistor_sizing,
-                                             dev_model, spec),
-        rejection=rejection_db(view, transistor_sizing, dev_model, spec, chain,
-                               gd_load_r=gd_load_r))
+    metrics, margins = evaluate_sizing(view, transistor_sizing, dev_model, spec, chain,
+                                       gd_load_r=currents.gd_load_r)
     return SizingResult(
         transistors=transistor_sizing,
-        resistors=resistors,
+        resistors=currents.load_resistors,
         capacitors=capacitors,
         metrics=metrics,
         margins=margins,

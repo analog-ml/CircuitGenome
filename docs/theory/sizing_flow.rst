@@ -157,7 +157,10 @@ flow described below is unchanged for the card-less generic tech.
 Operating-point assignment
 --------------------------
 
-Reference: :func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`
+Reference: :func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`, which
+:func:`~circuitgenome.sizer.physics.plan.currents.assign_currents` runs for both
+sizers before it sizes the first-stage load resistors; the two come back as a
+:class:`~circuitgenome.sizer.physics.plan.currents.CurrentPlan`.
 
 :math:`I_{DS}` for every transistor is determined by **KCL and the external
 bias current** before any W/L is chosen.  This is the critical insight that
@@ -198,7 +201,9 @@ linearises in W and L (see `CP-SAT integer linearisation`_).
 Five-step constraint derivation
 --------------------------------
 
-Reference: :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`
+Reference: :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`,
+which returns the gm targets, the saturation-voltage limits and the caps as one
+:class:`~circuitgenome.sizer.physics.plan.requirements.Requirements`.
 
 Each step below follows the same structure: **equation → derivation →
 intuition → why this position in the ordering → numerical example** using
@@ -625,6 +630,8 @@ Post-sizing performance metrics
 --------------------------------
 
 After the solver returns W/L values,
+:func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing` reads the
+supply current, the output swing and the rejection off the sized circuit, and
 :func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_metrics`
 computes all performance metrics and their margins against spec.  The
 implementing function for each is in

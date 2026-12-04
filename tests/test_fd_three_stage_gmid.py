@@ -97,7 +97,8 @@ def test_nmc_plan_damps_inner_loop():
     only inflates gm2."""
     from circuitgenome.sizer.gmid.structure import analyze_circuit
     from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
-    from circuitgenome.sizer.gmid.plan import assign_currents, plan_devices
+    from circuitgenome.sizer.gmid.plan import plan_devices
+    from circuitgenome.sizer.physics.plan.currents import assign_currents
     from circuitgenome.sizer.physics.loop.compensation import NESTED_MILLER
 
     topo = next(t for t in load_topologies()
@@ -115,7 +116,7 @@ def test_nmc_plan_damps_inner_loop():
                       second_stage_current_ratio=2.5, third_stage_current_ratio=5.0,
                       gain_min_db=60, gbw_min_hz=2e6, phase_margin_min_deg=60,
                       output_swing_max_v=3.0, output_swing_min_v=0.3)
-    plan = plan_devices(view, assign_currents(view, spec, tech, DEFAULT_INTENT),
+    plan = plan_devices(view, assign_currents(view, spec, tech),
                         spec, tech, DEFAULT_INTENT)
     assert view.compensation_scheme == "nested_miller"
     ids2 = spec.ibias * spec.second_stage_current_ratio

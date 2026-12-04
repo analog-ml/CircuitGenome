@@ -5,8 +5,10 @@ sizer, as five phases with explicit hand-offs:
 
 1. **Analyze** (:mod:`~.gmid.structure`) — structural view: slots, cascodes,
    topology-mismatch warnings → :class:`~.structure.GmIdCircuitView`.
-2. **Bias currents** (:mod:`~.gmid.plan`) — per-device IDS from KCL + ``spec.ibias``
-   and the rail-referenced load resistors → :class:`~.plan.CurrentPlan`.
+2. **Bias currents** (:mod:`~circuitgenome.sizer.physics.plan.currents`) —
+   per-device IDS from KCL + ``spec.ibias`` and the rail-referenced load
+   resistors, biased at the table's turn-on ``Vgs`` (:func:`~.plan._load_seed_v`)
+   → :class:`~circuitgenome.sizer.physics.plan.currents.CurrentPlan`.
 3. **Plan** (:mod:`~.gmid.plan`) — per-stage gm requirements and compensation caps
    from the spec, per-device design intent from the functional-block registry
    → :class:`~.plan.SizingPlan`.
@@ -44,7 +46,9 @@ from circuitgenome.recognizer.models import (
 from circuitgenome.synthesizer.models import TopologyTemplate
 
 from ..physics import (
+    CurrentPlan,
     adoption_warnings,
+    assign_currents,
     check_cmfb_sense_swing,
     check_follower_swing,
     lift_nodal_cmrr,
@@ -59,7 +63,7 @@ from .size.bias_levels import tune_bias_levels
 from .evaluate import evaluate_circuit
 from .size.geometry import assign_geometry_gmid
 from .intent import DEFAULT_INTENT, GmIdIntent
-from .plan import CurrentPlan, _model_for, assign_currents, plan_devices
+from .plan import _load_seed_v, _model_for, plan_devices
 from .size.resistors import size_resistors
 from .refine import REFINERS
 from .size.stage_interface import check_stage_interface
@@ -79,12 +83,22 @@ def size_gmid(
     A CMRR target on a chain that reports the nodal CMRR is sized against
     that CMRR by re-sizing (:func:`~circuitgenome.sizer.physics.refine.cmrr.lift_nodal_cmrr`,
     issue #296); any other chain takes it at plan time.
+
+    :param parsed: the parsed netlist.
+    :param sr_result: its subcircuit recognition.
+    :param fbr_result: its functional-block recognition, with the slots.
+    :param topology: the template the circuit was built from.
+    :param tech: the technology, with its gm/Id table.
+    :param spec: the performance targets and bias.
+    :param intent: the gm/Id and length each kind of block is designed at.
+    :returns: the sized circuit, with ``solver_status="GMID"``.
     """
     # Phase 1 — Analyze: structural view of the recognised circuit.
     view = analyze_circuit(fbr_result, topology)
 
-    # Phase 2 — Bias currents: IDS from KCL, rail-referenced load resistors.
-    currents = assign_currents(view, spec, tech, intent)
+    # Phase 2 — Bias currents: IDS from KCL, rail-referenced load resistors
+    # biased at the table's turn-on Vgs.
+    currents = assign_currents(view, spec, tech, seed_v=_load_seed_v(tech, intent))
 
     if not (spec.cmrr_min_db and reports_nodal_rejection(view.slot_transistors)):
         return _size_planned(view, currents, spec, tech, intent)
