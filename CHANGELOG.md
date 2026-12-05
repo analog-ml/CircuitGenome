@@ -119,6 +119,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ The knob search gives up at once on a hopeless forecast; budget 10 is recommended ([#378](https://github.com/analog-ml/CircuitGenome/pull/378)).
 - ✨ `design --knob-search-budget` searches the sizer's knobs to fix a SPICE miss ([#377](https://github.com/analog-ml/CircuitGenome/pull/377)).
 - 🧪 New benchmark dataset to choose the optimizer for tier 2 of the sizing loop ([#370](https://github.com/analog-ml/CircuitGenome/pull/370)).
 - ✨ `design --retarget-rounds` re-sizes a circuit that misses its spec in SPICE ([#366](https://github.com/analog-ml/CircuitGenome/pull/366)).

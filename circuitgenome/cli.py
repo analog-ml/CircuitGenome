@@ -100,8 +100,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Search the sizer's design knobs of a simulated "
                              "circuit that still misses the spec, spending up "
                              "to N bench sets on it, its first sizing's "
-                             "included (default: 0, off; needs "
-                             "circuitgenome[optimize])")
+                             "included (default: 0, off; 10 recommended; "
+                             "needs circuitgenome[optimize])")
 
     return parser.parse_args(argv)
 

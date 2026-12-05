@@ -82,9 +82,10 @@ stage current ratios), starting from its first sizing, with up to ``N`` bench
 sets, the first sizing's included.  Its best point replaces the sizing when its
 worst margin is better, and goes on to the spec gate, which judges it against
 the original spec.  A circuit stopped by the bias check or the analytic gain
-gate never reaches the search.  The default, 0, turns it off; the search needs
+gate never reaches the search.  The default, 0, turns it off, and 10 is the
+recommended budget; the search needs
 ``pip install 'circuitgenome[optimize]'``.  :doc:`../theory/knob_search`
-explains how it picks and when it stops.
+explains how it picks, when it stops and why 10.
 
 The design report
 -----------------
