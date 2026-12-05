@@ -1,4 +1,6 @@
 """Tests for the constructed-bias level tuning (sizer/opamp/gmid/size/bias_levels.py)."""
+from pathlib import Path
+
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
@@ -7,31 +9,45 @@ from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits
 
+REPO = Path(__file__).resolve().parents[1]
 _TOPO = "two_stage_opamp_single_ended"
 _BASE = dict(input_pair="differential_pair_pmos",
              tail_current="current_mirror_tail_pmos",
              second_stage="common_source_nmos", compensation="miller_cap")
+_FD_TOPO = "two_stage_opamp_fully_differential"
+_FD_BASE = dict(input_pair="differential_pair_pmos",
+                tail_current="current_mirror_tail_pmos",
+                second_stage_p="common_source_nmos", comp_p="miller_cap",
+                comp_n="miller_cap")
 
 
-def _spec(vdd=1.0):
-    return SizingSpec(vdd=vdd, vss=0.0, ibias=15e-6, cl=2e-12,
+def _spec(vdd=1.0, ibias=15e-6):
+    return SizingSpec(vdd=vdd, vss=0.0, ibias=ibias, cl=2e-12,
                       second_stage_current_ratio=2.5, gain_min_db=40,
                       gbw_min_hz=2e6, phase_margin_min_deg=60,
                       slew_rate_min_vps=1e6,
                       output_swing_max_v=0.8 * vdd, output_swing_min_v=0.2 * vdd)
 
 
-def _size(tech="ptm45", vdd=1.0, **variant):
+def _size(tech="ptm45", vdd=1.0, ibias=15e-6, topo_name=_TOPO, base=_BASE,
+          **variant):
     mods = load_modules()
-    topo = next(t for t in load_topologies() if t.name == _TOPO)
-    want = {**_BASE, **variant}
+    topo = next(t for t in load_topologies() if t.name == topo_name)
+    want = {**base, **variant}
     c = next(c for c in enumerate_circuits(topo, mods)
              if all(c.variant_map.get(k) and c.variant_map.get(k).name == v
                     for k, v in want.items()))
     parsed = parse(to_flat_spice(c))
     fbr = assign_slots(recognize(parsed), topo)
     return size_circuit(parsed, recognize(parsed), fbr, topo,
-                        load_tech(tech), _spec(vdd))
+                        load_tech(tech), _spec(vdd, ibias))
+
+
+def _pref_mirror_margin(res):
+    """Planned room (V) between the pref mirror's Vds and its Vdsat."""
+    t = res.transistors
+    vds = abs(t["mncdio_bias_gen"].vgs_v) - abs(t["mncasc_bias_gen"].vgs_v)
+    return vds - abs(t["mnpref_bias_gen"].vds_sat_v)
 
 
 def test_cascode_gnd_leg_diode_tracks_consumer_vgs():
@@ -120,3 +136,52 @@ def test_no_constructed_bias_shapes_is_a_noop():
     no bias_gen resistors, no level retuning."""
     res = _size(load="active_load_nmos")
     assert not any("bias_gen" in ref for ref in res.resistors)
+
+
+def test_pref_mirror_too_close_to_triode_is_bias_infeasible():
+    """Issue #369's circuit at 100 µA on gf180: the clamped cascode's V_GS
+    rises with the current and leaves the pref mirror ~34 mV of planned room
+    above its Vdsat, under the check's margin, so the sizing is
+    bias-infeasible and its first warning names the mirror (SPICE finds it
+    in triode there)."""
+    from circuitgenome.sizer.opamp.gmid.size.bias_levels import (
+        _PREF_MIRROR_MIN_MARGIN_V as min_margin)
+    res = _size(load="folded_cascode_load_pmos_input_single_output",
+                tech="gf180mcu", vdd=3.3, ibias=100e-6)
+    assert _pref_mirror_margin(res) < min_margin
+    assert not res.bias_feasible
+    assert res.warnings[0].startswith("mnpref_bias_gen:")
+
+
+def test_pref_mirror_with_room_to_spare_passes():
+    """The same circuit at 15 µA keeps well over the margin: no pref-mirror
+    warning, and the sizing stays bias-feasible."""
+    from circuitgenome.sizer.opamp.gmid.size.bias_levels import (
+        _PREF_MIRROR_MIN_MARGIN_V as min_margin)
+    res = _size(load="folded_cascode_load_pmos_input_single_output",
+                tech="gf180mcu", vdd=3.3)
+    assert _pref_mirror_margin(res) > min_margin
+    assert res.bias_feasible
+    assert not any(w.startswith("mnpref_bias_gen:") for w in res.warnings)
+
+
+def test_pref_mirror_check_skips_fully_differential():
+    """A fully-differential circuit is not checked, however thin its
+    planned room: the SPICE bias check gives no per-device verdict there."""
+    from circuitgenome.sizer.opamp.gmid.size.bias_levels import (
+        _PREF_MIRROR_MIN_MARGIN_V as min_margin)
+    res = _size(load="current_source_load_nmos", tech="gf180mcu", vdd=3.3,
+                ibias=100e-6, topo_name=_FD_TOPO, base=_FD_BASE)
+    assert _pref_mirror_margin(res) < min_margin
+    assert not any(w.startswith("mnpref_bias_gen:") for w in res.warnings)
+
+
+def test_docs_gmid_flow_quotes_the_369_sweep():
+    """The gm/Id flow page quotes #369's ibias sweep: the 80 µA design plans
+    51 mV of room, which SPICE accepts, and the check lets it through."""
+    page = (REPO / "docs/theory/gmid_sizing_flow.rst").read_text()
+    assert "an 80 µA design plans 51 mV" in page
+    res = _size(load="folded_cascode_load_pmos_input_single_output",
+                tech="gf180mcu", vdd=3.3, ibias=80e-6)
+    assert _pref_mirror_margin(res) == pytest.approx(0.051, abs=0.001)
+    assert not any(w.startswith("mnpref_bias_gen:") for w in res.warnings)

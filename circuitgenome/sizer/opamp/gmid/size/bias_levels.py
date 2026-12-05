@@ -26,6 +26,13 @@ netlists without these shapes pass through untouched. Runs after geometry
 and the DC operating-point check; its resistor values override the generic
 fallback :func:`~.resistors.size_resistors` assigns to nets it cannot
 derive.
+
+The pinned Vds can still land too close to the mirror's Vdsat: the cascode
+is clamped at the widest single device, so its ``V_GS`` rises with the
+current, and the ``ncasc`` diode is already at the top of its reach (issue
+#369).  On a single-ended circuit, a mirror whose planned Vds clears its
+Vdsat by less than :data:`_PREF_MIRROR_MIN_MARGIN_V` makes the sizing
+bias-infeasible.
 """
 from __future__ import annotations
 
@@ -35,12 +42,30 @@ from ....models import TechParams, TransistorSizing
 from circuitgenome.synthesizer.models import Device
 
 from ....network.rails import RAILS
+from ...physics.structure.conventions import is_fully_differential
 from .resistors import _bias_rail_target_v
 
 __all__ = ["tune_bias_levels"]
 
 #: Saturation slack kept between a pinned node and the limit it must clear.
 _MARGIN_V = 0.05
+
+#: Least planned room, in V, between the pref mirror's (``mnpref``) Vds and
+#: its Vdsat on a single-ended circuit; less makes the sizing bias-infeasible
+#: (issue #369).  The planned Vds is ``V_GS`` of the ``ncasc`` diode minus
+#: ``V_GS`` of the cascode.  It overstates the Vds SPICE finds by about
+#: 60 mV, because the cascode's source sits on the mirror's drain while its
+#: body sits on ground, which raises its threshold (the body effect), and the
+#: plan reads its ``V_GS`` with the source grounded.  The value comes from
+#: the issue #373 knob-search A/B on gf180 and #369's ibias sweep: #369's
+#: 80 µA design plans 51 mV and SPICE accepts it, so 50 mV is about the
+#: largest threshold that rejects nothing SPICE accepts.  It catches about
+#: two thirds (883 of 1,305) of the A/B's single-ended points whose mirror
+#: SPICE found in triode; the rest are left to the SPICE bias check.
+#: Fully-differential circuits are not checked: the SPICE bias check gives no
+#: per-device verdict there, and 7 fully-differential knob-search accepts had
+#: the mirror in triode yet met every spec.
+_PREF_MIRROR_MIN_MARGIN_V = 0.050
 
 
 def _size_diode_for_vgs(model: GmIdModel, tech: TechParams, dtype: str,
@@ -130,7 +155,7 @@ def _tune_cascode_legs(bg_mosfets: list[Device], bg_resistors: list[Device],
 
 
 def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
-                       tech) -> None:
+                       tech) -> list[tuple[str, float, float]]:
     """Re-size the pref branch's wide-swing ``ncasc`` level in place.
 
     The chain is found structurally: the master diode names the ibias net;
@@ -143,6 +168,9 @@ def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
     :param model: the gm/Id device model.
     :param spec: the performance spec, for the supply rails.
     :param tech: the technology, for the width grid.
+    :returns: one ``(mirror ref, planned Vds, planned Vdsat)`` per pref
+        mirror found, in V; the Vds is the ``ncasc`` diode's ``V_GS`` minus
+        the cascode's.
     """
     master = next(
         (d for d in bg_mosfets
@@ -152,8 +180,9 @@ def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
         None,
     )
     if master is None:
-        return
+        return []
     ibias_net = master.terminals["g"]
+    levels = []
     for mirror in bg_mosfets:
         if (mirror.type != "nmos" or mirror.ref == master.ref
                 or mirror.terminals.get("g") != ibias_net
@@ -208,6 +237,38 @@ def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
                                     cap_vgs=cap)
         if tuned is not None:
             sizing[ncasc_diode.ref] = tuned
+        vds = abs(sizing[ncasc_diode.ref].vgs_v) - abs(s_c.vgs_v)
+        levels.append((mirror.ref, vds, abs(s_m.vds_sat_v)))
+    return levels
+
+
+def _check_pref_mirrors(levels: list[tuple[str, float, float]],
+                        slot_transistors: dict[str, list[Device]],
+                        ) -> tuple[list[str], bool]:
+    """``(warnings, feasible)`` for the pref mirrors' planned saturation room.
+
+    A single-ended circuit is infeasible when a mirror's planned Vds clears
+    its Vdsat by less than :data:`_PREF_MIRROR_MIN_MARGIN_V`.  A
+    fully-differential circuit always passes (see that constant).
+
+    :param levels: ``(mirror ref, planned Vds, planned Vdsat)`` per pref
+        mirror, in V, as :func:`_tune_pref_cascode` returns them.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: ``(warnings, feasible)``; one warning per mirror too close to
+        triode.
+    """
+    if is_fully_differential(slot_transistors):
+        return [], True
+    warnings = [
+        f"{ref}: the bias generator's PMOS-reference mirror is planned too "
+        f"close to triode — Vds {vds * 1e3:.0f} mV against a Vdsat of "
+        f"{vdsat * 1e3:.0f} mV, less than the "
+        f"{_PREF_MIRROR_MIN_MARGIN_V * 1e3:.0f} mV of room it needs; lower "
+        f"ibias or raise the bias generator's gm/Id."
+        for ref, vds, vdsat in levels
+        if vds - vdsat < _PREF_MIRROR_MIN_MARGIN_V
+    ]
+    return warnings, not warnings
 
 
 def tune_bias_levels(
@@ -218,13 +279,16 @@ def tune_bias_levels(
     model: GmIdModel,
     spec: SizingSpec,
     tech: TechParams,
-) -> tuple[dict[str, TransistorSizing], dict[str, float]]:
-    """Return ``(sizing, level_resistors)`` with the bias levels tuned.
+) -> tuple[dict[str, TransistorSizing], dict[str, float], list[str], bool]:
+    """Return ``(sizing, level_resistors, warnings, bias_feasible)`` with the
+    bias levels tuned.
 
     The input mapping is never mutated. ``level_resistors`` carries the
     cascode legs' floor-resistor values; merge it *over* the generic values
     from :func:`~.resistors.size_resistors` (which cannot derive a level for
     a ``mid`` net and falls back to its representative value).
+    ``bias_feasible`` is ``False`` when a pref mirror is planned too close to
+    triode (:func:`_check_pref_mirrors`), and the warnings say which.
 
     :param slot_transistors: FBR slot name -> MOSFETs in that slot.
     :param slot_resistors: FBR slot name -> resistors in that slot.
@@ -233,11 +297,11 @@ def tune_bias_levels(
     :param model: the gm/Id device model.
     :param spec: the performance spec.
     :param tech: the technology.
-    :returns: ``(sizing, level_resistors)``.
+    :returns: ``(sizing, level_resistors, warnings, bias_feasible)``.
     """
     bg_mosfets = slot_transistors.get("bias_gen", [])
     if not bg_mosfets:
-        return sizing, {}
+        return sizing, {}, [], True
 
     tuned = dict(sizing)
     level_r: dict[str, float] = {}
@@ -245,5 +309,6 @@ def tune_bias_levels(
                  for d in devs]
     _tune_cascode_legs(bg_mosfets, slot_resistors.get("bias_gen", []), consumers,
                        ids_map, tuned, model, spec, tech, level_r)
-    _tune_pref_cascode(bg_mosfets, tuned, model, spec, tech)
-    return tuned, level_r
+    levels = _tune_pref_cascode(bg_mosfets, tuned, model, spec, tech)
+    warnings, feasible = _check_pref_mirrors(levels, slot_transistors)
+    return tuned, level_r, warnings, feasible
