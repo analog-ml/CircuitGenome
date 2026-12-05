@@ -28,7 +28,8 @@ The sized design is verified against ngspice through the same interface::
         measured = simulate_metrics(netlist_text, result, tech, spec)
 
 A sizing whose measurement misses the spec can be sized again at corrected
-targets with :func:`~.retarget.retarget_and_resize`.
+targets with :func:`~.retarget.retarget_and_resize`, or searched over the
+sizer's design knobs with :func:`~.knob_search.knob_search`.
 """
 from .loader import load_tech
 from .models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -40,17 +41,23 @@ from .opamp.models import (
     OPAMP_METRICS,
     MetricDef,
     SizingSpec,
+    analytic_gain_gate,
     normalized_margins,
+    worst_margin,
 )
 from .opamp.verify import bias_verdict, check_bias_soundness, simulate_metrics
 from .opamp.sizer import size_circuit
 from .opamp.retarget import retarget_and_resize
+from .opamp.knob_search import KnobSearchResult, knob_search, require_scikit_learn
 
 __all__ = [
     "load_spec",
     "load_tech",
     "size_circuit",
     "retarget_and_resize",
+    "knob_search",
+    "KnobSearchResult",
+    "require_scikit_learn",
     "bias_verdict",
     "check_bias_soundness",
     "ngspice_available",
@@ -61,6 +68,8 @@ __all__ = [
     "OPAMP_METRIC",
     "OPAMP_METRICS",
     "normalized_margins",
+    "worst_margin",
+    "analytic_gain_gate",
     "SizingResult",
     "SizingSpec",
     "TechParams",

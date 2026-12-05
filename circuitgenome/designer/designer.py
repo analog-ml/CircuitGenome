@@ -8,7 +8,10 @@ netlists, and report statistics with the best design points.
 
 Acceptance is strict: a circuit is rejected when its sizing fails, its DC bias
 is infeasible (analytical or SPICE-grounded), the sizer's own gain estimate
-falls more than ``_ANALYTIC_GAIN_TOL_DB`` below ``gain_min_db`` (issue #125 —
+falls more than
+:data:`~circuitgenome.sizer.opamp.models.ANALYTIC_GAIN_TOL_DB` below
+``gain_min_db`` (the analytic gain gate,
+:func:`~circuitgenome.sizer.opamp.models.analytic_gain_gate`; issue #125 —
 the SPICE bench is skipped for these), any measured spec is missed, or
 a constrained spec could **not** be SPICE-measured (stage ``unverified`` —
 this includes structurally unmeasurable cases such as swing/slew on
@@ -20,6 +23,13 @@ With ``retarget_rounds`` above 0, a simulated circuit that missed only
 metrics the sizer steers on is first re-sized at corrected targets
 (:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`), and its best
 round is judged by the same rules.
+
+With ``knob_search_budget`` above 0, a simulated circuit that still misses a
+spec after that (the retarget loop was off, skipped it, or did not fix it)
+goes to the knob search
+(:func:`~circuitgenome.sizer.opamp.knob_search.knob_search`), which searches
+the sizer's design knobs from the first sizing; its best point replaces the
+sizing when its worst margin is better.
 """
 from __future__ import annotations
 
@@ -39,16 +49,20 @@ from ..sizer import (
     OPAMP_METRICS,
     SizingSpec,
     TechParams,
+    analytic_gain_gate,
     bias_verdict,
+    knob_search,
     load_spec,
     load_tech,
     ngspice_available,
     normalized_margins,
     pdk_netlist,
+    require_scikit_learn,
     retarget_and_resize,
     simulate_metrics,
     size_circuit,
     sized_netlist,
+    worst_margin,
 )
 from ..synthesizer import enumerate_circuits, to_flat_spice
 from ..synthesizer.loader import load_modules, load_topologies
@@ -72,14 +86,6 @@ _BEST_CRITERIA: dict[str, tuple[str, bool]] = {
 
 _PROGRESS_EVERY = 25
 
-# Analytic gain gate (issue #125): when the sizer's own gain estimate falls
-# this far below the spec, the candidate cannot recover in SPICE (the
-# analytic model matches ngspice to <0.1 dB on the families this catches,
-# e.g. resistor-load first stages whose gm2 is ceiling-clamped) — skip the
-# full SPICE bench.  Candidates within the band still go to SPICE, which
-# remains the only authority for accepts.
-_ANALYTIC_GAIN_TOL_DB = 3.0
-
 
 def _normalize_reason(detail: str) -> str:
     """Collapse numerals to ``#`` so identical failure classes aggregate."""
@@ -99,6 +105,7 @@ class _Outcome:
     notes: list[str] = field(default_factory=list)
     unverified_attrs: list[str] = field(default_factory=list)  # spec fields not measured
     retarget_rounds: int = 0  # the retarget round the final sizing came from
+    knob_search_sims: int = 0  # new bench sets the knob search ran, only when accepted
 
 
 def _evaluate_candidate(
@@ -107,9 +114,10 @@ def _evaluate_candidate(
     tech: TechParams,
     spec: SizingSpec,
     retarget_rounds: int = 0,
+    knob_search_budget: int = 0,
 ) -> _Outcome:
     """Run one circuit through recognize → size → bias check → simulate →
-    retarget → gate.
+    retarget → knob search → gate.
 
     :param item: ``(enumeration index, flat netlist text, variant names)``.
     :param topology: the circuit's topology template.
@@ -118,6 +126,10 @@ def _evaluate_candidate(
     :param retarget_rounds: the most retarget rounds
         (:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`) a
         simulated circuit that missed the spec may take; 0 skips the loop.
+    :param knob_search_budget: the bench sets, the first sizing's included,
+        the knob search (:func:`~circuitgenome.sizer.opamp.knob_search.knob_search`)
+        may spend on a simulated circuit that still misses the spec after the
+        retarget loop; 0 skips the search.
     :returns: the candidate's outcome.
     """
     index, netlist_text, variants = item
@@ -133,20 +145,25 @@ def _evaluate_candidate(
         sound, reason = bias_verdict(netlist_text, result, tech, spec)
         if not sound:
             return _Outcome(index, variants, "bias_infeasible", detail=reason)
-        analytic_gain = result.metrics.get("gain_db")
-        if (spec.gain_min_db is not None and analytic_gain is not None
-                and analytic_gain < spec.gain_min_db - _ANALYTIC_GAIN_TOL_DB):
-            return _Outcome(
-                index, variants, "spec_failed",
-                detail=(f"analytic gain_db {analytic_gain:.1f} < spec "
-                        f"{spec.gain_min_db:.1f} - {_ANALYTIC_GAIN_TOL_DB:.0f} "
-                        f"tolerance — SPICE skipped"))
+        gated = analytic_gain_gate(result.metrics, spec)
+        if gated:
+            return _Outcome(index, variants, "spec_failed", detail=gated)
         sim = simulate_metrics(netlist_text, result, tech, spec)
+        first, first_sim = result, sim
         rounds_taken = 0
         if retarget_rounds:
             loop = retarget_and_resize(parsed, sr, fbr, topology, tech, spec,
                                        netlist_text, result, sim, retarget_rounds)
             result, sim, rounds_taken = loop.sizing, loop.measured, loop.round
+        knob_search_sims = 0
+        if knob_search_budget and any(m < 0 for m in normalized_margins(sim, spec).values()):
+            # The search starts from the first sizing: the default knob
+            # setting at the original targets, a point of its knob space.
+            search = knob_search(parsed, sr, fbr, topology, tech, spec, netlist_text,
+                                 first, first_sim, knob_search_budget)
+            knob_search_sims = search.bench_sets
+            if worst_margin(search.measured, spec) > worst_margin(sim, spec):
+                result, sim, rounds_taken = search.sizing, search.measured, 0
         metrics = {k: sim.get(k) for k in _MEASURED_SPECS}
         notes = list(sim.get("notes") or [])
         margins = normalized_margins(sim, spec)
@@ -169,7 +186,8 @@ def _evaluate_candidate(
         return _Outcome(index, variants, "accepted", metrics=metrics,
                         margins=margins, notes=notes,
                         netlist=sized_netlist(netlist_text, result),
-                        retarget_rounds=rounds_taken)
+                        retarget_rounds=rounds_taken,
+                        knob_search_sims=knob_search_sims)
     except Exception as e:  # count, report, and keep the run going
         return _Outcome(index, variants, "errors",
                         detail=f"{type(e).__name__}: {e}")
@@ -261,6 +279,7 @@ def design(
     include_infeasible: bool = False,
     progress: Callable[[str], None] | None = None,
     retarget_rounds: int = 0,
+    knob_search_budget: int = 0,
 ) -> DesignReport:
     """Synthesize, size and SPICE-verify circuits against ``spec``; export the
     designs that meet it.
@@ -287,9 +306,18 @@ def design(
         (:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`), and
         then judged against ``spec`` as before.  ``0`` (the default) turns
         the loop off.
+    :param knob_search_budget: when above 0, a circuit that was simulated and
+        still misses a spec after the retarget loop (off, skipped or not
+        fixed) goes to the knob search
+        (:func:`~circuitgenome.sizer.opamp.knob_search.knob_search`), which may
+        spend this many bench sets on it, its first sizing's included; its best
+        point is then judged against ``spec`` as before.  ``0`` (the default)
+        turns the search off.  The search needs scikit-learn
+        (``pip install 'circuitgenome[optimize]'``).
     :returns: the :class:`~.models.DesignReport` (also written as ``report.json``).
     :raises RuntimeError: when ngspice is not on PATH (acceptance is
-        SPICE-measured by definition).
+        SPICE-measured by definition), or when ``knob_search_budget`` is above
+        0 and scikit-learn is not installed.
     :raises ValueError: for an unknown template name or a tech without a
         gm/Id LUT.
     """
@@ -297,6 +325,8 @@ def design(
         raise RuntimeError(
             "the designer verifies acceptance with ngspice, which was not "
             "found on PATH — install it (e.g. `brew install ngspice`).")
+    if knob_search_budget:
+        require_scikit_learn()
     if not isinstance(spec, SizingSpec):
         spec = load_spec(spec)
     if not isinstance(tech, TechParams):
@@ -325,7 +355,8 @@ def design(
         stats = TemplateStats(template=topology.name)
         reasons: Counter[str] = Counter()
         worker = partial(_evaluate_candidate, topology=topology, tech=tech, spec=spec,
-                         retarget_rounds=retarget_rounds)
+                         retarget_rounds=retarget_rounds,
+                         knob_search_budget=knob_search_budget)
         tdir = output_dir / topology.name
 
         for outcome in _outcomes(_candidates(topology, modules, limit,
@@ -336,6 +367,8 @@ def design(
                 stats.accepted += 1
                 if outcome.retarget_rounds:
                     stats.accepted_by_retarget += 1
+                if outcome.knob_search_sims:
+                    stats.accepted_by_knob_search += 1
                 tdir.mkdir(parents=True, exist_ok=True)
                 name = f"circuit_{outcome.index:04d}"
                 path = tdir / f"{name}_sized.ckt"
@@ -351,7 +384,8 @@ def design(
                     metrics=outcome.metrics, margins=outcome.margins,
                     worst_margin=min(outcome.margins.values(), default=float("inf")),
                     netlist_path=str(path), notes=outcome.notes,
-                    retarget_rounds=outcome.retarget_rounds))
+                    retarget_rounds=outcome.retarget_rounds,
+                    knob_search_sims=outcome.knob_search_sims))
             else:
                 setattr(stats, outcome.stage, getattr(stats, outcome.stage) + 1)
                 reasons[_normalize_reason(outcome.detail)] += 1

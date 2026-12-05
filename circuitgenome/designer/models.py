@@ -31,7 +31,9 @@ class DesignSolution:
     :param notes: advisory lines from the measurement rig (e.g. why an
         unconstrained metric could not be extracted).
     :param retarget_rounds: how many retarget rounds the design took: 0 when
-        its first sizing met the spec.
+        its first sizing met the spec, or when the knob search found it.
+    :param knob_search_sims: how many bench sets the knob search ran on it,
+        its first sizing's not counted: 0 when the search did not run.
     """
     name: str
     topology: str
@@ -42,6 +44,7 @@ class DesignSolution:
     netlist_path: str
     notes: list[str] = field(default_factory=list)
     retarget_rounds: int = 0
+    knob_search_sims: int = 0
 
 
 @dataclass
@@ -55,7 +58,9 @@ class TemplateStats:
     failure classes aggregate), ordered most-common first.
     ``accepted_by_retarget`` counts the accepted circuits whose first sizing
     missed the spec and a retarget round fixed (always 0 unless ``design``
-    ran with ``retarget_rounds``).
+    ran with ``retarget_rounds``).  ``accepted_by_knob_search`` counts those
+    the knob search fixed after the retarget loop did not (always 0 unless
+    ``design`` ran with ``knob_search_budget``).
     """
     template: str
     enumerated: int = 0
@@ -66,6 +71,7 @@ class TemplateStats:
     errors: int = 0            # unexpected per-circuit exceptions
     accepted: int = 0
     accepted_by_retarget: int = 0  # of accepted: only after a retarget round
+    accepted_by_knob_search: int = 0  # of accepted: only after the knob search
     runtime_s: float = 0.0
     rejection_reasons: dict[str, int] = field(default_factory=dict)
 

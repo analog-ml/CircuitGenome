@@ -91,9 +91,13 @@ still has the old names.
   before sizing, so every row re-sizes exactly. This knob space is defined
   once, in the library:
   [`circuitgenome/sizer/opamp/knob_space.py`](../../circuitgenome/sizer/opamp/knob_space.py)
-  holds the knobs, their ranges and how a knob vector becomes the sizer's
-  input. The script imports it, so the benchmark and the knob search share
-  one definition.
+  holds the knobs, their ranges, how a knob vector becomes the sizer's
+  input and the Latin hypercube sampler. The script imports it, so the
+  benchmark and the knob search share one definition. The analysis below
+  likewise fits the knob search's own Gaussian process
+  ([`knob_search.py`](../../circuitgenome/sizer/opamp/knob_search.py)) on
+  the metric table's error scales, and `tests/test_knob_search.py` replays
+  the knob search on these samples.
 - **Sampling:** per circuit, the default knobs plus a 100-point Latin
   hypercube seeded by `"0:<circuit id>"`. Each knob vector is sized through
   `size_circuit(..., intent=...)`; a bias-sound sizing is simulated with

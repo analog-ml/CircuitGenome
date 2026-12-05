@@ -30,6 +30,7 @@ from .models import (
     OPAMP_METRICS,
     SizingSpec,
     normalized_margins,
+    worst_margin,
 )
 from ..models import SizingResult, TechParams
 from .sizer import size_circuit
@@ -176,15 +177,15 @@ def _judged(number: int, targets: dict[str, float], measured: dict,
     :param targets: the targets the sizer was given.
     :param measured: the round's measurement.
     :param spec: the original spec.
-    :returns: the round, with its margins and worst margin.  A constrained
-        metric that was not measured makes the worst margin ``-inf``: the
-        designer cannot accept the circuit while it stays unmeasured.
+    :returns: the round, with its margins and worst margin
+        (:func:`~circuitgenome.sizer.opamp.models.worst_margin`).  A
+        constrained metric that was not measured makes the worst margin
+        ``-inf``: the designer cannot accept the circuit while it stays
+        unmeasured.
     """
-    margins = normalized_margins(measured, spec)
-    constrained = sum(getattr(spec, m.spec_field) is not None for m in OPAMP_METRICS)
-    worst = min(margins.values(), default=math.inf) if len(margins) == constrained else -math.inf
     return RetargetRound(number, dict(targets),
-                         {key: measured.get(key) for key in OPAMP_METRIC}, margins, worst)
+                         {key: measured.get(key) for key in OPAMP_METRIC},
+                         normalized_margins(measured, spec), worst_margin(measured, spec))
 
 
 def _retargeted(targets: dict[str, float], last: RetargetRound,

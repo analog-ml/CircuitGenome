@@ -9,9 +9,13 @@ predict the *prediction error* (SPICE measured minus analytic predicted)
 clearly better than a constant offset?  If yes, Bayesian optimisation for the
 many-circuit yield loop; if no, CMA-ES only.
 
-The knobs, their ranges and how a knob vector becomes the sizer's input are
-the library's (:mod:`circuitgenome.sizer.opamp.knob_space`); this script
-draws the samples, sizes and simulates them, and analyses the results.
+The knobs, their ranges, how a knob vector becomes the sizer's input and the
+Latin hypercube the samples are drawn from are the library's
+(:mod:`circuitgenome.sizer.opamp.knob_space`), and so are the analytic gain
+gate, each metric's prediction-error scale and which metrics the open-loop
+bench reads (the knob search models the prediction error by the same rules);
+this script draws the samples, sizes and simulates them, and analyses the
+results.
 
 The data live in ``examples/knob_search_benchmark/``:
 
@@ -48,12 +52,15 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import date
 from pathlib import Path
 
+from circuitgenome.sizer.opamp.knob_search import OPEN_LOOP_METRICS, prediction_error_model
 from circuitgenome.sizer.opamp.knob_space import (
     Knob,
     circuit_knobs,
     decode_knobs,
+    latin_hypercube,
     round_sig,
 )
+from circuitgenome.sizer.opamp.models import OPAMP_METRICS
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "examples" / "knob_search_benchmark"
@@ -70,21 +77,15 @@ N_SAMPLES = 100
 SEED = 0
 METRIC_DIGITS = 6
 
-# The analysis.  Prediction-error scale per analysed metric: "additive"
-# (measured − predicted) for dB, degrees and volts; "log" (ln
-# measured/predicted) for the metrics that are ratios at heart.
-ERROR_SCALE = {
-    "gain_db": "additive",
-    "gbw_hz": "log",
-    "phase_margin_deg": "additive",
-    "slew_rate_vps": "log",
-    "power_w": "log",
-    "output_swing_max_v": "additive",
-    "output_swing_min_v": "additive",
-}
-# The open-loop bench cannot read these past its gain ceiling
-# (``SizingResult.open_loop_gain_measurable``), so such rows are left out.
-OPEN_LOOP_METRICS = {"gain_db", "gbw_hz", "phase_margin_deg"}
+# The analysis.  Prediction-error scale per analysed metric, from the metric
+# table (``MetricDef.error_scale``): "additive" (measured − predicted) for dB,
+# degrees and volts; "log" (ln measured/predicted) for the metrics that are
+# ratios at heart.  CMRR and PSRR are left out: the specs do not constrain them.
+ERROR_SCALE = {m.key: m.error_scale for m in OPAMP_METRICS
+               if m.key not in ("cmrr_db", "psrr_db")}
+# The open-loop bench cannot read OPEN_LOOP_METRICS (gain, GBW, phase margin)
+# past its gain ceiling (``SizingResult.open_loop_gain_measurable``), so such
+# rows are left out.
 # A constant offset whose held-out RMSE is at or below this is already exact:
 # the cell is "flat" and scores a ratio of 1 (the surrogate cannot do better).
 FLAT_RMSE = {"gain_db": 0.01, "gbw_hz": 1e-3, "phase_margin_deg": 0.01,
@@ -102,24 +103,6 @@ STATUSES = ("simulated", "sizing_failed", "bias_infeasible_sizer",
 
 
 # --------------------------------------------------------------------- knobs --
-
-def latin_hypercube(n: int, dims: int, seed_text: str) -> list[list[float]]:
-    """A Latin hypercube in the unit cube: each axis cut into ``n`` equal
-    strata, one point in each, the strata paired at random across axes.
-
-    :param n: the number of points.
-    :param dims: the number of axes.
-    :param seed_text: the seed; the same text gives the same points.
-    :returns: ``n`` points, each a list of ``dims`` numbers in ``[0, 1)``.
-    """
-    rng = random.Random(seed_text)
-    columns = []
-    for _ in range(dims):
-        strata = list(range(n))
-        rng.shuffle(strata)
-        columns.append([(s + rng.random()) / n for s in strata])
-    return [list(point) for point in zip(*columns)]
-
 
 def knob_vectors(knobs: list[Knob], n: int, seed: int, circuit_id: str) -> list[list[float]]:
     """The knob vectors one circuit is sized at: the defaults, then ``n`` Latin
@@ -192,10 +175,10 @@ def evaluate(netlist: str, topology, tech, spec, intent) -> tuple[dict, object]:
         :class:`~circuitgenome.sizer.SizingResult`, or ``None`` when sizing
         failed.
     """
-    from circuitgenome.designer.designer import _ANALYTIC_GAIN_TOL_DB
     from circuitgenome.recognizer import assign_slots, parse, recognize
-    from circuitgenome.sizer import (OPAMP_METRICS, check_bias_soundness,
-                                     simulate_metrics, size_circuit)
+    from circuitgenome.sizer import (check_bias_soundness, simulate_metrics,
+                                     size_circuit)
+    from circuitgenome.sizer.opamp.models import analytic_gain_gate
 
     row: dict = {"detail": ""}
     result = None
@@ -212,9 +195,7 @@ def evaluate(netlist: str, topology, tech, spec, intent) -> tuple[dict, object]:
             row.update({f"pred_{m.key}": _metric(result.metrics.get(m.key))
                         for m in OPAMP_METRICS})
             row["open_loop_measurable"] = result.open_loop_gain_measurable
-            gain = result.metrics.get("gain_db")
-            row["gain_gated"] = (spec.gain_min_db is not None and gain is not None
-                                 and gain < spec.gain_min_db - _ANALYTIC_GAIN_TOL_DB)
+            row["gain_gated"] = bool(analytic_gain_gate(result.metrics, spec))
             if not result.bias_feasible:
                 row.update(status="bias_infeasible_sizer",
                            detail=next(iter(result.warnings), ""))
@@ -311,7 +292,7 @@ def run_circuit(entry: dict, spec_fields: dict, n: int, seed: int) -> str:
     rows, reference = [], None
     t0 = time.monotonic()
     for i, values in enumerate(knob_vectors(knobs, n, seed, entry["id"])):
-        intent, sample_spec = decode_knobs(knobs, values, spec)
+        intent, sample_spec = decode_knobs(knobs, values, spec, tech)
         row, result = evaluate(entry["netlist"], topology, tech, sample_spec, intent)
         if i == 0:
             reference = result
@@ -430,8 +411,10 @@ def fit_predict(model: str, x_train, y_train, x_test) -> list[float]:
     """Fit a surrogate of the prediction error and predict it at held-out knob
     vectors.
 
-    ``"gp"``: a Gaussian process with a Matérn 5/2 kernel, one length scale
-    per knob (ARD), a fitted amplitude and a white-noise term, on standardised
+    ``"gp"``: the knob search's model of a prediction error
+    (:func:`~circuitgenome.sizer.opamp.knob_search.prediction_error_model`), a
+    Gaussian process with a Matérn 5/2 kernel, one length scale per knob
+    (ARD), a fitted amplitude and a white-noise term, on standardised
     prediction errors.  ``"ridge"``: a linear model with an L2 penalty chosen by
     leave-one-out cross-validation, the cheap sanity check.
 
@@ -445,20 +428,13 @@ def fit_predict(model: str, x_train, y_train, x_test) -> list[float]:
 
     import numpy as np
     from sklearn.exceptions import ConvergenceWarning
-    from sklearn.gaussian_process import GaussianProcessRegressor
-    from sklearn.gaussian_process.kernels import ConstantKernel, Matern, WhiteKernel
     from sklearn.linear_model import RidgeCV
 
     x_train, x_test = np.asarray(x_train), np.asarray(x_test)
     if model == "ridge":
         reg = RidgeCV(alphas=np.logspace(-3, 3, 13))
     else:
-        dims = x_train.shape[1]
-        kernel = (ConstantKernel(1.0, (1e-3, 1e3))
-                  * Matern(np.ones(dims), (1e-2, 1e2), nu=2.5)
-                  + WhiteKernel(1e-2, (1e-6, 1e1)))
-        reg = GaussianProcessRegressor(kernel, normalize_y=True,
-                                       n_restarts_optimizer=2, random_state=0)
+        reg = prediction_error_model(x_train.shape[1], seed=0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         reg.fit(x_train, np.asarray(y_train))

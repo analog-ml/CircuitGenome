@@ -26,14 +26,6 @@ def _pool_entry(circuit_id):
     return entry, pool["specs"][entry["spec"]]
 
 
-def test_latin_hypercube_is_seeded_and_puts_one_point_in_each_stratum():
-    points = tg.latin_hypercube(10, 3, "0:c01")
-    assert points == tg.latin_hypercube(10, 3, "0:c01")
-    assert points != tg.latin_hypercube(10, 3, "0:c02")
-    for axis in range(3):
-        assert sorted(int(p[axis] * 10) for p in points) == list(range(10))
-
-
 def test_knob_vectors_start_at_the_defaults():
     knobs = [Knob("a.l_mult", 2.0, 1.0, 4.0), Knob("b.gm_id", 10.0, 6.0, 20.0)]
     vectors = tg.knob_vectors(knobs, 5, seed=0, circuit_id="c01")
@@ -169,7 +161,7 @@ def test_evaluate_reads_the_sizing_result_without_error(monkeypatch):
     vectors = tg.knob_vectors(knobs, 1, tg.SEED, entry["id"])
     rows = []
     for values in vectors:
-        intent, sample_spec = decode_knobs(knobs, values, spec)
+        intent, sample_spec = decode_knobs(knobs, values, spec, tech)
         rows.append(tg.evaluate(entry["netlist"], topology, tech, sample_spec, intent))
     (default, reference), (sample, result) = rows
     assert default["status"] == "simulated", default["detail"]

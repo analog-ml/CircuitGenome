@@ -6,7 +6,8 @@ Package Layout
 The sizer does one job in a fixed order: read the circuit, plan what every
 transistor must deliver, choose each width and length, predict the
 performance, and check it in SPICE.  When asked, it then corrects the sizing
-from what SPICE measured.  The package has two halves.  A general toolbox at
+from what SPICE measured, or searches the sizer's own design knobs for a
+sizing SPICE accepts.  The package has two halves.  A general toolbox at
 the top of :mod:`circuitgenome.sizer` knows no circuit type: what one
 transistor does, how a sized network of devices is read, and how SPICE text
 is written and run.  Everything that knows it is sizing an op-amp is in
@@ -26,9 +27,9 @@ The tree
 Read it top to bottom.  The first block is the front door and the general
 toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``opamp/`` opens with what a caller of the
-op-amp sizer touches; ``retarget.py`` in it runs the sizer and the SPICE
-check in turn, and ``knob_space.py`` defines the knobs the knob search
-turns.  ``opamp/physics/`` is the op-amp knowledge both sizing
+op-amp sizer touches; ``retarget.py`` and ``knob_search.py`` in it run the
+sizer and the SPICE check in turn, and ``knob_space.py`` defines the knobs
+the knob search turns.  ``opamp/physics/`` is the op-amp knowledge both sizing
 pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
 ``verify/`` checks a finished design in ngspice.
 
@@ -60,6 +61,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
        ├── retarget.py              retarget_and_resize: re-size from a SPICE measurement
        ├── knob_space.py            the knob search's knobs, their ranges, and the decode
+       ├── knob_search.py           knob_search: search the knobs for a sizing SPICE accepts
        ├── models.py                SizingSpec and the metric table
        ├── loader.py                load_spec
        ├── bench_limits.py          two limits of the AC bench that predictions also need
@@ -282,6 +284,7 @@ imports anything above it.
 .. code-block:: text
 
    __init__.py   opamp/retarget.py   opamp/sizer.py       the front door, the retarget loop, the dispatcher
+   opamp/knob_search.py                                 the knob search
    opamp/knob_space.py                                  the knob search's knobs
         │
         ▼
@@ -298,7 +301,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Seven rules follow from it.
+Eight rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.
@@ -333,8 +336,15 @@ Seven rules follow from it.
    :mod:`~circuitgenome.sizer.opamp.knob_space` imports the gm/Id
    pipeline's intent and structural view, the stage slot names from
    ``physics/``, the gm/Id table from ``devices/`` and the models, and
-   nothing in the sizer imports it.  Its knobs are fields of that intent,
-   so it knows the gm/Id pipeline, but no pipeline knows it.
+   nothing in the sizer imports it but the knob search.  Its knobs are
+   fields of that intent, so it knows the gm/Id pipeline, but no pipeline
+   knows it.
+8. **The knob search sits on top, beside the retarget loop.**
+   :mod:`~circuitgenome.sizer.opamp.knob_search` imports the knob space,
+   the dispatcher, ``verify/`` and the models, and nothing in the sizer
+   imports it but the front door.  Like the retarget loop, it sizes and
+   measures through the same calls a caller would, so it knows neither
+   pipeline.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although
@@ -375,6 +385,8 @@ Where to look
      - :mod:`~circuitgenome.sizer.opamp.gmid.intent`
    * - which knobs the knob search turns, and how far
      - :mod:`~circuitgenome.sizer.opamp.knob_space`
+   * - how the knob search picks the next knob setting, and when it stops
+     - :mod:`~circuitgenome.sizer.opamp.knob_search`
    * - how a metric is measured in ngspice
      - its module in :mod:`~circuitgenome.sizer.opamp.verify.benches`
    * - a technology's parameters
@@ -391,14 +403,15 @@ The general toolbox's pages are :doc:`models`, :doc:`loader`,
 :doc:`opamp`: one per folder, with every module under it
 (:doc:`opamp/physics`, :doc:`opamp/gmid`, :doc:`opamp/square_law` and
 :doc:`opamp/verify`), and :doc:`opamp/sizer`, :doc:`opamp/retarget`,
-:doc:`opamp/knob_space`, :doc:`opamp/models`, :doc:`opamp/loader` and
+:doc:`opamp/knob_space`, :doc:`opamp/knob_search`, :doc:`opamp/models`,
+:doc:`opamp/loader` and
 :doc:`opamp/bench_limits` for its top-level modules.
 
 Scope
 -----
 
 This page covers the ``sizer`` package only.  The tree, every module and
-function it names, and the seven import rules are checked against the code by
+function it names, and the eight import rules are checked against the code by
 ``tests/test_sizer_layout.py``, so a file that moves without this page
 following fails the test suite.  The one-line descriptions in the tree are
 prose; the docstring at the top of each module is the full description.

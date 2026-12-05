@@ -313,6 +313,11 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+optimize = [
+    { name = "scikit-learn", version = "1.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
+    { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
 viz = [
     { name = "pyvis" },
     { name = "streamlit", version = "1.50.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
@@ -330,9 +335,7 @@ docs-data = [
     { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 knob-search = [
-    { name = "scikit-learn", version = "1.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
-    { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
-    { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "circuitgenome", extra = ["optimize"] },
 ]
 
 [package.metadata]
@@ -341,14 +344,15 @@ requires-dist = [
     { name = "ortools", specifier = ">=9.8" },
     { name = "pyvis", marker = "extra == 'viz'", specifier = ">=0.3" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "scikit-learn", marker = "extra == 'optimize'", specifier = ">=1.3" },
     { name = "streamlit", marker = "extra == 'viz'", specifier = ">=1.30" },
 ]
-provides-extras = ["viz"]
+provides-extras = ["viz", "optimize"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]
 docs-data = [{ name = "matplotlib", specifier = ">=3.7" }]
-knob-search = [{ name = "scikit-learn", specifier = ">=1.3" }]
+knob-search = [{ name = "circuitgenome", extras = ["optimize"] }]
 
 [[package]]
 name = "click"

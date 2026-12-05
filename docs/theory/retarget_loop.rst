@@ -223,8 +223,9 @@ What it cannot fix
 * **The bias current**: ``ibias`` is the current the circuit is given at its
   bias pin, a contract with whatever drives it, so the loop never changes it.
 
-For those, the knob search (#373) is planned: a black-box search over the
-sizer's own knobs (block lengths, gm/Id values and stage current ratios).
+For those, the designer can run the :doc:`knob search <knob_search>`
+(#373): a search over the sizer's own knobs (block lengths, gm/Id values and
+stage current ratios).
 
 ----
 

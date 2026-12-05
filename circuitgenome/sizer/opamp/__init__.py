@@ -2,8 +2,8 @@
 
 The op-amp's spec and metric table (:mod:`.models`, :mod:`.loader`), the
 dispatcher that picks a pipeline (:mod:`.sizer`), the retarget loop
-(:mod:`.retarget`), the knobs the knob search turns (:mod:`.knob_space`),
-the op-amp physics both pipelines share
+(:mod:`.retarget`), the knob search (:mod:`.knob_search`) and the knobs it
+turns (:mod:`.knob_space`), the op-amp physics both pipelines share
 (:mod:`.physics`), the two pipelines (:mod:`.gmid`, :mod:`.square_law`) and
 the SPICE benches that check a sized op-amp (:mod:`.verify`).  It stands on
 the general toolbox one level up (:mod:`circuitgenome.sizer.devices`,
