@@ -19,7 +19,8 @@ sizer, as five phases with explicit hand-offs:
    (:data:`~.gmid.refine.REFINERS`: an RNMC inner loop, or a two-stage GBW
    and phase margin), the non-load
    resistor network (:mod:`~.size.resistors`), the constructed-bias level
-   tuning (:mod:`~.size.bias_levels`), and the swing checks the sizing cannot fix:
+   tuning and its check that the pref mirror keeps room above Vdsat
+   (:mod:`~.size.bias_levels`), and the swing checks the sizing cannot fix:
    a follower output stage's level shift
    (:func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_follower_swing`) and
    a DDA CMFB's sense range
@@ -151,14 +152,14 @@ def _size_planned(
         view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
         plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf,
         compensation=view.compensation)
-    sizing, level_r = tune_bias_levels(
+    sizing, level_r, pref_warnings, pref_feasible = tune_bias_levels(
         view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
         plan.model, spec, tech)
     extra_r = {**extra_r, **level_r}
     fol_warnings, fol_feasible = check_follower_swing(
         view, sizing, plan.model, spec)
     cm_warnings, cm_feasible = check_cmfb_sense_swing(view, sizing, spec)
-    bias_feasible = bias_feasible and fol_feasible and cm_feasible
+    bias_feasible = bias_feasible and fol_feasible and cm_feasible and pref_feasible
 
     # Phase 5 — Evaluate: analytical (ngspice-free) metrics from the sizing.
     metrics, margins, eval_notes = evaluate_circuit(
@@ -176,9 +177,10 @@ def _size_planned(
         bias_feasible=bias_feasible,
         open_loop_gain_measurable=open_loop_gain_measurable(
             metrics.get("gain_db"), gbw_hz=metrics.get("gbw_hz")),
-        # The swing verdicts lead: each is decisive on its own, and the
-        # designer reports a bias rejection by the first warning.
-        warnings=(fol_warnings + cm_warnings + view.warnings + plan.all_warnings
+        # The swing and pref-mirror verdicts lead: each is decisive on its
+        # own, and the designer reports a bias rejection by the first warning.
+        warnings=(fol_warnings + cm_warnings + pref_warnings
+                  + view.warnings + plan.all_warnings
                   + size_warnings + eval_notes
                   + adoption_warnings(view.adopted)),
     )

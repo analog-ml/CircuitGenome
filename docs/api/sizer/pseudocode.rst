@@ -150,11 +150,13 @@ size once, refine while a re-plan asks for it, then finish and evaluate.
 
        # SIZE, the parts that need the final transistor sizes
        resistors, modifiers ← :obj:`~circuitgenome.sizer.opamp.gmid.size.resistors.size_resistors`\ (view, currents, sizing, plan, spec, intent)
-       sizing, level_resistors ← :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`\ (view, currents, sizing, plan, spec, tech)
+       # the bias generator's level devices, and whether the PMOS-reference
+       # mirror keeps room above its Vdsat
+       sizing, level_resistors, pref_fits ← :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`\ (view, currents, sizing, plan, spec, tech)
        # two swing limits no re-size can move: they only reject
        follower_fits ← :obj:`~circuitgenome.sizer.opamp.physics.extract.swing.check_follower_swing`\ (view, sizing, plan, spec)
        cmfb_fits ← :obj:`~circuitgenome.sizer.opamp.physics.extract.swing.check_cmfb_sense_swing`\ (view, sizing, spec)
-       feasible ← feasible **and** follower_fits **and** cmfb_fits
+       feasible ← feasible **and** follower_fits **and** cmfb_fits **and** pref_fits
 
        # EXTRACT and EVALUATE
        metrics, margins ←
@@ -182,7 +184,8 @@ Three things in it are easy to miss.
   CMFB's sense range are set by voltages no width can change much, so
   :func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_follower_swing` and
   :func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_cmfb_sense_swing`
-  have no repair.
+  have no repair.  Nor does the PMOS-reference mirror's check under Bias
+  levels below: its tuning has already pushed the level as far as it goes.
 
 How a sizing can end
 ~~~~~~~~~~~~~~~~~~~~
@@ -540,14 +543,21 @@ not a current ratio, so the geometry pass has no rule for them.
 .. parsed-literal::
 
    **procedure** :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`\ (view, currents, sizing, plan, spec, tech)
-       **if** the circuit has no bias generator **then return** sizing, no resistors
+       **if** the circuit has no bias generator **then return** sizing, no resistors, fits
        # a cascode's bias rail: its diode is re-sized to the Vgs of the cascodes it
        # biases, and the resistor under it carries their saturation floor
        :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._tune_cascode_legs`\ (bias generator, its consumers, sizing, plan, spec, tech)
        # the cascode in the PMOS-reference branch: it keeps that branch's mirror
-       # at the drain voltage the master reference has
-       :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._tune_pref_cascode`\ (bias generator, sizing, plan, spec, tech)
-       **return** the tuned sizing, the floor resistors
+       # at the drain voltage the master reference has; returns the mirror's
+       # planned Vds and Vdsat
+       levels ← :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._tune_pref_cascode`\ (bias generator, sizing, plan, spec, tech)
+       # single-ended only: a mirror with too little room above its Vdsat
+       # may sit in triode, so the circuit cannot bias
+       pref_fits ← :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._check_pref_mirrors`\ (levels, view)
+       **return** the tuned sizing, the floor resistors, pref_fits
+
+How much room the mirror needs, and why fully-differential circuits are not
+checked, is explained in :doc:`../../theory/gmid_sizing_flow`, *Phase 4b*.
 
 Refine
 ~~~~~~

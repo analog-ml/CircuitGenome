@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 The sizer now rejects a bias reference mirror it plans too close to triode ([#379](https://github.com/analog-ml/CircuitGenome/pull/379)).
 - 🐛 Fully-differential RNMC now models both halves together for phase margin and GBW ([#331](https://github.com/analog-ml/CircuitGenome/pull/331)).
 - 🧪 Fourteen tests that skipped on every machine now run ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
 - 🐛 The open-loop model no longer reports some stable amplifiers as unstable ([#328](https://github.com/analog-ml/CircuitGenome/pull/328)).
