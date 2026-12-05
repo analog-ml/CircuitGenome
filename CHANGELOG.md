@@ -120,6 +120,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `circuitgenome optimize` finds one circuit's best design by CMA-ES over its knobs ([#380](https://github.com/analog-ml/CircuitGenome/pull/380)).
 - ✨ The knob search gives up at once on a hopeless forecast; budget 10 is recommended ([#378](https://github.com/analog-ml/CircuitGenome/pull/378)).
 - ✨ `design --knob-search-budget` searches the sizer's knobs to fix a SPICE miss ([#377](https://github.com/analog-ml/CircuitGenome/pull/377)).
 - 🧪 New benchmark dataset to choose the optimizer for tier 2 of the sizing loop ([#370](https://github.com/analog-ml/CircuitGenome/pull/370)).
