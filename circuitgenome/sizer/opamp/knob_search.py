@@ -24,7 +24,8 @@ settings:
 4. **Stop** at the first measured pass, when the budget is spent, after
    :data:`OP_FAILURE_CAP` ``.op`` failures, or -- give up -- once
    :data:`GIVE_UP_POINTS` points are measured and no candidate has more than a
-   :data:`GIVE_UP_CHANCE` chance.
+   :data:`GIVE_UP_CHANCE` chance.  It gives up before its first pick when the
+   pool's best forecast is below :data:`EARLY_GIVE_UP_MARGIN`.
 
 Every point is judged against the original spec by the designer's own rule
 (:func:`~circuitgenome.sizer.opamp.models.worst_margin`), and the best is
@@ -76,6 +77,11 @@ MIN_MODEL_POINTS = 3
 GIVE_UP_POINTS = 20
 #: The search gives up when no candidate has a larger chance of passing.
 GIVE_UP_CHANCE = 0.01
+#: The search gives up before its first pick when the pool's best forecast
+#: (the start's ``predicted_margin``) is below this.  In the #373 online A/B
+#: no search that passed started below -0.022, and this would have saved 68 %
+#: of the search's bench sets without losing a pass.
+EARLY_GIVE_UP_MARGIN = -0.25
 #: ``.op`` failures after which the search stops; they cost no bench set, so
 #: without a cap a search could keep proposing circuits that do not bias.
 OP_FAILURE_CAP = 10
@@ -118,7 +124,8 @@ class KnobSearchRound:
     :param predicted_margin: for a prediction pick, the worst margin of its
         predicted metrics shifted by the mean prediction error measured so far,
         when it was picked.  On the start, the best such margin in the whole
-        pool when the search began, a forecast of the best it can reach.
+        pool when the search began, a forecast of the best it can reach; the
+        search gives up at once when it is below :data:`EARLY_GIVE_UP_MARGIN`.
         ``None`` for a model pick.
     :param measured: the SPICE-measured metrics, keyed like
         :data:`~circuitgenome.sizer.opamp.models.OPAMP_METRICS`; empty when the
@@ -149,7 +156,8 @@ class KnobSearchResult:
         (its ``notes`` included).
     :param round: the round it came from; 0 means the start came back unchanged.
     :param stop: why the search ended: ``"met"``, ``"budget"``, ``".op cap"``,
-        ``"give up"`` or ``"pool exhausted"``.
+        ``"give up"``, ``"forecast"`` (it gave up before its first pick) or
+        ``"pool exhausted"``.
     :param trace: every point, the start first.
     :param screened_out: how many pool candidates were dropped before any
         SPICE run, by reason.
@@ -339,10 +347,12 @@ def search_pool(
 
     The picks follow the module's rules: prediction picks first, then model
     picks, stopping at the first pass, the budget, the ``.op`` cap, or when
-    giving up.  It never sizes or simulates by itself: ``evaluate`` measures a
-    pick, so the live search and the replay benchmark run the same code.  Its
-    Gaussian processes are fitted on one BLAS thread, so a run gives the same
-    picks on every machine and does not crowd out parallel workers.
+    giving up, which it does before the first pick when the pool's best
+    forecast is below :data:`EARLY_GIVE_UP_MARGIN`.  It never sizes or
+    simulates by itself: ``evaluate`` measures a pick, so the live search and
+    the replay benchmark run the same code.  Its Gaussian processes are
+    fitted on one BLAS thread, so a run gives the same picks on every machine
+    and does not crowd out parallel workers.
 
     :param start: the default knob setting.
     :param start_measured: its measurement.
@@ -384,6 +394,8 @@ def search_pool(
                 stop = ".op cap"
             elif not left:
                 stop = "pool exhausted"
+            elif len(trace) == 1 and trace[0].predicted_margin < EARLY_GIVE_UP_MARGIN:
+                stop = "forecast"
             else:
                 stop = ""
             if stop:

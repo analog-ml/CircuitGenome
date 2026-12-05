@@ -384,7 +384,7 @@ on ``PATH``.
        workers=4,                                      # parallel processes
        progress=print,                                 # optional progress callback
        retarget_rounds=3,                              # re-size a miss up to 3 times (0 = off)
-       knob_search_budget=30,                          # then search its knobs (0 = off)
+       knob_search_budget=10,                          # then search its knobs (0 = off)
    )
 
    print(len(report.solutions), "designs meet the spec")
@@ -399,8 +399,8 @@ winning solution.  ``retarget_rounds`` turns on the retarget loop
 in ``retarget_rounds``, and each template's ``accepted_by_retarget`` counts the
 circuits accepted only because of it.  ``knob_search_budget`` turns on the
 knob search (:doc:`../theory/knob_search`) for a circuit that still misses the
-spec, with that many bench sets, its first sizing's included; it needs
-``pip install 'circuitgenome[optimize]'``.  Each solution records the new
+spec, with that many bench sets, its first sizing's included; 10 is the
+recommended budget, and it needs ``pip install 'circuitgenome[optimize]'``.  Each solution records the new
 bench sets the search spent on it in ``knob_search_sims``, and each template's
 ``accepted_by_knob_search`` counts the circuits accepted only because of it.
 

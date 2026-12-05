@@ -141,6 +141,8 @@ How it picks
 
    start (already measured) ──► pool of 256 sized settings, rejects dropped
         │
+        ├─ the pool's best forecast below −0.25: give up now  ("forecast")
+        │
         ├─ picks until 10 points are measured: the best worst margin of the
         │  prediction shifted by the mean error so far      ("prediction")
         │
@@ -184,22 +186,52 @@ The search stops at the first of these:
 1. **met**: the last pick passes.  The search does not look for a better one;
    the designer accepts any pass.
 2. **budget**: the budget is spent.  It counts measured points, *the start's
-   included*, so a budget of 30 allows 29 new bench sets.  An ``.op``
+   included*, so a budget of 10 allows 9 new bench sets.  An ``.op``
    failure costs no bench set and does not count.
 3. **.op cap**: 10 picks failed their ``.op`` check, so the search keeps
    landing where circuits do not bias.
-4. **give up**: at least 20 points are measured and no setting left in the
+4. **forecast**: before the first pick, the pool's best forecast is below
+   −0.25 (see below).
+5. **give up**: at least 20 points are measured and no setting left in the
    pool has more than a 1 % chance of passing.
-5. **pool exhausted**: every usable setting was tried.
+6. **pool exhausted**: every usable setting was tried.
 
 It returns the measured point with the best worst margin, the start when
 none beats it, so turning the search on never makes a circuit look worse.
 Each point is kept in the trace
 (:class:`~circuitgenome.sizer.opamp.knob_search.KnobSearchRound`), with the
-chance or shifted margin that picked it.  The start's entry also records the
-best shifted margin in the whole pool, a forecast of how close the search can
-get, so a later run can study whether hopeless circuits could be given up on
-before any bench set.
+chance or shifted margin that picked it.
+
+Giving up before the first pick
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Before it picks anything, the search already has a forecast for every
+setting in the pool: its prediction, shifted by the start's prediction error.
+The best of these is a forecast of the best worst margin the search can
+reach, and the start's trace entry records it as ``predicted_margin``.  When
+it is below ``EARLY_GIVE_UP_MARGIN``, so that even the most promising setting
+is forecast to miss a spec by more than a quarter, the search stops at once
+with the stop ``forecast``.  It runs no ``.op`` check and no bench set; only
+the pool's sizing is spent.  It is like calling off a trip when every route
+on the map is forecast to be far too long, rather than driving each one to
+find out.
+
+The threshold comes from the `online A/B of issue #373
+<https://github.com/analog-ml/CircuitGenome/issues/373#issuecomment-7437026739>`_.
+No search that found a pass started below −0.022.  The 271 searches that
+started below −0.25 all failed: 213 gave up after 20 points and 58 hit the
+``.op`` cap.  Stopping them at once would have saved 4,761 of the search's
+6,987 bench sets (68 %) and lost none of its 174 passes.  The gap between
+−0.022 and −0.25 is room for error, since the forecast is a prediction, not a
+measurement.
+
+**Its blind spot: a metric the sizer does not predict.**  Such a metric has
+no prediction to shift, so the forecast leaves it out: it counts as met (a
+chance of 1), and a miss on it can never stop the search early.  In the A/B,
+the 15 one-stage op-amps that missed the output swing at the moderate spec
+(the sizer does not predict a one-stage op-amp's swing) were forecast at
++0.38 to +0.42, higher than any search that passed had started at, and all
+15 failed: 7 gave up after 20 points and 8 hit the ``.op`` cap.
 
 ----
 
@@ -211,21 +243,24 @@ holds 20 circuits that missed their spec, each sized and measured at 100
 random knob settings.  ``tests/test_knob_search.py`` replays the search on
 them without SPICE.  Each circuit's settings that the live search could pick
 form a fixed menu, and the recorded measurement stands in for the bench set.
-The target is any setting that passes, or, on the 9 circuits where none does,
-the setting with the best worst margin.
 
-The search reaches its target in a median of **1 pick**.  A random order of
-the same menu needs about **22** on average, capped at 30 picks as the
-search's budget is.  This is a closed form: with :math:`N` settings of which
-:math:`k` are targets, the expected picks are
+On the 11 circuits where some setting passes, the search finds a pass in a
+median of **1 pick**.  A random order of the same menu needs **3.6** on
+average, capped at 30 picks as the replay's budget is.  This is a closed
+form: with :math:`N` settings of which :math:`k` pass, the expected picks are
 :math:`\sum_{t=0}^{29} \binom{N-k}{t} / \binom{N}{t}`.
-``test_docs_knob_search_replay_beats_random_order`` checks both numbers.
 
-The benchmark is easy for anything that uses the sizer's prediction: on 17 of
-the 20 circuits, the shifted prediction alone finds the target within 2
+On the other 9, no setting passes, and **6** of them give up on the forecast
+before any pick.  That is the right answer for a circuit nothing fixes, so
+the replay counts it rather than scoring it as a miss, and it checks that no
+circuit with a passing setting ever gives up this way.
+``test_docs_knob_search_replay_beats_random_order`` checks these numbers.
+
+The benchmark is easy for anything that uses the sizer's prediction: on all
+11 circuits that can pass, the shifted prediction alone finds a pass within 2
 picks, before the Gaussian processes run.  So it shows the search beats blind
-sampling, but says little about the Gaussian processes.  The online run
-planned in issue #373 is their real test.
+sampling, but says little about the Gaussian processes.  The online A/B of
+issue #373 was their real test (see `Using it`_).
 
 ----
 
@@ -241,7 +276,18 @@ What it cannot do
   passed the bias check and the analytic gain gate.
 * **Misses no knob reaches.**  A buffered op-amp's output follower caps the
   output swing whatever its knobs, and a three-stage op-amp 300 % over its
-  power budget stays over it.  The search then gives up after 20 points.
+  power budget stays over it.  The search then gives up: on the forecast,
+  before any bench set, when the sizer predicts the missed metric, and after
+  20 points otherwise.
+* **The knob ranges.**  They stay at half to twice each default.  In the
+  A/B, none of the 200 three-stage fully-differential op-amps at the hard and
+  very hard specs passed.  They miss power, and the ranges let a stage
+  current ratio fall only to half its default, which is not enough to bring
+  them within reach.  Their power started at a median 1.85 mW (nested
+  Miller) and 2.24 mW (reversed nested Miller), and the lowest any search
+  measured was a median 1.26 and 1.45 mW, against budgets of 0.9 mW (hard)
+  and 0.6 mW (very hard).  All 200 now give up on the forecast.  Widening the
+  ranges is a later decision, to be made with data.
 * **Each circuit alone.**  Nothing learnt on one circuit carries to the next.
 
 ----
@@ -252,9 +298,18 @@ Using it
 From Python, pass ``knob_search_budget`` to
 :func:`~circuitgenome.designer.designer.design`; on the command line, pass
 ``--knob-search-budget``.  Both default to 0, which turns the search off.
-Issue #373 plans 30.  The search needs scikit-learn::
+The search needs scikit-learn::
 
    pip install 'circuitgenome[optimize]'
+
+**A budget of 10 is recommended**: the start and the 9 prediction picks, with
+no Gaussian-process pick.  In the `online A/B
+<https://github.com/analog-ml/CircuitGenome/issues/373#issuecomment-7437026739>`_,
+those found 173 of the search's 174 passes, 150 of them on the first bench
+set.  The Gaussian-process picks measured 3,248 points and found 1 pass.  A
+budget above 10 switches the Gaussian-process phase on, for a circuit the
+prediction picks cannot fix; it costs many more bench sets and has found
+little so far.
 
 A simulated circuit that still misses its spec after the retarget loop (off,
 skipped or not fixed) goes to the search, starting from its first sizing.

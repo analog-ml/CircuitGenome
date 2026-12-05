@@ -29,6 +29,7 @@ from circuitgenome.sizer import (  # noqa: E402
 from circuitgenome.sizer.opamp import knob_search as ks  # noqa: E402
 from circuitgenome.sizer.opamp.gmid import intent_for_tech  # noqa: E402
 from circuitgenome.sizer.opamp.knob_search import (  # noqa: E402
+    EARLY_GIVE_UP_MARGIN,
     GIVE_UP_POINTS,
     OP_FAILURE_CAP,
     Candidate,
@@ -42,9 +43,11 @@ from tests.synthesized import TWO_STAGE_SE, make_circuit  # noqa: E402
 #: A gain floor and a power ceiling: one additive metric and one log one.
 SPEC = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12,
                   gain_min_db=60.0, power_max_w=1.0e-3)
-#: The same, with a power ceiling no knob setting reaches.
+#: The same, with a power ceiling no knob setting reaches, though close enough
+#: (the pool's best forecast is about −0.2) that the search does not give up
+#: before its first pick.
 HOPELESS = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12,
-                      gain_min_db=60.0, power_max_w=0.3e-3)
+                      gain_min_db=60.0, power_max_w=0.65e-3)
 
 
 def _candidate(a: float, b: float) -> Candidate:
@@ -208,6 +211,44 @@ def test_the_start_records_the_pools_best_shifted_prediction():
         min((gain - 60.0) / 60.0, (1.0e-3 - power) / 1.0e-3))
 
 
+def _spec_with_forecast(margin: float) -> SizingSpec:
+    """The gain-and-power spec, with the power ceiling that puts the pool's
+    best forecast at ``margin``.
+
+    The pool's lowest predicted power, shifted by the start's 5 % prediction
+    error, is the best power any candidate forecasts, and the gain margin of
+    the best such candidate is positive, so the power margin is the forecast.
+
+    :param margin: the forecast wanted, below 0.
+    :returns: the spec.
+    """
+    lowest_power = min(c.predicted["power_w"] for c in POOL) * 1.05
+    return SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12,
+                      gain_min_db=60.0, power_max_w=lowest_power / (1.0 - margin))
+
+
+def test_it_gives_up_before_its_first_pick_when_the_forecast_is_too_low():
+    """Below EARLY_GIVE_UP_MARGIN the search stops at the start: nothing is
+    picked, so no ``.op`` check and no bench set runs, and the stop says why."""
+    evaluate, asked = _evaluator()
+    spec = _spec_with_forecast(EARLY_GIVE_UP_MARGIN - 0.01)
+    trace, best, stop = search_pool(START, _measure(START), POOL, spec, evaluate,
+                                    budget=30, seed=0)
+    assert trace[0].predicted_margin == pytest.approx(EARLY_GIVE_UP_MARGIN - 0.01)
+    assert stop == "forecast"
+    assert asked == [] and len(trace) == 1 and best == 0
+
+
+def test_a_forecast_just_above_the_threshold_runs_the_search():
+    evaluate, asked = _evaluator()
+    spec = _spec_with_forecast(EARLY_GIVE_UP_MARGIN + 0.01)
+    trace, _, stop = search_pool(START, _measure(START), POOL, spec, evaluate,
+                                 budget=5, seed=0)
+    assert trace[0].predicted_margin == pytest.approx(EARLY_GIVE_UP_MARGIN + 0.01)
+    assert stop == "budget" and len(asked) == 4
+    assert [r.chosen_by for r in trace[1:]] == ["prediction"] * 4
+
+
 # --------------------------------------------------------------------------
 # The models
 # --------------------------------------------------------------------------
@@ -314,7 +355,7 @@ class _TargetReached(Exception):
     """Raised by the replay's ``evaluate`` once a target row is picked."""
 
 
-def _replay(entry: dict, spec_fields: dict) -> tuple[int, float, bool]:
+def _replay(entry: dict, spec_fields: dict) -> tuple[int | None, float, bool]:
     """Replay the knob search on one benchmark circuit's committed samples.
 
     The menu is the circuit's Latin hypercube rows the live search could pick:
@@ -325,9 +366,10 @@ def _replay(entry: dict, spec_fields: dict) -> tuple[int, float, bool]:
     :param entry: the circuit's ``pool.json`` entry.
     :param spec_fields: its spec.
     :returns: ``(search, random order, can pass)``: the picks the search took
-        to reach a target (:data:`CAP` when it stopped first), the exact
-        expected picks of a random order, capped the same way, and whether
-        some row passes.
+        to reach a target (:data:`CAP` when it stopped first, ``None`` when
+        it gave up before its first pick on the forecast), the exact expected
+        picks of a random order, capped the same way, and whether some row
+        passes.
     """
     spec = SizingSpec(**spec_fields)
     data = json.loads((BENCHMARK / "samples" / f"{entry['id']}.json").read_text())
@@ -361,9 +403,10 @@ def _replay(entry: dict, spec_fields: dict) -> tuple[int, float, bool]:
         return measured(menu[index]), ""
 
     try:
-        search_pool(candidate(rows[0]), measured(rows[0]), [candidate(r) for r in menu],
-                    spec, evaluate, budget=CAP, seed=zlib.crc32(entry["netlist"].encode()))
-        search = CAP
+        _, _, stop = search_pool(candidate(rows[0]), measured(rows[0]),
+                                 [candidate(r) for r in menu], spec, evaluate,
+                                 budget=CAP, seed=zlib.crc32(entry["netlist"].encode()))
+        search = None if stop == "forecast" else CAP
     except _TargetReached:
         search = min(picks, CAP)
     n, k = len(menu), len(targets)
@@ -372,20 +415,28 @@ def _replay(entry: dict, spec_fields: dict) -> tuple[int, float, bool]:
 
 
 def test_docs_knob_search_replay_beats_random_order():
-    """On the committed benchmark the search reaches its target in fewer picks
-    than random order, as the median over the 20 circuits.  The theory page
-    quotes both medians, those over the circuits that can pass, the number
-    that cannot, and how many circuits the prediction picks alone settle
-    within 2 picks."""
+    """On the committed benchmark's circuits that can pass, the search finds a
+    pass in fewer picks than random order, as the median over those circuits.
+
+    The rule since the early give-up: a circuit no menu row passes may give
+    up before its first pick on the forecast (``EARLY_GIVE_UP_MARGIN``).  That
+    stop is right, so it is counted and reported, not scored as a miss.  A
+    circuit some row passes must never give up that way.  The theory page
+    quotes both medians, the number of circuits that cannot pass, how many of
+    them give up on the forecast, and how many circuits that can pass the
+    prediction picks alone settle within 2 picks."""
     pool = json.loads((BENCHMARK / "pool.json").read_text())
     scores = [_replay(c, pool["specs"][c["spec"]]) for c in pool["circuits"]]
-    search = statistics.median(s for s, _, _ in scores)
-    random_order = statistics.median(r for _, r, _ in scores)
-    print(f"replay medians: search {search}, random order {random_order:.2f}")
-    assert search < random_order
-    assert (search, round(random_order)) == (1, 22)
     passing = [(s, r) for s, r, can_pass in scores if can_pass]
-    assert len(scores) - len(passing) == 9
-    assert statistics.median(s for s, _ in passing) == 1
-    assert round(statistics.median(r for _, r in passing), 1) == 3.6
-    assert sum(s <= 2 for s, _, _ in scores) == 17
+    hopeless = [s for s, _, can_pass in scores if not can_pass]
+    gave_up_early = sum(s is None for s in hopeless)
+    assert all(s is not None for s, _ in passing)
+    search = statistics.median(s for s, _ in passing)
+    random_order = statistics.median(r for _, r in passing)
+    print(f"replay on the {len(passing)} circuits that can pass: median picks "
+          f"search {search}, random order {random_order:.2f}; {gave_up_early} of "
+          f"the {len(hopeless)} that cannot gave up on the forecast")
+    assert search < random_order
+    assert (search, round(random_order, 1)) == (1, 3.6)
+    assert (len(hopeless), gave_up_early) == (9, 6)
+    assert sum(s <= 2 for s, _ in passing) == 11

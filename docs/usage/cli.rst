@@ -417,12 +417,13 @@ so ngspice must be on ``PATH``.
      --output-dir designs/ --limit 50 --retarget-rounds 3
 
    # Then search the sizer's design knobs of a circuit that still misses,
-   # spending up to 30 bench sets on it (needs circuitgenome[optimize])
+   # spending up to 10 bench sets on it, the recommended budget
+   # (needs circuitgenome[optimize])
    circuitgenome design \
      --topology two_stage_opamp_single_ended \
      --spec examples/two_stage_se_specs/spec_gf180.yaml \
      --output-dir designs/ --limit 50 --retarget-rounds 3 \
-     --knob-search-budget 30
+     --knob-search-budget 10
 
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With
@@ -470,7 +471,8 @@ Options
    * - ``--knob-search-budget N``
      - Search the sizer's design knobs of a simulated circuit that still
        misses the spec, spending up to N bench sets on it, its first sizing's
-       included; needs ``pip install 'circuitgenome[optimize]'``
+       included; 10 is recommended (:doc:`../theory/knob_search`); needs
+       ``pip install 'circuitgenome[optimize]'``
      - ``0`` (off)
 
 Visualizer (VIS)
