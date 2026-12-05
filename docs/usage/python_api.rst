@@ -404,6 +404,51 @@ recommended budget, and it needs ``pip install 'circuitgenome[optimize]'``.  Eac
 bench sets the search spent on it in ``knob_search_sims``, and each template's
 ``accepted_by_knob_search`` counts the circuits accepted only because of it.
 
+Single-circuit mode (OPT)
+-------------------------
+
+:func:`~circuitgenome.designer.single_circuit.optimize` searches one circuit's
+design knobs with CMA-ES for its best design by one objective, with the spec
+as a hard constraint, and writes that design the way ``design`` does
+(:doc:`../theory/single_circuit_mode`).  It needs ngspice on ``PATH`` and
+``pip install 'circuitgenome[optimize]'``.
+
+.. code-block:: python
+
+   from circuitgenome.designer import optimize
+
+   if __name__ == "__main__":          # needed when workers > 1
+       result = optimize(
+           "circuits/circuit_0026_flat.ckt",           # flat, unsized netlist
+           "two_stage_opamp_single_ended",             # its topology template
+           "spec.yaml",                                # SizingSpec or YAML path
+           "best/",                                    # output directory
+           objective="most_robust",                    # a BEST_CRITERIA name
+           budget=300,                                 # bench sets, the start's included
+           workers=10,                                 # parallel processes (default 1)
+           seed=0,                                     # same seed, same run
+           progress=print,                             # a line per generation
+       )
+       best = result.trace[result.best]
+       print(result.met, result.stop, result.bench_sets, best.worst_margin)
+
+``result`` is an :class:`~circuitgenome.sizer.opamp.optimize.OptimizeResult`:
+the best point's sizing and measurement, whether it meets the spec (``met``),
+why the run stopped, and ``trace``, every point the run tried as an
+:class:`~circuitgenome.sizer.opamp.optimize.OptimizePoint`.  The files in
+``best/`` are ``<name>_sized.ckt`` (with its PDK-native sibling on a foundry
+technology) and ``<name>_trace.json``, named after the netlist's ``.subckt``.
+The best point is written even when nothing meets the spec.  The objectives
+are the keys of :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA`.
+``workers`` only speeds a run up: up to the 8 to 12 points of a generation
+help, and the same seed gives the same run at any number of workers.  Worker
+processes are started fresh, so a script that passes ``workers`` above 1 must
+call ``optimize`` under ``if __name__ == "__main__":``.
+
+To search a circuit you have already parsed and recognised, call
+:func:`~circuitgenome.sizer.opamp.optimize.optimize_knobs`; it writes no
+files.
+
 Visualizer (VIS)
 ----------------
 

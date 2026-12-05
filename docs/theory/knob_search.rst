@@ -320,4 +320,5 @@ and each accepted design records the new bench sets it cost
 (:attr:`DesignSolution.knob_search_sims <circuitgenome.designer.models.DesignSolution>`,
 the start's not counted).  :doc:`../modules/designer` shows where the search
 sits in the designer's flow, and :doc:`../api/sizer/opamp/knob_search` has the
-full API.
+full API.  To find one chosen circuit's best design rather than any design
+that passes, see :doc:`single_circuit_mode`.

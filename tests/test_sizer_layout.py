@@ -49,6 +49,8 @@ MAY_IMPORT = {
     "opamp/knob_space": {"models", "devices", "opamp/physics", "opamp/gmid", "opamp/models"},
     "opamp/knob_search": {"models", "opamp/sizer", "opamp/verify", "opamp/models",
                           "opamp/knob_space"},
+    "opamp/optimize": {"models", "opamp/verify", "opamp/models", "opamp/knob_space",
+                       "opamp/knob_search"},
 }
 
 
@@ -207,13 +209,14 @@ def test_docs_sizer_layout_trace_names_the_defining_files():
 
 
 def test_docs_sizer_import_rules():
-    """Rules 1-4 and 6-8 of the page: the toolbox knows no circuit type,
+    """Rules 1-4 and 6-9 of the page: the toolbox knows no circuit type,
     op-amp physics knows no sizer, the pipelines do not know each other,
     verification stands apart, the retarget loop imports only the
     dispatcher, verification and the models, the knob space only the
     gm/Id pipeline's intent and structure, the stage slot names, the gm/Id
-    table and the models, and the knob search only the knob space, the
-    dispatcher, verification and the models."""
+    table and the models, the knob search only the knob space, the
+    dispatcher, verification and the models, and single-circuit mode only
+    the knob search, the knob space, verification and the models."""
     for path in _source_files():
         part = _part(path.parts)
         if part not in MAY_IMPORT:

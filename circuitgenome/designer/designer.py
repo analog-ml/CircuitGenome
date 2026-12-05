@@ -46,6 +46,7 @@ from typing import Callable, Iterable, Iterator
 
 from ..recognizer import assign_slots, parse, recognize
 from ..sizer import (
+    BEST_CRITERIA,
     OPAMP_METRICS,
     SizingSpec,
     TechParams,
@@ -75,14 +76,6 @@ from .models import DesignReport, DesignSolution, TemplateStats
 # reported in DesignReport.unverified_specs.
 _MEASURED_SPECS: dict[str, tuple[str, bool]] = {
     metric.key: (metric.spec_field, metric.is_min) for metric in OPAMP_METRICS}
-
-# criterion name → (metric key, pick the max?) for the best-points table.
-_BEST_CRITERIA: dict[str, tuple[str, bool]] = {
-    "highest_gain": ("gain_db", True),
-    "highest_gbw": ("gbw_hz", True),
-    "highest_phase_margin": ("phase_margin_deg", True),
-    "lowest_power": ("power_w", False),
-}
 
 _PROGRESS_EVERY = 25
 
@@ -237,17 +230,66 @@ def _select_templates(templates: list[str] | None) -> list[TopologyTemplate]:
     return [by_name[n] for n in templates]
 
 
+def _criterion_value(solution: DesignSolution, key: str | None) -> float | None:
+    """What a best-point criterion ranks a solution by.
+
+    :param solution: an accepted design.
+    :param key: the criterion's metric key in
+        :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA`; ``None`` for
+        ``most_robust``.
+    :returns: the measured metric, or the worst margin for ``most_robust``;
+        ``None`` when the criterion cannot rank the solution: the metric was
+        not measured, or no measured spec constrains it (an infinite worst
+        margin).
+    """
+    if key is None:
+        return None if solution.worst_margin == float("inf") else solution.worst_margin
+    return solution.metrics.get(key)
+
+
 def _best_points(solutions: list[DesignSolution]) -> dict[str, DesignSolution]:
+    """The best accepted design by each best-point criterion.
+
+    :param solutions: the accepted designs.
+    :returns: criterion name -> its best design, in
+        :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA` order; the
+        first one wins a tie, and a criterion no design can be ranked by is
+        left out.
+    """
     best: dict[str, DesignSolution] = {}
-    for crit, (key, pick_max) in _BEST_CRITERIA.items():
-        cands = [s for s in solutions if s.metrics.get(key) is not None]
+    for crit, (key, pick_max) in BEST_CRITERIA.items():
+        cands = [s for s in solutions if _criterion_value(s, key) is not None]
         if cands:
             best[crit] = (max if pick_max else min)(
-                cands, key=lambda s: s.metrics[key])
-    robust = [s for s in solutions if s.worst_margin != float("inf")]
-    if robust:
-        best["most_robust"] = max(robust, key=lambda s: s.worst_margin)
+                cands, key=lambda s: _criterion_value(s, key))
     return best
+
+
+def write_sized_netlist(directory: Path, name: str, sized_text: str,
+                        tech: TechParams) -> Path:
+    """Write one sized netlist the way the designer exports it.
+
+    :func:`design` writes every accepted circuit with it, and
+    :func:`~circuitgenome.designer.single_circuit.optimize` its best point.
+
+    :param directory: the folder to write into; it must exist.
+    :param name: the circuit's name, e.g. ``circuit_0007``.
+    :param sized_text: the sized flat netlist
+        (:func:`~circuitgenome.sizer.spice.netlist.sized_netlist`).
+    :param tech: the technology it was sized in.
+    :returns: the path of ``<name>_sized.ckt``.  For a technology with a
+        foundry library and a device map, a PDK-native sibling
+        ``<name>_sized.<tech>.spice`` is written next to it.
+    """
+    path = directory / f"{name}_sized.ckt"
+    path.write_text(sized_text)
+    if tech.spice_lib and tech.device_map:
+        # PDK-native sibling: directly simulatable (.lib header,
+        # subckt devices, native W/L units). The generic .ckt
+        # stays the canonical, recognizer-parseable form.
+        (directory / f"{name}_sized.{tech.name}.spice").write_text(
+            pdk_netlist(sized_text, tech, base_dir=directory))
+    return path
 
 
 def _write_report(report: DesignReport, output_dir: Path) -> None:
@@ -371,14 +413,7 @@ def design(
                     stats.accepted_by_knob_search += 1
                 tdir.mkdir(parents=True, exist_ok=True)
                 name = f"circuit_{outcome.index:04d}"
-                path = tdir / f"{name}_sized.ckt"
-                path.write_text(outcome.netlist)
-                if tech.spice_lib and tech.device_map:
-                    # PDK-native sibling: directly simulatable (.lib header,
-                    # subckt devices, native W/L units). The generic .ckt
-                    # stays the canonical, recognizer-parseable form.
-                    (tdir / f"{name}_sized.{tech.name}.spice").write_text(
-                        pdk_netlist(outcome.netlist, tech, base_dir=tdir))
+                path = write_sized_netlist(tdir, name, outcome.netlist, tech)
                 report.solutions.append(DesignSolution(
                     name=name, topology=topology.name, variants=outcome.variants,
                     metrics=outcome.metrics, margins=outcome.margins,

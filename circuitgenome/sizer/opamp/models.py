@@ -2,9 +2,11 @@
 
 :class:`SizingSpec` is what an op-amp sizing is asked to meet.  The table of
 metric definitions (:data:`OPAMP_METRICS`) is here too, next to the spec
-whose fields it names, with the normalised margin a measurement is judged by
-(:func:`normalized_margins`, :func:`worst_margin`) and the analytic gain gate
-that keeps a hopeless prediction away from SPICE (:func:`analytic_gain_gate`).
+whose fields it names, with the best-point criteria that rank designs by
+those metrics (:data:`BEST_CRITERIA`), the normalised margin a measurement is
+judged by (:func:`normalized_margins`, :func:`worst_margin`) and the analytic
+gain gate that keeps a hopeless prediction away from SPICE
+(:func:`analytic_gain_gate`).
 The data every circuit type shares -- the technology and one transistor's
 sizing -- is in :mod:`circuitgenome.sizer.models`.
 """
@@ -177,6 +179,19 @@ OPAMP_METRICS: tuple[MetricDef, ...] = (
 
 #: :data:`OPAMP_METRICS` by key.
 OPAMP_METRIC: dict[str, MetricDef] = {m.key: m for m in OPAMP_METRICS}
+
+#: The best-point criteria, by name: the metric a design is ranked by and
+#: whether a larger value is better.  ``most_robust`` has no metric: it ranks
+#: by the worst normalised margin (:func:`worst_margin`).  The designer picks
+#: its best design points by them, and single-circuit mode
+#: (:mod:`~circuitgenome.sizer.opamp.optimize`) takes one as its objective.
+BEST_CRITERIA: dict[str, tuple[str | None, bool]] = {
+    "highest_gain": ("gain_db", True),
+    "highest_gbw": ("gbw_hz", True),
+    "highest_phase_margin": ("phase_margin_deg", True),
+    "lowest_power": ("power_w", False),
+    "most_robust": (None, True),
+}
 
 
 def normalized_margins(measured: dict[str, float | None],
