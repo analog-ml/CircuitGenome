@@ -134,9 +134,18 @@ rounds (`sizer/opamp/retarget.py`). It changes only the targets, never the
 sizer's own design choices.
 _Avoid_: Tier 1, closed loop (reads as the op-amp's feedback loop).
 
+**Knob**:
+One design choice the sizer normally takes as given and that the knob search
+may change: a block's channel-length multiple (`l_mult`), a block's gm/Id
+where gm/Id is chosen rather than solved (current sources, cascodes, the output
+follower), or a stage current ratio. Each knob has a default and a range, and a
+knob setting decodes into the design intent and spec handed to the sizer
+(`sizer/opamp/knob_space.py`).
+_Avoid_: Parameter, design variable (too generic: the spec and the sizing have
+parameters too).
+
 **Knob search**:
-A search over the sizer's design knobs (block L multiples, gm/Id values,
-stage current ratios), where the sizer turns each knob setting into a sized
-circuit and SPICE measures it. It is for the circuits the retarget loop cannot
-fix, such as a power miss.
+A search over the knobs, where the sizer turns each knob setting into a sized
+circuit and SPICE measures it (`sizer/opamp/knob_search.py`). It is for the
+circuits the retarget loop cannot fix, such as a power miss.
 _Avoid_: Tier 2, closed loop (reads as the op-amp's feedback loop).
