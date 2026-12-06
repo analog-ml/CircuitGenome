@@ -194,7 +194,7 @@ The sizer tells a three-stage amplifier's two caps apart by slot name, not by
 the nets they join: a slot whose name starts with ``comp1`` holds ``Cc1``, the
 first cap of the scheme's ``cap_nodes``, and one starting with ``comp2`` holds
 ``Cc2``, the second
-(:func:`~circuitgenome.sizer.physics.plan.passives.size_compensation_caps`).
+(:func:`~circuitgenome.sizer.opamp.physics.plan.passives.size_compensation_caps`).
 A fully-differential template adds ``_p`` / ``_n`` for its halves
 (``comp1_p``, ``comp2_n``, …).  Under other names the sizer does not tell the
 caps apart.
@@ -206,21 +206,21 @@ Sizing a new compensation scheme
 
 A three-stage template must declare a ``compensation_scheme`` the sizer
 models.  Any other name, or none, makes
-:func:`~circuitgenome.sizer.sizer.size_circuit` raise ``ValueError`` before it
+:func:`~circuitgenome.sizer.opamp.sizer.size_circuit` raise ``ValueError`` before it
 sizes anything
-(:func:`~circuitgenome.sizer.physics.loop.compensation.rules_for`): sized as a
+(:func:`~circuitgenome.sizer.opamp.physics.loop.compensation.rules_for`): sized as a
 scheme it is not, the circuit would be reported with that scheme's wiring and
 phase margin.  To model a new scheme, add:
 
 1. Its wiring: a
-   :class:`~circuitgenome.sizer.physics.loop.open_loop_response.CompensationScheme`
+   :class:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.CompensationScheme`
    row, which says which stages invert and which stage outputs each cap
    joins.  The open-loop model reads GBW and phase margin off it, and the slew
    limit reads which cap loads which stage.
 2. Its rules: a
-   :class:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules`
+   :class:`~circuitgenome.sizer.opamp.physics.loop.compensation.CompensationRules`
    row, listed in
-   :data:`~circuitgenome.sizer.physics.loop.compensation._THREE_STAGE_RULES`
+   :data:`~circuitgenome.sizer.opamp.physics.loop.compensation._THREE_STAGE_RULES`
    so ``rules_for`` finds it by name.  Every sizing step reads the row, not
    the name.  Its fields default to the plain rules: ``Cc2 = Cc1/4``, a swing
    floor on both later stages, gate caps read at each device's inversion
@@ -229,7 +229,7 @@ phase margin.  To model a new scheme, add:
    ``inner_zeta``).
 3. A re-plan on the sized circuit, if the gm/Id sizer needs one: a function
    in ``gmid/refine/``, listed in
-   :data:`~circuitgenome.sizer.gmid.refine.REFINERS` under the scheme's row.
+   :data:`~circuitgenome.sizer.opamp.gmid.refine.REFINERS` under the scheme's row.
 
 Using custom files at runtime
 ------------------------------

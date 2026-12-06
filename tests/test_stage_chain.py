@@ -10,27 +10,27 @@ import pytest
 
 from circuitgenome.sizer import SizingSpec
 from circuitgenome.sizer.models import TransistorSizing
-from circuitgenome.sizer.physics.devices import device_model
-from circuitgenome.sizer.physics.evaluate import closed_forms
-from circuitgenome.sizer.physics.loop import compensation, open_loop_response as olr
-from circuitgenome.sizer.physics.loop.open_loop_response import SmallSignalStage as S
-from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
-from circuitgenome.sizer.physics.evaluate.metrics import (
+from circuitgenome.sizer.devices import device_model
+from circuitgenome.sizer.opamp.physics.evaluate import closed_forms
+from circuitgenome.sizer.opamp.physics.loop import compensation, open_loop_response as olr
+from circuitgenome.sizer.opamp.physics.loop.open_loop_response import SmallSignalStage as S
+from circuitgenome.sizer.opamp.physics.structure.circuit_view import CircuitView
+from circuitgenome.sizer.opamp.physics.evaluate.metrics import (
     _closed_form_rejection_db,
     evaluate_metrics,
     rejection_db,
 )
 from circuitgenome.synthesizer.models import Device
-from circuitgenome.sizer.physics.extract.rejection import (
+from circuitgenome.sizer.opamp.physics.extract.rejection import (
     _se_rejection_db,
     circuit_rejection_db,
     closed_form_conductances,
     reports_nodal_rejection,
 )
-from circuitgenome.sizer.physics.extract.rout import source_degeneration_r
-from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
-from circuitgenome.sizer.physics.extract.supply import vdd_supply_currents
-from circuitgenome.sizer.physics.extract.swing import (
+from circuitgenome.sizer.opamp.physics.extract.first_stage import source_degeneration_r
+from circuitgenome.sizer.opamp.physics.extract.stage_chain import Stage, StageChain
+from circuitgenome.sizer.opamp.physics.extract.supply import vdd_supply_currents
+from circuitgenome.sizer.opamp.physics.extract.swing import (
     _CMFB_SENSE_SWING_TOL_V,
     _FOLLOWER_SWING_TOL_V,
     check_cmfb_sense_swing,
@@ -38,7 +38,7 @@ from circuitgenome.sizer.physics.extract.swing import (
     cmfb_sense_range,
     output_swing_headroom,
 )
-from circuitgenome.sizer.physics.structure.recognition import (
+from circuitgenome.sizer.opamp.physics.structure.recognition import (
     output_follower,
     tail_drain_net,
     telescopic_cascode_load,
@@ -209,7 +209,7 @@ def test_the_cmfb_couples_mismatched_halves_only():
 def test_two_stage_replan_raises_gm2_for_the_phase_margin():
     """Issue #274: the closed-form PM rule ignores the bare Miller cap's
     right-half-plane zero; the re-plan finds the gm2 the open-loop model needs."""
-    from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
+    from circuitgenome.sizer.opamp.physics.refine.two_stage import two_stage_replan
     chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0)
     spec = _spec(phase_margin_min_deg=60)
     assert evaluate_metrics(chain, spec)[0]["phase_margin_deg"] < 60
@@ -222,7 +222,7 @@ def test_two_stage_replan_raises_gm2_for_the_phase_margin():
 def test_two_stage_replan_raises_gm1_for_gbw_first():
     """GBW is met first, through gm1; the phase margin then through gm2,
     which only lifts GBW further."""
-    from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
+    from circuitgenome.sizer.opamp.physics.refine.two_stage import two_stage_replan
     chain = _chain((1e-3, 1e6), (14e-3, 5e5), cc_pf=2.0)
     gbw = evaluate_metrics(chain, _spec())[0]["gbw_hz"]
     spec = _spec(gbw_min_hz=1.2 * gbw, phase_margin_min_deg=50)
@@ -234,7 +234,7 @@ def test_two_stage_replan_raises_gm1_for_gbw_first():
 
 def test_two_stage_replan_leaves_an_unreachable_spec():
     """No gm2 under the ceiling reaches the margin: nothing to re-size."""
-    from circuitgenome.sizer.physics.refine.two_stage import two_stage_replan
+    from circuitgenome.sizer.opamp.physics.refine.two_stage import two_stage_replan
     chain = _chain((1e-3, 1e6), (8e-3, 5e5), cc_pf=2.0)
     assert two_stage_replan(chain, _spec(phase_margin_min_deg=89), lambda gm: 0.0,
                             1.0, 9e-3) == (None, None)
@@ -245,7 +245,7 @@ def test_raise_two_stage_gm_lifts_only_the_signal_devices():
     stage's signal device; its current-source load keeps no requirement, a
     requirement already above the new gm is kept, and the raised
     second-stage refs come back for the caller to build wide."""
-    from circuitgenome.sizer.physics.refine.two_stage import raise_two_stage_gm
+    from circuitgenome.sizer.opamp.physics.refine.two_stage import raise_two_stage_gm
     devs = {
         "m1": (Device(ref="m1", type="nmos", terminals={"g": "inp", "d": "o1", "s": "t"}),
                "input_pair"),
@@ -269,8 +269,8 @@ def test_clamped_gm_is_the_devices_gm_up_to_the_ceiling():
     weak-inversion ceiling, which the square law overshoots at a tiny
     current."""
     from circuitgenome.sizer import load_tech
-    from circuitgenome.sizer.physics.devices.device_model import clamped_gm
-    from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
+    from circuitgenome.sizer.devices.device_model import clamped_gm
+    from circuitgenome.sizer.devices.square_law_model import SquareLawModel
     model = SquareLawModel(load_tech())
     strong = TransistorSizing(ref="m", w_um=1.0, l_um=1.0, ids_a=50e-6,
                               vgs_v=0.0, vds_sat_v=0.0)
@@ -287,8 +287,8 @@ def test_widest_gm_is_capped_at_the_ceiling():
     """gm at the widest single PDK device, but never past the weak-inversion
     ceiling a wider device only approaches."""
     from circuitgenome.sizer import load_tech
-    from circuitgenome.sizer.physics.devices.device_model import widest_gm
-    from circuitgenome.sizer.physics.devices.square_law_model import SquareLawModel
+    from circuitgenome.sizer.devices.device_model import widest_gm
+    from circuitgenome.sizer.devices.square_law_model import SquareLawModel
     model = SquareLawModel(load_tech())
     w_max = model.tech.width.max
     low = TransistorSizing(ref="m", w_um=1.0, l_um=1.0, ids_a=50e-6,
@@ -336,7 +336,7 @@ def _follower_slot(bulk):
 def test_output_buffer_counts_the_followers_body_effect():
     """Issue #274: a follower whose bulk sits on a rail loses gmb at its
     output, read at the output's quiescent level spec.vcm."""
-    from circuitgenome.sizer.physics.extract.stage_chain import _output_buffer
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import _output_buffer
     model = _FollowerModel()
     slots, sizing = _follower_slot(bulk="gnd!")
     gm, cgs, g_out = _output_buffer(*output_follower(slots), model, sizing,
@@ -347,7 +347,7 @@ def test_output_buffer_counts_the_followers_body_effect():
 
 
 def test_output_buffer_has_no_body_effect_with_bulk_on_source():
-    from circuitgenome.sizer.physics.extract.stage_chain import _output_buffer
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import _output_buffer
     model = _FollowerModel()
     slots, sizing = _follower_slot(bulk="out")
     assert _output_buffer(*output_follower(slots), model, sizing,
@@ -1014,7 +1014,7 @@ def _sized_build(monkeypatch, template, variants):
     """``(metrics, chain, args, kwargs)`` of a GF180 sizing: the chain the
     evaluator built, and what it called ``build_stage_chain`` with --
     ``(view, sizing, model, spec)`` and the keyword arguments."""
-    import circuitgenome.sizer.gmid.evaluate as evaluate
+    import circuitgenome.sizer.opamp.gmid.evaluate as evaluate
     from circuitgenome.recognizer import assign_slots, parse, recognize
     from circuitgenome.sizer import load_tech, size_circuit
     from circuitgenome.synthesizer.loader import load_modules, load_topologies
@@ -1082,7 +1082,7 @@ def test_mirror_load_gets_the_nodal_rejection(monkeypatch):
 def test_degeneration_scales_the_input_pair_only(monkeypatch):
     """A source-degeneration resistor leaves ``gm1_factor`` of the pair's gm
     and touches no other stage."""
-    from circuitgenome.sizer.physics.extract.stage_chain import build_stage_chain
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import build_stage_chain
     _, _, args, kw = _sized_build(monkeypatch, "two_stage_opamp_single_ended", {})
     bare = build_stage_chain(*args, **{**kw, "gm1_factor": 1.0})
     half = build_stage_chain(*args, **{**kw, "gm1_factor": 0.5})
@@ -1093,7 +1093,7 @@ def test_degeneration_scales_the_input_pair_only(monkeypatch):
 def test_output_loading_lowers_the_last_stage_rout(monkeypatch):
     """A resistive-sense CMFB averager loads the output node: the last gain
     stage's rout drops to its parallel with ``1/gd_out_extra``."""
-    from circuitgenome.sizer.physics.extract.stage_chain import build_stage_chain
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import build_stage_chain
     _, _, args, kw = _sized_build(monkeypatch, "two_stage_opamp_fully_differential", {})
     bare = build_stage_chain(*args, **{**kw, "gd_out_extra": 0.0})
     loaded = build_stage_chain(*args, **{**kw, "gd_out_extra": 1e-6})
@@ -1136,7 +1136,7 @@ def test_the_mirror_pole_is_read_off_the_stage_the_compensation_names():
     load, and on a compensated chain the scheme's non-inverting stage -- the
     second under nested Miller, the third under reversed nested Miller, and
     none on a two-stage chain, where every stage inverts."""
-    from circuitgenome.sizer.physics.extract.stage_chain import _mirror_stage_devices
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import _mirror_stage_devices
     load, second, third = [_mos("ml", "vdd!")], [_mos("m2", "gnd!")], [_mos("m3", "gnd!")]
     slots = {"load": load}
     assert _mirror_stage_devices(slots, [], compensation.TWO_STAGE_MILLER) is load

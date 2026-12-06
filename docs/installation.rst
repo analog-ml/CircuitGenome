@@ -14,6 +14,14 @@ Install from PyPI
 
    pip install circuitgenome
 
+The knob search (``design --knob-search-budget``) fits its models with
+scikit-learn, and single-circuit mode (``circuitgenome optimize``) runs
+pycma's CMA-ES; the ``optimize`` extra installs both:
+
+.. code-block:: bash
+
+   pip install 'circuitgenome[optimize]'
+
 Install from source
 -------------------
 

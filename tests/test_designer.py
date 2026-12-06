@@ -2,13 +2,22 @@
 from __future__ import annotations
 
 import json
+import sys
 from itertools import islice
 
 import pytest
 
-from circuitgenome.designer import design
-from circuitgenome.designer.designer import _evaluate_candidate, _margins
-from circuitgenome.sizer import load_tech, ngspice_available, SizingSpec
+from circuitgenome.designer import DesignSolution, design
+from circuitgenome.designer.designer import _best_points, _evaluate_candidate
+from circuitgenome.sizer import (
+    BEST_CRITERIA,
+    analytic_gain_gate,
+    load_tech,
+    ngspice_available,
+    normalized_margins,
+    SizingSpec,
+    worst_margin,
+)
 from circuitgenome.synthesizer import enumerate_circuits, to_flat_spice
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 
@@ -23,14 +32,14 @@ def _spec(**kw):
 
 def test_margins_min_and_max_specs():
     spec = _spec(gain_min_db=50, power_max_w=1e-3)
-    m = _margins({"gain_db": 60.0, "power_w": 5e-4}, spec)
+    m = normalized_margins({"gain_db": 60.0, "power_w": 5e-4}, spec)
     assert m["gain_db"] == pytest.approx(0.2)   # (60-50)/50
     assert m["power_w"] == pytest.approx(0.5)   # (1m-0.5m)/1m
 
 
 def test_margins_failing_spec_is_negative():
     spec = _spec(gbw_min_hz=2e6)
-    m = _margins({"gbw_hz": 1e6}, spec)
+    m = normalized_margins({"gbw_hz": 1e6}, spec)
     assert m["gbw_hz"] == pytest.approx(-0.5)
 
 
@@ -38,10 +47,75 @@ def test_margins_unmeasured_metric_is_skipped_not_failed():
     # A constrained metric ngspice returned None for must not appear (it is
     # unverified, not failed) — and unconstrained metrics never appear.
     spec = _spec(slew_rate_min_vps=1e6, gain_min_db=40)
-    m = _margins({"slew_rate_vps": None, "gain_db": 50.0, "gbw_hz": 1e6}, spec)
+    m = normalized_margins({"slew_rate_vps": None, "gain_db": 50.0, "gbw_hz": 1e6}, spec)
     assert "slew_rate_vps" not in m
     assert "gbw_hz" not in m
     assert m == {"gain_db": pytest.approx(0.25)}
+
+
+def _fake_sizing(gain_db=None):
+    """A sizing with one device and the given predicted gain.
+
+    :param gain_db: the predicted gain, or ``None`` for no prediction.
+    :returns: the sizing.
+    """
+    from circuitgenome.sizer import SizingResult, TransistorSizing
+    return SizingResult(
+        transistors={"m1": TransistorSizing("m1", 1.0, 1.0, 1e-5, 0.8, 0.2)},
+        resistors={}, capacitors={}, margins={}, solver_status="GMID",
+        metrics={} if gain_db is None else {"gain_db": gain_db})
+
+
+_FAKE_SIZING = _fake_sizing()
+
+
+def _first_netlist(topology):
+    """The flat netlist of a template's first enumerated circuit.
+
+    :param topology: the template.
+    :returns: the netlist text.
+    """
+    circuit = next(enumerate_circuits(topology, load_modules()))
+    return to_flat_spice(circuit, name="circuit_0001")
+
+
+@pytest.mark.parametrize("measured, accepted", [
+    ({"gain_db": 60.0, "power_w": 5e-4}, True),
+    ({"gain_db": 60.0, "power_w": 1e-3}, True),          # exactly at the limit
+    ({"gain_db": 45.0, "power_w": 5e-4}, False),         # a miss
+    ({"gain_db": 60.0, "power_w": None}, False),         # unmeasured: unverified
+    ({"gain_db": 60.0}, False),
+])
+def test_worst_margin_is_non_negative_exactly_when_the_designer_accepts(
+        monkeypatch, measured, accepted):
+    """The retarget loop and the knob search judge a point by
+    ``worst_margin >= 0``; that must be the designer's own verdict."""
+    spec = _spec(gain_min_db=50, power_max_w=1e-3)
+    monkeypatch.setattr("circuitgenome.designer.designer.size_circuit",
+                        lambda *a, **k: _FAKE_SIZING)
+    monkeypatch.setattr("circuitgenome.designer.designer.bias_verdict",
+                        lambda *a, **k: (True, ""))
+    monkeypatch.setattr("circuitgenome.designer.designer.simulate_metrics",
+                        lambda *a, **k: dict(measured))
+    monkeypatch.setattr("circuitgenome.designer.designer.sized_netlist",
+                        lambda *a, **k: "* sized")
+    topology = next(t for t in load_topologies() if t.name == _TOPO)
+    outcome = _evaluate_candidate((1, _first_netlist(topology), {}), topology,
+                                  load_tech("gf180mcu"), spec)
+    assert (worst_margin(measured, spec) >= 0) == accepted == (outcome.stage == "accepted")
+
+
+def test_worst_margin_with_nothing_constrained_is_infinite():
+    assert worst_margin({"gain_db": 60.0}, _spec()) == float("inf")
+
+
+def test_analytic_gain_gate_rejects_only_far_below_the_floor():
+    spec = _spec(gain_min_db=60)
+    assert analytic_gain_gate({"gain_db": 57.5}, spec) == ""
+    assert analytic_gain_gate({"gain_db": None}, spec) == ""
+    assert analytic_gain_gate({"gain_db": 10.0}, _spec()) == ""
+    assert analytic_gain_gate({"gain_db": 56.9}, spec) == (
+        "analytic gain_db 56.9 < spec 60.0 - 3 tolerance — SPICE skipped")
 
 
 # ---------------------------------------------------------------------------
@@ -82,8 +156,8 @@ def test_analytic_gain_gate_skips_spice(monkeypatch):
     if item is None:
         pytest.skip("no GMID-feasible candidate with a computed gain in the first 60")
 
-    monkeypatch.setattr("circuitgenome.designer.designer.check_bias_soundness",
-                        lambda *a, **k: (True, None))
+    monkeypatch.setattr("circuitgenome.designer.designer.bias_verdict",
+                        lambda *a, **k: (True, ""))
 
     def _no_spice(*a, **k):
         raise AssertionError("simulate_metrics must not run for a "
@@ -107,8 +181,8 @@ def test_analytic_gain_gate_within_band_reaches_spice(monkeypatch):
     if item is None:
         pytest.skip("no GMID-feasible candidate in the first 60")
 
-    monkeypatch.setattr("circuitgenome.designer.designer.check_bias_soundness",
-                        lambda *a, **k: (True, None))
+    monkeypatch.setattr("circuitgenome.designer.designer.bias_verdict",
+                        lambda *a, **k: (True, ""))
     calls = []
 
     def _fake_sim(*a, **k):
@@ -122,6 +196,203 @@ def test_analytic_gain_gate_within_band_reaches_spice(monkeypatch):
     out = _evaluate_candidate(item, topo, tech, spec)
     assert calls, "simulate_metrics should have run"
     assert out.stage == "accepted"
+
+
+# ---------------------------------------------------------------------------
+# Retarget loop wiring (issue #364) — no ngspice needed
+# ---------------------------------------------------------------------------
+
+def _fake_pipeline(monkeypatch):
+    """Swap the designer's sizing, bias, SPICE and retarget steps for fakes.
+
+    Every circuit sizes, biases and first measures a 40 dB gain; the fake
+    loop brings it to 60 dB in two rounds.
+
+    :param monkeypatch: pytest's fixture.
+    :returns: the ``rounds`` argument of every call the fake loop received.
+    """
+    from circuitgenome.designer import designer as designer_module
+    from circuitgenome.sizer import SizingResult, TransistorSizing
+    from circuitgenome.sizer.opamp.retarget import RetargetResult
+
+    sizing = SizingResult(
+        transistors={"m1": TransistorSizing("m1", 1.0, 1.0, 1e-5, 0.8, 0.2)},
+        resistors={}, capacitors={}, metrics={}, margins={}, solver_status="GMID")
+    calls = []
+
+    def fake_loop(*args):
+        calls.append(args[-1])
+        return RetargetResult(sizing, {"gain_db": 60.0}, 2, "met", [])
+    for name, fake in (("ngspice_available", lambda: True),
+                       ("size_circuit", lambda *a, **k: sizing),
+                       ("bias_verdict", lambda *a, **k: (True, "")),
+                       ("simulate_metrics", lambda *a, **k: {"gain_db": 40.0}),
+                       ("sized_netlist", lambda *a, **k: "* sized"),
+                       ("pdk_netlist", lambda *a, **k: "* sized"),
+                       ("retarget_and_resize", fake_loop)):
+        monkeypatch.setattr(designer_module, name, fake)
+    return calls
+
+
+def test_design_counts_circuits_accepted_only_after_retargeting(monkeypatch, tmp_path):
+    calls = _fake_pipeline(monkeypatch)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=2,
+                    retarget_rounds=3)
+    st = report.stats[_TOPO]
+    assert (st.accepted, st.accepted_by_retarget, calls) == (2, 2, [3, 3])
+    assert [s.retarget_rounds for s in report.solutions] == [2, 2]
+    data = json.loads((tmp_path / "report.json").read_text())
+    assert data["templates"][_TOPO]["accepted_by_retarget"] == 2
+    assert [s["retarget_rounds"] for s in data["solutions"]] == [2, 2]
+
+
+def test_design_without_retarget_rounds_never_enters_the_loop(monkeypatch, tmp_path):
+    calls = _fake_pipeline(monkeypatch)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=2)
+    st = report.stats[_TOPO]
+    assert (calls, st.spec_failed, st.accepted, st.accepted_by_retarget) == ([], 2, 0, 0)
+
+
+# ---------------------------------------------------------------------------
+# Knob search wiring (issue #373) — no ngspice needed
+# ---------------------------------------------------------------------------
+
+def _knob_search_pipeline(monkeypatch, *, first=None, retarget=None, search=None,
+                          sizing=None, bias=(True, "")):
+    """Swap the designer's sizing, bias, SPICE, retarget and knob-search steps
+    for fakes.
+
+    :param monkeypatch: pytest's fixture.
+    :param first: what the first measurement returns; a 40 dB gain if ``None``.
+    :param retarget: what the retarget loop ends with; it changes nothing if
+        ``None``.
+    :param search: what the knob search finds; a 60 dB gain after 3 bench sets
+        if ``None``.
+    :param sizing: the first sizing; one with no predicted gain if ``None``.
+    :param bias: the bias gate's verdict.
+    :returns: the knob search's calls, as ``(start sizing, start measurement,
+        budget)``.
+    """
+    from types import SimpleNamespace
+
+    from circuitgenome.designer import designer as designer_module
+    from circuitgenome.sizer.opamp.retarget import RetargetResult
+
+    first_sizing = sizing or _fake_sizing()
+    found = _fake_sizing()
+    calls = []
+
+    def fake_retarget(parsed, sr, fbr, topology, tech, spec, netlist, start, measured, rounds):
+        if retarget is None:
+            return RetargetResult(start, measured, 0, "skipped", [])
+        return RetargetResult(_fake_sizing(), retarget, 1, "met", [])
+
+    def fake_search(parsed, sr, fbr, topology, tech, spec, netlist, start, measured, budget):
+        calls.append((start, measured, budget))
+        return SimpleNamespace(sizing=found, bench_sets=3,
+                               measured=search if search is not None else {"gain_db": 60.0})
+    for name, fake in (("ngspice_available", lambda: True),
+                       ("size_circuit", lambda *a, **k: first_sizing),
+                       ("bias_verdict", lambda *a, **k: bias),
+                       ("simulate_metrics",
+                        lambda *a, **k: dict(first if first is not None else {"gain_db": 40.0})),
+                       ("sized_netlist", lambda *a, **k: "* sized"),
+                       ("pdk_netlist", lambda *a, **k: "* sized"),
+                       ("retarget_and_resize", fake_retarget),
+                       ("knob_search", fake_search)):
+        monkeypatch.setattr(designer_module, name, fake)
+    return calls
+
+
+def test_design_counts_circuits_accepted_only_after_the_knob_search(monkeypatch, tmp_path):
+    calls = _knob_search_pipeline(monkeypatch)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=2,
+                    knob_search_budget=30)
+    st = report.stats[_TOPO]
+    assert (st.accepted, st.accepted_by_knob_search, st.accepted_by_retarget) == (2, 2, 0)
+    assert [budget for *_, budget in calls] == [30, 30]
+    assert [(s.knob_search_sims, s.retarget_rounds) for s in report.solutions] == [(3, 0), (3, 0)]
+    data = json.loads((tmp_path / "report.json").read_text())
+    assert data["templates"][_TOPO]["accepted_by_knob_search"] == 2
+    assert [s["knob_search_sims"] for s in data["solutions"]] == [3, 3]
+
+
+def test_the_knob_search_starts_from_the_first_sizing_after_the_retarget_loop_fails(
+        monkeypatch, tmp_path):
+    """The retarget loop ran and did not fix the circuit: the search starts
+    from the first sizing and its measurement, not the loop's last round."""
+    first = _fake_sizing()
+    calls = _knob_search_pipeline(monkeypatch, retarget={"gain_db": 45.0}, sizing=first)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=1,
+                    retarget_rounds=3, knob_search_budget=30)
+    (start, measured, _), = calls
+    assert start is first
+    assert measured == {"gain_db": 40.0}
+    assert report.stats[_TOPO].accepted_by_knob_search == 1
+
+
+@pytest.mark.parametrize("case, setup", [
+    ("the first sizing met the spec", {"first": {"gain_db": 60.0}}),
+    ("the retarget loop fixed it", {"retarget": {"gain_db": 55.0}}),
+    ("nothing missed, a spec unmeasured", {"first": {"gain_db": None}}),
+    ("the analytic gain gate stopped it", {"sizing": _fake_sizing(gain_db=20.0)}),
+    ("the bias gate stopped it", {"bias": (False, "rails")}),
+])
+def test_the_knob_search_runs_only_on_a_simulated_miss(monkeypatch, tmp_path, case, setup):
+    calls = _knob_search_pipeline(monkeypatch, **setup)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=1,
+                    retarget_rounds=3, knob_search_budget=30)
+    assert calls == [], case
+    assert report.stats[_TOPO].accepted_by_knob_search == 0
+
+
+def test_a_knob_search_that_finds_nothing_better_changes_nothing(monkeypatch, tmp_path):
+    calls = _knob_search_pipeline(monkeypatch, search={"gain_db": 40.0})
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=1,
+                    knob_search_budget=30)
+    st = report.stats[_TOPO]
+    assert len(calls) == 1
+    assert (st.spec_failed, st.accepted, st.accepted_by_knob_search) == (1, 0, 0)
+
+
+def test_design_without_a_knob_search_budget_never_searches(monkeypatch, tmp_path):
+    calls = _knob_search_pipeline(monkeypatch)
+    report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=2)
+    st = report.stats[_TOPO]
+    assert (calls, st.spec_failed, st.accepted_by_knob_search) == ([], 2, 0)
+    data = json.loads((tmp_path / "report.json").read_text())
+    assert data["templates"][_TOPO]["accepted_by_knob_search"] == 0
+
+
+def test_design_with_a_knob_search_budget_needs_scikit_learn(monkeypatch, tmp_path):
+    monkeypatch.setattr("circuitgenome.designer.designer.ngspice_available",
+                        lambda: True)
+    monkeypatch.setitem(sys.modules, "sklearn", None)
+    with pytest.raises(RuntimeError, match=r"circuitgenome\[optimize\]"):
+        design(_spec(), tmp_path, templates=[_TOPO], knob_search_budget=30)
+
+
+# ---------------------------------------------------------------------------
+# Best design points
+# ---------------------------------------------------------------------------
+
+def test_best_points_follow_the_best_criteria():
+    """Each criterion of BEST_CRITERIA picks its best design, in the table's
+    order; most_robust skips a design no measured spec constrains, and a
+    metric criterion one that did not measure the metric."""
+    def solution(name, worst, **metrics):
+        return DesignSolution(name=name, topology=_TOPO, variants={}, metrics=metrics,
+                              margins={}, worst_margin=worst, netlist_path="")
+
+    best = _best_points([
+        solution("a", 0.1, gain_db=80.0, gbw_hz=1e6, power_w=1e-3),
+        solution("b", 0.3, gain_db=70.0, gbw_hz=2e6, phase_margin_deg=60.0, power_w=2e-3),
+        solution("c", float("inf"), gain_db=90.0, power_w=0.5e-3),
+    ])
+    assert list(best) == list(BEST_CRITERIA)
+    assert {crit: s.name for crit, s in best.items()} == {
+        "highest_gain": "c", "highest_gbw": "b", "highest_phase_margin": "b",
+        "lowest_power": "c", "most_robust": "b"}
 
 
 # ---------------------------------------------------------------------------
@@ -244,6 +515,34 @@ def test_design_counts_candidate_exception_as_error(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
+def test_cli_design_retarget_rounds_defaults_to_off():
+    from circuitgenome.cli import _parse_args
+    args = ["design", "--spec", "spec.yaml", "--all", "-o", "out"]
+    assert _parse_args(args).retarget_rounds == 0
+    assert _parse_args(args + ["--retarget-rounds", "3"]).retarget_rounds == 3
+
+
+def test_cli_design_knob_search_budget_defaults_to_off():
+    from circuitgenome.cli import _parse_args
+    args = ["design", "--spec", "spec.yaml", "--all", "-o", "out"]
+    assert _parse_args(args).knob_search_budget == 0
+    assert _parse_args(args + ["--knob-search-budget", "30"]).knob_search_budget == 30
+
+
+def test_cli_design_errors_without_scikit_learn(tmp_path, monkeypatch, capsys):
+    from circuitgenome.cli import main
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\n")
+    monkeypatch.setattr("circuitgenome.designer.designer.ngspice_available",
+                        lambda: True)
+    monkeypatch.setitem(sys.modules, "sklearn", None)
+    with pytest.raises(SystemExit) as exc:
+        main(["design", "--spec", str(spec), "--topology", "one_stage_opamp",
+              "-o", str(tmp_path / "out"), "--knob-search-budget", "30"])
+    assert exc.value.code == 1
+    assert "scikit-learn" in capsys.readouterr().err
+
 
 def test_cli_design_requires_topology_or_all(tmp_path, capsys):
     from circuitgenome.cli import main

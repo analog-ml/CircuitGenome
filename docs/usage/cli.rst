@@ -3,7 +3,7 @@ CLI Usage
 
 The ``circuitgenome`` command has one subcommand per module, mirroring the
 :doc:`Overview <../overview>`: ``synthesize`` (SYN), ``recognize`` (SR / FBR),
-``size`` (SZ), ``design`` (DES), and ``visualize`` (VIS).  Each section below
+``size`` (SZ), ``design`` (DES), ``optimize`` (OPT), and ``visualize`` (VIS).  Each section below
 opens with a quick command you can copy-paste, followed by the full options.
 
 .. tip::
@@ -409,8 +409,28 @@ so ngspice must be on ``PATH``.
      --spec examples/gf180_difficulty_specs/spec_01_easy.yaml \
      --output-dir designs/
 
+   # Re-size a circuit that misses the spec at corrected targets,
+   # up to three times, before rejecting it
+   circuitgenome design \
+     --topology two_stage_opamp_single_ended \
+     --spec examples/two_stage_se_specs/spec_gf180.yaml \
+     --output-dir designs/ --limit 50 --retarget-rounds 3
+
+   # Then search the sizer's design knobs of a circuit that still misses,
+   # spending up to 10 bench sets on it, the recommended budget
+   # (needs circuitgenome[optimize])
+   circuitgenome design \
+     --topology two_stage_opamp_single_ended \
+     --spec examples/two_stage_se_specs/spec_gf180.yaml \
+     --output-dir designs/ --limit 50 --retarget-rounds 3 \
+     --knob-search-budget 10
+
 The surviving sized netlists and a ``report.json`` (per-template statistics and
-the best design points) are written to the output directory.
+the best design points) are written to the output directory.  With
+``--retarget-rounds``, the summary also says how many of the accepted circuits
+were accepted only after retargeting
+(:doc:`../theory/retarget_loop`), and with ``--knob-search-budget``, how many
+only after the knob search (:doc:`../theory/knob_search`).
 
 Options
 ~~~~~~~
@@ -444,6 +464,125 @@ Options
      - Also evaluate ``bias_infeasible`` variants (design-space exploration;
        expected to be rejected at the DC bias gate)
      - off
+   * - ``--retarget-rounds N``
+     - Re-size a simulated circuit that missed only targets the sizer steers
+       on, at targets moved by the measured shortfall, up to N times
+     - ``0`` (off)
+   * - ``--knob-search-budget N``
+     - Search the sizer's design knobs of a simulated circuit that still
+       misses the spec, spending up to N bench sets on it, its first sizing's
+       included; 10 is recommended (:doc:`../theory/knob_search`); needs
+       ``pip install 'circuitgenome[optimize]'``
+     - ``0`` (off)
+
+Single-circuit mode (OPT)
+-------------------------
+
+``circuitgenome optimize`` takes one circuit you have chosen and searches its
+design knobs (channel lengths, gm/Id values, stage current ratios) with
+CMA-ES for its best design, measuring every knob setting it tries in
+ngspice.  The spec is a hard constraint: a design that meets it always beats
+one that misses it, and among designs that meet it, ``--objective`` decides.
+It needs a technology with a gm/Id LUT, ngspice on ``PATH``, and
+``pip install 'circuitgenome[optimize]'``.  :doc:`../theory/single_circuit_mode`
+explains how it ranks designs and when it stops.
+
+.. code-block:: bash
+
+   # Write the circuits of a template, then find circuit 26's most robust design,
+   # measuring each generation's points in 10 processes
+   circuitgenome synthesize --topology two_stage_opamp_single_ended --output-dir circuits/
+   circuitgenome optimize circuits/circuit_0026_flat.ckt \
+     --topology two_stage_opamp_single_ended \
+     --spec spec.yaml --output-dir best/ --workers 10
+
+   # Its lowest-power design that still meets the spec, on a smaller budget
+   circuitgenome optimize circuits/circuit_0026_flat.ckt \
+     --topology two_stage_opamp_single_ended \
+     --spec spec.yaml --output-dir best_power/ --objective lowest_power --budget 100
+
+It prints a line per generation, then the best point against the spec and
+the knobs it moved from their defaults.  On circuit 26 against a hard GF180
+spec, where its default sizing draws too much power, a run found a design
+that meets the spec in its third generation and spent the rest of the budget
+making it more robust:
+
+.. code-block:: text
+
+   circuit_0026 (two_stage_opamp_single_ended, gf180mcu_3v3): 11 knobs, 11 points per generation, objective most_robust, budget 300 bench sets, seed 0
+     start: misses the spec, worst margin -11.4% (power_w)
+     generation   1:   11 bench sets, best so far: misses the spec, worst margin -2.8% (power_w)
+     generation   2:   20 bench sets, best so far: misses the spec, worst margin -0.3% (power_w)
+     generation   3:   30 bench sets, best so far: meets the spec, worst margin +0.7%
+     ...
+     generation  37:  299 bench sets, best so far: meets the spec, worst margin +1.8%
+
+   Stopped (budget): 299 bench sets, 402 points; stopped before their bench: 63 .op failed, 29 not bias-feasible, 11 analytic gain gate
+   Best point: #292 (generation 27), meets the spec, worst margin +1.8%
+     Open-loop gain         122.11 dB       [spec ≥ 92.00 dB]     +32.7% ✓
+     GBW                    7.21 MHz        [spec ≥ 5.00 MHz]     +44.2% ✓
+     Phase margin           81.29 °         [spec ≥ 66.00 °]      +23.2% ✓
+     Slew rate              3.62 V/µs       [spec ≥ 0.60 V/µs]    +502.9% ✓
+     Quiescent power        0.59 mW         [spec ≤ 0.60 mW]      +1.8% ✓
+     CMRR                   84.11 dB
+     PSRR+                  96.16 dB
+     Output swing max       3.30 V          [spec ≥ 2.95 V]       +11.8% ✓
+     Output swing min       0.00 V          [spec ≤ 0.35 V]       +99.7% ✓
+     knobs moved: input_stage.l_mult 2 → 1.263, ..., second_stage_current_ratio 2 → 1.002
+
+   Best sized netlist + trace written to best/
+
+The output directory gets the best point's sized netlist,
+``<name>_sized.ckt`` (with ``<name>_sized.<tech>.spice`` on a foundry PDK, as
+``design`` writes them), and ``<name>_trace.json``: the run's settings, why it
+stopped, and every point it tried with its knob values, status, metrics,
+margins and the number CMA-ES was given.  ``<name>`` is the netlist's
+``.subckt`` name.  When no point meets the spec, the closest one is written
+anyway and the last line says so; the command still exits 0, as ``design``
+does.
+
+Options
+~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 50 20
+
+   * - Flag
+     - Description
+     - Default
+   * - ``NETLIST``
+     - The circuit's flat, unsized SPICE netlist (e.g. from ``synthesize``)
+     - (required)
+   * - ``--topology NAME``
+     - The topology template the circuit was built from
+     - (required)
+   * - ``--spec PATH``
+     - Path to the YAML performance specification file; a hard constraint
+     - (required)
+   * - ``--output-dir PATH`` / ``-o``
+     - Directory for the best sized netlist and the trace JSON
+     - (required)
+   * - ``--tech NAME``
+     - Technology config or built-in name (must carry a gm/Id LUT)
+     - ``gf180mcu``
+   * - ``--objective NAME``
+     - What the best design is best at, among those that meet the spec:
+       ``highest_gain``, ``highest_gbw``, ``highest_phase_margin``,
+       ``lowest_power`` or ``most_robust`` (the largest worst-case margin)
+     - ``most_robust``
+   * - ``--budget N``
+     - Spend at most N bench sets, the start's included.  Points stopped
+       before their bench set (by the sizer or the ``.op`` check) cost none,
+       but at most N of them are tried
+     - ``300``
+   * - ``--workers N``
+     - Parallel worker processes.  Up to the 8 to 12 points of a generation
+       speed a run up; the result does not depend on it
+     - ``1``
+   * - ``--seed N``
+     - Seed of the search; the same seed gives the same run
+     - ``0``
 
 Visualizer (VIS)
 ----------------

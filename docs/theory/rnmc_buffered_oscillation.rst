@@ -178,7 +178,7 @@ gm is a *wider* device pushed toward weak inversion.  Two limits met here:
   inversion is :math:`g_m/I_D = 6`, so :math:`g_{m3}` cannot go below 0.60 mS.
 
 :math:`0.60 / 0.58 = 1.04`: just past the 1.03 limit of Section 6.  The RNMC
-search (:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`)
+search (:func:`~circuitgenome.sizer.opamp.physics.loop.rnmc.stabilize_rnmc`)
 had asked for a :math:`g_{m2}` of 0.96 mS, but the capped device delivered
 0.58 mS, and nothing noticed.
 
@@ -194,7 +194,7 @@ carries.
 - **The DC operating point** (``.op``) is a balance point where every current
   adds up.  A pencil balanced on its tip is one too, so ``.op`` says nothing
   about stability.
-- **The settling check** (:func:`~circuitgenome.sizer.verify.op.check_bias_soundness`)
+- **The settling check** (:func:`~circuitgenome.sizer.opamp.verify.op.check_bias_soundness`)
   kicks one output with a current pulse and asks whether both outputs stop
   moving: less than 1 % of Vdd (33 mV) peak-to-peak late in the window.
 - **A 1000× smaller kick rang exactly as hard.**  That proved the balance

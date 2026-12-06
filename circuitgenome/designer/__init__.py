@@ -15,12 +15,17 @@ Typical usage::
                     templates=["two_stage_opamp_single_ended"],
                     limit=100, workers=4, progress=print)
     print(len(report.solutions), "designs meet the spec")
+
+:func:`~.single_circuit.optimize` is single-circuit mode: it searches one circuit's
+design knobs for its best design and exports that design the same way.
 """
 from .designer import design
 from .models import DesignReport, DesignSolution, TemplateStats
+from .single_circuit import optimize
 
 __all__ = [
     "design",
+    "optimize",
     "DesignReport",
     "DesignSolution",
     "TemplateStats",

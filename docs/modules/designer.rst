@@ -25,6 +25,9 @@ Entry points
   enumerate → size → verify → export flow against a spec.
 - :class:`~circuitgenome.designer.models.DesignReport` — the returned report of
   surviving designs and per-template statistics.
+- :func:`~circuitgenome.designer.single_circuit.optimize` — single-circuit
+  mode: search one chosen circuit's design knobs for its best design, and
+  export it the same way (see `Optimizing one circuit`_).
 
 How it works
 ------------
@@ -41,6 +44,8 @@ fixed gate, and the first stage it fails decides which bucket it lands in:
         2. size        gm/Id sizer against the spec                 ─► sizing✗   if no sizing
         3. bias check  analytical + SPICE DC operating point        ─► bias✗     if it cannot bias
         4. simulate    ngspice-measure gain/GBW/PM/SR/power/swing   ─► unverif✗  if a spec is unmeasurable
+           retarget    (opt-in) re-size a miss at corrected targets
+           knob search (opt-in) search the sizer's knobs for a remaining miss
         5. spec gate   every constrained metric ≥ its target        ─► spec✗     if any target missed
                                                                      ─► accepted + export sized netlist
 
@@ -54,6 +59,48 @@ The per-candidate evaluation is independent, so ``--workers N`` fans the circuit
 out across a bounded process pool; ``--workers 1`` (the default) runs in-process.
 ``--limit N`` caps evaluations per template for a quick sweep instead of an
 exhaustive one.
+
+Retargeting a missed spec
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--retarget-rounds N`` (``retarget_rounds=N``) turns on the retarget loop,
+:func:`~circuitgenome.sizer.opamp.retarget.retarget_and_resize`, between steps 4
+and 5.  A circuit that was simulated and missed only targets the sizer steers
+on (gain, GBW, phase margin, CMRR, output swing, slew rate) is sized again
+with those targets moved by the measured shortfall, up to ``N`` times, and
+its best round goes on to the spec gate.  The gate still judges it against
+the original spec.  A miss of power or PSRR, which the sizer never reads,
+skips the loop.  The default, 0, turns it off.
+:doc:`../theory/retarget_loop` explains the rule and when the loop stops.
+
+Searching the knobs of a remaining miss
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--knob-search-budget N`` (``knob_search_budget=N``) turns on the knob
+search, :func:`~circuitgenome.sizer.opamp.knob_search.knob_search`, after the
+retarget loop.  A circuit that was simulated and still misses a spec -- the
+retarget loop was off, skipped it (a power or PSRR miss) or did not fix it --
+is searched over the sizer's own design knobs (channel lengths, gm/Id values,
+stage current ratios), starting from its first sizing, with up to ``N`` bench
+sets, the first sizing's included.  Its best point replaces the sizing when its
+worst margin is better, and goes on to the spec gate, which judges it against
+the original spec.  A circuit stopped by the bias check or the analytic gain
+gate never reaches the search.  The default, 0, turns it off, and 10 is the
+recommended budget; the search needs
+``pip install 'circuitgenome[optimize]'``.  :doc:`../theory/knob_search`
+explains how it picks, when it stops and why 10.
+
+Optimizing one circuit
+~~~~~~~~~~~~~~~~~~~~~~
+
+``design`` keeps every circuit that meets the spec.  Once you have picked
+one, ``circuitgenome optimize`` (``optimize()``) searches that circuit's
+design knobs with CMA-ES for its best design by one of the best-point
+criteria below, with the spec as a hard constraint, spending up to
+``--budget`` bench sets (300 by default).  It writes the best point's sized
+netlist as ``design`` does, plus a trace of every point it tried.  It needs
+``pip install 'circuitgenome[optimize]'``.  :doc:`../theory/single_circuit_mode`
+explains how it ranks designs and when it stops.
 
 The design report
 -----------------
@@ -88,14 +135,22 @@ errors + accepted``):
    * - ``accepted``
      - Met every constrained, measured spec — exported.
 
+``accepted_by_retarget`` counts the accepted circuits whose first sizing
+missed the spec and a retarget round fixed; it is 0 unless the run used
+``--retarget-rounds``.  ``accepted_by_knob_search`` counts those the knob
+search fixed; it is 0 unless the run used ``--knob-search-budget``.
+
 **Best design points** —
 :attr:`~circuitgenome.designer.models.DesignReport.best_points` picks the winning
 survivor per criterion (highest gain, highest GBW, highest phase margin, lowest
 power, and *most robust* — the design whose ``worst_margin`` across all
 constrained specs is largest).  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
-``metrics``, the normalized ``margins`` per spec, its ``worst_margin``, and the
-``netlist_path`` of its exported netlist.
+``metrics``, the normalized ``margins`` per spec, its ``worst_margin``, the
+``netlist_path`` of its exported netlist, ``retarget_rounds``, the
+retarget rounds it took (0 when its first sizing met the spec), and
+``knob_search_sims``, the bench sets the knob search spent on it, its first
+sizing's not counted (0 when the search did not run).
 
 Running it
 ----------
@@ -161,4 +216,5 @@ API reference
    :maxdepth: 1
 
    ../api/designer/designer
+   ../api/designer/single_circuit
    ../api/designer/models

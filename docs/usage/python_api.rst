@@ -249,7 +249,7 @@ Sizer (SZ)
 ----------
 
 The sizer takes the FBR result (from :func:`~circuitgenome.recognizer.functional_block_recognizer.assign_slots`)
-plus a :class:`~circuitgenome.sizer.models.SizingSpec` and returns minimum
+plus a :class:`~circuitgenome.sizer.opamp.models.SizingSpec` and returns minimum
 W/L values for every transistor.
 
 .. code-block:: python
@@ -259,7 +259,7 @@ W/L values for every transistor.
    from circuitgenome.recognizer import parse, recognize
    from circuitgenome.recognizer.functional_block_recognizer import assign_slots
    # Public API is re-exported from the package root (internals live under
-   # circuitgenome.sizer.physics / .square_law / .gmid).
+   # circuitgenome.sizer.opamp.physics / .square_law / .gmid).
    from circuitgenome.sizer import size_circuit, load_tech, SizingSpec
 
    # 1. Build / load a netlist and run SR + FBR
@@ -314,7 +314,7 @@ gm/Id sizing with a foundry PDK (GF180MCU)
 
 A technology that carries a gm/Id LUT — the PTM nodes and the **GF180MCU** foundry
 PDK — sizes through the gm/Id pipeline instead of the square-law CP-SAT solver: the
-same :func:`~circuitgenome.sizer.sizer.size_circuit` call, just a different
+same :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` call, just a different
 :func:`~circuitgenome.sizer.loader.load_tech` name.  Performance is then
 **measured in ngspice** (BSIM4) across process corners rather than estimated
 analytically.
@@ -356,7 +356,7 @@ analytically.
 
 The gm/Id LUT (``models/gf180mcu_gmid.npz``) is characterized at the ``typical``
 corner and drives sizing; the corner loop above re-measures the *sized* design.
-A :func:`~circuitgenome.sizer.verify.simulate_metrics` value is ``None``
+A :func:`~circuitgenome.sizer.opamp.verify.simulate_metrics` value is ``None``
 when ngspice cannot extract that metric (gain/GBW/PM/slew/power are measured;
 CMRR/PSRR/output-swing are not).
 
@@ -383,6 +383,8 @@ on ``PATH``.
        limit=100,                                      # circuits per template
        workers=4,                                      # parallel processes
        progress=print,                                 # optional progress callback
+       retarget_rounds=3,                              # re-size a miss up to 3 times (0 = off)
+       knob_search_budget=10,                          # then search its knobs (0 = off)
    )
 
    print(len(report.solutions), "designs meet the spec")
@@ -392,7 +394,60 @@ on ``PATH``.
 Each accepted design's sized netlist is written under ``output_dir`` and
 described by a :class:`~circuitgenome.designer.models.DesignSolution` in
 ``report.solutions``; ``report.best_points`` maps each ranking criterion to its
-winning solution.
+winning solution.  ``retarget_rounds`` turns on the retarget loop
+(:doc:`../theory/retarget_loop`): each solution records the rounds it took
+in ``retarget_rounds``, and each template's ``accepted_by_retarget`` counts the
+circuits accepted only because of it.  ``knob_search_budget`` turns on the
+knob search (:doc:`../theory/knob_search`) for a circuit that still misses the
+spec, with that many bench sets, its first sizing's included; 10 is the
+recommended budget, and it needs ``pip install 'circuitgenome[optimize]'``.  Each solution records the new
+bench sets the search spent on it in ``knob_search_sims``, and each template's
+``accepted_by_knob_search`` counts the circuits accepted only because of it.
+
+Single-circuit mode (OPT)
+-------------------------
+
+:func:`~circuitgenome.designer.single_circuit.optimize` searches one circuit's
+design knobs with CMA-ES for its best design by one objective, with the spec
+as a hard constraint, and writes that design the way ``design`` does
+(:doc:`../theory/single_circuit_mode`).  It needs ngspice on ``PATH`` and
+``pip install 'circuitgenome[optimize]'``.
+
+.. code-block:: python
+
+   from circuitgenome.designer import optimize
+
+   if __name__ == "__main__":          # needed when workers > 1
+       result = optimize(
+           "circuits/circuit_0026_flat.ckt",           # flat, unsized netlist
+           "two_stage_opamp_single_ended",             # its topology template
+           "spec.yaml",                                # SizingSpec or YAML path
+           "best/",                                    # output directory
+           objective="most_robust",                    # a BEST_CRITERIA name
+           budget=300,                                 # bench sets, the start's included
+           workers=10,                                 # parallel processes (default 1)
+           seed=0,                                     # same seed, same run
+           progress=print,                             # a line per generation
+       )
+       best = result.trace[result.best]
+       print(result.met, result.stop, result.bench_sets, best.worst_margin)
+
+``result`` is an :class:`~circuitgenome.sizer.opamp.optimize.OptimizeResult`:
+the best point's sizing and measurement, whether it meets the spec (``met``),
+why the run stopped, and ``trace``, every point the run tried as an
+:class:`~circuitgenome.sizer.opamp.optimize.OptimizePoint`.  The files in
+``best/`` are ``<name>_sized.ckt`` (with its PDK-native sibling on a foundry
+technology) and ``<name>_trace.json``, named after the netlist's ``.subckt``.
+The best point is written even when nothing meets the spec.  The objectives
+are the keys of :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA`.
+``workers`` only speeds a run up: up to the 8 to 12 points of a generation
+help, and the same seed gives the same run at any number of workers.  Worker
+processes are started fresh, so a script that passes ``workers`` above 1 must
+call ``optimize`` under ``if __name__ == "__main__":``.
+
+To search a circuit you have already parsed and recognised, call
+:func:`~circuitgenome.sizer.opamp.optimize.optimize_knobs`; it writes no
+files.
 
 Visualizer (VIS)
 ----------------

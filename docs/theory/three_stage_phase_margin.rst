@@ -89,7 +89,7 @@ Used backwards: choosing gm2 and gm3
 ------------------------------------
 
 The sizer never calls this function, but it uses the same two-pole picture in
-reverse.  :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`
+reverse.  :func:`~circuitgenome.sizer.opamp.physics.plan.requirements.compute_requirements`
 **splits the lag budget equally**: each of the two poles may take at most
 
 .. math::
@@ -142,8 +142,8 @@ Worked examples
 Both rows use :math:`g_{m1}` = 100 µA/V, :math:`C_{c1}` = 2 pF
 (:math:`f_t` = 7.96 MHz), :math:`C_{c2}` = 0.5 pF and :math:`C_L` = 10 pF.
 "Open-loop model" is
-:class:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse`, wired as
-:data:`~circuitgenome.sizer.physics.loop.open_loop_response.NESTED_MILLER`, with ideal
+:class:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse`, wired as
+:data:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.NESTED_MILLER`, with ideal
 stages (no parasitic capacitance), which treats the poles as the pair they
 are:
 
@@ -189,22 +189,22 @@ What the formula leaves out
 - **Parasitics, an output buffer, and the compensation resistors' zeros.**
   In SPICE the formula ran 15–35° pessimistic (issue #274).  So the sizer
   reports the phase margin from
-  :class:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse`, which
+  :class:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse`, which
   includes them.
 - **Reversed nested Miller (RNMC).**  There both caps start at ``n1``, and
   the pair can even sit in the right half plane.  This formula is the wrong
   one for it.  On the RNMC fixture in ``tests/test_rnmc.py`` it reads 58.2°
   while the open-loop model reads 0° (unstable).  RNMC is wired as
-  :data:`~circuitgenome.sizer.physics.loop.open_loop_response.REVERSED_NESTED_MILLER`, see
+  :data:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.REVERSED_NESTED_MILLER`, see
   :doc:`rnmc_stability`.
 
 Reference
 ---------
 
-.. autofunction:: circuitgenome.sizer.physics.evaluate.closed_forms.phase_margin_three_stage_deg
+.. autofunction:: circuitgenome.sizer.opamp.physics.evaluate.closed_forms.phase_margin_three_stage_deg
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse
+.. autoclass:: circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse
    :members: gbw_hz, phase_margin_deg, damping
    :no-index:
 

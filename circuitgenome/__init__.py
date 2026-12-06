@@ -49,6 +49,7 @@ from .sizer import (
 # Layer 4 - Designer
 from .designer import (
     design,
+    optimize,
     DesignReport,
     DesignSolution,
     TemplateStats,
@@ -94,6 +95,7 @@ __all__ = [
 
     # Designer public API
     "design",
+    "optimize",
     "DesignReport",
     "DesignSolution",
     "TemplateStats",

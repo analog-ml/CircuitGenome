@@ -4,8 +4,8 @@ gm/Id Sizing Flow
 *Deterministic procedural pipeline for PTM nodes and foundry PDKs.*
 
 This page documents the **block-based gm/Id sizing pipeline**
-(:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid`), the path
-:func:`~circuitgenome.sizer.sizer.size_circuit` selects for technologies that
+(:func:`~circuitgenome.sizer.opamp.gmid.pipeline.size_gmid`), the path
+:func:`~circuitgenome.sizer.opamp.sizer.size_circuit` selects for technologies that
 carry a gm/Id lookup table (the ``gmid_lut`` field of
 :class:`~circuitgenome.sizer.models.TechParams`, e.g. ``ptm45`` or the
 GF180MCU foundry PDK).  Unlike the square-law analytical flow — documented in
@@ -39,7 +39,7 @@ tech ``ptm45``, a 1.0 V spec):
    from circuitgenome.synthesizer.synthesizer import enumerate_circuits
    from circuitgenome.synthesizer.netlist import to_flat_spice
    from circuitgenome.sizer.loader import load_tech
-   from circuitgenome.sizer.models import SizingSpec
+   from circuitgenome.sizer.opamp.models import SizingSpec
 
    topo = next(t for t in load_topologies() if t.name == "two_stage_opamp_single_ended")
    # a mirror-loaded variant (index 15) that biases cleanly at 1.0 V — see the note below
@@ -95,7 +95,7 @@ Design intent hierarchy
 -----------------------
 
 The gm/Id choices are organised as an explicit three-level hierarchy so the flow
-reads top-down (:mod:`circuitgenome.sizer.gmid.intent`):
+reads top-down (:mod:`circuitgenome.sizer.opamp.gmid.intent`):
 
 .. code-block:: text
 
@@ -108,11 +108,11 @@ reads top-down (:mod:`circuitgenome.sizer.gmid.intent`):
    Transistor intent             TransistorIntent: the block intent resolved onto
                                   each device (role, gm/Id, L, block, why).
 
-Level 1 is :class:`~circuitgenome.sizer.models.SizingSpec`; Level 2 is the
-:data:`~circuitgenome.sizer.gmid.intent.DEFAULT_BLOCK_INTENTS` registry of
-:class:`~circuitgenome.sizer.gmid.intent.BlockIntent`; Level 3 is the per-device
-:class:`~circuitgenome.sizer.gmid.intent.TransistorIntent`, carried on the
-sizing plan (:class:`~circuitgenome.sizer.gmid.plan.SizingPlan` ``tintents``).
+Level 1 is :class:`~circuitgenome.sizer.opamp.models.SizingSpec`; Level 2 is the
+:data:`~circuitgenome.sizer.opamp.gmid.intent.DEFAULT_BLOCK_INTENTS` registry of
+:class:`~circuitgenome.sizer.opamp.gmid.intent.BlockIntent`; Level 3 is the per-device
+:class:`~circuitgenome.sizer.opamp.gmid.intent.TransistorIntent`, carried on the
+sizing plan (:class:`~circuitgenome.sizer.opamp.gmid.plan.SizingPlan` ``tintents``).
 
 Roles vs functional building blocks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -155,7 +155,7 @@ Crucially, a block is keyed by **(slot, role)**, not by FBR slot alone, because
 one slot can hold devices of different roles.  In the two-stage example the
 ``second_stage`` slot contains **both** the gain-stage signal driver *and* its
 current-source load — they resolve to different blocks
-(:func:`~circuitgenome.sizer.gmid.intent.functional_block`):
+(:func:`~circuitgenome.sizer.opamp.gmid.intent.functional_block`):
 
 .. list-table:: Default block registry (``DEFAULT_BLOCK_INTENTS``)
    :header-rows: 1
@@ -204,16 +204,17 @@ current-source load — they resolve to different blocks
 
 .. note::
 
-   :class:`~circuitgenome.sizer.gmid.intent.GmIdIntent` carries the
+   :class:`~circuitgenome.sizer.opamp.gmid.intent.GmIdIntent` carries the
    ``block_intents`` registry, so a caller or optimizer can retune a single block
    (e.g. push the ``tail_current`` gm/Id lower for more headroom) while the rest
    fall back to the defaults — the extension seam for gm/Id tuning and topology
-   mutation.
+   mutation.  The caller hands the retuned intent to
+   :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` as its ``intent`` argument.
 
    The registry is the only place an L or gm/Id choice is kept.  Where the
    device model needs one choice per *role* rather than per block — its ``gds``
    estimate before any size exists — it reads three blocks
-   (:meth:`~circuitgenome.sizer.gmid.intent.GmIdIntent.role_policy`): a signal
+   (:meth:`~circuitgenome.sizer.opamp.gmid.intent.GmIdIntent.role_policy`): a signal
    device the ``input_stage`` block, a current source the ``current_source``
    block and a cascode the ``cascode`` block.  A signal block's gm/Id is only
    solved later, so ``input_stage`` also carries the ``nominal_gm_id`` that
@@ -226,30 +227,30 @@ Phase-by-phase walkthrough
 
 Each phase below assumes the bootstrap above and the results of the prior
 phases.  Each phase is one function with a typed result, so the orchestrator
-(:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid`) reads as this
+(:func:`~circuitgenome.sizer.opamp.gmid.pipeline.size_gmid`) reads as this
 walkthrough does.
 
 Phase 1 — Analyze: the structural view
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.structure.analyze_circuit` derives everything the
+:func:`~circuitgenome.sizer.opamp.gmid.structure.analyze_circuit` derives everything the
 later phases need to know about the circuit's *structure*, once, into a
-:class:`~circuitgenome.sizer.gmid.structure.GmIdCircuitView`: the per-slot MOSFET and
+:class:`~circuitgenome.sizer.opamp.gmid.structure.GmIdCircuitView`: the per-slot MOSFET and
 resistor lists, the deduplicated ``ref → (Device, slot)`` map (a device
 appearing in several slots is attributed to the highest-priority one), the
 cascode device refs, and a topology-mismatch warning when a gain-stage slot
 holds no signal transistor.  Later phases ask structural questions of the slot
-lists through :mod:`~circuitgenome.sizer.physics.structure.conventions` and
-:mod:`~circuitgenome.sizer.physics.structure.recognition` -- for example a
+lists through :mod:`~circuitgenome.sizer.opamp.physics.structure.conventions` and
+:mod:`~circuitgenome.sizer.opamp.physics.structure.recognition` -- for example a
 load's *kind* (MIRROR / CASCODE / RESISTOR / CURRENT_SOURCE,
-:func:`~circuitgenome.sizer.physics.structure.recognition.classify_load`).
+:func:`~circuitgenome.sizer.opamp.physics.structure.recognition.classify_load`).
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.structure import analyze_circuit
-   from circuitgenome.sizer.physics.structure.conventions import (
+   from circuitgenome.sizer.opamp.gmid.structure import analyze_circuit
+   from circuitgenome.sizer.opamp.physics.structure.conventions import (
        gain_stage_count, is_fully_differential)
-   from circuitgenome.sizer.physics.structure.recognition import classify_load
+   from circuitgenome.sizer.opamp.physics.structure.recognition import classify_load
    view = analyze_circuit(fbr, topo)
    slots = view.slot_transistors
    print({k: [d.ref for d in v] for k, v in slots.items()})
@@ -275,32 +276,32 @@ load's *kind* (MIRROR / CASCODE / RESISTOR / CURRENT_SOURCE,
 
    The slot names and bias-net conventions the whole sizer assumes about a
    template live in one place:
-   :mod:`circuitgenome.sizer.physics.structure.conventions`.  A new topology whose slots
+   :mod:`circuitgenome.sizer.opamp.physics.structure.conventions`.  A new topology whose slots
    follow those conventions needs no sizer changes; one that introduces new
    slot names is supported by extending the groups there.
 
 Phase 2 — Bias currents: Ids by KCL + load resistors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.physics.plan.currents.assign_currents` fixes what
+:func:`~circuitgenome.sizer.opamp.physics.plan.currents.assign_currents` fixes what
 *cannot* be chosen.  It walks the bias current (``spec.ibias``) and the per-stage current
 ratios to give every device its ``Id``
-(:func:`~circuitgenome.sizer.physics.plan.currents.assign_ids`), and sets
+(:func:`~circuitgenome.sizer.opamp.physics.plan.currents.assign_ids`), and sets
 rail-referenced load resistors so the first-stage output biases correctly
-(:func:`~circuitgenome.sizer.physics.plan.passives.size_load_resistors`): one
+(:func:`~circuitgenome.sizer.opamp.physics.plan.passives.size_load_resistors`): one
 ``|Vgs|`` of the driven second-stage device from its rail or, on a single
 stage, where that node is the amplifier output, at the input common mode.  The
 square-law sizer runs the same step.  The gm/Id sizer differs only in the
 ``|Vgs|`` it passes, read from the LUT at the nominal signal gm/Id
-(:func:`~circuitgenome.sizer.gmid.plan._load_seed_v`, issue #158).  This is
+(:func:`~circuitgenome.sizer.opamp.gmid.plan._load_seed_v`, issue #158).  This is
 what makes the rest deterministic: with ``Id`` fixed, the LUT turns a chosen
 gm/Id straight into geometry.
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
-   from circuitgenome.sizer.gmid.plan import _load_seed_v
-   from circuitgenome.sizer.physics.plan.currents import assign_currents
+   from circuitgenome.sizer.opamp.gmid.intent import DEFAULT_INTENT
+   from circuitgenome.sizer.opamp.gmid.plan import _load_seed_v
+   from circuitgenome.sizer.opamp.physics.plan.currents import assign_currents
    currents = assign_currents(view, spec, tech, seed_v=_load_seed_v(tech, DEFAULT_INTENT))
    print({r: round(i*1e6, 2) for r, i in currents.ids_map.items()})   # Ids in uA
    print(currents.load_resistors, currents.gd_load_r)
@@ -320,25 +321,25 @@ Phase 4c.)
 Phase 3 — Plan: requirements + per-device intent
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.plan.plan_devices` derives what must be
+:func:`~circuitgenome.sizer.opamp.gmid.plan.plan_devices` derives what must be
 *achieved* and what is *chosen*, into a
-:class:`~circuitgenome.sizer.gmid.plan.SizingPlan`:
+:class:`~circuitgenome.sizer.opamp.gmid.plan.SizingPlan`:
 
-* It builds the :class:`~circuitgenome.sizer.physics.devices.gmid_model.GmIdModel`
-  (wrapping the :class:`~circuitgenome.sizer.physics.devices.gmid_lut.GmIdLut` ``.npz``
+* It builds the :class:`~circuitgenome.sizer.devices.gmid_model.GmIdModel`
+  (wrapping the :class:`~circuitgenome.sizer.devices.gmid_lut.GmIdLut` ``.npz``
   table) with the ``GmIdPolicy`` that
-  :meth:`~circuitgenome.sizer.gmid.intent.GmIdIntent.role_policy` reads from
+  :meth:`~circuitgenome.sizer.opamp.gmid.intent.GmIdIntent.role_policy` reads from
   the role blocks.  This is the only place the model is instantiated.
-* :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements` computes,
+* :func:`~circuitgenome.sizer.opamp.physics.plan.requirements.compute_requirements` computes,
   from the spec (GBW, gain, phase margin, load cap), each signal device's
   required gm and the compensation caps ``cc_pf`` / ``cc2_pf``, emitting ceiling
   warnings if a required gm/Id exceeds the weak-inversion limit.  They come
-  back as a :class:`~circuitgenome.sizer.physics.plan.requirements.Requirements`,
+  back as a :class:`~circuitgenome.sizer.opamp.physics.plan.requirements.Requirements`,
   the square-law sizer's plan too; ``SizingPlan`` extends it with the model,
   the per-device intent and the gm/Id-only refine fields.
-* :func:`~circuitgenome.sizer.gmid.intent.resolve_transistor_intents` maps every
+* :func:`~circuitgenome.sizer.opamp.gmid.intent.resolve_transistor_intents` maps every
   device to its functional building block via
-  :func:`~circuitgenome.sizer.gmid.intent.functional_block` (signal precedence,
+  :func:`~circuitgenome.sizer.opamp.gmid.intent.functional_block` (signal precedence,
   then cascode, then current-source), and reads the block's role, gm/Id region
   and L multiple from the registry.  Note the ``second_stage`` slot splitting by
   role: the signal driver → ``gain_stage``, its load → ``stage_load`` (see
@@ -346,8 +347,8 @@ Phase 3 — Plan: requirements + per-device intent
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.plan import plan_devices
-   from circuitgenome.sizer.gmid.intent import DEFAULT_INTENT
+   from circuitgenome.sizer.opamp.gmid.plan import plan_devices
+   from circuitgenome.sizer.opamp.gmid.intent import DEFAULT_INTENT
    intent = DEFAULT_INTENT
    plan = plan_devices(view, currents, spec, tech, intent)
    print({r: round(g*1e6, 1) for r, g in plan.gm_req_map.items()}, plan.cc_pf, plan.cc2_pf)
@@ -368,7 +369,7 @@ Phase 3 — Plan: requirements + per-device intent
 Phase 4a — Size: assign geometry (LUT → W/L, symmetry, mirror ratios)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.size.geometry.assign_geometry_gmid` is the core
+:func:`~circuitgenome.sizer.opamp.gmid.size.geometry.assign_geometry_gmid` is the core
 forward pass, driven by each device's ``TransistorIntent``: (a) the LUT gives
 per-device (W, L) from ``Id`` + the block's gm/Id region and L (signal devices
 solve gm/Id from ``gm_req``); (b) snap W to grid via
@@ -383,13 +384,13 @@ ratio × the diode reference's W, *not* capped
 current is its width ratio, so one wider than a single PDK device is built from
 parallel fingers (``TransistorSizing.fingers``) rather than clamped to carry
 less than planned.  Both sets come from
-:mod:`~circuitgenome.sizer.physics.plan.matching`, which the square-law sizer's
+:mod:`~circuitgenome.sizer.opamp.physics.plan.matching`, which the square-law sizer's
 CP-SAT constraints read too.  Returns
 :class:`~circuitgenome.sizer.models.TransistorSizing` (W, L, Vgs, Vdsat).
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.size.geometry import assign_geometry_gmid
+   from circuitgenome.sizer.opamp.gmid.size.geometry import assign_geometry_gmid
    sizing, geom_warn, geom_feasible = assign_geometry_gmid(
        plan.model, view.all_transistors, view.slot_transistors,
        currents.ids_map, plan.tintents, plan.gm_req_map, tech, vod_max_map=plan.vod_max_map)
@@ -411,7 +412,7 @@ CP-SAT constraints read too.  Returns
 Phase 4b — Size: DC bias feasibility (headroom + cascode budget)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.size.headroom.check_dc_operating_point` does two things:
+:func:`~circuitgenome.sizer.opamp.gmid.size.headroom.check_dc_operating_point` does two things:
 a **headroom repair** checks the tail's saturation headroom and, when short,
 re-sizes the tail mirror group to a higher gm/Id (lower ``Vdsat``) — keeping
 mirror ratios consistent; then a **cascode-aware budget** sums a stacked tail's
@@ -423,7 +424,7 @@ verdict — the input sizing is never mutated.
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.size.headroom import check_dc_operating_point
+   from circuitgenome.sizer.opamp.gmid.size.headroom import check_dc_operating_point
    sizing, dc_warn, bias_feasible = check_dc_operating_point(
        plan.model, view.slot_transistors, view.slot_resistors,
        view.all_transistors, sizing, spec, tech)
@@ -502,7 +503,7 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    gates sit at the output CM; since issue #208 its branch current is mirrored into
    the load, so a starved CMFB tail starves the first stage).  A SPICE DC
    bias-soundness check
-   (:func:`~circuitgenome.sizer.verify.check_bias_soundness`) grounds the final
+   (:func:`~circuitgenome.sizer.opamp.verify.check_bias_soundness`) grounds the final
    verdict for PTM / foundry techs.  So ``bias_feasible = True`` is *necessary but not
    sufficient* — it does not yet check, e.g., second-stage headroom.  Remedies for a
    failure: raise the supply, lower the input common-mode, flip the input polarity, or use
@@ -516,16 +517,16 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    circuit shows the third stage's input gate capacitance.  Phase 3 therefore
    leaves the RNMC row's inner-pair search off
    (``compute_requirements(..., search_on_estimates=False)``), and
-   :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan` re-plans the
+   :func:`~circuitgenome.sizer.opamp.gmid.refine.rnmc.refine_rnmc_plan` re-plans the
    inner loop on those real values — raise ``gm2``, then ``Cc2``, cap ``gm3``
    last — and Phases 4a–4b re-run against the new requirements (a ``gm2`` raise
    that breaks the stage-interface bias is undone).  See
    :ref:`the RNMC section of the analytical flow <rnmc-inner-pair>`.
 
    **Two-stage templates** get the same treatment against the open-loop model the
-   metrics read (issue #274); :data:`~circuitgenome.sizer.gmid.refine.REFINERS`
+   metrics read (issue #274); :data:`~circuitgenome.sizer.opamp.gmid.refine.REFINERS`
    picks each template's re-plan by its compensation rules:
-   :func:`~circuitgenome.sizer.gmid.refine.two_stage.refine_two_stage_plan`
+   :func:`~circuitgenome.sizer.opamp.gmid.refine.two_stage.refine_two_stage_plan`
    raises ``gm1`` to the least that meets GBW at the real 0 dB crossing, then
    ``gm2`` to the least that meets the phase margin (the closed form misses
    the bare Miller cap's right-half-plane zero and the first-stage node's
@@ -535,7 +536,7 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    On a ``*_buffered_*`` template one more check joins the verdict after the
    resistor phase: the source-follower output stage shifts one edge of the
    output swing a whole ``|Vgs|`` away from its rail, and
-   :func:`~circuitgenome.sizer.physics.extract.swing.check_follower_swing` sets
+   :func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_follower_swing` sets
    ``bias_feasible = False`` (warning *"…source-follower output stage cannot
    meet the swing spec…"*) when that edge misses the swing spec by more than
    0.2 V.  On gf180 at 3.3 V a PMOS follower cannot pull the output below
@@ -546,26 +547,72 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    check covers both.
    A fully-differential design with a difference-difference CMFB gets the
    same kind of check:
-   :func:`~circuitgenome.sizer.physics.extract.swing.check_cmfb_sense_swing`
+   :func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_cmfb_sense_swing`
    rejects it (warning *"…difference-difference CMFB holds the output common
    mode only within ±…"*) when ``Vocm ± √2·Vdsat`` of its sense pairs misses
    the swing spec by more than 0.15 V.  On gf180 that range is
    ≈ 1.41–1.89 V, so DDA candidates are ruled out against any swing spec wider
    than ≈ 1.26–2.04 V (issue #272).
 
+   A single-ended design whose bias generator builds the PMOS-reference
+   (``pref``) branch gets one more check, after the bias-level tuning.  That
+   branch's NMOS mirror (``mnpref``) has its drain held by a cascode, at the
+   ``V_GS`` of the ``ncasc`` diode minus the cascode's own ``V_GS``.  The
+   tuning runs the cascode at the weak-inversion end of the table, where its
+   ``V_GS`` is lowest, and builds it from parallel fingers when that is wider
+   than the widest single device (issue #369).  Capped at one device
+   instead, the cascode left weak inversion as ``ibias`` grew, its ``V_GS``
+   rose, and the mirror's drain sank toward its Vdsat: on #369's design
+   SPICE found the mirror in triode from 90 µA.  Built from fingers, the
+   same design keeps the cascode's ``V_GS`` at 0.561 V and plans 242 mV of
+   room at every ``ibias`` from 20 to 120 µA, and at 100 µA SPICE puts the
+   mirror's Vds at 0.313 V against a Vdsat of 0.174 V.  The price is gate
+   width: the cascode takes 11 fingers (1,061 µm) at 20 µA and 54
+   (5,304 µm) at 100 µA.
+
+   The check:
+   :func:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`
+   sets ``bias_feasible = False`` (warning *"…PMOS-reference mirror is planned
+   too close to triode…"*) when that planned Vds clears the planned Vdsat by
+   less than
+   :data:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._PREF_MIRROR_MIN_MARGIN_V`.
+   The plan overstates this Vds.  It reads the cascode's ``V_GS`` as if its
+   source were grounded, but in the circuit the source sits on the mirror's
+   drain while the body sits on ground, and that raises the cascode's
+   threshold (the body effect).  The error grows with the Vds: about 60 mV
+   while the cascode was capped (a Vds near 0.3 V), about 95 mV with it built
+   from fingers (near 0.42 V).
+
+   The numbers that set the margin were measured while the cascode was still
+   capped at one device.  The margin was then about the largest that
+   rejected nothing the SPICE bias check accepted: on #369's ibias sweep an
+   80 µA design planned 51 mV and SPICE accepted it, and no single-ended
+   point of the issue #373 knob-search A/B that SPICE accepted was rejected.
+   It caught about two thirds (883 of 1,305) of the A/B's single-ended
+   points whose mirror SPICE found in triode.  Re-sized with the cascode
+   built from fingers, all 3,719 of the A/B's single-ended points with the
+   ``pref`` branch plan at least 134 mV, the check flags none, and SPICE
+   finds every mirror saturated, with at least 31 mV to spare.  The check
+   still fires where the ``pref`` node has too little headroom for the
+   ``ncasc`` level, such as a gf180 design at a 1.2 V supply.
+   Fully-differential designs are not checked: the SPICE bias check gives no
+   per-device verdict there, and, with the cascode capped, 7
+   fully-differential knob-search accepts had the mirror in triode yet met
+   every spec.
+
 Phase 4c — Size: non-load resistors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.size.resistors.size_resistors` sizes
+:func:`~circuitgenome.sizer.opamp.gmid.size.resistors.size_resistors` sizes
 source-degeneration, resistor-tail, resistor-bias and CMFB-sense resistors,
 returning their small-signal effects as a
-:class:`~circuitgenome.sizer.gmid.size.resistors.MetricModifiers`: ``gm1_factor``
+:class:`~circuitgenome.sizer.opamp.gmid.size.resistors.MetricModifiers`: ``gm1_factor``
 (degeneration on input gm), ``gd_tail_override`` (resistor tail on CMRR),
 ``gd_out_extra`` (CMFB loading).
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.size.resistors import size_resistors
+   from circuitgenome.sizer.opamp.gmid.size.resistors import size_resistors
    extra_r, modifiers = size_resistors(
        view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
        plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf)
@@ -581,12 +628,12 @@ returning their small-signal effects as a
 Phase 5 — Evaluate: analytical metrics
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.evaluate.evaluate_circuit` produces the
+:func:`~circuitgenome.sizer.opamp.gmid.evaluate.evaluate_circuit` produces the
 analytical, ngspice-free estimate of gain / GBW / PM / etc.  When the first-stage
 load is a cascode it first computes the output resistance cascode-aware
-(:func:`~circuitgenome.sizer.physics.extract.rout.node_rout` — the ``gm·ro·ro`` boost a
+(:func:`~circuitgenome.sizer.network.rout.node_rout` — the ``gm·ro·ro`` boost a
 single-``gds`` estimate misses, treating the input-pair tail node as AC ground),
-and it applies the Phase-4c :class:`~circuitgenome.sizer.gmid.size.resistors.MetricModifiers`.
+and it applies the Phase-4c :class:`~circuitgenome.sizer.opamp.gmid.size.resistors.MetricModifiers`.
 The Phase-4c resistor *values* go in alongside them: a source-degeneration
 resistor is degeneration in the same sense a cascode is, so it boosts the pair's
 own ``ro`` by ``1 + gm·R`` — the other half of the effect ``gm1_factor``
@@ -594,12 +641,12 @@ derates, and one the modifiers cannot carry because it lands *inside* the
 first stage's parallel combination rather than on top of it.  It builds that
 chain and checks the resistor-load bias itself; the supply, swing and rejection
 readings and the metrics come from
-:func:`~circuitgenome.sizer.physics.evaluate.metrics.evaluate_sizing`, the call
+:func:`~circuitgenome.sizer.opamp.physics.evaluate.metrics.evaluate_sizing`, the call
 the square-law sizer makes too.
 
 The first stage's walk reads each device at its **own** bias
 rather than at the lookup table's single sweep point (``Vds = Vdd/2``,
-``Vsb = 0``): :func:`~circuitgenome.sizer.physics.extract.node_levels.estimate_node_levels`
+``Vsb = 0``): :func:`~circuitgenome.sizer.network.node_levels.estimate_node_levels`
 carries the rails and the input common mode through every device's planned
 ``|Vgs|`` and every sized resistor's ``I·R`` to a DC level per net, and the walk
 reads ``gds`` at each device's ``Vds`` and adds ``gmb`` to a cascode's boost when
@@ -609,7 +656,7 @@ cascode gain ran 8-20 dB above ngspice (issue #273).
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid.evaluate import evaluate_circuit
+   from circuitgenome.sizer.opamp.gmid.evaluate import evaluate_circuit
    metrics, margins, notes = evaluate_circuit(view, currents, plan, sizing, modifiers,
                                              spec, tech, resistor_ohms=extra_r)
    print({k: round(v, 2) for k, v in metrics.items()})
@@ -628,7 +675,7 @@ metric.
 Putting it together
 ~~~~~~~~~~~~~~~~~~~~
 
-:func:`~circuitgenome.sizer.gmid.pipeline.size_gmid` runs exactly the five
+:func:`~circuitgenome.sizer.opamp.gmid.pipeline.size_gmid` runs exactly the five
 phases above and packages a
 :class:`~circuitgenome.sizer.models.SizingResult` with
 ``solver_status="GMID"``, the transistor sizings, resistors, compensation caps
@@ -638,7 +685,7 @@ never assemble it by hand — the whole pipeline is one call:
 
 .. code-block:: python
 
-   from circuitgenome.sizer.gmid import size_gmid
+   from circuitgenome.sizer.opamp.gmid import size_gmid
    result = size_gmid(parsed, recognize(parsed), fbr, topo, tech, spec)
    print(result.solver_status, result.bias_feasible, len(result.transistors), len(result.warnings))
 
@@ -658,8 +705,8 @@ See also
 
 * :doc:`sizing_flow` — the square-law (Shichman-Hodges) analytical flow with CP-SAT,
   used for the card-less ``generic`` technology.
-* :mod:`circuitgenome.sizer.gmid.intent` — the design-intent hierarchy
+* :mod:`circuitgenome.sizer.opamp.gmid.intent` — the design-intent hierarchy
   (``GmIdIntent``, ``BlockIntent``, ``TransistorIntent``).
-* :mod:`circuitgenome.sizer.physics.structure.conventions` — the slot/net naming conventions a
+* :mod:`circuitgenome.sizer.opamp.physics.structure.conventions` — the slot/net naming conventions a
   circuit template must follow (the single point of extension for new templates).
-* :func:`circuitgenome.sizer.sizer.size_circuit` — the technology-routing entry point.
+* :func:`circuitgenome.sizer.opamp.sizer.size_circuit` — the technology-routing entry point.

@@ -1,0 +1,9 @@
+"""A sized network of devices, whatever the circuit is for.
+
+:mod:`.rails` says which nets are supply rails and the level each sits at,
+and :mod:`.stacks` finds the devices stacked between a net and a rail.
+:mod:`.nodal` writes a small-signal circuit as node equations and reads its
+poles.  :mod:`.node_levels` estimates the DC level of each net from a solved
+sizing, and :mod:`.rout` reads the output resistance at a node, cascodes
+included.  Nothing here knows a slot name or a spec.
+"""

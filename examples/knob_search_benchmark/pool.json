@@ -1,0 +1,509 @@
+{
+ "about": "The circuits of the #364 knob-search benchmark: each was simulated at the default sizing, passed the bias gate (bias_feasible and check_bias_soundness) and the analytic gain gate, missed at least one spec, and is one the retarget loop cannot fix. 'index' is the 1-based position in the template's enumeration (the designer's order); 'netlist' is the flat unsized netlist; 'missed' lists the metrics missed at the default sizing, the ones the verdict scores.",
+ "tech": "gf180mcu",
+ "specs": {
+  "spec_03_hard": {
+   "vdd": 3.3,
+   "vss": 0.0,
+   "ibias": 2e-05,
+   "cl": 5e-12,
+   "gain_min_db": 92,
+   "gbw_min_hz": 5000000.0,
+   "phase_margin_min_deg": 66,
+   "slew_rate_min_vps": 600000.0,
+   "power_max_w": 0.0009,
+   "output_swing_max_v": 2.95,
+   "output_swing_min_v": 0.35
+  },
+  "spec_04_very_hard": {
+   "vdd": 3.3,
+   "vss": 0.0,
+   "ibias": 2e-05,
+   "cl": 5e-12,
+   "gain_min_db": 92,
+   "gbw_min_hz": 5000000.0,
+   "phase_margin_min_deg": 66,
+   "slew_rate_min_vps": 600000.0,
+   "power_max_w": 0.0006,
+   "output_swing_max_v": 2.95,
+   "output_swing_min_v": 0.35
+  },
+  "spec_02_moderate": {
+   "vdd": 3.3,
+   "vss": 0.0,
+   "ibias": 2e-05,
+   "cl": 5e-12,
+   "gain_min_db": 65,
+   "gbw_min_hz": 2500000.0,
+   "phase_margin_min_deg": 60,
+   "slew_rate_min_vps": 300000.0,
+   "power_max_w": 0.0018,
+   "output_swing_max_v": 3.0,
+   "output_swing_min_v": 0.3
+  }
+ },
+ "circuits": [
+  {
+   "id": "c01",
+   "template": "one_stage_opamp",
+   "index": 7,
+   "spec": "spec_03_hard",
+   "source": "retarget-unfixed",
+   "missed": [
+    "gain_db"
+   ],
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.2% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "input_pair": "differential_pair_pmos",
+    "load": "folded_cascode_load_pmos_input_single_output",
+    "tail_current": "current_mirror_tail_pmos"
+   },
+   "netlist": ".subckt circuit_0007 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail pmos\nm2_input_pair net_fold2 in2 net_tail net_tail pmos\nmp1_load load_internal_0 load_internal_0 vdd! vdd! pmos\nmp2_load load_internal_1 load_internal_0 vdd! vdd! pmos\nmp3_load load_internal_2 load_internal_2 load_internal_0 vdd! pmos\nmp4_load out load_internal_2 load_internal_1 vdd! pmos\nmn1_load load_internal_2 net_bias2 net_diff1 gnd! nmos\nmn2_load out net_bias2 net_fold2 gnd! nmos\nmn3_load net_diff1 net_bias1 gnd! gnd! nmos\nmn4_load net_fold2 net_bias1 gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 vdd! vdd! pmos\nm2_tail_current net_tail net_bias7 vdd! vdd! pmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp1_bias_gen net_bias1 bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 net_bias1 gnd! gnd! nmos\nmp2_bias_gen net_bias2 bias_gen_pref vdd! vdd! pmos\nmn2_bias_gen net_bias2 net_bias2 bias_gen_mid2 gnd! nmos\nr2_bias_gen bias_gen_mid2 gnd! 1k\nmn7_bias_gen net_bias7 ibias gnd! gnd! nmos\n.ends"
+  },
+  {
+   "id": "c02",
+   "template": "one_stage_opamp",
+   "index": 22,
+   "spec": "spec_04_very_hard",
+   "source": "retarget-unfixed",
+   "missed": [
+    "gain_db"
+   ],
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -2.9% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "input_pair": "differential_pair_nmos",
+    "load": "folded_cascode_load_nmos_input_single_output",
+    "tail_current": "current_mirror_tail_nmos"
+   },
+   "netlist": ".subckt circuit_0022 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail nmos\nm2_input_pair net_fold2 in2 net_tail net_tail nmos\nmp1_load net_diff1 net_bias1 vdd! vdd! pmos\nmp2_load net_fold2 net_bias1 vdd! vdd! pmos\nmp3_load load_internal_0 net_bias2 net_diff1 vdd! pmos\nmp4_load out net_bias2 net_fold2 vdd! pmos\nmn1_load load_internal_0 load_internal_0 load_internal_1 gnd! nmos\nmn2_load out load_internal_0 load_internal_2 gnd! nmos\nmn3_load load_internal_1 load_internal_1 gnd! gnd! nmos\nmn4_load load_internal_2 load_internal_1 gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 gnd! gnd! nmos\nm2_tail_current net_tail net_bias7 gnd! gnd! nmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 vdd! vdd! pmos\nmn2_bias_gen net_bias2 ibias gnd! gnd! nmos\nmp2_bias_gen net_bias2 net_bias2 bias_gen_mid2 vdd! pmos\nr2_bias_gen bias_gen_mid2 vdd! 1k\nmp7_bias_gen net_bias7 bias_gen_pref vdd! vdd! pmos\n.ends"
+  },
+  {
+   "id": "c03",
+   "template": "one_stage_opamp",
+   "index": 37,
+   "spec": "spec_04_very_hard",
+   "source": "retarget-unfixed",
+   "missed": [
+    "gain_db",
+    "gbw_hz",
+    "output_swing_max_v"
+   ],
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed gain -6.8%, GBW -18.8%, high swing edge -22.1% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "input_pair": "differential_pair_pmos_degenerated",
+    "load": "telescopic_cascode_load_pmos",
+    "tail_current": "current_mirror_tail_pmos"
+   },
+   "netlist": ".subckt circuit_0037 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 input_pair_s1 input_pair_s1 pmos\nm2_input_pair net_fold2 in2 input_pair_s2 input_pair_s2 pmos\nr1_input_pair input_pair_s1 net_tail 1k\nr2_input_pair input_pair_s2 net_tail 1k\nmp1_load load_internal_0 net_bias1 net_diff1 vdd! pmos\nmp2_load out net_bias1 net_fold2 vdd! pmos\nmn1_load load_internal_0 load_internal_0 load_internal_1 gnd! nmos\nmn2_load out load_internal_0 load_internal_2 gnd! nmos\nmn3_load load_internal_1 load_internal_1 gnd! gnd! nmos\nmn4_load load_internal_2 load_internal_1 gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 vdd! vdd! pmos\nm2_tail_current net_tail net_bias7 vdd! vdd! pmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 bias_gen_mid1 vdd! pmos\nr1_bias_gen bias_gen_mid1 vdd! 1k\nmn7_bias_gen net_bias7 ibias gnd! gnd! nmos\n.ends"
+  },
+  {
+   "id": "c04",
+   "template": "two_stage_opamp_single_ended",
+   "index": 28,
+   "spec": "spec_02_moderate",
+   "source": "retarget-unfixed",
+   "missed": [
+    "phase_margin_deg"
+   ],
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -2.7% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "compensation": "miller_cap",
+    "input_pair": "differential_pair_pmos",
+    "load": "telescopic_cascode_load_pmos",
+    "second_stage": "common_source_nmos",
+    "tail_current": "current_mirror_tail_pmos"
+   },
+   "netlist": ".subckt circuit_0028 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail pmos\nm2_input_pair net_fold2 in2 net_tail net_tail pmos\nmp1_load load_internal_0 net_bias1 net_diff1 vdd! pmos\nmp2_load net_mid net_bias1 net_fold2 vdd! pmos\nmn1_load load_internal_0 load_internal_0 load_internal_1 gnd! nmos\nmn2_load net_mid load_internal_0 load_internal_2 gnd! nmos\nmn3_load load_internal_1 load_internal_1 gnd! gnd! nmos\nmn4_load load_internal_2 load_internal_1 gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 vdd! vdd! pmos\nm2_tail_current net_tail net_bias7 vdd! vdd! pmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 bias_gen_mid1 vdd! pmos\nr1_bias_gen bias_gen_mid1 vdd! 1k\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmn7_bias_gen net_bias7 ibias gnd! gnd! nmos\nc1_compensation net_mid out 1p\nmn1_second_stage out net_mid gnd! gnd! nmos\nmp1_second_stage out net_bias5 vdd! vdd! pmos\n.ends"
+  },
+  {
+   "id": "c05",
+   "template": "two_stage_opamp_single_ended",
+   "index": 34,
+   "spec": "spec_03_hard",
+   "source": "retarget-unfixed",
+   "missed": [
+    "phase_margin_deg"
+   ],
+   "why": "entered the retarget loop in the #364 A/B (first 50 circuits) and still failed; at the default sizing it missed phase margin -3.8% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "compensation": "miller_cap",
+    "input_pair": "differential_pair_pmos",
+    "load": "telescopic_cascode_load_pmos",
+    "second_stage": "common_source_nmos",
+    "tail_current": "resistor_tail_vdd"
+   },
+   "netlist": ".subckt circuit_0034 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail pmos\nm2_input_pair net_fold2 in2 net_tail net_tail pmos\nmp1_load load_internal_0 net_bias1 net_diff1 vdd! pmos\nmp2_load net_mid net_bias1 net_fold2 vdd! pmos\nmn1_load load_internal_0 load_internal_0 load_internal_1 gnd! nmos\nmn2_load net_mid load_internal_0 load_internal_2 gnd! nmos\nmn3_load load_internal_1 load_internal_1 gnd! gnd! nmos\nmn4_load load_internal_2 load_internal_1 gnd! gnd! nmos\nr1_tail_current vdd! net_tail 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 bias_gen_mid1 vdd! pmos\nr1_bias_gen bias_gen_mid1 vdd! 1k\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nc1_compensation net_mid out 1p\nmn1_second_stage out net_mid gnd! gnd! nmos\nmp1_second_stage out net_bias5 vdd! vdd! pmos\n.ends"
+  },
+  {
+   "id": "c06",
+   "template": "two_stage_opamp_single_ended",
+   "index": 43,
+   "spec": "spec_04_very_hard",
+   "source": "ab-power",
+   "missed": [
+    "power_w"
+   ],
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -1.0% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "compensation": "miller_cap",
+    "input_pair": "differential_pair_pmos",
+    "load": "telescopic_cascode_load_wideswing_pmos",
+    "second_stage": "common_source_nmos",
+    "tail_current": "resistor_tail_vdd"
+   },
+   "netlist": ".subckt circuit_0043 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail pmos\nm2_input_pair net_fold2 in2 net_tail net_tail pmos\nmp1_load load_internal_0 net_bias1 net_diff1 vdd! pmos\nmp2_load net_mid net_bias1 net_fold2 vdd! pmos\nmn1_load load_internal_1 load_internal_0 gnd! gnd! nmos\nmn2_load load_internal_2 load_internal_0 gnd! gnd! nmos\nmn3_load load_internal_0 net_bias2 load_internal_1 gnd! nmos\nmn4_load net_mid net_bias2 load_internal_2 gnd! nmos\nr1_tail_current vdd! net_tail 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 bias_gen_mid1 vdd! pmos\nr1_bias_gen bias_gen_mid1 vdd! 1k\nmp2_bias_gen net_bias2 bias_gen_pref vdd! vdd! pmos\nmn2_bias_gen net_bias2 net_bias2 bias_gen_mid2 gnd! nmos\nr2_bias_gen bias_gen_mid2 gnd! 1k\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nc1_compensation net_mid out 1p\nmn1_second_stage out net_mid gnd! gnd! nmos\nmp1_second_stage out net_bias5 vdd! vdd! pmos\n.ends"
+  },
+  {
+   "id": "c07",
+   "template": "two_stage_opamp_fully_differential",
+   "index": 201,
+   "spec": "spec_03_hard",
+   "source": "random-sample",
+   "missed": [
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -15.4% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
+    "comp_n": "indirect_compensation",
+    "comp_p": "miller_cap",
+    "input_pair": "differential_pair_nmos",
+    "load": "folded_cascode_load_nmos_input_differential_output",
+    "second_stage_n": "common_source_pmos",
+    "second_stage_p": "common_source_pmos",
+    "tail_current": "resistor_tail_gnd"
+   },
+   "netlist": ".subckt circuit_0201 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail nmos\nm2_input_pair net_diff2 in2 net_tail net_tail nmos\nmp1_load net_diff1 net_bias1 vdd! vdd! pmos\nmp2_load net_diff2 net_bias1 vdd! vdd! pmos\nmp3_load net_loadout1 net_bias2 net_diff1 vdd! pmos\nmp4_load net_loadout2 net_bias2 net_diff2 vdd! pmos\nmn1_load net_loadout1 net_bias3 load_internal_0 gnd! nmos\nmn2_load net_loadout2 net_bias3 load_internal_1 gnd! nmos\nmn3_load load_internal_0 net_cmfb_out gnd! gnd! nmos\nmn4_load load_internal_1 net_cmfb_out gnd! gnd! nmos\nr1_tail_current net_tail gnd! 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 vdd! vdd! pmos\nmn2_bias_gen net_bias2 ibias gnd! gnd! nmos\nmp2_bias_gen net_bias2 net_bias2 bias_gen_mid2 vdd! pmos\nr2_bias_gen bias_gen_mid2 vdd! 1k\nmp3_bias_gen net_bias3 bias_gen_pref vdd! vdd! pmos\nmn3_bias_gen net_bias3 net_bias3 bias_gen_mid3 gnd! nmos\nr3_bias_gen bias_gen_mid3 gnd! 1k\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmp5_bias_gen net_bias5 bias_gen_pref vdd! vdd! pmos\nmn5_bias_gen net_bias5 net_bias5 gnd! gnd! nmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb vdd! cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out cmfb_d1 vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nm6_cmfb net_cmfb_out net_cmfb_out gnd! gnd! nmos\nc1_comp_p net_loadout2 outp 1p\nc1_comp_n net_loadout1 comp_n_ind 1p\nr1_comp_n comp_n_ind outn 1k\nmp1_second_stage_p outp net_loadout2 vdd! vdd! pmos\nmn1_second_stage_p outp net_bias5 gnd! gnd! nmos\nmp1_second_stage_n outn net_loadout1 vdd! vdd! pmos\nmn1_second_stage_n outn net_bias5 gnd! gnd! nmos\n.ends"
+  },
+  {
+   "id": "c08",
+   "template": "two_stage_opamp_fully_differential",
+   "index": 315,
+   "spec": "spec_04_very_hard",
+   "source": "random-sample",
+   "missed": [
+    "gbw_hz",
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -6.5%, power -67.6% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_pmos_mirror_inverting",
+    "comp_n": "indirect_compensation",
+    "comp_p": "indirect_compensation",
+    "input_pair": "differential_pair_pmos_degenerated",
+    "load": "folded_cascode_load_pmos_input_differential_output",
+    "second_stage_n": "common_source_nmos",
+    "second_stage_p": "common_source_nmos",
+    "tail_current": "resistor_tail_vdd"
+   },
+   "netlist": ".subckt circuit_0315 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_diff1 in1 input_pair_s1 input_pair_s1 pmos\nm2_input_pair net_diff2 in2 input_pair_s2 input_pair_s2 pmos\nr1_input_pair input_pair_s1 net_tail 1k\nr2_input_pair input_pair_s2 net_tail 1k\nmp1_load load_internal_0 net_cmfb_out vdd! vdd! pmos\nmp2_load load_internal_1 net_cmfb_out vdd! vdd! pmos\nmp3_load net_loadout1 net_bias3 load_internal_0 vdd! pmos\nmp4_load net_loadout2 net_bias3 load_internal_1 vdd! pmos\nmn1_load net_loadout1 net_bias2 net_diff1 gnd! nmos\nmn2_load net_loadout2 net_bias2 net_diff2 gnd! nmos\nmn3_load net_diff1 net_bias1 gnd! gnd! nmos\nmn4_load net_diff2 net_bias1 gnd! gnd! nmos\nr1_tail_current vdd! net_tail 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp1_bias_gen net_bias1 bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 net_bias1 gnd! gnd! nmos\nmp2_bias_gen net_bias2 bias_gen_pref vdd! vdd! pmos\nmn2_bias_gen net_bias2 net_bias2 bias_gen_mid2 gnd! nmos\nr2_bias_gen bias_gen_mid2 gnd! 1k\nmn3_bias_gen net_bias3 ibias gnd! gnd! nmos\nmp3_bias_gen net_bias3 net_bias3 bias_gen_mid3 vdd! pmos\nr3_bias_gen bias_gen_mid3 vdd! 1k\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb net_cmfb_out cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out net_cmfb_out vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nc1_comp_p net_loadout2 comp_p_ind 1p\nr1_comp_p comp_p_ind outp 1k\nc1_comp_n net_loadout1 comp_n_ind 1p\nr1_comp_n comp_n_ind outn 1k\nmn1_second_stage_p outp net_loadout2 gnd! gnd! nmos\nmp1_second_stage_p outp net_bias5 vdd! vdd! pmos\nmn1_second_stage_n outn net_loadout1 gnd! gnd! nmos\nmp1_second_stage_n outn net_bias5 vdd! vdd! pmos\n.ends"
+  },
+  {
+   "id": "c09",
+   "template": "three_stage_opamp_nmc_single_ended",
+   "index": 1,
+   "spec": "spec_03_hard",
+   "source": "ab-power",
+   "missed": [
+    "gbw_hz",
+    "power_w"
+   ],
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed GBW -6.6%, power -19.6% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "comp1": "miller_cap",
+    "comp2": "miller_cap",
+    "input_pair": "differential_pair_pmos",
+    "load": "resistor_load_gnd",
+    "second_stage": "noninverting_stage_nmos",
+    "tail_current": "current_mirror_tail_pmos",
+    "third_stage": "common_source_nmos"
+   },
+   "netlist": ".subckt circuit_0001 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail pmos\nm2_input_pair net_mid1 in2 net_tail net_tail pmos\nr1_load net_diff1 gnd! 1k\nr2_load net_mid1 gnd! 1k\nm1_tail_current net_bias7 net_bias7 vdd! vdd! pmos\nm2_tail_current net_tail net_bias7 vdd! vdd! pmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp5_bias_gen net_bias5 bias_gen_pref vdd! vdd! pmos\nmn5_bias_gen net_bias5 net_bias5 gnd! gnd! nmos\nmn6_bias_gen net_bias6 ibias gnd! gnd! nmos\nmp6_bias_gen net_bias6 net_bias6 vdd! vdd! pmos\nmn7_bias_gen net_bias7 ibias gnd! gnd! nmos\nmn1_second_stage second_stage_nmir net_mid1 gnd! gnd! nmos\nmp2_second_stage net_mid2 second_stage_nmir vdd! vdd! pmos\nmp1_second_stage second_stage_nmir second_stage_nmir vdd! vdd! pmos\nmn2_second_stage net_mid2 net_bias5 gnd! gnd! nmos\nmn1_third_stage out net_mid2 gnd! gnd! nmos\nmp1_third_stage out net_bias6 vdd! vdd! pmos\nc1_comp1 net_mid1 out 1p\nc1_comp2 net_mid2 out 1p\n.ends"
+  },
+  {
+   "id": "c10",
+   "template": "three_stage_opamp_nmc_single_ended",
+   "index": 481,
+   "spec": "spec_04_very_hard",
+   "source": "random-sample",
+   "missed": [
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -89.5% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "comp1": "miller_cap_with_nulling_resistor",
+    "comp2": "miller_cap",
+    "input_pair": "differential_pair_nmos",
+    "load": "telescopic_cascode_load_wideswing_nmos",
+    "second_stage": "noninverting_stage_pmos",
+    "tail_current": "resistor_tail_gnd",
+    "third_stage": "common_source_pmos"
+   },
+   "netlist": ".subckt circuit_0481 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail nmos\nm2_input_pair net_fold2 in2 net_tail net_tail nmos\nmp1_load load_internal_1 load_internal_0 vdd! vdd! pmos\nmp2_load load_internal_2 load_internal_0 vdd! vdd! pmos\nmp3_load load_internal_0 net_bias2 load_internal_1 vdd! pmos\nmp4_load net_mid1 net_bias2 load_internal_2 vdd! pmos\nmn1_load load_internal_0 net_bias1 net_diff1 gnd! nmos\nmn2_load net_mid1 net_bias1 net_fold2 gnd! nmos\nr1_tail_current net_tail gnd! 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp1_bias_gen net_bias1 bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 net_bias1 bias_gen_mid1 gnd! nmos\nr1_bias_gen bias_gen_mid1 gnd! 1k\nmn2_bias_gen net_bias2 ibias gnd! gnd! nmos\nmp2_bias_gen net_bias2 net_bias2 bias_gen_mid2 vdd! pmos\nr2_bias_gen bias_gen_mid2 vdd! 1k\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmp6_bias_gen net_bias6 bias_gen_pref vdd! vdd! pmos\nmn6_bias_gen net_bias6 net_bias6 gnd! gnd! nmos\nmp1_second_stage second_stage_pmir net_mid1 vdd! vdd! pmos\nmn2_second_stage net_mid2 second_stage_pmir gnd! gnd! nmos\nmn1_second_stage second_stage_pmir second_stage_pmir gnd! gnd! nmos\nmp2_second_stage net_mid2 net_bias5 vdd! vdd! pmos\nmp1_third_stage out net_mid2 vdd! vdd! pmos\nmn1_third_stage out net_bias6 gnd! gnd! nmos\nr1_comp1 net_mid1 comp1_cn 1k\nc1_comp1 comp1_cn out 1p\nc1_comp2 net_mid2 out 1p\n.ends"
+  },
+  {
+   "id": "c11",
+   "template": "three_stage_opamp_nmc_single_ended",
+   "index": 853,
+   "spec": "spec_04_very_hard",
+   "source": "random-sample",
+   "missed": [
+    "gbw_hz",
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -1.3%, power -37.4% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "comp1": "indirect_compensation",
+    "comp2": "miller_cap",
+    "input_pair": "differential_pair_nmos_degenerated",
+    "load": "active_load_pmos",
+    "second_stage": "noninverting_stage_pmos",
+    "tail_current": "resistor_tail_gnd",
+    "third_stage": "common_source_nmos"
+   },
+   "netlist": ".subckt circuit_0853 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 input_pair_s1 input_pair_s1 nmos\nm2_input_pair net_mid1 in2 input_pair_s2 input_pair_s2 nmos\nr1_input_pair input_pair_s1 net_tail 1k\nr2_input_pair input_pair_s2 net_tail 1k\nm1_load net_diff1 net_diff1 vdd! vdd! pmos\nm2_load net_mid1 net_diff1 vdd! vdd! pmos\nr1_tail_current net_tail gnd! 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmn6_bias_gen net_bias6 ibias gnd! gnd! nmos\nmp6_bias_gen net_bias6 net_bias6 vdd! vdd! pmos\nmp1_second_stage second_stage_pmir net_mid1 vdd! vdd! pmos\nmn2_second_stage net_mid2 second_stage_pmir gnd! gnd! nmos\nmn1_second_stage second_stage_pmir second_stage_pmir gnd! gnd! nmos\nmp2_second_stage net_mid2 net_bias5 vdd! vdd! pmos\nmn1_third_stage out net_mid2 gnd! gnd! nmos\nmp1_third_stage out net_bias6 vdd! vdd! pmos\nc1_comp1 net_mid1 comp1_ind 1p\nr1_comp1 comp1_ind out 1k\nc1_comp2 net_mid2 out 1p\n.ends"
+  },
+  {
+   "id": "c12",
+   "template": "three_stage_opamp_rnmc_single_ended",
+   "index": 37,
+   "spec": "spec_03_hard",
+   "source": "ab-power",
+   "missed": [
+    "power_w"
+   ],
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -33.9% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "comp1": "miller_cap",
+    "comp2": "miller_cap",
+    "input_pair": "differential_pair_pmos",
+    "load": "resistor_load_gnd",
+    "second_stage": "common_source_nmos",
+    "tail_current": "resistor_tail_vdd",
+    "third_stage": "noninverting_stage_nmos"
+   },
+   "netlist": ".subckt circuit_0037 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail pmos\nm2_input_pair net_mid1 in2 net_tail net_tail pmos\nr1_load net_diff1 gnd! 1k\nr2_load net_mid1 gnd! 1k\nr1_tail_current vdd! net_tail 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmp6_bias_gen net_bias6 bias_gen_pref vdd! vdd! pmos\nmn6_bias_gen net_bias6 net_bias6 gnd! gnd! nmos\nmn1_second_stage net_mid2 net_mid1 gnd! gnd! nmos\nmp1_second_stage net_mid2 net_bias5 vdd! vdd! pmos\nmn1_third_stage third_stage_nmir net_mid2 gnd! gnd! nmos\nmp2_third_stage out third_stage_nmir vdd! vdd! pmos\nmp1_third_stage third_stage_nmir third_stage_nmir vdd! vdd! pmos\nmn2_third_stage out net_bias6 gnd! gnd! nmos\nc1_comp1 net_mid1 out 1p\nc1_comp2 net_mid1 net_mid2 1p\n.ends"
+  },
+  {
+   "id": "c13",
+   "template": "three_stage_opamp_rnmc_single_ended",
+   "index": 695,
+   "spec": "spec_03_hard",
+   "source": "random-sample",
+   "missed": [
+    "gbw_hz",
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -8.8%, power -19.8% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "comp1": "miller_cap",
+    "comp2": "miller_cap_with_nulling_resistor",
+    "input_pair": "differential_pair_pmos_degenerated",
+    "load": "telescopic_cascode_load_pmos",
+    "second_stage": "common_source_nmos",
+    "tail_current": "resistor_tail_vdd",
+    "third_stage": "noninverting_stage_pmos"
+   },
+   "netlist": ".subckt circuit_0695 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 input_pair_s1 input_pair_s1 pmos\nm2_input_pair net_fold2 in2 input_pair_s2 input_pair_s2 pmos\nr1_input_pair input_pair_s1 net_tail 1k\nr2_input_pair input_pair_s2 net_tail 1k\nmp1_load load_internal_0 net_bias1 net_diff1 vdd! pmos\nmp2_load net_mid1 net_bias1 net_fold2 vdd! pmos\nmn1_load load_internal_0 load_internal_0 load_internal_1 gnd! nmos\nmn2_load net_mid1 load_internal_0 load_internal_2 gnd! nmos\nmn3_load load_internal_1 load_internal_1 gnd! gnd! nmos\nmn4_load load_internal_2 load_internal_1 gnd! gnd! nmos\nr1_tail_current vdd! net_tail 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 bias_gen_mid1 vdd! pmos\nr1_bias_gen bias_gen_mid1 vdd! 1k\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmn6_bias_gen net_bias6 ibias gnd! gnd! nmos\nmp6_bias_gen net_bias6 net_bias6 vdd! vdd! pmos\nmn1_second_stage net_mid2 net_mid1 gnd! gnd! nmos\nmp1_second_stage net_mid2 net_bias5 vdd! vdd! pmos\nmp1_third_stage third_stage_pmir net_mid2 vdd! vdd! pmos\nmn2_third_stage out third_stage_pmir gnd! gnd! nmos\nmn1_third_stage third_stage_pmir third_stage_pmir gnd! gnd! nmos\nmp2_third_stage out net_bias6 vdd! vdd! pmos\nc1_comp1 net_mid1 out 1p\nr1_comp2 net_mid1 comp2_cn 1k\nc1_comp2 comp2_cn net_mid2 1p\n.ends"
+  },
+  {
+   "id": "c14",
+   "template": "three_stage_opamp_rnmc_single_ended",
+   "index": 120,
+   "spec": "spec_04_very_hard",
+   "source": "random-sample",
+   "missed": [
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -148.0% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "comp1": "miller_cap",
+    "comp2": "indirect_compensation",
+    "input_pair": "differential_pair_pmos",
+    "load": "folded_cascode_load_pmos_input_single_output",
+    "second_stage": "common_source_nmos",
+    "tail_current": "current_mirror_tail_pmos",
+    "third_stage": "noninverting_stage_pmos"
+   },
+   "netlist": ".subckt circuit_0120 ibias in1 in2 out vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail pmos\nm2_input_pair net_fold2 in2 net_tail net_tail pmos\nmp1_load load_internal_0 load_internal_0 vdd! vdd! pmos\nmp2_load load_internal_1 load_internal_0 vdd! vdd! pmos\nmp3_load load_internal_2 load_internal_2 load_internal_0 vdd! pmos\nmp4_load net_mid1 load_internal_2 load_internal_1 vdd! pmos\nmn1_load load_internal_2 net_bias2 net_diff1 gnd! nmos\nmn2_load net_mid1 net_bias2 net_fold2 gnd! nmos\nmn3_load net_diff1 net_bias1 gnd! gnd! nmos\nmn4_load net_fold2 net_bias1 gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 vdd! vdd! pmos\nm2_tail_current net_tail net_bias7 vdd! vdd! pmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp1_bias_gen net_bias1 bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 net_bias1 gnd! gnd! nmos\nmp2_bias_gen net_bias2 bias_gen_pref vdd! vdd! pmos\nmn2_bias_gen net_bias2 net_bias2 bias_gen_mid2 gnd! nmos\nr2_bias_gen bias_gen_mid2 gnd! 1k\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmn6_bias_gen net_bias6 ibias gnd! gnd! nmos\nmp6_bias_gen net_bias6 net_bias6 vdd! vdd! pmos\nmn7_bias_gen net_bias7 ibias gnd! gnd! nmos\nmn1_second_stage net_mid2 net_mid1 gnd! gnd! nmos\nmp1_second_stage net_mid2 net_bias5 vdd! vdd! pmos\nmp1_third_stage third_stage_pmir net_mid2 vdd! vdd! pmos\nmn2_third_stage out third_stage_pmir gnd! gnd! nmos\nmn1_third_stage third_stage_pmir third_stage_pmir gnd! gnd! nmos\nmp2_third_stage out net_bias6 vdd! vdd! pmos\nc1_comp1 net_mid1 out 1p\nc1_comp2 net_mid1 comp2_ind 1p\nr1_comp2 comp2_ind net_mid2 1k\n.ends"
+  },
+  {
+   "id": "c15",
+   "template": "three_stage_opamp_nmc_fully_differential",
+   "index": 1,
+   "spec": "spec_02_moderate",
+   "source": "ab-power",
+   "missed": [
+    "power_w"
+   ],
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -2.6% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
+    "comp1_n": "miller_cap",
+    "comp1_p": "miller_cap",
+    "comp2_n": "miller_cap",
+    "comp2_p": "miller_cap",
+    "input_pair": "differential_pair_pmos",
+    "load": "current_source_load_nmos",
+    "second_stage_n": "noninverting_stage_nmos",
+    "second_stage_p": "noninverting_stage_nmos",
+    "tail_current": "current_mirror_tail_pmos",
+    "third_stage_n": "common_source_nmos",
+    "third_stage_p": "common_source_nmos"
+   },
+   "netlist": ".subckt circuit_0001 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_loadout1 in1 net_tail net_tail pmos\nm2_input_pair net_loadout2 in2 net_tail net_tail pmos\nm1_load net_loadout1 net_cmfb_out gnd! gnd! nmos\nm2_load net_loadout2 net_cmfb_out gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 vdd! vdd! pmos\nm2_tail_current net_tail net_bias7 vdd! vdd! pmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmp5_bias_gen net_bias5 bias_gen_pref vdd! vdd! pmos\nmn5_bias_gen net_bias5 net_bias5 gnd! gnd! nmos\nmn6_bias_gen net_bias6 ibias gnd! gnd! nmos\nmp6_bias_gen net_bias6 net_bias6 vdd! vdd! pmos\nmn7_bias_gen net_bias7 ibias gnd! gnd! nmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb vdd! cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out cmfb_d1 vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nm6_cmfb net_cmfb_out net_cmfb_out gnd! gnd! nmos\nmn1_second_stage_p second_stage_p_nmir net_loadout2 gnd! gnd! nmos\nmp2_second_stage_p net_mid2_p second_stage_p_nmir vdd! vdd! pmos\nmp1_second_stage_p second_stage_p_nmir second_stage_p_nmir vdd! vdd! pmos\nmn2_second_stage_p net_mid2_p net_bias5 gnd! gnd! nmos\nmn1_third_stage_p outp net_mid2_p gnd! gnd! nmos\nmp1_third_stage_p outp net_bias6 vdd! vdd! pmos\nc1_comp1_p net_loadout2 outp 1p\nc1_comp2_p net_mid2_p outp 1p\nmn1_second_stage_n second_stage_n_nmir net_loadout1 gnd! gnd! nmos\nmp2_second_stage_n net_mid2_n second_stage_n_nmir vdd! vdd! pmos\nmp1_second_stage_n second_stage_n_nmir second_stage_n_nmir vdd! vdd! pmos\nmn2_second_stage_n net_mid2_n net_bias5 gnd! gnd! nmos\nmn1_third_stage_n outn net_mid2_n gnd! gnd! nmos\nmp1_third_stage_n outn net_bias6 vdd! vdd! pmos\nc1_comp1_n net_loadout1 outn 1p\nc1_comp2_n net_mid2_n outn 1p\n.ends"
+  },
+  {
+   "id": "c16",
+   "template": "three_stage_opamp_nmc_fully_differential",
+   "index": 5948,
+   "spec": "spec_02_moderate",
+   "source": "random-sample",
+   "missed": [
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -0.3% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_pmos_mirror_inverting",
+    "comp1_n": "indirect_compensation",
+    "comp1_p": "miller_cap_with_nulling_resistor",
+    "comp2_n": "miller_cap_with_nulling_resistor",
+    "comp2_p": "miller_cap",
+    "input_pair": "differential_pair_nmos_degenerated",
+    "load": "current_source_load_pmos",
+    "second_stage_n": "noninverting_stage_pmos",
+    "second_stage_p": "noninverting_stage_pmos",
+    "tail_current": "current_mirror_tail_nmos",
+    "third_stage_n": "common_source_pmos",
+    "third_stage_p": "common_source_pmos"
+   },
+   "netlist": ".subckt circuit_5948 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_loadout1 in1 input_pair_s1 input_pair_s1 nmos\nm2_input_pair net_loadout2 in2 input_pair_s2 input_pair_s2 nmos\nr1_input_pair input_pair_s1 net_tail 1k\nr2_input_pair input_pair_s2 net_tail 1k\nm1_load net_loadout1 net_cmfb_out vdd! vdd! pmos\nm2_load net_loadout2 net_cmfb_out vdd! vdd! pmos\nm1_tail_current net_bias7 net_bias7 gnd! gnd! nmos\nm2_tail_current net_tail net_bias7 gnd! gnd! nmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmp6_bias_gen net_bias6 bias_gen_pref vdd! vdd! pmos\nmn6_bias_gen net_bias6 net_bias6 gnd! gnd! nmos\nmp7_bias_gen net_bias7 bias_gen_pref vdd! vdd! pmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb net_cmfb_out cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out net_cmfb_out vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nmp1_second_stage_p second_stage_p_pmir net_loadout2 vdd! vdd! pmos\nmn2_second_stage_p net_mid2_p second_stage_p_pmir gnd! gnd! nmos\nmn1_second_stage_p second_stage_p_pmir second_stage_p_pmir gnd! gnd! nmos\nmp2_second_stage_p net_mid2_p net_bias5 vdd! vdd! pmos\nmp1_third_stage_p outp net_mid2_p vdd! vdd! pmos\nmn1_third_stage_p outp net_bias6 gnd! gnd! nmos\nr1_comp1_p net_loadout2 comp1_p_cn 1k\nc1_comp1_p comp1_p_cn outp 1p\nc1_comp2_p net_mid2_p outp 1p\nmp1_second_stage_n second_stage_n_pmir net_loadout1 vdd! vdd! pmos\nmn2_second_stage_n net_mid2_n second_stage_n_pmir gnd! gnd! nmos\nmn1_second_stage_n second_stage_n_pmir second_stage_n_pmir gnd! gnd! nmos\nmp2_second_stage_n net_mid2_n net_bias5 vdd! vdd! pmos\nmp1_third_stage_n outn net_mid2_n vdd! vdd! pmos\nmn1_third_stage_n outn net_bias6 gnd! gnd! nmos\nc1_comp1_n net_loadout1 comp1_n_ind 1p\nr1_comp1_n comp1_n_ind outn 1k\nr1_comp2_n net_mid2_n comp2_n_cn 1k\nc1_comp2_n comp2_n_cn outn 1p\n.ends"
+  },
+  {
+   "id": "c17",
+   "template": "three_stage_opamp_nmc_fully_differential",
+   "index": 6489,
+   "spec": "spec_03_hard",
+   "source": "random-sample",
+   "missed": [
+    "gbw_hz",
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -3.5%, power -98.4% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_pmos_mirror_inverting",
+    "comp1_n": "indirect_compensation",
+    "comp1_p": "miller_cap",
+    "comp2_n": "indirect_compensation",
+    "comp2_p": "miller_cap",
+    "input_pair": "differential_pair_nmos_degenerated",
+    "load": "current_source_load_pmos",
+    "second_stage_n": "noninverting_stage_pmos",
+    "second_stage_p": "noninverting_stage_pmos",
+    "tail_current": "resistor_tail_gnd",
+    "third_stage_n": "common_source_nmos",
+    "third_stage_p": "common_source_nmos"
+   },
+   "netlist": ".subckt circuit_6489 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_loadout1 in1 input_pair_s1 input_pair_s1 nmos\nm2_input_pair net_loadout2 in2 input_pair_s2 input_pair_s2 nmos\nr1_input_pair input_pair_s1 net_tail 1k\nr2_input_pair input_pair_s2 net_tail 1k\nm1_load net_loadout1 net_cmfb_out vdd! vdd! pmos\nm2_load net_loadout2 net_cmfb_out vdd! vdd! pmos\nr1_tail_current net_tail gnd! 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmn6_bias_gen net_bias6 ibias gnd! gnd! nmos\nmp6_bias_gen net_bias6 net_bias6 vdd! vdd! pmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb net_cmfb_out cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out net_cmfb_out vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nmp1_second_stage_p second_stage_p_pmir net_loadout2 vdd! vdd! pmos\nmn2_second_stage_p net_mid2_p second_stage_p_pmir gnd! gnd! nmos\nmn1_second_stage_p second_stage_p_pmir second_stage_p_pmir gnd! gnd! nmos\nmp2_second_stage_p net_mid2_p net_bias5 vdd! vdd! pmos\nmn1_third_stage_p outp net_mid2_p gnd! gnd! nmos\nmp1_third_stage_p outp net_bias6 vdd! vdd! pmos\nc1_comp1_p net_loadout2 outp 1p\nc1_comp2_p net_mid2_p outp 1p\nmp1_second_stage_n second_stage_n_pmir net_loadout1 vdd! vdd! pmos\nmn2_second_stage_n net_mid2_n second_stage_n_pmir gnd! gnd! nmos\nmn1_second_stage_n second_stage_n_pmir second_stage_n_pmir gnd! gnd! nmos\nmp2_second_stage_n net_mid2_n net_bias5 vdd! vdd! pmos\nmn1_third_stage_n outn net_mid2_n gnd! gnd! nmos\nmp1_third_stage_n outn net_bias6 vdd! vdd! pmos\nc1_comp1_n net_loadout1 comp1_n_ind 1p\nr1_comp1_n comp1_n_ind outn 1k\nc1_comp2_n net_mid2_n comp2_n_ind 1p\nr1_comp2_n comp2_n_ind outn 1k\n.ends"
+  },
+  {
+   "id": "c18",
+   "template": "three_stage_opamp_rnmc_fully_differential",
+   "index": 7,
+   "spec": "spec_02_moderate",
+   "source": "ab-power",
+   "missed": [
+    "power_w"
+   ],
+   "why": "rejected in the #364 A/B (first 50 circuits) with a power miss, which the retarget loop skips; at the default sizing it missed power -24.6% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
+    "comp1_n": "indirect_compensation",
+    "comp1_p": "miller_cap",
+    "comp2_n": "miller_cap",
+    "comp2_p": "miller_cap",
+    "input_pair": "differential_pair_pmos",
+    "load": "current_source_load_nmos",
+    "second_stage_n": "common_source_nmos",
+    "second_stage_p": "common_source_nmos",
+    "tail_current": "current_mirror_tail_pmos",
+    "third_stage_n": "noninverting_stage_nmos",
+    "third_stage_p": "noninverting_stage_nmos"
+   },
+   "netlist": ".subckt circuit_0007 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_loadout1 in1 net_tail net_tail pmos\nm2_input_pair net_loadout2 in2 net_tail net_tail pmos\nm1_load net_loadout1 net_cmfb_out gnd! gnd! nmos\nm2_load net_loadout2 net_cmfb_out gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 vdd! vdd! pmos\nm2_tail_current net_tail net_bias7 vdd! vdd! pmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmp6_bias_gen net_bias6 bias_gen_pref vdd! vdd! pmos\nmn6_bias_gen net_bias6 net_bias6 gnd! gnd! nmos\nmn7_bias_gen net_bias7 ibias gnd! gnd! nmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb vdd! cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out cmfb_d1 vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nm6_cmfb net_cmfb_out net_cmfb_out gnd! gnd! nmos\nmn1_second_stage_p net_mid2_p net_loadout2 gnd! gnd! nmos\nmp1_second_stage_p net_mid2_p net_bias5 vdd! vdd! pmos\nmn1_third_stage_p third_stage_p_nmir net_mid2_p gnd! gnd! nmos\nmp2_third_stage_p outp third_stage_p_nmir vdd! vdd! pmos\nmp1_third_stage_p third_stage_p_nmir third_stage_p_nmir vdd! vdd! pmos\nmn2_third_stage_p outp net_bias6 gnd! gnd! nmos\nc1_comp1_p net_loadout2 outp 1p\nc1_comp2_p net_loadout2 net_mid2_p 1p\nmn1_second_stage_n net_mid2_n net_loadout1 gnd! gnd! nmos\nmp1_second_stage_n net_mid2_n net_bias5 vdd! vdd! pmos\nmn1_third_stage_n third_stage_n_nmir net_mid2_n gnd! gnd! nmos\nmp2_third_stage_n outn third_stage_n_nmir vdd! vdd! pmos\nmp1_third_stage_n third_stage_n_nmir third_stage_n_nmir vdd! vdd! pmos\nmn2_third_stage_n outn net_bias6 gnd! gnd! nmos\nc1_comp1_n net_loadout1 comp1_n_ind 1p\nr1_comp1_n comp1_n_ind outn 1k\nc1_comp2_n net_loadout1 net_mid2_n 1p\n.ends"
+  },
+  {
+   "id": "c19",
+   "template": "three_stage_opamp_rnmc_fully_differential",
+   "index": 4641,
+   "spec": "spec_03_hard",
+   "source": "random-sample",
+   "missed": [
+    "gbw_hz",
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed GBW -3.9%, power -143.5% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
+    "comp1_n": "miller_cap_with_nulling_resistor",
+    "comp1_p": "miller_cap",
+    "comp2_n": "indirect_compensation",
+    "comp2_p": "indirect_compensation",
+    "input_pair": "differential_pair_pmos_degenerated",
+    "load": "current_source_load_nmos",
+    "second_stage_n": "common_source_nmos",
+    "second_stage_p": "common_source_nmos",
+    "tail_current": "resistor_tail_vdd",
+    "third_stage_n": "noninverting_stage_pmos",
+    "third_stage_p": "noninverting_stage_pmos"
+   },
+   "netlist": ".subckt circuit_4641 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_loadout1 in1 input_pair_s1 input_pair_s1 pmos\nm2_input_pair net_loadout2 in2 input_pair_s2 input_pair_s2 pmos\nr1_input_pair input_pair_s1 net_tail 1k\nr2_input_pair input_pair_s2 net_tail 1k\nm1_load net_loadout1 net_cmfb_out gnd! gnd! nmos\nm2_load net_loadout2 net_cmfb_out gnd! gnd! nmos\nr1_tail_current vdd! net_tail 1k\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmn5_bias_gen net_bias5 ibias gnd! gnd! nmos\nmp5_bias_gen net_bias5 net_bias5 vdd! vdd! pmos\nmn6_bias_gen net_bias6 ibias gnd! gnd! nmos\nmp6_bias_gen net_bias6 net_bias6 vdd! vdd! pmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb vdd! cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out cmfb_d1 vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nm6_cmfb net_cmfb_out net_cmfb_out gnd! gnd! nmos\nmn1_second_stage_p net_mid2_p net_loadout2 gnd! gnd! nmos\nmp1_second_stage_p net_mid2_p net_bias5 vdd! vdd! pmos\nmp1_third_stage_p third_stage_p_pmir net_mid2_p vdd! vdd! pmos\nmn2_third_stage_p outp third_stage_p_pmir gnd! gnd! nmos\nmn1_third_stage_p third_stage_p_pmir third_stage_p_pmir gnd! gnd! nmos\nmp2_third_stage_p outp net_bias6 vdd! vdd! pmos\nc1_comp1_p net_loadout2 outp 1p\nc1_comp2_p net_loadout2 comp2_p_ind 1p\nr1_comp2_p comp2_p_ind net_mid2_p 1k\nmn1_second_stage_n net_mid2_n net_loadout1 gnd! gnd! nmos\nmp1_second_stage_n net_mid2_n net_bias5 vdd! vdd! pmos\nmp1_third_stage_n third_stage_n_pmir net_mid2_n vdd! vdd! pmos\nmn2_third_stage_n outn third_stage_n_pmir gnd! gnd! nmos\nmn1_third_stage_n third_stage_n_pmir third_stage_n_pmir gnd! gnd! nmos\nmp2_third_stage_n outn net_bias6 vdd! vdd! pmos\nr1_comp1_n net_loadout1 comp1_n_cn 1k\nc1_comp1_n comp1_n_cn outn 1p\nc1_comp2_n net_loadout1 comp2_n_ind 1p\nr1_comp2_n comp2_n_ind net_mid2_n 1k\n.ends"
+  },
+  {
+   "id": "c20",
+   "template": "three_stage_opamp_rnmc_fully_differential",
+   "index": 2947,
+   "spec": "spec_04_very_hard",
+   "source": "random-sample",
+   "missed": [
+    "power_w"
+   ],
+   "why": "one of the 78 randomly sampled circuits (6 per template, seed 0); its misses include power, which the retarget loop skips; at the default sizing it missed power -315.4% (normalised margin)",
+   "variants": {
+    "bias_gen": "constructed_bias",
+    "cmfb": "resistive_sense_cmfb_nmos_mirror_inverting",
+    "comp1_n": "miller_cap_with_nulling_resistor",
+    "comp1_p": "miller_cap_with_nulling_resistor",
+    "comp2_n": "miller_cap",
+    "comp2_p": "miller_cap",
+    "input_pair": "differential_pair_nmos",
+    "load": "folded_cascode_load_nmos_input_differential_output",
+    "second_stage_n": "common_source_pmos",
+    "second_stage_p": "common_source_pmos",
+    "tail_current": "current_mirror_tail_nmos",
+    "third_stage_n": "noninverting_stage_nmos",
+    "third_stage_p": "noninverting_stage_nmos"
+   },
+   "netlist": ".subckt circuit_2947 ibias vcm_ref in1 in2 outp outn vdd! gnd!\nm1_input_pair net_diff1 in1 net_tail net_tail nmos\nm2_input_pair net_diff2 in2 net_tail net_tail nmos\nmp1_load net_diff1 net_bias1 vdd! vdd! pmos\nmp2_load net_diff2 net_bias1 vdd! vdd! pmos\nmp3_load net_loadout1 net_bias2 net_diff1 vdd! pmos\nmp4_load net_loadout2 net_bias2 net_diff2 vdd! pmos\nmn1_load net_loadout1 net_bias3 load_internal_0 gnd! nmos\nmn2_load net_loadout2 net_bias3 load_internal_1 gnd! nmos\nmn3_load load_internal_0 net_cmfb_out gnd! gnd! nmos\nmn4_load load_internal_1 net_cmfb_out gnd! gnd! nmos\nm1_tail_current net_bias7 net_bias7 gnd! gnd! nmos\nm2_tail_current net_tail net_bias7 gnd! gnd! nmos\nmnref_bias_gen ibias ibias gnd! gnd! nmos\nmnfeed_bias_gen bias_gen_feed_pref ibias gnd! gnd! nmos\nmpfeed_bias_gen bias_gen_feed_pref bias_gen_feed_pref vdd! vdd! pmos\nmpcasc_bias_gen bias_gen_ncasc bias_gen_feed_pref vdd! vdd! pmos\nmncdio_bias_gen bias_gen_ncasc bias_gen_ncasc gnd! gnd! nmos\nmnpref_bias_gen bias_gen_prefsrc ibias gnd! gnd! nmos\nmncasc_bias_gen bias_gen_pref bias_gen_ncasc bias_gen_prefsrc gnd! nmos\nmppref_bias_gen bias_gen_pref bias_gen_pref vdd! vdd! pmos\nmn1_bias_gen net_bias1 ibias gnd! gnd! nmos\nmp1_bias_gen net_bias1 net_bias1 vdd! vdd! pmos\nmn2_bias_gen net_bias2 ibias gnd! gnd! nmos\nmp2_bias_gen net_bias2 net_bias2 bias_gen_mid2 vdd! pmos\nr2_bias_gen bias_gen_mid2 vdd! 1k\nmp3_bias_gen net_bias3 bias_gen_pref vdd! vdd! pmos\nmn3_bias_gen net_bias3 net_bias3 bias_gen_mid3 gnd! nmos\nr3_bias_gen bias_gen_mid3 gnd! 1k\nmp4_bias_gen net_bias4 bias_gen_pref vdd! vdd! pmos\nmn4_bias_gen net_bias4 net_bias4 gnd! gnd! nmos\nmp5_bias_gen net_bias5 bias_gen_pref vdd! vdd! pmos\nmn5_bias_gen net_bias5 net_bias5 gnd! gnd! nmos\nmp6_bias_gen net_bias6 bias_gen_pref vdd! vdd! pmos\nmn6_bias_gen net_bias6 net_bias6 gnd! gnd! nmos\nmp7_bias_gen net_bias7 bias_gen_pref vdd! vdd! pmos\nr1_cmfb outp cmfb_sense 1k\nr2_cmfb outn cmfb_sense 1k\nm1_cmfb cmfb_d1 vcm_ref cmfb_tail gnd! nmos\nm2_cmfb vdd! cmfb_sense cmfb_tail gnd! nmos\nm3_cmfb cmfb_d1 cmfb_d1 vdd! vdd! pmos\nm4_cmfb net_cmfb_out cmfb_d1 vdd! vdd! pmos\nm5_cmfb cmfb_tail net_bias4 gnd! gnd! nmos\nm6_cmfb net_cmfb_out net_cmfb_out gnd! gnd! nmos\nmp1_second_stage_p net_mid2_p net_loadout2 vdd! vdd! pmos\nmn1_second_stage_p net_mid2_p net_bias5 gnd! gnd! nmos\nmn1_third_stage_p third_stage_p_nmir net_mid2_p gnd! gnd! nmos\nmp2_third_stage_p outp third_stage_p_nmir vdd! vdd! pmos\nmp1_third_stage_p third_stage_p_nmir third_stage_p_nmir vdd! vdd! pmos\nmn2_third_stage_p outp net_bias6 gnd! gnd! nmos\nr1_comp1_p net_loadout2 comp1_p_cn 1k\nc1_comp1_p comp1_p_cn outp 1p\nc1_comp2_p net_loadout2 net_mid2_p 1p\nmp1_second_stage_n net_mid2_n net_loadout1 vdd! vdd! pmos\nmn1_second_stage_n net_mid2_n net_bias5 gnd! gnd! nmos\nmn1_third_stage_n third_stage_n_nmir net_mid2_n gnd! gnd! nmos\nmp2_third_stage_n outn third_stage_n_nmir vdd! vdd! pmos\nmp1_third_stage_n third_stage_n_nmir third_stage_n_nmir vdd! vdd! pmos\nmn2_third_stage_n outn net_bias6 gnd! gnd! nmos\nr1_comp1_n net_loadout1 comp1_n_cn 1k\nc1_comp1_n comp1_n_cn outn 1p\nc1_comp2_n net_loadout1 net_mid2_n 1p\n.ends"
+  }
+ ]
+}

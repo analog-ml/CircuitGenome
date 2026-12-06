@@ -27,7 +27,7 @@ HEADER = re.compile(r"\*\*procedure\*\* :obj:`~?(circuitgenome[\w.]+)`")
 def _resolve(dotted: str) -> object:
     """The object a dotted name on the page points at.
 
-    :param dotted: a full name, such as ``circuitgenome.sizer.sizer.size_circuit``.
+    :param dotted: a full name, such as ``circuitgenome.sizer.opamp.sizer.size_circuit``.
     :returns: the module, function, class or attribute of that name.
     :raises AttributeError: when the module exists and the attribute does not.
     :raises ModuleNotFoundError: when no prefix of the name is a module.

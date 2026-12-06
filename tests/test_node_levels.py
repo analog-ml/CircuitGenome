@@ -2,7 +2,7 @@
 import pytest
 
 from circuitgenome.sizer import TransistorSizing
-from circuitgenome.sizer.physics.extract.node_levels import (
+from circuitgenome.sizer.network.node_levels import (
     device_bias,
     estimate_node_levels,
 )
@@ -107,11 +107,22 @@ def test_quiescent_pins_are_the_rails_and_the_input_pair_gates():
     """The levels set from outside the device graph: every rail net at its
     supply, and the input pair's gates at the input common mode."""
     from circuitgenome.sizer import SizingSpec
-    from circuitgenome.sizer.physics.extract.node_levels import quiescent_pins
-    from circuitgenome.sizer.physics.structure.circuit_view import CircuitView
+    from circuitgenome.sizer.opamp.physics.extract.first_stage import quiescent_pins
+    from circuitgenome.sizer.opamp.physics.structure.circuit_view import CircuitView
     pair = [D("m1_input_pair", "pmos", d="o1", g="in1", s="net_tail"),
             D("m2_input_pair", "pmos", d="o2", g="in2", s="net_tail")]
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=1e-5, cl=1e-12)
     pins = quiescent_pins(CircuitView(slot_transistors={"input_pair": pair}), spec)
     assert pins == {"vdd!": 3.3, "vss!": 0.0, "gnd!": 0.0, "0": 0.0,
                     "in1": spec.vcm, "in2": spec.vcm}
+
+
+def test_rail_level_and_the_spec_agree():
+    """The toolbox's rail rule and the op-amp spec's ``rail_v`` give every
+    rail the same level: ``vdd!`` at Vdd, every other rail at Vss."""
+    from circuitgenome.sizer import SizingSpec
+    from circuitgenome.sizer.network.rails import RAILS, rail_level
+    spec = SizingSpec(vdd=1.8, vss=-0.2, ibias=1e-5, cl=1e-12)
+    assert {net: rail_level(net, 1.8, -0.2) for net in RAILS} == {
+        "vdd!": 1.8, "vss!": -0.2, "gnd!": -0.2, "0": -0.2}
+    assert all(spec.rail_v(net) == rail_level(net, spec.vdd, spec.vss) for net in RAILS)

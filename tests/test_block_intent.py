@@ -4,8 +4,8 @@ import dataclasses
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
-from circuitgenome.sizer.gmid import size_gmid
-from circuitgenome.sizer.gmid.intent import (
+from circuitgenome.sizer.opamp.gmid import size_gmid
+from circuitgenome.sizer.opamp.gmid.intent import (
     DEFAULT_BLOCK_INTENTS,
     DEFAULT_INTENT,
     INTENT_BY_TECH,
@@ -14,13 +14,13 @@ from circuitgenome.sizer.gmid.intent import (
     intent_for_tech,
     make_intent,
 )
-from circuitgenome.sizer.physics.devices.device_model import (
+from circuitgenome.sizer.devices.device_model import (
     CASCODE,
     CURRENT_SOURCE,
     SIGNAL,
 )
-from circuitgenome.sizer.physics.devices.gmid_model import GmIdPolicy
-from circuitgenome.sizer import load_tech, SizingSpec
+from circuitgenome.sizer.devices.gmid_model import GmIdPolicy
+from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits
@@ -145,3 +145,36 @@ def test_per_block_override_is_local(sized):
     # The input pair (a different block) is untouched.
     assert (tuned.transistors["m1_input_pair"].w_um
             == base.transistors["m1_input_pair"].w_um)
+
+
+def test_size_circuit_sizes_at_the_intent_it_is_given(sized):
+    # A caller's intent reaches the gm/Id sizer: a longer input stage gives
+    # the input pair a longer channel.
+    parsed, sr, fbr, topo, tech = sized
+    bi = dict(DEFAULT_BLOCK_INTENTS)
+    bi["input_stage"] = dataclasses.replace(bi["input_stage"], l_mult=3.0)
+    base = size_circuit(parsed, sr, fbr, topo, tech, _spec())
+    tuned = size_circuit(parsed, sr, fbr, topo, tech, _spec(),
+                         intent=GmIdIntent(block_intents=bi))
+    assert base.transistors["m1_input_pair"].l_um == pytest.approx(2.0 * tech.length.min)
+    assert tuned.transistors["m1_input_pair"].l_um == pytest.approx(3.0 * tech.length.min)
+
+
+def test_size_circuit_without_an_intent_sizes_at_the_tech_intent(sized, monkeypatch):
+    # No intent: the circuit is sized at the intent registered for its
+    # technology, as it was before callers could pass one.
+    parsed, sr, fbr, topo, tech = sized
+    registered = make_intent(signal_l_mult=3.0)
+    monkeypatch.setitem(INTENT_BY_TECH, tech.name, registered)
+    result = size_circuit(parsed, sr, fbr, topo, tech, _spec())
+    assert result == size_gmid(parsed, sr, fbr, topo, tech, _spec(), registered)
+    assert result != size_gmid(parsed, sr, fbr, topo, tech, _spec(), DEFAULT_INTENT)
+
+
+def test_size_circuit_refuses_an_intent_on_the_square_law_path(sized):
+    # The square-law sizer has no gm/Id knobs, so an intent it would ignore
+    # is refused instead.
+    parsed, sr, fbr, topo, _ = sized
+    with pytest.raises(ValueError, match="intent"):
+        size_circuit(parsed, sr, fbr, topo, load_tech("generic"), _spec(),
+                     intent=DEFAULT_INTENT)

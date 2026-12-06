@@ -13,6 +13,8 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 The bias generator's reference mirror now stays saturated at high bias currents ([#382](https://github.com/analog-ml/CircuitGenome/pull/382)).
+- 🐛 The sizer now rejects a bias reference mirror it plans too close to triode ([#379](https://github.com/analog-ml/CircuitGenome/pull/379)).
 - 🐛 Fully-differential RNMC now models both halves together for phase margin and GBW ([#331](https://github.com/analog-ml/CircuitGenome/pull/331)).
 - 🧪 Fourteen tests that skipped on every machine now run ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
 - 🐛 The open-loop model no longer reports some stable amplifiers as unstable ([#328](https://github.com/analog-ml/CircuitGenome/pull/328)).
@@ -78,6 +80,10 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ⚡ The retarget loop skips the bench when re-sizing gives back the same circuit ([#381](https://github.com/analog-ml/CircuitGenome/pull/381)).
+- ♻️ The knob search's knobs and ranges move from the benchmark script to the library ([#376](https://github.com/analog-ml/CircuitGenome/pull/376)).
+- ♻️ The retarget loop and knob search replace "tier 1/2" in names, files and docs ([#375](https://github.com/analog-ml/CircuitGenome/pull/375)).
+- ♻️ **Breaking:** op-amp code moves to `sizer/opamp`, apart from the general toolbox ([#374](https://github.com/analog-ml/CircuitGenome/pull/374)).
 - ♻️ The CMRR/PSRR and CMFB solves now share one transistor stamp on `Network` ([#363](https://github.com/analog-ml/CircuitGenome/pull/363)).
 - ♻️ **Breaking:** both sizers now pass their plans and metrics in one shared shape ([#362](https://github.com/analog-ml/CircuitGenome/pull/362)).
 - ♻️ **Breaking:** `GmIdIntent` keeps its L and gm/Id choices in block intents only ([#361](https://github.com/analog-ml/CircuitGenome/pull/361)).
@@ -117,6 +123,12 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `circuitgenome optimize` finds one circuit's best design by CMA-ES over its knobs ([#380](https://github.com/analog-ml/CircuitGenome/pull/380)).
+- ✨ The knob search gives up at once on a hopeless forecast; budget 10 is recommended ([#378](https://github.com/analog-ml/CircuitGenome/pull/378)).
+- ✨ `design --knob-search-budget` searches the sizer's knobs to fix a SPICE miss ([#377](https://github.com/analog-ml/CircuitGenome/pull/377)).
+- 🧪 New benchmark dataset to choose the optimizer for tier 2 of the sizing loop ([#370](https://github.com/analog-ml/CircuitGenome/pull/370)).
+- ✨ `design --retarget-rounds` re-sizes a circuit that misses its spec in SPICE ([#366](https://github.com/analog-ml/CircuitGenome/pull/366)).
+- ✨ `size_circuit` now takes an `intent`, to size a circuit at your own gm/Id choices ([#365](https://github.com/analog-ml/CircuitGenome/pull/365)).
 - 🔧 Continuous integration: every pull request now runs the tests and a wheel check ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
 - ✨ The ngspice verification functions can now be imported from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
 

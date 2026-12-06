@@ -1,0 +1,195 @@
+"""Orchestrator for the block-based gm/Id sizing pipeline.
+
+``size_gmid`` runs the gm/Id path end-to-end, separate from the square-law CP-SAT
+sizer, as five phases with explicit hand-offs:
+
+1. **Analyze** (:mod:`~.gmid.structure`) — structural view: slots, cascodes,
+   topology-mismatch warnings → :class:`~.structure.GmIdCircuitView`.
+2. **Bias currents** (:mod:`~circuitgenome.sizer.opamp.physics.plan.currents`) —
+   per-device IDS from KCL + ``spec.ibias`` and the rail-referenced load
+   resistors, biased at the table's turn-on ``Vgs`` (:func:`~.plan._load_seed_v`)
+   → :class:`~circuitgenome.sizer.opamp.physics.plan.currents.CurrentPlan`.
+3. **Plan** (:mod:`~.gmid.plan`) — per-stage gm requirements and compensation caps
+   from the spec, per-device design intent from the functional-block registry
+   → :class:`~.plan.SizingPlan`.
+4. **Size** — deterministic geometry from the LUT (:mod:`~.size.geometry`), the DC
+   operating-point check and tail repair (:mod:`~.size.headroom`), the
+   stage-interface window check and repair (:mod:`~.size.stage_interface`),
+   the compensation scheme's re-plan on the sized circuit
+   (:data:`~.gmid.refine.REFINERS`: an RNMC inner loop, or a two-stage GBW
+   and phase margin), the non-load
+   resistor network (:mod:`~.size.resistors`), the constructed-bias level
+   tuning and its check that the pref mirror keeps room above Vdsat
+   (:mod:`~.size.bias_levels`), and the swing checks the sizing cannot fix:
+   a follower output stage's level shift
+   (:func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_follower_swing`) and
+   a DDA CMFB's sense range
+   (:func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_cmfb_sense_swing`).
+5. **Evaluate** (:mod:`~.gmid.evaluate`) — cascode-aware analytical metrics.
+
+A CMRR target on a chain that reports the nodal CMRR re-runs phases 3-5 with
+a raised gm1 floor while the evaluated CMRR is short
+(:func:`~circuitgenome.sizer.opamp.physics.refine.cmrr.lift_nodal_cmrr`).
+
+The model-independent topology math is reused from the
+``circuitgenome.sizer.opamp.physics`` package rather than duplicated.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from circuitgenome.recognizer.models import (
+    FunctionalBlockRecognitionResult,
+    ParsedNetlist,
+    SubcircuitRecognitionResult,
+)
+from circuitgenome.synthesizer.models import TopologyTemplate
+
+from ..physics import (
+    CurrentPlan,
+    adoption_warnings,
+    assign_currents,
+    check_cmfb_sense_swing,
+    check_follower_swing,
+    lift_nodal_cmrr,
+    open_loop_gain_measurable,
+    reports_nodal_rejection,
+    size_compensation_caps,
+)
+from ...models import SizingResult, TechParams, TransistorSizing
+from ..models import SizingSpec
+from .structure import GmIdCircuitView, analyze_circuit
+from .size.headroom import check_dc_operating_point
+from .size.bias_levels import tune_bias_levels
+from .evaluate import evaluate_circuit
+from .size.geometry import assign_geometry_gmid
+from .intent import DEFAULT_INTENT, GmIdIntent
+from .plan import _load_seed_v, _model_for, plan_devices
+from .size.resistors import size_resistors
+from .refine import REFINERS
+from .size.stage_interface import check_stage_interface
+
+
+def size_gmid(
+    parsed: ParsedNetlist,
+    sr_result: SubcircuitRecognitionResult,
+    fbr_result: FunctionalBlockRecognitionResult,
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec: SizingSpec,
+    intent: GmIdIntent = DEFAULT_INTENT,
+) -> SizingResult:
+    """Size a circuit via the gm/Id pipeline.  Requires ``tech.gmid_lut``.
+
+    A CMRR target on a chain that reports the nodal CMRR is sized against
+    that CMRR by re-sizing (:func:`~circuitgenome.sizer.opamp.physics.refine.cmrr.lift_nodal_cmrr`,
+    issue #296); any other chain takes it at plan time.
+
+    :param parsed: the parsed netlist.
+    :param sr_result: its subcircuit recognition.
+    :param fbr_result: its functional-block recognition, with the slots.
+    :param topology: the template the circuit was built from.
+    :param tech: the technology, with its gm/Id table.
+    :param spec: the performance targets and bias.
+    :param intent: the gm/Id and length each kind of block is designed at.
+    :returns: the sized circuit, with ``solver_status="GMID"``.
+    """
+    # Phase 1 — Analyze: structural view of the recognised circuit.
+    view = analyze_circuit(fbr_result, topology)
+
+    # Phase 2 — Bias currents: IDS from KCL, rail-referenced load resistors
+    # biased at the table's turn-on Vgs.
+    currents = assign_currents(view, spec, tech, seed_v=_load_seed_v(tech, intent))
+
+    if not (spec.cmrr_min_db and reports_nodal_rejection(view.slot_transistors)):
+        return _size_planned(view, currents, spec, tech, intent)
+    return lift_nodal_cmrr(
+        lambda gm1: _size_planned(view, currents, spec, tech, intent, cmrr_gm1=gm1),
+        view.all_transistors, _model_for(tech, intent), spec)
+
+
+def _size_planned(
+    view: GmIdCircuitView,
+    currents: CurrentPlan,
+    spec: SizingSpec,
+    tech: TechParams,
+    intent: GmIdIntent,
+    cmrr_gm1: float | None = None,
+) -> SizingResult:
+    """Phases 3-5 on the analysed circuit and its bias currents.
+
+    ``cmrr_gm1`` replaces the CMRR target's tail-only gm1 floor
+    (:func:`~.plan.plan_devices`).
+    """
+    # Phase 3 — Plan: gm requirements + compensation caps + per-device intent.
+    plan = plan_devices(view, currents, spec, tech, intent, cmrr_gm1=cmrr_gm1)
+
+    # Phase 4 — Size: LUT geometry, DC bias check/repair, resistor network.
+    def _size(plan):
+        sizing, geom_warnings, geom_feasible = assign_geometry_gmid(
+            plan.model, view.all_transistors, view.slot_transistors,
+            currents.ids_map, plan.tintents, plan.gm_req_map, tech,
+            vod_max_map=plan.vod_max_map, wide_refs=plan.wide_refs)
+        sizing, dc_warnings, bias_feasible = check_dc_operating_point(
+            plan.model, view.slot_transistors, view.slot_resistors,
+            view.all_transistors, sizing, spec, tech)
+        sizing, si_warnings, si_feasible = check_stage_interface(
+            plan.model, view.slot_transistors, view.slot_resistors, sizing,
+            plan.gm_req_map, spec, tech)
+        return (sizing, geom_warnings + dc_warnings + si_warnings,
+                bias_feasible and si_feasible and geom_feasible)
+
+    sized = _size(plan)
+    # The compensation scheme's re-plan on the sized circuit's real gm and
+    # parasitics, re-sized against (an RNMC inner loop, a two-stage GBW and
+    # phase margin; nested Miller has none).
+    refine = REFINERS.get(view.compensation)
+    if refine is not None:
+        plan, sized = refine(view, currents, plan, sized, spec, _size)
+    sizing, size_warnings, bias_feasible = sized
+    extra_r, modifiers = size_resistors(
+        view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
+        plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf,
+        compensation=view.compensation)
+    sizing, level_r, pref_warnings, pref_feasible = tune_bias_levels(
+        view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
+        plan.model, spec, tech)
+    extra_r = {**extra_r, **level_r}
+    fol_warnings, fol_feasible = check_follower_swing(
+        view, sizing, plan.model, spec)
+    cm_warnings, cm_feasible = check_cmfb_sense_swing(view, sizing, spec)
+    bias_feasible = bias_feasible and fol_feasible and cm_feasible and pref_feasible
+
+    # Phase 5 — Evaluate: analytical (ngspice-free) metrics from the sizing.
+    metrics, margins, eval_notes = evaluate_circuit(
+        view, currents, plan, sizing, modifiers, spec, tech,
+        resistor_ohms=extra_r)
+
+    return SizingResult(
+        transistors=_with_fingers(sizing, tech.width.max),
+        resistors={**currents.load_resistors, **extra_r},
+        capacitors=size_compensation_caps(
+            view.slot_capacitors, plan.cc_pf, plan.cc2_pf),
+        metrics=metrics,
+        margins=margins,
+        solver_status="GMID",
+        bias_feasible=bias_feasible,
+        open_loop_gain_measurable=open_loop_gain_measurable(
+            metrics.get("gain_db"), gbw_hz=metrics.get("gbw_hz")),
+        # The swing and pref-mirror verdicts lead: each is decisive on its
+        # own, and the designer reports a bias rejection by the first warning.
+        warnings=(fol_warnings + cm_warnings + pref_warnings
+                  + view.warnings + plan.all_warnings
+                  + size_warnings + eval_notes
+                  + adoption_warnings(view.adopted)),
+    )
+
+
+def _with_fingers(sizing: dict[str, TransistorSizing],
+                  w_max: float) -> dict[str, TransistorSizing]:
+    """Split every device wider than the PDK's widest single device into the
+    fewest parallel fingers that each fit; its total ``w_um`` is unchanged."""
+    return {ref: (replace(s, fingers=math.ceil(s.w_um / w_max - 1e-9))
+                  if s.w_um > w_max else s)
+            for ref, s in sizing.items()}

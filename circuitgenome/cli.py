@@ -1,8 +1,10 @@
 from __future__ import annotations
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
+from .sizer import BEST_CRITERIA
 from .synthesizer import enumerate_circuits, to_flat_spice, to_hierarchical_spice
 from .synthesizer.loader import load_modules, load_topologies
 
@@ -90,6 +92,50 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "tails or FD circuits without a CMFB). For "
                              "design-space exploration; these are "
                              "expected to be rejected at the DC bias gate.")
+    design.add_argument("--retarget-rounds", type=int, default=0,
+                        dest="retarget_rounds", metavar="N",
+                        help="Re-size a simulated circuit that missed only "
+                             "metrics the sizer steers on at corrected "
+                             "targets, up to N times (default: 0, off)")
+    design.add_argument("--knob-search-budget", type=int, default=0,
+                        dest="knob_search_budget", metavar="N",
+                        help="Search the sizer's design knobs of a simulated "
+                             "circuit that still misses the spec, spending up "
+                             "to N bench sets on it, its first sizing's "
+                             "included (default: 0, off; 10 recommended; "
+                             "needs circuitgenome[optimize])")
+
+    optimize = sub.add_parser(
+        "optimize",
+        help="Search one circuit's design knobs for its best design that meets "
+             "a spec (single-circuit mode)")
+    optimize.add_argument("netlist_file", type=Path, metavar="NETLIST",
+                          help="Path to the circuit's flat, unsized SPICE netlist")
+    optimize.add_argument("--topology", required=True,
+                          help="Topology template the circuit was built from")
+    optimize.add_argument("--spec", type=Path, dest="spec_file", required=True,
+                          help="Performance specification YAML file (a hard "
+                               "constraint)")
+    optimize.add_argument("--output-dir", "-o", type=Path, dest="output_dir",
+                          required=True,
+                          help="Directory for the best sized netlist and the "
+                               "trace JSON")
+    optimize.add_argument("--tech", default="gf180mcu",
+                          help="Technology YAML config or built-in name "
+                               "(default: gf180mcu; needs a gm/Id LUT)")
+    optimize.add_argument("--objective", default="most_robust",
+                          choices=list(BEST_CRITERIA),
+                          help="What the best design is best at, among those "
+                               "that meet the spec (default: most_robust)")
+    optimize.add_argument("--budget", type=int, default=300, metavar="N",
+                          help="Spend at most N bench sets, the start's "
+                               "included (default: 300)")
+    optimize.add_argument("--workers", type=int, default=1,
+                          help="Parallel worker processes (default: 1; up to "
+                               "the 8 to 12 points of a generation speed it up)")
+    optimize.add_argument("--seed", type=int, default=0,
+                          help="Seed of the search: the same seed gives the same "
+                               "run at any --workers (default: 0)")
 
     return parser.parse_args(argv)
 
@@ -421,7 +467,8 @@ def _cmd_design(args: argparse.Namespace) -> None:
         report = design(args.spec_file, args.output_dir, templates=templates,
                         tech=args.tech, limit=args.limit, workers=args.workers,
                         include_infeasible=args.include_infeasible,
-                        progress=print)
+                        progress=print, retarget_rounds=args.retarget_rounds,
+                        knob_search_budget=args.knob_search_budget)
     except (RuntimeError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
@@ -439,6 +486,14 @@ def _cmd_design(args: argparse.Namespace) -> None:
     rate = (accepted / total * 100) if total else 0.0
     print(f"\n  {accepted}/{total} circuits meet the spec ({rate:.1f}%)  |  "
           f"runtime {report.runtime_s:.1f}s")
+    if args.retarget_rounds:
+        retargeted = sum(s.accepted_by_retarget for s in report.stats.values())
+        print(f"  {retargeted} of them only after retargeting "
+              f"(at most {args.retarget_rounds} rounds each)")
+    if args.knob_search_budget:
+        searched = sum(s.accepted_by_knob_search for s in report.stats.values())
+        print(f"  {searched} of them only after the knob search "
+              f"(at most {args.knob_search_budget} bench sets each)")
     if report.unverified_specs:
         print(f"  ⚠ rejected candidates had constrained spec(s) ngspice could "
               f"not measure: {', '.join(report.unverified_specs)}")
@@ -450,12 +505,12 @@ def _cmd_design(args: argparse.Namespace) -> None:
 
     if report.best_points:
         from .sizer import OPAMP_METRIC
-        _BEST_ROWS = [
-            ("highest_gain", "Highest gain", "gain_db"),
-            ("highest_gbw", "Highest GBW", "gbw_hz"),
-            ("highest_phase_margin", "Highest phase margin", "phase_margin_deg"),
-            ("lowest_power", "Lowest power", "power_w"),
-        ]
+        _BEST_ROWS = [(crit, label, BEST_CRITERIA[crit][0]) for crit, label in (
+            ("highest_gain", "Highest gain"),
+            ("highest_gbw", "Highest GBW"),
+            ("highest_phase_margin", "Highest phase margin"),
+            ("lowest_power", "Lowest power"),
+        )]
         print("\nBest design points:")
         for crit, label, key in _BEST_ROWS:
             scale, unit = OPAMP_METRIC[key].display_scale, OPAMP_METRIC[key].display_unit
@@ -473,6 +528,58 @@ def _cmd_design(args: argparse.Namespace) -> None:
     else:
         print(f"\nNo circuit met the spec — report.json written to "
               f"{args.output_dir}/ (relax the spec or try other templates).")
+
+
+def _cmd_optimize(args: argparse.Namespace) -> None:
+    from .designer import optimize
+    from .sizer import OPAMP_METRICS, describe_point, load_spec
+
+    try:
+        result = optimize(args.netlist_file, args.topology, args.spec_file,
+                          args.output_dir, tech=args.tech, objective=args.objective,
+                          budget=args.budget, workers=args.workers, seed=args.seed,
+                          progress=print)
+    except (RuntimeError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    spec = load_spec(args.spec_file)
+    stopped = Counter(p.status for p in result.trace if p.status != "measured")
+    line = (f"\nStopped ({result.stop}): {result.bench_sets} bench sets, "
+            f"{len(result.trace)} points")
+    if stopped:
+        line += "; stopped before their bench: " + ", ".join(
+            f"{n} {status}" for status, n in stopped.most_common())
+    print(line)
+    best = result.trace[result.best]
+    print(f"Best point: #{best.index} (generation {best.generation}), "
+          f"{describe_point(best, spec, args.objective)}")
+    for metric in OPAMP_METRICS:
+        value, limit = best.measured.get(metric.key), getattr(spec, metric.spec_field)
+        if value is None and limit is None:
+            continue
+        scale, unit = metric.display_scale, metric.display_unit
+        shown = "n/a" if value is None else f"{value * scale:.2f} {unit}"
+        row = f"  {metric.label:<22} {shown:<14}"
+        if limit is not None:
+            bound = f"[spec {'≥' if metric.is_min else '≤'} {limit * scale:.2f} {unit}]"
+            row += f"  {bound:<20}"
+            margin = best.margins.get(metric.key)
+            if margin is not None:
+                row += f"  {margin:+.1%} {'✓' if margin >= 0 else '✗'}"
+        print(row.rstrip())
+    moved = [f"{k.name} {k.default:g} → {best.knobs[k.name]:g}"
+             for k in result.knobs if best.knobs[k.name] != k.default]
+    print("  knobs moved: " + (", ".join(moved) if moved else "none (the default sizing)"))
+
+    if result.sizing is None:
+        print(f"\nNo point could be sized: only the trace is written to "
+              f"{args.output_dir}/")
+    elif result.met:
+        print(f"\nBest sized netlist + trace written to {args.output_dir}/")
+    else:
+        print(f"\nNo point met the spec: the closest one's sized netlist + trace "
+              f"written to {args.output_dir}/")
 
 
 def _cmd_visualize(args: argparse.Namespace) -> None:
@@ -499,6 +606,8 @@ def main(argv: list[str] | None = None) -> None:
         _cmd_size(args)
     elif args.command == "design":
         _cmd_design(args)
+    elif args.command == "optimize":
+        _cmd_optimize(args)
 
 
 if __name__ == "__main__":

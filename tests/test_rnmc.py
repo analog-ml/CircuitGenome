@@ -15,15 +15,15 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import SizingSpec
-from circuitgenome.sizer.physics.loop import (
+from circuitgenome.sizer.network import nodal
+from circuitgenome.sizer.opamp.physics.loop import (
     compensation,
-    nodal,
     open_loop_response as olr,
     rnmc,
 )
-from circuitgenome.sizer.physics.evaluate import closed_forms
-from circuitgenome.sizer.physics.evaluate.metrics import evaluate_metrics
-from circuitgenome.sizer.physics.extract.stage_chain import Stage, StageChain
+from circuitgenome.sizer.opamp.physics.evaluate import closed_forms
+from circuitgenome.sizer.opamp.physics.evaluate.metrics import evaluate_metrics
+from circuitgenome.sizer.opamp.physics.extract.stage_chain import Stage, StageChain
 
 CC1, CC2, CL = 0.5e-12, 0.125e-12, 2e-12
 CAPS = (CC1, CC2, CL)

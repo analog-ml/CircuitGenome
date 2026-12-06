@@ -4,9 +4,9 @@ The RNMC Stability Search
 *What does the sizer's reversed-nested-Miller (RNMC) search do, step by step,
 and why does the sizer need it?*
 
-This page walks through :mod:`circuitgenome.sizer.physics.loop.rnmc`, and through
+This page walks through :mod:`circuitgenome.sizer.opamp.physics.loop.rnmc`, and through
 its main function,
-:func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`, one step at a time,
+:func:`~circuitgenome.sizer.opamp.physics.loop.rnmc.stabilize_rnmc`, one step at a time,
 with the code of each step and two runs traced on test fixtures.  Three pages
 explain the ideas it stands on:
 
@@ -67,7 +67,7 @@ The picture
 
 Think of a mechanic with three knobs and a test bench.  The test bench is the
 open-loop model
-(:class:`~circuitgenome.sizer.physics.loop.open_loop_response.OpenLoopResponse`),
+(:class:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse`),
 and it reads two gauges:
 
 * **damping**: how well the suspension settles; it must reach
@@ -102,12 +102,12 @@ Each knob has a price, so the mechanic tries them cheapest first:
      - last
 
 The model and the search are kept apart on purpose.
-:mod:`~circuitgenome.sizer.physics.loop.open_loop_response` is the calculator:
+:mod:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response` is the calculator:
 given a fully described circuit it returns GBW, phase margin and damping, for
 any compensation scheme, and makes no sizing decisions.
-:mod:`~circuitgenome.sizer.physics.loop.rnmc` is the mechanic using the
+:mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` is the mechanic using the
 calculator, for one scheme.  The two-stage search is split the same way: it
-lives in :func:`~circuitgenome.sizer.physics.refine.two_stage.two_stage_replan`, not in
+lives in :func:`~circuitgenome.sizer.opamp.physics.refine.two_stage.two_stage_replan`, not in
 the model.
 
 Where it runs
@@ -122,20 +122,20 @@ Where it runs
    stabilize_rnmc ─► score ─► REVERSED_NESTED_MILLER.solve ─► OpenLoopResponse
 
 * The square-law sizer runs the search inside
-  :func:`~circuitgenome.sizer.physics.plan.requirements.compute_requirements`, on
+  :func:`~circuitgenome.sizer.opamp.physics.plan.requirements.compute_requirements`, on
   estimated values, before any transistor has a size.  The RNMC rules row
   asks for it
-  (:attr:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules.inner_pair_search`).
+  (:attr:`~circuitgenome.sizer.opamp.physics.loop.compensation.CompensationRules.inner_pair_search`).
 * The gm/Id sizer runs it after geometry instead, in
-  :func:`~circuitgenome.sizer.gmid.refine.rnmc.refine_rnmc_plan`, on the
+  :func:`~circuitgenome.sizer.opamp.gmid.refine.rnmc.refine_rnmc_plan`, on the
   sized circuit's real values; its ``compute_requirements`` call passes
   ``search_on_estimates=False``.  Geometry moves the gms: the DC-bias repair can
   push the input pair's gm far from the estimate, so a search on estimates
   alone would be judging the wrong amplifier.
 * The reported metrics read the same model the same way, through the RNMC
   compensation rules
-  (:data:`~circuitgenome.sizer.physics.loop.compensation.REVERSED_NESTED_MILLER`,
-  :meth:`~circuitgenome.sizer.physics.loop.compensation.CompensationRules.solve`),
+  (:data:`~circuitgenome.sizer.opamp.physics.loop.compensation.REVERSED_NESTED_MILLER`,
+  :meth:`~circuitgenome.sizer.opamp.physics.loop.compensation.CompensationRules.solve`),
   so the phase margin the sizer reports is the one the search aimed for.
 
 ----
@@ -155,29 +155,29 @@ What is in ``rnmc.py``
        overshoot).
    * - ``_CC2_STEPS``, ``_GM2_STEP``, ``_GM3_STEP``, ``_GM3_MAX_STEPS``
      - How far each knob moves per step (below).
-   * - :class:`~circuitgenome.sizer.physics.loop.rnmc.RnmcAmplifier`
+   * - :class:`~circuitgenome.sizer.opamp.physics.loop.rnmc.RnmcAmplifier`
      - The amplifier the search starts from: an
-       :class:`~circuitgenome.sizer.physics.loop.compensation.Amplifier` (its three
+       :class:`~circuitgenome.sizer.opamp.physics.loop.compensation.Amplifier` (its three
        stages, each a ``(gm, g, c)`` record: how strongly the valve reacts,
        how much it leaks, the bucket on its output; the two compensation caps
        as ``caps_f``; the load, an optional mirror pole and output buffer, and
        which caps carry a series resistor in each half), plus two rules for
        how the buckets change with :math:`g_{m2}` and :math:`g_{m3}`.
-   * - :class:`~circuitgenome.sizer.physics.loop.rnmc.RnmcCandidate`
+   * - :class:`~circuitgenome.sizer.opamp.physics.loop.rnmc.RnmcCandidate`
      - One setting of the three knobs and its score: ``gm2``, ``cc2_f``,
        ``gm3``, ``damping``, ``phase_margin_deg`` and ``meets_targets``.  A
        phase margin of ``None`` means the gain never reaches 0 dB; ``0.0``
        means the loop is unstable.
-   * - :func:`~circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc`
+   * - :func:`~circuitgenome.sizer.opamp.physics.loop.rnmc.stabilize_rnmc`
      - The search.
-   * - :func:`~circuitgenome.sizer.physics.loop.rnmc.candidate_advisories`
+   * - :func:`~circuitgenome.sizer.opamp.physics.loop.rnmc.candidate_advisories`
      - Up to two plain-language advisories, each in a slot of its own:
        third-stage gm capped (DC gain is lower), and targets not met.
-       :func:`~circuitgenome.sizer.physics.loop.rnmc.candidate_warnings`
+       :func:`~circuitgenome.sizer.opamp.physics.loop.rnmc.candidate_warnings`
        returns the ones that apply as a list.
 
 The search solves every candidate with the RNMC compensation rules
-(:data:`~circuitgenome.sizer.physics.loop.compensation.REVERSED_NESTED_MILLER` in
+(:data:`~circuitgenome.sizer.opamp.physics.loop.compensation.REVERSED_NESTED_MILLER` in
 ``compensation.py``), the same ones the reported metrics use, so the phase
 margin it scores is the one reported.  The halves of a fully-differential
 amplifier can put a series resistor on different caps.  The rules build both
@@ -216,7 +216,7 @@ The search takes the amplifier and three limits:
 
 How far each knob moves per step is set at the top of the module:
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: #: Target damping
    :end-at: _GM2_STEP = 1.15
@@ -229,7 +229,7 @@ from run B, traced in `Two runs on the test fixtures`_.
 Step 1: Read the spec and unpack the stages
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: pm_target = phase_margin_min_deg
    :end-at: first, second, third = amplifier.stages
@@ -245,7 +245,7 @@ The two caps and the three stages are named for the rest of the function.
 Step 2: A helper for the bucket that moves with gm3
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: def c2_at(gm3: float)
    :end-at: return second.c * gm3 / third.gm
@@ -261,7 +261,7 @@ from 160 fF to 160 fF × 0.471 / 1.73 ≈ 44 fF.
 Step 3: A helper that scores one setting
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: def score(gm2: float
    :end-at: return RnmcCandidate(gm2, cc2_f, gm3, damping, pm, meets_targets)
@@ -284,7 +284,7 @@ This is one run on the test bench:
 Step 4: If it is already stable, stop
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: start = score(second.gm
    :end-at: return start
@@ -300,7 +300,7 @@ plane, so the search goes on.
 Step 5: List the values each knob will try
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: cc2_steps = list(
    :end-at: gm3_steps.append(
@@ -323,7 +323,7 @@ Step 5: List the values each knob will try
 Step 6: Search, cheapest knob first
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: tried = [start]
    :end-at: gm2 = min(gm2 * _GM2_STEP, gm2_max)
@@ -343,7 +343,7 @@ Every :math:`g_{m2}` is tried before :math:`C_{c2}` moves, and every
 :math:`C_{c2}` before :math:`g_{m3}` drops.
 
 * **Where gm2 starts.**  ``floor`` is the textbook formula
-  (:func:`~circuitgenome.sizer.physics.loop.compensation.rnmc_min_gm2_for_damping`)
+  (:func:`~circuitgenome.sizer.opamp.physics.loop.compensation.rnmc_min_gm2_for_damping`)
   for the :math:`g_{m2}` that would reach damping 0.7 on an idealized
   circuit.  Starting there skips values that are hopeless anyway, and
   ``max(second.gm, floor)`` never lowers :math:`g_{m2}`.  Behind an output
@@ -371,7 +371,7 @@ settings.
 Step 7: Nothing passed, so pick the best near-miss
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. literalinclude:: ../../circuitgenome/sizer/physics/loop/rnmc.py
+.. literalinclude:: ../../circuitgenome/sizer/opamp/physics/loop/rnmc.py
    :language: python
    :start-at: usable = [c for c in tried
    :end-at: return max(tried, key=lambda c: c.damping)
@@ -388,7 +388,7 @@ Three tiers, in order:
 3. Else, the best-damped setting of all.
 
 The result has ``meets_targets=False``, and
-:func:`~circuitgenome.sizer.physics.loop.rnmc.candidate_warnings` turns it into a
+:func:`~circuitgenome.sizer.opamp.physics.loop.rnmc.candidate_warnings` turns it into a
 message for the user.
 
 ----
@@ -555,29 +555,29 @@ Things worth knowing
 Reference
 ---------
 
-.. autodata:: circuitgenome.sizer.physics.loop.rnmc.DAMPING_TARGET
+.. autodata:: circuitgenome.sizer.opamp.physics.loop.rnmc.DAMPING_TARGET
    :no-index:
 
-.. autodata:: circuitgenome.sizer.physics.loop.rnmc.DAMPING_FLOOR
+.. autodata:: circuitgenome.sizer.opamp.physics.loop.rnmc.DAMPING_FLOOR
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.loop.rnmc.RnmcAmplifier
+.. autoclass:: circuitgenome.sizer.opamp.physics.loop.rnmc.RnmcAmplifier
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.loop.rnmc.RnmcCandidate
+.. autoclass:: circuitgenome.sizer.opamp.physics.loop.rnmc.RnmcCandidate
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.loop.rnmc.stabilize_rnmc
+.. autofunction:: circuitgenome.sizer.opamp.physics.loop.rnmc.stabilize_rnmc
    :no-index:
 
-.. autoclass:: circuitgenome.sizer.physics.loop.compensation.CompensationRules
+.. autoclass:: circuitgenome.sizer.opamp.physics.loop.compensation.CompensationRules
    :members: solve
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.loop.rnmc.candidate_advisories
+.. autofunction:: circuitgenome.sizer.opamp.physics.loop.rnmc.candidate_advisories
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.physics.loop.rnmc.candidate_warnings
+.. autofunction:: circuitgenome.sizer.opamp.physics.loop.rnmc.candidate_warnings
    :no-index:
 
 Scope

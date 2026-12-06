@@ -66,7 +66,7 @@ _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 
 **Metric table**:
 The one list of the metrics a sizing reports (`OPAMP_METRICS` in
-`sizer/models.py`): each row holds a metric's key, the spec field that
+`sizer/opamp/models.py`): each row holds a metric's key, the spec field that
 constrains it, whether that field is a floor or a ceiling, and its label and
 display unit. Predicted and measured metrics are keyed by its rows, and the
 designer and the CLI read their tables from it.
@@ -124,3 +124,37 @@ bound, and how a node's gate capacitance is read. A shared sizing step asks
 the row instead of testing the scheme's name.
 _Avoid_: Scheme config (`compensation_scheme` is only the topology-config
 string that picks a row).
+
+## Simulator-in-the-loop sizing
+
+**Retarget loop**:
+Fixes a circuit that SPICE says just misses its spec: it moves the targets the
+sizer is given by the shortfall, then sizes and measures again, for a few
+rounds (`sizer/opamp/retarget.py`). It changes only the targets, never the
+sizer's own design choices.
+_Avoid_: Tier 1, closed loop (reads as the op-amp's feedback loop).
+
+**Knob**:
+One design choice the sizer normally takes as given and that the knob search
+may change: a block's channel-length multiple (`l_mult`), a block's gm/Id
+where gm/Id is chosen rather than solved (current sources, cascodes, the output
+follower), or a stage current ratio. Each knob has a default and a range, and a
+knob setting decodes into the design intent and spec handed to the sizer
+(`sizer/opamp/knob_space.py`).
+_Avoid_: Parameter, design variable (too generic: the spec and the sizing have
+parameters too).
+
+**Knob search**:
+A search over the knobs, where the sizer turns each knob setting into a sized
+circuit and SPICE measures it (`sizer/opamp/knob_search.py`). It is for the
+circuits the retarget loop cannot fix, such as a power miss.
+_Avoid_: Tier 2, closed loop (reads as the op-amp's feedback loop).
+
+**Single-circuit mode**:
+The search for one chosen circuit's best design: CMA-ES turns its knobs, and
+SPICE measures every knob setting it tries until a budget of bench sets is
+spent (`circuitgenome optimize`, `sizer/opamp/optimize.py`). The spec is a
+hard constraint, and "best" is one of the designer's best-point criteria. The
+knob search, by contrast, stops at the first pass, on each of many circuits.
+_Avoid_: Optimizer (too generic: every search here optimizes something), knob
+search (the yield loop inside `design`), tier 3.

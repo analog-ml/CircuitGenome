@@ -26,39 +26,59 @@ The sized design is verified against ngspice through the same interface::
 
     if ngspice_available():
         measured = simulate_metrics(netlist_text, result, tech, spec)
+
+A sizing whose measurement misses the spec can be sized again at corrected
+targets with :func:`~.retarget.retarget_and_resize`, or searched over the
+sizer's design knobs with :func:`~.knob_search.knob_search`.  For one chosen
+circuit, :func:`~.optimize.optimize_knobs` searches the same knobs for its
+best design by one objective.
 """
-from .loader import load_spec, load_tech
-from .models import (
+from .loader import load_tech
+from .models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
+from .spice.netlist import pdk_netlist, sized_netlist
+from .spice.ngspice import ngspice_available
+from .opamp.loader import load_spec
+from .opamp.models import (
+    BEST_CRITERIA,
     OPAMP_METRIC,
     OPAMP_METRICS,
     MetricDef,
-    SizingResult,
     SizingSpec,
-    TechParams,
-    TransistorSizing,
-    UnsupportedTechError,
+    analytic_gain_gate,
+    normalized_margins,
+    worst_margin,
 )
-from .verify import (
-    check_bias_soundness,
-    ngspice_available,
-    pdk_netlist,
-    simulate_metrics,
-    sized_netlist,
-)
-from .sizer import size_circuit
+from .opamp.verify import bias_verdict, check_bias_soundness, simulate_metrics
+from .opamp.sizer import size_circuit
+from .opamp.retarget import retarget_and_resize
+from .opamp.knob_search import KnobSearchResult, knob_search, require_scikit_learn
+from .opamp.optimize import OptimizeResult, describe_point, optimize_knobs, require_pycma
 
 __all__ = [
     "load_spec",
     "load_tech",
     "size_circuit",
+    "retarget_and_resize",
+    "knob_search",
+    "KnobSearchResult",
+    "require_scikit_learn",
+    "optimize_knobs",
+    "OptimizeResult",
+    "require_pycma",
+    "describe_point",
+    "bias_verdict",
     "check_bias_soundness",
     "ngspice_available",
     "pdk_netlist",
     "simulate_metrics",
     "sized_netlist",
     "MetricDef",
+    "BEST_CRITERIA",
     "OPAMP_METRIC",
     "OPAMP_METRICS",
+    "normalized_margins",
+    "worst_margin",
+    "analytic_gain_gate",
     "SizingResult",
     "SizingSpec",
     "TechParams",
