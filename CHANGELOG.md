@@ -78,6 +78,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ⚡ The retarget loop skips the bench when re-sizing gives back the same circuit ([#381](https://github.com/analog-ml/CircuitGenome/pull/381)).
 - ♻️ The knob search's knobs and ranges move from the benchmark script to the library ([#376](https://github.com/analog-ml/CircuitGenome/pull/376)).
 - ♻️ The retarget loop and knob search replace "tier 1/2" in names, files and docs ([#375](https://github.com/analog-ml/CircuitGenome/pull/375)).
 - ♻️ **Breaking:** op-amp code moves to `sizer/opamp`, apart from the general toolbox ([#374](https://github.com/analog-ml/CircuitGenome/pull/374)).
