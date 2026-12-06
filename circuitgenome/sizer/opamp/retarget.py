@@ -61,7 +61,7 @@ class RetargetRound:
         gate's reason, or the error re-sizing raised; ``""`` when it was.
     :param unchanged: ``True`` when the sizer gave back the last round's
         circuit (equal :func:`_netlist_values`), so the round reused that
-        round's measurement and ran no bench set.
+        round's measurement and ran neither the bias check nor the bench set.
     """
     round: int
     targets: dict[str, float]
@@ -117,7 +117,9 @@ def retarget_and_resize(
     the last round missed (:func:`_retargeted`), sizes the circuit at the new
     targets, checks its bias and measures it.  A round that sizes the last
     round's circuit again (equal :func:`_netlist_values`) reuses that round's
-    measurement instead of running the bench set.  It stops when every
+    measurement and runs neither the bias check nor the bench set: the
+    sizer's own bias verdict reads the moved targets, so it could reject the
+    very circuit it accepted the round before.  It stops when every
     constrained metric is measured and met, when the re-sized circuit is not
     bias-sound, when the worst margin did not improve (always the case on a
     round that reused a measurement), or after ``rounds`` rounds.
@@ -152,20 +154,23 @@ def retarget_and_resize(
     stop = "round limit"
     for number in range(1, rounds + 1):
         targets = _retargeted(targets, trace[-1], spec)
+        unchanged = False
         try:
             sizing = size_circuit(parsed, sr_result, fbr_result, topology, tech,
                                   replace(spec, **targets))
         except Exception as error:   # a target past what the sizer can handle
             sound, problem = False, f"re-sizing failed: {type(error).__name__}: {error}"
         else:
-            sound, problem = check_bias(netlist_text, sizing, tech, spec)
+            # The last round's circuit again: it is neither checked nor
+            # measured again, so its worst margin ties the last round's and
+            # the rules below stop on it with "no improvement".
+            unchanged = _netlist_values(sizing) == _netlist_values(last_sizing)
+            sound, problem = ((True, "") if unchanged
+                              else check_bias(netlist_text, sizing, tech, spec))
         if not sound:
             trace.append(RetargetRound(number, dict(targets), {}, {}, -math.inf, problem))
             stop = "not bias-sound"
             break
-        # The same circuit measures the same, so its worst margin ties the
-        # last round's: the rules below stop on it with "no improvement".
-        unchanged = _netlist_values(sizing) == _netlist_values(last_sizing)
         measured = last_measured if unchanged else simulate(netlist_text, sizing, tech, spec)
         trace.append(_judged(number, targets, measured, spec, unchanged))
         last_sizing, last_measured = sizing, measured

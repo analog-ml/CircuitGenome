@@ -216,30 +216,79 @@ def _counted(simulate, calls):
     return counting
 
 
+def _gate(checked):
+    """A fake bias gate that, like the real one, rejects a sizing the sizer
+    flagged as not bias-feasible, and records each sizing it checks.
+
+    :param checked: the list each checked sizing is appended to.
+    :returns: the gate, with the signature of ``bias_verdict``.
+    """
+    def check_bias(netlist_text, sizing, tech, spec):
+        checked.append(sizing)
+        return sizing.bias_feasible, "" if sizing.bias_feasible else "swing: output stage"
+    return check_bias
+
+
+def _without_the_check(monkeypatch):
+    """Turn the unchanged-circuit check off: every re-sized circuit counts as
+    new, as in the loop before issue #371.
+
+    :param monkeypatch: pytest's fixture.
+    """
+    monkeypatch.setattr("circuitgenome.sizer.opamp.retarget._netlist_values",
+                        lambda sizing: object())
+
+
 def test_an_unchanged_circuit_reuses_the_last_measurement(monkeypatch):
     """A sizer that ignores the moved targets gives back the start's circuit.
-    The round reuses the start's measurement instead of running the bench
-    again, and the loop ends exactly as it does when the bench runs: only the
-    round's ``unchanged`` mark differs."""
+    The round reuses the start's measurement instead of checking its bias and
+    running the bench again, and the loop ends exactly as it does when both
+    run: only the round's ``unchanged`` mark differs."""
     measure = _measuring(gain_db=-1.5)
 
     def ignore_targets(spec):
         return _sizing(SPEC)
-    calls = []
-    result, start, _ = _run(monkeypatch, _counted(measure, calls), size=ignore_targets)
-    assert len(calls) == 1                      # the start's measurement only
+    calls, checked = [], []
+    result, start, _ = _run(monkeypatch, _counted(measure, calls),
+                            check_bias=_gate(checked), size=ignore_targets)
+    assert (len(calls), checked) == (1, [])     # the start's measurement only
     assert (result.stop, result.round, result.sizing) == ("no improvement", 0, start)
     assert [r.unchanged for r in result.trace] == [False, True]
 
-    # The loop without the check: every re-sized circuit counts as new.
-    monkeypatch.setattr("circuitgenome.sizer.opamp.retarget._netlist_values",
-                        lambda sizing: object())
+    _without_the_check(monkeypatch)
     calls.clear()
-    benched, _, _ = _run(monkeypatch, _counted(measure, calls), size=ignore_targets)
-    assert len(calls) == 2
+    benched, _, _ = _run(monkeypatch, _counted(measure, calls),
+                         check_bias=_gate(checked), size=ignore_targets)
+    assert (len(calls), len(checked)) == (2, 1)
     assert (result.stop, result.round, result.sizing, result.measured) == \
         (benched.stop, benched.round, benched.sizing, benched.measured)
     assert result.trace == [benched.trace[0], replace(benched.trace[1], unchanged=True)]
+
+
+def test_an_unchanged_circuit_skips_the_bias_check(monkeypatch):
+    """The sizer judges its own bias verdict against the moved targets (its
+    swing check reads the moved swing target), so it can flag the start's
+    very circuit as not bias-feasible.  The circuit is unchanged, so no
+    ``.op`` check runs and the round is marked ``unchanged``.  The loop keeps
+    the start, as it did when the gate rejected the circuit; only the stop
+    reason and the round's record differ."""
+    measure = _measuring(gain_db=-1.5)
+
+    def flag_infeasible(spec):
+        return replace(_sizing(SPEC), bias_feasible=False)
+    calls, checked = [], []
+    result, start, _ = _run(monkeypatch, _counted(measure, calls),
+                            check_bias=_gate(checked), size=flag_infeasible)
+    assert (len(calls), checked) == (1, [])
+    assert (result.stop, result.round, result.sizing) == ("no improvement", 0, start)
+    assert result.trace[1].unchanged
+
+    _without_the_check(monkeypatch)
+    rejected, _, _ = _run(monkeypatch, measure, check_bias=_gate(checked),
+                          size=flag_infeasible)
+    assert (rejected.stop, rejected.trace[1].problem) == ("not bias-sound", "swing: output stage")
+    assert (result.round, result.sizing, result.measured) == \
+        (rejected.round, rejected.sizing, rejected.measured)
 
 
 #: The one transistor of the circuit the next test changes one value of.
