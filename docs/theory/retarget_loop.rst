@@ -191,8 +191,28 @@ when:
    target past what the sizer can handle, stops the loop the same way;
 3. **the worst margin did not improve** on the last round: the loop is not
    getting closer, so more rounds would only cost simulations;
-4. **the round limit** is reached.  The issue's plan is three rounds, four
-   simulations in all with the first.
+4. **the round limit** is reached.  The issue's plan is three rounds, at
+   most four bench sets in all with the first.
+
+**A round that sizes the same circuit is not measured again** (issue #371).
+A moved target does not always change what the sizer picks, so it often
+gives back exactly the circuit of the round before.  Before the bias gate,
+the loop compares the new sizing with the last round's on everything the
+netlist is built from: each transistor's width, length and finger count, the
+resistors and the compensation capacitors.  When all of them are equal, the
+netlist is the same, and so is its measurement.  The round then reuses the
+last round's measurement, runs neither the bias gate nor the bench set, and
+the trace marks it ``unchanged``.  Its worst margin ties the last round's,
+so rule 3 stops the loop on it and the earlier round is kept, just as a new
+bench set would have.  In the issue #364 A/B run, 44 of the 57 bench sets
+the loop ran measured such a repeat.
+
+The bias gate is skipped too because part of it would judge the circuit
+against the moved targets.  The gate first asks the sizer's own verdict, and
+the sizer's output-swing check reads the swing target it was given.  So a
+circuit that passed the gate at the original targets can fail it at moved
+ones, unchanged, and the loop would stop on it as not bias-sound.  The result
+is the same either way: such a round is never the best one.
 
 **It returns** the bias-sound round with the best worst margin.  If no round
 beats the starting sizing, the starting sizing comes back unchanged, so
@@ -205,10 +225,10 @@ than one where everything was measured.
 
 Every round is recorded in the trace
 (:class:`~circuitgenome.sizer.opamp.retarget.RetargetRound`): the targets the
-sizer was given, the measurement, and each margin, so the size of every miss
-is on record.  There is no "near miss only" window yet: the loop runs on any
-miss of a steerable metric, and the trace is there so a window can be set
-from data.
+sizer was given, the measurement, each margin, and whether the round reused
+the last measurement, so the size of every miss is on record.  There is no
+"near miss only" window yet: the loop runs on any miss of a steerable metric,
+and the trace is there so a window can be set from data.
 
 ----
 

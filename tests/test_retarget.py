@@ -6,10 +6,17 @@ target it is given, and the fake simulator measures each prediction off by a
 gap the test chooses.
 """
 import math
+from dataclasses import replace
 
 import pytest
 
-from circuitgenome.sizer import OPAMP_METRIC, OPAMP_METRICS, SizingResult, SizingSpec
+from circuitgenome.sizer import (
+    OPAMP_METRIC,
+    OPAMP_METRICS,
+    SizingResult,
+    SizingSpec,
+    TransistorSizing,
+)
 from circuitgenome.sizer.opamp.retarget import GUARD_BAND, retarget_and_resize
 
 #: The hard GF180 spec of the A/B run in issue #364.
@@ -26,12 +33,15 @@ def _sizing(spec: SizingSpec) -> SizingResult:
     """A fake sizing that predicts every steerable metric at its target.
 
     :param spec: the spec the sizer was given.
-    :returns: a sizing with no devices; its predicted metrics are the spec's
-        steerable targets, and :data:`POWER_W`.
+    :returns: a sizing whose predicted metrics are the spec's steerable
+        targets, and :data:`POWER_W`.  Its circuit is one resistor per
+        target, valued at the target, so a moved target makes a new circuit.
     """
     predicted = {m.key: getattr(spec, m.spec_field) for m in OPAMP_METRICS
                  if m.retarget_scale and getattr(spec, m.spec_field) is not None}
-    return SizingResult(transistors={}, resistors={}, capacitors={},
+    return SizingResult(transistors={},
+                        resistors={f"r_{key}": value for key, value in predicted.items()},
+                        capacitors={},
                         metrics={**predicted, "power_w": POWER_W}, margins={},
                         solver_status="GMID")
 
@@ -61,7 +71,7 @@ def _measuring(**gap):
     return simulate
 
 
-def _run(monkeypatch, simulate, rounds=3, check_bias=None, size=None):
+def _run(monkeypatch, simulate, rounds=3, check_bias=None, size=None, start=None):
     """Run the loop from the sizing at :data:`SPEC`.
 
     :param monkeypatch: pytest's fixture, to swap in the fake sizer.
@@ -69,6 +79,8 @@ def _run(monkeypatch, simulate, rounds=3, check_bias=None, size=None):
     :param rounds: the most rounds.
     :param check_bias: the fake bias gate; every circuit is sound if ``None``.
     :param size: the fake sizer; :func:`_sizing` if ``None``.
+    :param start: the sizing the loop starts from; ``_sizing(SPEC)`` if
+        ``None``.
     :returns: ``(result, start, specs)``: the loop's result, the sizing it
         started from and the spec of every re-sizing, in order.
     """
@@ -78,7 +90,7 @@ def _run(monkeypatch, simulate, rounds=3, check_bias=None, size=None):
         specs.append(spec)
         return (size or _sizing)(spec)
     monkeypatch.setattr("circuitgenome.sizer.opamp.retarget.size_circuit", fake_size)
-    start = _sizing(SPEC)
+    start = start or _sizing(SPEC)
     result = retarget_and_resize(
         None, None, None, None, None, SPEC, "", start,
         simulate("", start, None, SPEC), rounds, simulate=simulate,
@@ -189,6 +201,117 @@ def test_a_round_that_loses_a_measurement_is_not_chosen(monkeypatch):
     assert result.trace[1].margins["gain_db"] >= 0
     assert result.trace[1].worst_margin == -math.inf
     assert (result.stop, result.sizing) == ("no improvement", start)
+
+
+def _counted(simulate, calls):
+    """A simulator that records each call, then measures as ``simulate`` does.
+
+    :param simulate: the simulator to wrap.
+    :param calls: the list each call's arguments are appended to.
+    :returns: the wrapped simulator.
+    """
+    def counting(*args):
+        calls.append(args)
+        return simulate(*args)
+    return counting
+
+
+def _gate(checked):
+    """A fake bias gate that, like the real one, rejects a sizing the sizer
+    flagged as not bias-feasible, and records each sizing it checks.
+
+    :param checked: the list each checked sizing is appended to.
+    :returns: the gate, with the signature of ``bias_verdict``.
+    """
+    def check_bias(netlist_text, sizing, tech, spec):
+        checked.append(sizing)
+        return sizing.bias_feasible, "" if sizing.bias_feasible else "swing: output stage"
+    return check_bias
+
+
+def _without_the_check(monkeypatch):
+    """Turn the unchanged-circuit check off: every re-sized circuit counts as
+    new, as in the loop before issue #371.
+
+    :param monkeypatch: pytest's fixture.
+    """
+    monkeypatch.setattr("circuitgenome.sizer.opamp.retarget._netlist_values",
+                        lambda sizing: object())
+
+
+def test_an_unchanged_circuit_reuses_the_last_measurement(monkeypatch):
+    """A sizer that ignores the moved targets gives back the start's circuit.
+    The round reuses the start's measurement instead of checking its bias and
+    running the bench again, and the loop ends exactly as it does when both
+    run: only the round's ``unchanged`` mark differs."""
+    measure = _measuring(gain_db=-1.5)
+
+    def ignore_targets(spec):
+        return _sizing(SPEC)
+    calls, checked = [], []
+    result, start, _ = _run(monkeypatch, _counted(measure, calls),
+                            check_bias=_gate(checked), size=ignore_targets)
+    assert (len(calls), checked) == (1, [])     # the start's measurement only
+    assert (result.stop, result.round, result.sizing) == ("no improvement", 0, start)
+    assert [r.unchanged for r in result.trace] == [False, True]
+
+    _without_the_check(monkeypatch)
+    calls.clear()
+    benched, _, _ = _run(monkeypatch, _counted(measure, calls),
+                         check_bias=_gate(checked), size=ignore_targets)
+    assert (len(calls), len(checked)) == (2, 1)
+    assert (result.stop, result.round, result.sizing, result.measured) == \
+        (benched.stop, benched.round, benched.sizing, benched.measured)
+    assert result.trace == [benched.trace[0], replace(benched.trace[1], unchanged=True)]
+
+
+def test_an_unchanged_circuit_skips_the_bias_check(monkeypatch):
+    """The sizer judges its own bias verdict against the moved targets (its
+    swing check reads the moved swing target), so it can flag the start's
+    very circuit as not bias-feasible.  The circuit is unchanged, so no
+    ``.op`` check runs and the round is marked ``unchanged``.  The loop keeps
+    the start, as it did when the gate rejected the circuit; only the stop
+    reason and the round's record differ."""
+    measure = _measuring(gain_db=-1.5)
+
+    def flag_infeasible(spec):
+        return replace(_sizing(SPEC), bias_feasible=False)
+    calls, checked = [], []
+    result, start, _ = _run(monkeypatch, _counted(measure, calls),
+                            check_bias=_gate(checked), size=flag_infeasible)
+    assert (len(calls), checked) == (1, [])
+    assert (result.stop, result.round, result.sizing) == ("no improvement", 0, start)
+    assert result.trace[1].unchanged
+
+    _without_the_check(monkeypatch)
+    rejected, _, _ = _run(monkeypatch, measure, check_bias=_gate(checked),
+                          size=flag_infeasible)
+    assert (rejected.stop, rejected.trace[1].problem) == ("not bias-sound", "swing: output stage")
+    assert (result.round, result.sizing, result.measured) == \
+        (rejected.round, rejected.sizing, rejected.measured)
+
+
+#: The one transistor of the circuit the next test changes one value of.
+DEVICE = TransistorSizing("m1", w_um=10.0, l_um=1.0, ids_a=1e-5, vgs_v=0.9, vds_sat_v=0.2)
+
+
+@pytest.mark.parametrize("change", [
+    {"transistors": {"m1": replace(DEVICE, w_um=12.0)}},
+    {"transistors": {"m1": replace(DEVICE, l_um=1.2)}},
+    {"transistors": {"m1": replace(DEVICE, fingers=2)}},
+    {"resistors": {"r1": 2e5}},
+    {"capacitors": {"c1": 3e-12}},
+], ids=["width", "length", "fingers", "resistor", "capacitor"])
+def test_a_changed_circuit_is_measured(monkeypatch, change):
+    """A re-sizing that changes any value the netlist is built from runs the
+    bench, even when the sizer's predictions did not move."""
+    start = replace(_sizing(SPEC), transistors={"m1": DEVICE},
+                    resistors={"r1": 1e5}, capacitors={"c1": 2e-12})
+    calls = []
+    result, _, _ = _run(monkeypatch, _counted(_measuring(gain_db=-1.5), calls),
+                        size=lambda spec: replace(start, **change), start=start)
+    assert len(calls) == 2                      # the start's, and round 1's
+    assert not result.trace[1].unchanged
 
 
 def test_docs_retarget_loop(monkeypatch):
