@@ -43,7 +43,9 @@ The sizer makes a few design choices on its own, the same for every circuit
   draw compared with the input stage.  These set most of the power.
 
 Each knob may move from half to twice its default, on a log scale, within
-what the technology allows.  A circuit has 8 to 16 of them.  The defaults are
+what the technology allows.  How many knobs a circuit has depends on its
+blocks: a one-stage op-amp has a handful, a buffered three-stage op-amp well
+over a dozen.  The defaults are
 the technology's own choices, so the default knob setting sizes the circuit
 exactly as the designer already did.  That sizing, already measured, is the
 search's **start**.
