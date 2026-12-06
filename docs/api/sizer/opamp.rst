@@ -12,6 +12,7 @@ Op-Amp Sizer API
    opamp/retarget
    opamp/knob_space
    opamp/knob_search
+   opamp/optimize
    opamp/bench_limits
    opamp/physics
    opamp/square_law

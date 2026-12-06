@@ -25,6 +25,9 @@ Entry points
   enumerate → size → verify → export flow against a spec.
 - :class:`~circuitgenome.designer.models.DesignReport` — the returned report of
   surviving designs and per-template statistics.
+- :func:`~circuitgenome.designer.single_circuit.optimize` — single-circuit
+  mode: search one chosen circuit's design knobs for its best design, and
+  export it the same way (see `Optimizing one circuit`_).
 
 How it works
 ------------
@@ -86,6 +89,18 @@ gate never reaches the search.  The default, 0, turns it off, and 10 is the
 recommended budget; the search needs
 ``pip install 'circuitgenome[optimize]'``.  :doc:`../theory/knob_search`
 explains how it picks, when it stops and why 10.
+
+Optimizing one circuit
+~~~~~~~~~~~~~~~~~~~~~~
+
+``design`` keeps every circuit that meets the spec.  Once you have picked
+one, ``circuitgenome optimize`` (``optimize()``) searches that circuit's
+design knobs with CMA-ES for its best design by one of the best-point
+criteria below, with the spec as a hard constraint, spending up to
+``--budget`` bench sets (300 by default).  It writes the best point's sized
+netlist as ``design`` does, plus a trace of every point it tried.  It needs
+``pip install 'circuitgenome[optimize]'``.  :doc:`../theory/single_circuit_mode`
+explains how it ranks designs and when it stops.
 
 The design report
 -----------------
@@ -190,4 +205,5 @@ API reference
    :maxdepth: 1
 
    ../api/designer/designer
+   ../api/designer/single_circuit
    ../api/designer/models

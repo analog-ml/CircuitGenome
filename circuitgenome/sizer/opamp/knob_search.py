@@ -52,7 +52,7 @@ from circuitgenome.recognizer.models import (
 from circuitgenome.synthesizer.models import TopologyTemplate
 
 from ..models import SizingResult, TechParams
-from .knob_space import circuit_knobs, decode_knobs, latin_hypercube
+from .knob_space import Knob, circuit_knobs, decode_knobs, latin_hypercube
 from .models import (
     OPAMP_METRIC,
     OPAMP_METRICS,
@@ -277,14 +277,8 @@ def knob_search(
     pool, sizings, screened_out = [], [], Counter()
     for point in latin_hypercube(POOL_SIZE, len(knobs), str(seed)):
         values = [k.value_at(u) for k, u in zip(knobs, point)]
-        intent, knob_spec = decode_knobs(knobs, values, spec, tech)
-        try:
-            sizing = size_circuit(parsed, sr_result, fbr_result, topology, tech,
-                                  knob_spec, intent=intent)
-        except Exception:   # a knob setting the sizer cannot handle
-            screened_out["sizing raised"] += 1
-            continue
-        reason = _screened_out(sizing, spec)
+        sizing, reason = size_knob_setting(parsed, sr_result, fbr_result, topology,
+                                           tech, spec, knobs, values)
         if reason:
             screened_out[reason] += 1
             continue
@@ -302,11 +296,11 @@ def knob_search(
         :returns: ``(measured, "")``, or ``({}, reason)`` when the bias check
             failed.
         """
-        sound, problem = check_bias(netlist_text, sizings[index], tech, spec)
-        if not sound:
-            return {}, problem or "bias not sound"
-        raw_measured[index] = simulate(netlist_text, sizings[index], tech, spec)
-        return raw_measured[index], ""
+        measured, problem = measure_sizing(netlist_text, sizings[index], tech, spec,
+                                           simulate, check_bias)
+        if not problem:
+            raw_measured[index] = measured
+        return measured, problem
 
     trace, best, stop = search_pool(start_candidate, start_measured, pool, spec,
                                     evaluate, budget, seed)
@@ -317,13 +311,82 @@ def knob_search(
                             dict(screened_out))
 
 
-def _screened_out(sizing: SizingResult, spec: SizingSpec) -> str:
-    """Why the sizer itself rejects a pool candidate, at no SPICE cost.
+def size_knob_setting(
+    parsed: ParsedNetlist,
+    sr_result: SubcircuitRecognitionResult,
+    fbr_result: FunctionalBlockRecognitionResult,
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec: SizingSpec,
+    knobs: list[Knob],
+    values: list[float],
+) -> tuple[SizingResult | None, str]:
+    """Size a circuit at one knob setting, and say whether the sizer itself
+    rejects it.
 
-    :param sizing: the candidate's sizing.
+    The knob search sizes its pool with it and single-circuit mode
+    (:mod:`~circuitgenome.sizer.opamp.optimize`) every point it tries, so both
+    turn away the same knob settings at no SPICE cost (:func:`_screened_out`).
+
+    :param parsed: the parsed netlist.
+    :param sr_result: its subcircuit recognition result.
+    :param fbr_result: its functional block recognition result.
+    :param topology: its topology template.
+    :param tech: the technology; it needs a gm/Id table.
+    :param spec: the spec the sizing is judged against; the knobs replace its
+        stage current ratios only in the spec the sizer is given.
+    :param knobs: the circuit's knobs.
+    :param values: one value per knob.
+    :returns: ``(sizing, "")``; ``(sizing, reason)`` when the sizer rejects
+        it, with :func:`_screened_out`'s reason; ``(None, "sizing raised")``
+        when the sizer raised.
+    """
+    intent, knob_spec = decode_knobs(knobs, values, spec, tech)
+    try:
+        sizing = size_circuit(parsed, sr_result, fbr_result, topology, tech,
+                              knob_spec, intent=intent)
+    except Exception:   # a knob setting the sizer cannot handle
+        return None, "sizing raised"
+    return sizing, _screened_out(sizing, spec)
+
+
+def measure_sizing(
+    netlist_text: str,
+    sizing: SizingResult,
+    tech: TechParams,
+    spec: SizingSpec,
+    simulate: Callable[[str, SizingResult, TechParams, SizingSpec], dict],
+    check_bias: Callable[[str, SizingResult, TechParams, SizingSpec], tuple[bool, str]],
+) -> tuple[dict, str]:
+    """Check a sizing's bias in SPICE and, when it is sound, run its bench set.
+
+    The knob search and single-circuit mode measure every point through it,
+    so both put the same bias gate before the bench, as the designer does.
+
+    :param netlist_text: the unsized flat netlist.
+    :param sizing: the sizing.
+    :param tech: the technology.
+    :param spec: the spec whose supply, bias current and load the benches use.
+    :param simulate: measures a sizing, e.g.
+        :func:`~.verify.simulate.simulate_metrics`.
+    :param check_bias: the bias gate, e.g. :func:`~.verify.op.bias_verdict`.
+    :returns: ``(measured, "")``, or ``({}, reason)`` when the bias check
+        failed.
+    """
+    sound, problem = check_bias(netlist_text, sizing, tech, spec)
+    if not sound:
+        return {}, problem or "bias not sound"
+    return simulate(netlist_text, sizing, tech, spec), ""
+
+
+def _screened_out(sizing: SizingResult, spec: SizingSpec) -> str:
+    """Why the sizer itself rejects a knob setting, at no SPICE cost.
+
+    :param sizing: the knob setting's sizing.
     :param spec: the spec.
     :returns: ``"sizing failed"``, ``"not bias-feasible"`` or ``"analytic gain
-        gate"``; ``""`` when the candidate stays in the pool.
+        gate"``; ``""`` when the setting may go to SPICE (in the knob search:
+        it stays in the pool).
     """
     if not sizing.transistors or sizing.solver_status != "GMID":
         return "sizing failed"
@@ -453,8 +516,11 @@ def _round(number: int, pool_index: int | None, candidate: Candidate, chosen_by:
                            normalized_margins(measured, spec), worst_margin(measured, spec))
 
 
-def _on_scale(metric: MetricDef, value: float) -> float | None:
+def on_error_scale(metric: MetricDef, value: float) -> float | None:
     """A metric value on the scale its prediction error is taken on.
+
+    Single-circuit mode (:mod:`~circuitgenome.sizer.opamp.optimize`) ranks
+    designs by a metric on this scale too.
 
     :param metric: the metric.
     :param value: its value, in SI units.
@@ -490,10 +556,10 @@ def _model_data(metric: MetricDef, measured_points: list[tuple[Candidate, dict]]
             continue
         if metric.key in OPEN_LOOP_METRICS and not candidate.open_loop_measurable:
             continue
-        value = _on_scale(metric, measured[metric.key])
+        value = on_error_scale(metric, measured[metric.key])
         if not direct:
             predicted = candidate.predicted.get(metric.key)
-            predicted = None if predicted is None else _on_scale(metric, predicted)
+            predicted = None if predicted is None else on_error_scale(metric, predicted)
             value = None if value is None or predicted is None else value - predicted
         if value is not None:
             positions.append(candidate.position)
@@ -545,7 +611,7 @@ def _shifted_worst_margin(candidate: Candidate, offsets: dict[str, float],
     worst = math.inf
     for metric in _constrained(spec):
         predicted = candidate.predicted.get(metric.key)
-        predicted = None if predicted is None else _on_scale(metric, predicted)
+        predicted = None if predicted is None else on_error_scale(metric, predicted)
         if predicted is None:
             continue
         shifted = predicted + offsets[metric.key]
@@ -599,14 +665,14 @@ def _log_chances(candidates: list[Candidate], start: Candidate,
             model = prediction_error_model(dims, seed).fit(np.array(positions),
                                                            np.array(values))
             mean, spread = model.predict(grid, return_std=True)
-            limit = _on_scale(metric, getattr(spec, metric.spec_field))
+            limit = on_error_scale(metric, getattr(spec, metric.spec_field))
             side = 1.0 if metric.is_min else -1.0
             for j, candidate in enumerate(candidates):
                 if direct:
                     expected = mean[j]
                 else:
                     predicted = candidate.predicted.get(metric.key)
-                    predicted = None if predicted is None else _on_scale(metric, predicted)
+                    predicted = None if predicted is None else on_error_scale(metric, predicted)
                     if predicted is None:
                         continue
                     expected = predicted + mean[j]

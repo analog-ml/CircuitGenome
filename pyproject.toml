@@ -28,15 +28,16 @@ classifiers = [
 
 [project.optional-dependencies]
 viz = ["streamlit>=1.30", "pyvis>=0.3"]
-# The knob search's Gaussian processes (design --knob-search-budget).
-optimize = ["scikit-learn>=1.3"]
+# The knob search's Gaussian processes (design --knob-search-budget) and
+# single-circuit mode's CMA-ES (circuitgenome optimize).
+optimize = ["scikit-learn>=1.3", "cma>=4.0"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
 # Regenerates the checked-in prediction-error figures (scripts/gen_prediction_error.py).
 docs-data = ["matplotlib>=3.7"]
 # Fits the surrogates of the knob-search benchmark (scripts/gen_knob_search_benchmark.py analyse)
-# and runs the knob search's tests: the optimize extra.
+# and runs the knob search's and single-circuit mode's tests: the optimize extra.
 knob-search = ["circuitgenome[optimize]"]
 
 [project.urls]

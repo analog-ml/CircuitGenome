@@ -282,6 +282,9 @@ What it does
   single run, in parallel.
 - **Ranked results** — returns per-template statistics and the best design
   points, with the sized netlists written out for further simulation.
+- **One circuit's best design** — for a circuit you have picked,
+  ``circuitgenome optimize`` searches the sizer's design knobs for the design
+  that is best by one criterion while still meeting the spec.
 
 How to use it
 ~~~~~~~~~~~~~

@@ -149,3 +149,12 @@ A search over the knobs, where the sizer turns each knob setting into a sized
 circuit and SPICE measures it (`sizer/opamp/knob_search.py`). It is for the
 circuits the retarget loop cannot fix, such as a power miss.
 _Avoid_: Tier 2, closed loop (reads as the op-amp's feedback loop).
+
+**Single-circuit mode**:
+The search for one chosen circuit's best design: CMA-ES turns its knobs, and
+SPICE measures every knob setting it tries until a budget of bench sets is
+spent (`circuitgenome optimize`, `sizer/opamp/optimize.py`). The spec is a
+hard constraint, and "best" is one of the designer's best-point criteria. The
+knob search, by contrast, stops at the first pass, on each of many circuits.
+_Avoid_: Optimizer (too generic: every search here optimizes something), knob
+search (the yield loop inside `design`), tier 3.

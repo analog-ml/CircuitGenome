@@ -7,9 +7,10 @@ from itertools import islice
 
 import pytest
 
-from circuitgenome.designer import design
-from circuitgenome.designer.designer import _evaluate_candidate
+from circuitgenome.designer import DesignSolution, design
+from circuitgenome.designer.designer import _best_points, _evaluate_candidate
 from circuitgenome.sizer import (
+    BEST_CRITERIA,
     analytic_gain_gate,
     load_tech,
     ngspice_available,
@@ -369,6 +370,29 @@ def test_design_with_a_knob_search_budget_needs_scikit_learn(monkeypatch, tmp_pa
     monkeypatch.setitem(sys.modules, "sklearn", None)
     with pytest.raises(RuntimeError, match=r"circuitgenome\[optimize\]"):
         design(_spec(), tmp_path, templates=[_TOPO], knob_search_budget=30)
+
+
+# ---------------------------------------------------------------------------
+# Best design points
+# ---------------------------------------------------------------------------
+
+def test_best_points_follow_the_best_criteria():
+    """Each criterion of BEST_CRITERIA picks its best design, in the table's
+    order; most_robust skips a design no measured spec constrains, and a
+    metric criterion one that did not measure the metric."""
+    def solution(name, worst, **metrics):
+        return DesignSolution(name=name, topology=_TOPO, variants={}, metrics=metrics,
+                              margins={}, worst_margin=worst, netlist_path="")
+
+    best = _best_points([
+        solution("a", 0.1, gain_db=80.0, gbw_hz=1e6, power_w=1e-3),
+        solution("b", 0.3, gain_db=70.0, gbw_hz=2e6, phase_margin_deg=60.0, power_w=2e-3),
+        solution("c", float("inf"), gain_db=90.0, power_w=0.5e-3),
+    ])
+    assert list(best) == list(BEST_CRITERIA)
+    assert {crit: s.name for crit, s in best.items()} == {
+        "highest_gain": "c", "highest_gbw": "b", "highest_phase_margin": "b",
+        "lowest_power": "c", "most_robust": "b"}
 
 
 # ---------------------------------------------------------------------------
