@@ -51,14 +51,17 @@ class RetargetRound:
         (``{"gain_min_db": 95.3}``); only the ones the spec constrains.
     :param measured: the SPICE-measured metrics, keyed like
         :data:`~circuitgenome.sizer.opamp.models.OPAMP_METRICS`; empty when the
-        round's circuit was not simulated.
+        round's circuit could not be measured.
     :param margins: the normalised margin of each constrained, measured
         metric against the original spec; a negative one is a miss, and its
         size.
     :param worst_margin: the smallest margin; ``-inf`` when a constrained
-        metric was not measured, or the round was not simulated.
+        metric was not measured, or the round's circuit could not be measured.
     :param problem: why the round's circuit could not be measured: the bias
         gate's reason, or the error re-sizing raised; ``""`` when it was.
+    :param unchanged: ``True`` when the sizer gave back the last round's
+        circuit (equal :func:`_netlist_values`), so the round reused that
+        round's measurement and ran no bench set.
     """
     round: int
     targets: dict[str, float]
@@ -66,6 +69,7 @@ class RetargetRound:
     margins: dict[str, float]
     worst_margin: float
     problem: str = ""
+    unchanged: bool = False
 
 
 @dataclass
@@ -111,10 +115,12 @@ def retarget_and_resize(
     It runs only when the start missed a metric and every miss is one the
     sizer steers on.  Each round moves the target of every steerable metric
     the last round missed (:func:`_retargeted`), sizes the circuit at the new
-    targets, checks its bias and measures it.  It stops when every
+    targets, checks its bias and measures it.  A round that sizes the last
+    round's circuit again (equal :func:`_netlist_values`) reuses that round's
+    measurement instead of running the bench set.  It stops when every
     constrained metric is measured and met, when the re-sized circuit is not
-    bias-sound, when the worst margin did not improve, or after ``rounds``
-    rounds.
+    bias-sound, when the worst margin did not improve (always the case on a
+    round that reused a measurement), or after ``rounds`` rounds.
 
     :param parsed: the parsed netlist, as :func:`~.sizer.size_circuit` takes it.
     :param sr_result: its subcircuit recognition result.
@@ -142,6 +148,7 @@ def retarget_and_resize(
         return RetargetResult(start, start_measured, 0, "skipped", trace)
 
     best_sizing, best_measured, best_round = start, start_measured, 0
+    last_sizing, last_measured = start, start_measured
     stop = "round limit"
     for number in range(1, rounds + 1):
         targets = _retargeted(targets, trace[-1], spec)
@@ -156,8 +163,12 @@ def retarget_and_resize(
             trace.append(RetargetRound(number, dict(targets), {}, {}, -math.inf, problem))
             stop = "not bias-sound"
             break
-        measured = simulate(netlist_text, sizing, tech, spec)
-        trace.append(_judged(number, targets, measured, spec))
+        # The same circuit measures the same, so its worst margin ties the
+        # last round's: the rules below stop on it with "no improvement".
+        unchanged = _netlist_values(sizing) == _netlist_values(last_sizing)
+        measured = last_measured if unchanged else simulate(netlist_text, sizing, tech, spec)
+        trace.append(_judged(number, targets, measured, spec, unchanged))
+        last_sizing, last_measured = sizing, measured
         if trace[-1].worst_margin > trace[best_round].worst_margin:
             best_sizing, best_measured, best_round = sizing, measured, number
         if trace[-1].worst_margin >= 0:
@@ -170,13 +181,15 @@ def retarget_and_resize(
 
 
 def _judged(number: int, targets: dict[str, float], measured: dict,
-            spec: SizingSpec) -> RetargetRound:
+            spec: SizingSpec, unchanged: bool = False) -> RetargetRound:
     """One measured round, judged against the original spec.
 
     :param number: the round's number.
     :param targets: the targets the sizer was given.
     :param measured: the round's measurement.
     :param spec: the original spec.
+    :param unchanged: whether the measurement was reused from the last round,
+        whose circuit the sizer gave back.
     :returns: the round, with its margins and worst margin
         (:func:`~circuitgenome.sizer.opamp.models.worst_margin`).  A
         constrained metric that was not measured makes the worst margin
@@ -185,7 +198,26 @@ def _judged(number: int, targets: dict[str, float], measured: dict,
     """
     return RetargetRound(number, dict(targets),
                          {key: measured.get(key) for key in OPAMP_METRIC},
-                         normalized_margins(measured, spec), worst_margin(measured, spec))
+                         normalized_margins(measured, spec), worst_margin(measured, spec),
+                         unchanged=unchanged)
+
+
+def _netlist_values(sizing: SizingResult) -> tuple:
+    """The values of a sizing its netlist is built from.
+
+    :func:`~circuitgenome.sizer.spice.netlist.sized_netlist` builds the
+    netlist from each transistor's width, length and finger count and from
+    the resistor and capacitor values; the benches read nothing else of a
+    sizing.  Two sizings with equal values build the same netlist, so they
+    measure the same.
+
+    :param sizing: a sizing.
+    :returns: ``(transistors, resistors, capacitors)``: each transistor's
+        ``(w_um, l_um, fingers)`` by device reference, then the resistor and
+        capacitor values by device reference.
+    """
+    transistors = {ref: (t.w_um, t.l_um, t.fingers) for ref, t in sizing.transistors.items()}
+    return transistors, sizing.resistors, sizing.capacitors
 
 
 def _retargeted(targets: dict[str, float], last: RetargetRound,
