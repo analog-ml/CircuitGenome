@@ -24,16 +24,17 @@ docstring.
 Key observations
 ----------------
 
-From the run recorded below (commit ``046653a``, whose ``circuitgenome``
-package is ``00880fc``'s; 17,556 circuit–spec evaluations, 1,170
-accepted).  These notes are hand-written; re-check them
-when the snapshot is regenerated.
+From the run recorded below (commit ``666a9dd``, whose ``circuitgenome``
+package is ``43ecc36``'s; 17,556 circuit–spec evaluations, 1,184
+accepted).  These notes are hand-written; re-check them when the snapshot
+is regenerated.
 
 * **Bandwidth (GBW) decides most outcomes.**  It is the most-missed target on
-  10 of the 11 specs (on ``standard``, 68 % of compared circuits miss it);
-  only ``ultragain`` fails mostly on gain.  So the specs rank by their GBW
+  9 of the 11 specs (on ``standard``, 68 % of compared circuits miss it);
+  ``lowpower`` misses its 1 mW power budget more often (75 %) and
+  ``ultragain`` its gain (68 %).  So the specs rank by their GBW
   target, not by how hard the table makes them look: ``highgain`` (2 MHz,
-  272 accepted) and ``ultragain`` (1 MHz, 273) accept twice as many designs
+  273 accepted) and ``ultragain`` (1 MHz, 274) accept twice as many designs
   as ``standard`` (5 MHz, 132), and ``wideband`` (35 MHz) and ``tight``
   (20 MHz with a 20 V/µs slew rate) accept none.
 * **At 5 MHz, single-ended designs miss GBW by a hair.**  The sizer sizes
@@ -53,18 +54,18 @@ when the snapshot is regenerated.
   ``wideband`` is a median 0.38–0.39× the target on multi-stage templates.
   The eleven benchmark specs hold it at the GF180 example specs' 20 µA.
 * **Five times the bias current does not rescue them.**  At 100 µA the
-  single-ended designs do reach the GBW (two-stage at a median 1.26× the
-  ``highspeed`` target), but every branch current scales with ``ibias``, so
-  power scales too: three-stage single-ended designs draw a median 5.1 mW,
-  and 79–90 % of the compared circuits miss the 2.0–3.0 mW budgets.
-  ``highspeed`` drops from 15 accepted to 10, ``wideband`` rises from 0 to 3
-  (all two-stage single-ended), ``tight`` stays at 0.  About half of each
-  sample (595–613 circuits) also fails the SPICE bias check: in 1,581 of
-  them the bias generator's PMOS-reference mirror (``mnpref``) sits in
-  triode, which never happens at 20 µA — a limit of how the sizer builds the
-  bias generator, not of the templates.  The 100 µA was chosen from a
-  sizer-only probe of 6 circuits each on five templates, where 200 µA broke
-  the power budgets outright.
+  single-ended designs reach much more GBW (two-stage at a median 1.16× the
+  ``highspeed`` target, 0.70× the ``wideband`` one), but every branch
+  current scales with ``ibias``, so power scales too: two-stage
+  single-ended designs draw a median 3.4 mW and three-stage ones 6.5 mW,
+  and 81–92 % of the compared circuits miss the 2.0–3.0 mW budgets.
+  ``highspeed`` goes from 15 accepted to 17 (one- and two-stage designs
+  only), ``wideband`` from 0 to 7 (all two-stage single-ended), and
+  ``tight`` stays at 0.  70–87 circuits per spec fail the SPICE bias check:
+  37–54 are fully differential with outputs that do not settle, and
+  30–33 single-ended designs have their PMOS tail mirror in triode.  The
+  100 µA was chosen from a sizer-only probe of 6 circuits each on five
+  templates, where 200 µA broke the power budgets outright.
 * **Fully-differential templates pass only** ``ultragain``.  At 1 MHz, the
   four three-stage FD templates accept 17–33 % of their sample; on every
   other spec they accept one design in total (``highspeed``).  Beyond GBW
@@ -81,7 +82,7 @@ when the snapshot is regenerated.
   sample meets ``highgain``, none meets ``precision`` or ``ultragain``.
 * **Bias-infeasible designs are mostly fully differential** at
   ``wideband``, ``highcmrr`` and ``tight`` (30–54 each): their outputs do not
-  settle after the SPICE bias check's disturbance.  The 108 *unverified*
+  settle after the SPICE bias check's disturbance.  The 109 *unverified*
   designs are mostly nested-Miller single-ended at ``wideband``, ``tight``
   and ``highspeed``, where the AC bench discarded an implausible phase at the
   0 dB crossing and so measured no GBW or phase margin.

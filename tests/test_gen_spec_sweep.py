@@ -47,7 +47,7 @@ def test_evaluate_reads_the_designer_outcome_without_error(monkeypatch):
     from circuitgenome.synthesizer import enumerate_circuits, to_flat_spice
     from circuitgenome.synthesizer.loader import load_modules, load_topologies
 
-    monkeypatch.setattr(designer, "check_bias_soundness", lambda *a: (True, None))
+    monkeypatch.setattr(designer, "bias_verdict", lambda *a: (True, ""))
     monkeypatch.setattr(designer, "simulate_metrics",
                         lambda *a: {"gain_db": 1.0, "power_w": 1e-4})
     topology = next(t for t in load_topologies() if t.name == "one_stage_opamp")
@@ -72,9 +72,10 @@ def test_missed_metrics_reads_the_designer_detail(stage, detail, expected):
 
 def test_missed_metrics_matches_the_designer_wording():
     """The parse depends on the designer's detail strings; pin them."""
-    src = (Path(sw.ROOT) / "circuitgenome/designer/designer.py").read_text()
-    assert '"missed spec(s): "' in src
-    assert f'f"{sw.ANALYTIC_GAIN_GATE} {{' in src
+    designer = (Path(sw.ROOT) / "circuitgenome/designer/designer.py").read_text()
+    gate = (Path(sw.ROOT) / "circuitgenome/sizer/opamp/models.py").read_text()
+    assert '"missed spec(s): "' in designer
+    assert f'f"{sw.ANALYTIC_GAIN_GATE} {{' in gate
 
 
 def test_render_writes_tables_and_figures(tmp_path):

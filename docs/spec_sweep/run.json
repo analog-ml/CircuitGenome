@@ -2,7 +2,7 @@
   "tech": "gf180mcu",
   "n_per_template": 100,
   "seed": 0,
-  "commit": "046653a",
+  "commit": "666a9dd",
   "ngspice": "ngspice-44.2",
-  "date": "2026-12-04"
+  "date": "2026-12-06"
 }
