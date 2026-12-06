@@ -1,10 +1,12 @@
 """Tests for the constructed-bias level tuning (sizer/opamp/gmid/size/bias_levels.py)."""
+import math
 from pathlib import Path
 
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
-from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
+from circuitgenome.sizer import (check_bias_soundness, load_tech, ngspice_available,
+                                 size_circuit, SizingSpec)
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits
@@ -138,16 +140,66 @@ def test_no_constructed_bias_shapes_is_a_noop():
     assert not any("bias_gen" in ref for ref in res.resistors)
 
 
+def test_pref_cascode_is_built_from_fingers():
+    """Issue #369: the pref branch's cascode keeps its full weak-inversion
+    width past the widest single device, built from parallel fingers, so
+    its V_GS stays at the weak-inversion value as the current grows.  At
+    100 µA the mirror keeps the room it has at 15 µA.  Capped at 100 µm, the
+    cascode's V_GS rose with the current and left the mirror 34 mV of
+    planned room at 100 µA, where SPICE found it in triode."""
+    from circuitgenome.sizer.opamp.gmid.size.bias_levels import (
+        _PREF_MIRROR_MIN_MARGIN_V as min_margin)
+    w_max = load_tech("gf180mcu").width.max
+    low, high = (_size(load="folded_cascode_load_pmos_input_single_output",
+                       tech="gf180mcu", vdd=3.3, ibias=ibias)
+                 for ibias in (15e-6, 100e-6))
+    for res in (low, high):
+        casc = res.transistors["mncasc_bias_gen"]
+        assert casc.w_um > w_max
+        assert casc.fingers == math.ceil(casc.w_um / w_max)
+    assert high.transistors["mncasc_bias_gen"].vgs_v == pytest.approx(
+        low.transistors["mncasc_bias_gen"].vgs_v, abs=1e-3)
+    assert _pref_mirror_margin(high) == pytest.approx(
+        _pref_mirror_margin(low), abs=1e-3)
+    assert _pref_mirror_margin(high) > min_margin
+    assert high.bias_feasible
+
+
+@pytest.mark.spice
+@pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
+def test_pref_mirror_stays_saturated_at_100ua_in_spice():
+    """Issue #369's reproduction: at 100 µA on gf180 the SPICE bias check
+    found the pref mirror in triode while its cascode was capped at 100 µm.
+    Built from fingers, the cascode leaves the mirror saturated, at the Vds
+    and Vdsat the gm/Id flow page quotes."""
+    from circuitgenome.sizer.opamp.verify import read_op_operating_point
+    page = " ".join((REPO / "docs/theory/gmid_sizing_flow.rst").read_text().split())
+    assert ("SPICE puts the mirror's Vds at 0.313 V against a Vdsat of "
+            "0.174 V") in page
+    topo = next(t for t in load_topologies() if t.name == _TOPO)
+    want = {**_BASE, "load": "folded_cascode_load_pmos_input_single_output"}
+    circuit = next(c for c in enumerate_circuits(topo, load_modules())
+                   if all(c.variant_map.get(k) and c.variant_map[k].name == v
+                          for k, v in want.items()))
+    text = to_flat_spice(circuit)
+    tech, spec = load_tech("gf180mcu"), _spec(3.3, 100e-6)
+    res = _size(load="folded_cascode_load_pmos_input_single_output",
+                tech="gf180mcu", vdd=3.3, ibias=100e-6)
+    sound, reason = check_bias_soundness(text, res, tech, spec)
+    assert sound, reason
+    mirror = read_op_operating_point(text, res, tech, spec)["mnpref_bias_gen"]
+    assert mirror["vds"] == pytest.approx(0.313, abs=1e-3)
+    assert mirror["vdsat"] == pytest.approx(0.174, abs=1e-3)
+
+
 def test_pref_mirror_too_close_to_triode_is_bias_infeasible():
-    """Issue #369's circuit at 100 µA on gf180: the clamped cascode's V_GS
-    rises with the current and leaves the pref mirror ~34 mV of planned room
-    above its Vdsat, under the check's margin, so the sizing is
-    bias-infeasible and its first warning names the mirror (SPICE finds it
-    in triode there)."""
+    """On gf180 at a 1.2 V supply the pref node has too little headroom for
+    the ``ncasc`` level, so the mirror's planned Vds falls under its Vdsat:
+    the sizing is bias-infeasible and its first warning names the mirror."""
     from circuitgenome.sizer.opamp.gmid.size.bias_levels import (
         _PREF_MIRROR_MIN_MARGIN_V as min_margin)
     res = _size(load="folded_cascode_load_pmos_input_single_output",
-                tech="gf180mcu", vdd=3.3, ibias=100e-6)
+                tech="gf180mcu", vdd=1.2)
     assert _pref_mirror_margin(res) < min_margin
     assert not res.bias_feasible
     assert res.warnings[0].startswith("mnpref_bias_gen:")
@@ -167,21 +219,32 @@ def test_pref_mirror_with_room_to_spare_passes():
 
 def test_pref_mirror_check_skips_fully_differential():
     """A fully-differential circuit is not checked, however thin its
-    planned room: the SPICE bias check gives no per-device verdict there."""
+    planned room (gf180 at 1.2 V, as above): the SPICE bias check gives no
+    per-device verdict there."""
     from circuitgenome.sizer.opamp.gmid.size.bias_levels import (
         _PREF_MIRROR_MIN_MARGIN_V as min_margin)
-    res = _size(load="current_source_load_nmos", tech="gf180mcu", vdd=3.3,
-                ibias=100e-6, topo_name=_FD_TOPO, base=_FD_BASE)
+    res = _size(load="current_source_load_nmos", tech="gf180mcu", vdd=1.2,
+                topo_name=_FD_TOPO, base=_FD_BASE)
     assert _pref_mirror_margin(res) < min_margin
     assert not any(w.startswith("mnpref_bias_gen:") for w in res.warnings)
 
 
 def test_docs_gmid_flow_quotes_the_369_sweep():
-    """The gm/Id flow page quotes #369's ibias sweep: the 80 µA design plans
-    51 mV of room, which SPICE accepts, and the check lets it through."""
-    page = (REPO / "docs/theory/gmid_sizing_flow.rst").read_text()
-    assert "an 80 µA design plans 51 mV" in page
-    res = _size(load="folded_cascode_load_pmos_input_single_output",
-                tech="gf180mcu", vdd=3.3, ibias=80e-6)
-    assert _pref_mirror_margin(res) == pytest.approx(0.051, abs=0.001)
-    assert not any(w.startswith("mnpref_bias_gen:") for w in res.warnings)
+    """The gm/Id flow page quotes #369's ibias sweep with the cascode built
+    from fingers: its V_GS stays at 0.561 V and the mirror plans 242 mV of
+    room from 20 to 120 µA, on 11 fingers at 20 µA and 54 at 100 µA."""
+    page = " ".join((REPO / "docs/theory/gmid_sizing_flow.rst").read_text().split())
+    assert ("keeps the cascode's ``V_GS`` at 0.561 V and plans 242 mV of room "
+            "at every ``ibias`` from 20 to 120 µA") in page
+    assert ("the cascode takes 11 fingers (1,061 µm) at 20 µA and 54 "
+            "(5,304 µm) at 100 µA") in page
+    for ibias, fingers, w_um in ((20e-6, 11, 1061), (60e-6, None, None),
+                                 (100e-6, 54, 5304), (120e-6, None, None)):
+        res = _size(load="folded_cascode_load_pmos_input_single_output",
+                    tech="gf180mcu", vdd=3.3, ibias=ibias)
+        casc = res.transistors["mncasc_bias_gen"]
+        assert casc.vgs_v == pytest.approx(0.561, abs=5e-4)
+        assert _pref_mirror_margin(res) == pytest.approx(0.242, abs=5e-4)
+        if fingers is not None:
+            assert casc.fingers == fingers
+            assert casc.w_um == pytest.approx(w_um, abs=0.5)
