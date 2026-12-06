@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 The bias generator's reference mirror now stays saturated at high bias currents ([#382](https://github.com/analog-ml/CircuitGenome/pull/382)).
 - 🐛 The sizer now rejects a bias reference mirror it plans too close to triode ([#379](https://github.com/analog-ml/CircuitGenome/pull/379)).
 - 🐛 Fully-differential RNMC now models both halves together for phase margin and GBW ([#331](https://github.com/analog-ml/CircuitGenome/pull/331)).
 - 🧪 Fourteen tests that skipped on every machine now run ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
