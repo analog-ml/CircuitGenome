@@ -548,8 +548,9 @@ not a current ratio, so the geometry pass has no rule for them.
        # biases, and the resistor under it carries their saturation floor
        :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._tune_cascode_legs`\ (bias generator, its consumers, sizing, plan, spec, tech)
        # the cascode in the PMOS-reference branch: it keeps that branch's mirror
-       # at the drain voltage the master reference has; returns the mirror's
-       # planned Vds and Vdsat
+       # at the drain voltage the master reference has; it runs in weak
+       # inversion, from parallel fingers when wider than one device; returns
+       # the mirror's planned Vds and Vdsat
        levels ← :obj:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._tune_pref_cascode`\ (bias generator, sizing, plan, spec, tech)
        # single-ended only: a mirror with too little room above its Vdsat
        # may sit in triode, so the circuit cannot bias

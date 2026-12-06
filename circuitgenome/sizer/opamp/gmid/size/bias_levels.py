@@ -18,7 +18,8 @@ pass cannot size them:
   ``V_GS``) to push the pinned Vds as close to the master's ``V_GS`` as the
   LUT range and the pref node's headroom allow; the cascode itself is
   re-sized to the weak-inversion end (low ``V_GS`` and Vdsat) to maximize
-  that reach.
+  that reach.  A cascode wider than the widest single device is built from
+  parallel fingers rather than capped (issue #369).
 
 Both detections are structural (actual device terminals -- a diode riding a
 resistor to a supply, a mirror-drain cascode topped by a diode), so external
@@ -27,12 +28,11 @@ and the DC operating-point check; its resistor values override the generic
 fallback :func:`~.resistors.size_resistors` assigns to nets it cannot
 derive.
 
-The pinned Vds can still land too close to the mirror's Vdsat: the cascode
-is clamped at the widest single device, so its ``V_GS`` rises with the
-current, and the ``ncasc`` diode is already at the top of its reach (issue
-#369).  On a single-ended circuit, a mirror whose planned Vds clears its
-Vdsat by less than :data:`_PREF_MIRROR_MIN_MARGIN_V` makes the sizing
-bias-infeasible.
+The pinned Vds can still land too close to the mirror's Vdsat, for example
+when a low supply leaves the pref node too little headroom for the
+``ncasc`` level (issue #369).  On a single-ended circuit, a mirror whose
+planned Vds clears its Vdsat by less than :data:`_PREF_MIRROR_MIN_MARGIN_V`
+makes the sizing bias-infeasible.
 """
 from __future__ import annotations
 
@@ -53,18 +53,21 @@ _MARGIN_V = 0.05
 #: Least planned room, in V, between the pref mirror's (``mnpref``) Vds and
 #: its Vdsat on a single-ended circuit; less makes the sizing bias-infeasible
 #: (issue #369).  The planned Vds is ``V_GS`` of the ``ncasc`` diode minus
-#: ``V_GS`` of the cascode.  It overstates the Vds SPICE finds by about
-#: 60 mV, because the cascode's source sits on the mirror's drain while its
-#: body sits on ground, which raises its threshold (the body effect), and the
-#: plan reads its ``V_GS`` with the source grounded.  The value comes from
-#: the issue #373 knob-search A/B on gf180 and #369's ibias sweep: #369's
-#: 80 µA design plans 51 mV and SPICE accepts it, so 50 mV is about the
-#: largest threshold that rejects nothing SPICE accepts.  It catches about
-#: two thirds (883 of 1,305) of the A/B's single-ended points whose mirror
-#: SPICE found in triode; the rest are left to the SPICE bias check.
+#: ``V_GS`` of the cascode.  It overstates the Vds SPICE finds, because the
+#: cascode's source sits on the mirror's drain while its body sits on ground,
+#: which raises its threshold (the body effect), and the plan reads its
+#: ``V_GS`` with the source grounded.  On gf180 the error is about 60 mV at a
+#: 0.3 V Vds and about 95 mV at 0.42 V.  The value was set while the cascode
+#: was still capped at the widest single device, from the issue #373
+#: knob-search A/B on gf180 and #369's ibias sweep: #369's 80 µA design then
+#: planned 51 mV and SPICE accepted it, so 50 mV was about the largest
+#: threshold that rejected nothing SPICE accepted.  It caught 883 of the
+#: A/B's 1,305 single-ended points whose mirror SPICE found in triode.  With
+#: the cascode built from fingers, those points all plan at least 134 mV and
+#: SPICE finds every mirror saturated.
 #: Fully-differential circuits are not checked: the SPICE bias check gives no
 #: per-device verdict there, and 7 fully-differential knob-search accepts had
-#: the mirror in triode yet met every spec.
+#: the mirror in triode (with the cascode capped) yet met every spec.
 _PREF_MIRROR_MIN_MARGIN_V = 0.050
 
 
@@ -220,9 +223,12 @@ def _tune_pref_cascode(bg_mosfets: list[Device], sizing, model, spec,
             continue
 
         # Cascode to the weak-inversion end: lowest V_GS and Vdsat maximize
-        # how high the ncasc diode can push the pinned node.
+        # how high the ncasc diode can push the pinned node.  Its width is
+        # not capped at the widest single device: a capped cascode leaves
+        # weak inversion as the current grows, and its V_GS rises (issue
+        # #369).  The netlist builds the wider total from parallel fingers.
         weak = model.resize("nmos", s_c, float(model.lut.gm_id_axis[-1]),
-                            tech.width.snap)
+                            tech.width.snap_total)
         if weak is not None:
             sizing[cascode.ref] = s_c = weak
 

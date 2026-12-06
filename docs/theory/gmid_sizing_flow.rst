@@ -557,28 +557,48 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    A single-ended design whose bias generator builds the PMOS-reference
    (``pref``) branch gets one more check, after the bias-level tuning.  That
    branch's NMOS mirror (``mnpref``) has its drain held by a cascode, at the
-   ``V_GS`` of the ``ncasc`` diode minus the cascode's own ``V_GS``.  At a
-   high ``ibias`` the cascode, already clamped at the widest single device,
-   leaves weak inversion and its ``V_GS`` rises, so the mirror's drain sinks
-   toward its Vdsat (issue #369).
+   ``V_GS`` of the ``ncasc`` diode minus the cascode's own ``V_GS``.  The
+   tuning runs the cascode at the weak-inversion end of the table, where its
+   ``V_GS`` is lowest, and builds it from parallel fingers when that is wider
+   than the widest single device (issue #369).  Capped at one device
+   instead, the cascode left weak inversion as ``ibias`` grew, its ``V_GS``
+   rose, and the mirror's drain sank toward its Vdsat: on #369's design
+   SPICE found the mirror in triode from 90 µA.  Built from fingers, the
+   same design keeps the cascode's ``V_GS`` at 0.561 V and plans 242 mV of
+   room at every ``ibias`` from 20 to 120 µA, and at 100 µA SPICE puts the
+   mirror's Vds at 0.313 V against a Vdsat of 0.174 V.  The price is gate
+   width: the cascode takes 11 fingers (1,061 µm) at 20 µA and 54
+   (5,304 µm) at 100 µA.
+
+   The check:
    :func:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`
    sets ``bias_feasible = False`` (warning *"…PMOS-reference mirror is planned
    too close to triode…"*) when that planned Vds clears the planned Vdsat by
    less than
    :data:`~circuitgenome.sizer.opamp.gmid.size.bias_levels._PREF_MIRROR_MIN_MARGIN_V`.
-   The check is deliberately conservative, because the plan overstates this
-   Vds by about 60 mV.  It reads the cascode's ``V_GS`` as if its source were
-   grounded, but in the circuit the source sits on the mirror's drain while
-   the body sits on ground, and that raises the cascode's threshold (the body
-   effect).  The margin is about the largest that rejects nothing the SPICE
-   bias check accepts: on #369's ibias sweep an 80 µA design plans 51 mV and
-   SPICE accepts it, and no single-ended point of the issue #373 knob-search
-   A/B that SPICE accepted is rejected.  It catches about two thirds (883 of
-   1,305) of the A/B's single-ended points whose mirror SPICE found in
-   triode; the SPICE check still catches the rest.  Fully-differential
-   designs are not checked: the SPICE bias check gives no per-device verdict
-   there, and 7 fully-differential knob-search accepts had the mirror in
-   triode yet met every spec.
+   The plan overstates this Vds.  It reads the cascode's ``V_GS`` as if its
+   source were grounded, but in the circuit the source sits on the mirror's
+   drain while the body sits on ground, and that raises the cascode's
+   threshold (the body effect).  The error grows with the Vds: about 60 mV
+   while the cascode was capped (a Vds near 0.3 V), about 95 mV with it built
+   from fingers (near 0.42 V).
+
+   The numbers that set the margin were measured while the cascode was still
+   capped at one device.  The margin was then about the largest that
+   rejected nothing the SPICE bias check accepted: on #369's ibias sweep an
+   80 µA design planned 51 mV and SPICE accepted it, and no single-ended
+   point of the issue #373 knob-search A/B that SPICE accepted was rejected.
+   It caught about two thirds (883 of 1,305) of the A/B's single-ended
+   points whose mirror SPICE found in triode.  Re-sized with the cascode
+   built from fingers, all 3,719 of the A/B's single-ended points with the
+   ``pref`` branch plan at least 134 mV, the check flags none, and SPICE
+   finds every mirror saturated, with at least 31 mV to spare.  The check
+   still fires where the ``pref`` node has too little headroom for the
+   ``ncasc`` level, such as a gf180 design at a 1.2 V supply.
+   Fully-differential designs are not checked: the SPICE bias check gives no
+   per-device verdict there, and, with the cascode capped, 7
+   fully-differential knob-search accepts had the mirror in triode yet met
+   every spec.
 
 Phase 4c — Size: non-load resistors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
