@@ -65,6 +65,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Docs
 
+- 📝 New page, *Spec sweep*: which templates meet eleven benchmark specs ([#368](https://github.com/analog-ml/CircuitGenome/pull/368)).
 - 📝 The prediction-error page is regenerated after #331 and #326 ([#333](https://github.com/analog-ml/CircuitGenome/pull/333)).
 - 📝 New page, *Sizing Flow in Pseudocode*: what the sizer does, step by step ([#332](https://github.com/analog-ml/CircuitGenome/pull/332)).
 - 📝 New page, *Package Layout*: where each part of the `sizer` package lives ([#322](https://github.com/analog-ml/CircuitGenome/pull/322)).

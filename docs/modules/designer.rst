@@ -198,6 +198,17 @@ full record — measured metrics, per-spec margins, and its netlist path:
    "circuit_0010": gain_db 81.21, gbw_hz 7.47e6, phase_margin_deg 83.27,
                    worst_margin +0.098 (output_swing_max_v) → the binding spec
 
+Further reading
+---------------
+
+Which templates meet eleven benchmark specs, from a standard op-amp to a
+140 dB ultra-high-gain one, on a random sample of every template on GF180MCU:
+
+.. toctree::
+   :maxdepth: 1
+
+   ../spec_sweep
+
 API reference
 -------------
 
