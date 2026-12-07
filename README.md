@@ -40,6 +40,9 @@ circuits whose **ngspice-measured** metrics meet the spec.
   and a gm/Id flow.
 - **End-to-end designer** — enumerate, size, simulate, and keep only the designs
   that pass **ngspice-measured** metrics.
+- **Simulator-in-the-loop sizing** — re-size a design that misses its spec in
+  ngspice (`--retarget-rounds`, `--knob-search-budget`), or search one circuit's
+  knobs with CMA-ES (`circuitgenome optimize`).
 - **One-, two-, and three-stage op-amps**, single-ended and fully differential,
   including nested-Miller (NMC) and reversed-nested-Miller (RNMC) compensation.
 - **Extensible with no code** — add new module variants by editing a YAML file.
@@ -70,8 +73,15 @@ cd CircuitGenome
 pip install -e .
 ```
 
-Requires Python 3.9+. PyYAML and OR-Tools (for the sizer) are installed
+Requires Python 3.9+. PyYAML, NumPy and OR-Tools (for the sizer) are installed
 automatically.
+
+The knob search (`design --knob-search-budget`) and `circuitgenome optimize`
+need the `optimize` extra:
+
+```bash
+pip install 'circuitgenome[optimize]'
+```
 
 ## Getting Started
 

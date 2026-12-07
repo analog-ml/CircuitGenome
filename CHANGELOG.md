@@ -11,6 +11,82 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ## [Unreleased]
 
+## [0.4.0] – 2026-12-07
+
+Simulator-in-the-loop sizing and SPICE-accurate predictions: `design
+--retarget-rounds` and `--knob-search-budget` re-size a circuit that misses
+its spec in ngspice, and `circuitgenome optimize` searches one circuit's knobs
+with CMA-ES. Predicted gain, GBW, phase margin, power, swing, CMRR and PSRR
+now match SPICE across the templates. The sizer package is reorganised
+(`sizer/opamp`, `sizer/square_law`), which breaks some import paths.
+Continuous integration now tests every pull request and publishes releases.
+
+### Added
+
+- ✨ `circuitgenome optimize` finds one circuit's best design by CMA-ES over its knobs ([#380](https://github.com/analog-ml/CircuitGenome/pull/380)).
+- ✨ The knob search gives up at once on a hopeless forecast; budget 10 is recommended ([#378](https://github.com/analog-ml/CircuitGenome/pull/378)).
+- ✨ `design --knob-search-budget` searches the sizer's knobs to fix a SPICE miss ([#377](https://github.com/analog-ml/CircuitGenome/pull/377)).
+- 🧪 New benchmark dataset to choose the knob search's optimizer ([#370](https://github.com/analog-ml/CircuitGenome/pull/370)).
+- ✨ `design --retarget-rounds` re-sizes a circuit that misses its spec in SPICE ([#366](https://github.com/analog-ml/CircuitGenome/pull/366)).
+- ✨ `size_circuit` now takes an `intent`, to size a circuit at your own gm/Id choices ([#365](https://github.com/analog-ml/CircuitGenome/pull/365)).
+- 🔧 Continuous integration: every pull request now runs the tests and a wheel check ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
+- ✨ The ngspice verification functions can now be imported from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
+
+### Changed
+
+- ⚡ The retarget loop skips the bench when re-sizing gives back the same circuit ([#381](https://github.com/analog-ml/CircuitGenome/pull/381)).
+- ♻️ The knob search's knobs and ranges move from the benchmark script to the library ([#376](https://github.com/analog-ml/CircuitGenome/pull/376)).
+- ♻️ The retarget loop and knob search replace "tier 1/2" in names, files and docs ([#375](https://github.com/analog-ml/CircuitGenome/pull/375)).
+- ♻️ **Breaking:** op-amp code moves to `sizer/opamp`, apart from the general toolbox ([#374](https://github.com/analog-ml/CircuitGenome/pull/374)).
+- ♻️ The CMRR/PSRR and CMFB solves now share one transistor stamp on `Network` ([#363](https://github.com/analog-ml/CircuitGenome/pull/363)).
+- ♻️ **Breaking:** both sizers now pass their plans and metrics in one shared shape ([#362](https://github.com/analog-ml/CircuitGenome/pull/362)).
+- ♻️ **Breaking:** `GmIdIntent` keeps its L and gm/Id choices in block intents only ([#361](https://github.com/analog-ml/CircuitGenome/pull/361)).
+- ♻️ A sized transistor is now read through one `SizedDevice` record ([#359](https://github.com/analog-ml/CircuitGenome/pull/359)).
+- ♻️ The gm/Id sizer walks a transistor stack to its rail with one shared function ([#358](https://github.com/analog-ml/CircuitGenome/pull/358)).
+- ♻️ Every SPICE bench now takes one `Bench` record in place of eight arguments ([#357](https://github.com/analog-ml/CircuitGenome/pull/357)).
+- ♻️ Metric names, units and spec fields now come from one table, `OPAMP_METRICS` ([#356](https://github.com/analog-ml/CircuitGenome/pull/356)).
+- ♻️ Small circuit lookups the sizer repeated are now each written once ([#355](https://github.com/analog-ml/CircuitGenome/pull/355)).
+- ♻️ The gm/Id sizer no longer decides a bias verdict by reading its own warning text ([#354](https://github.com/analog-ml/CircuitGenome/pull/354)).
+- ♻️ The gm/Id sizer re-sizes a device at a new gm/Id through one function ([#353](https://github.com/analog-ml/CircuitGenome/pull/353)).
+- ♻️ Both sizers now share one rule for matched devices and current mirrors ([#352](https://github.com/analog-ml/CircuitGenome/pull/352)).
+- ♻️ **Breaking:** the gm/Id sizer reads the slot maps; its block view is removed ([#351](https://github.com/analog-ml/CircuitGenome/pull/351)).
+- ♻️ **Breaking:** sizing steps read each compensation scheme's rules, not its name ([#350](https://github.com/analog-ml/CircuitGenome/pull/350)).
+- ♻️ `StageChain` now holds only the gain stages and the loop around them ([#329](https://github.com/analog-ml/CircuitGenome/pull/329)).
+- ♻️ `StageChain` has 16 fields instead of 20, and `build_stage_chain` is shorter ([#327](https://github.com/analog-ml/CircuitGenome/pull/327)).
+- ♻️ `sizer/verify` now has one module per SPICE measurement, in `verify/benches/` ([#324](https://github.com/analog-ml/CircuitGenome/pull/324)).
+- ♻️ **Breaking:** the sizing pipelines get new module paths (`sizer/square_law`) ([#323](https://github.com/analog-ml/CircuitGenome/pull/323)).
+- ♻️ `sizer/physics` is reorganised into seven folders, in pipeline order ([#322](https://github.com/analog-ml/CircuitGenome/pull/322)).
+- ♻️ `compute_requirements` no longer takes the unused `ids_map` argument ([#320](https://github.com/analog-ml/CircuitGenome/pull/320)).
+- ♻️ The two sizers now share the last steps of the two-stage re-plan ([#321](https://github.com/analog-ml/CircuitGenome/pull/321)).
+- ♻️ The sizer now answers structural questions in one place, `taxonomy.py` ([#319](https://github.com/analog-ml/CircuitGenome/pull/319)).
+- ♻️ Each compensation scheme is now one row of rules in `compensation.py` ([#317](https://github.com/analog-ml/CircuitGenome/pull/317)).
+- ♻️ `rnmc.py` is shorter with clearer names (`stabilize_rnmc`, `RnmcAmplifier`) ([#313](https://github.com/analog-ml/CircuitGenome/pull/313)).
+- ♻️ `circuit_view.py` reads each slot's devices with one function instead of three ([#312](https://github.com/analog-ml/CircuitGenome/pull/312)).
+- ♻️ `GmIdPolicy` lists its length multipliers first, then its gm/Id values ([#310](https://github.com/analog-ml/CircuitGenome/pull/310)).
+- ♻️ The open-loop model is now one class, `OpenLoopResponse`, not five functions ([#306](https://github.com/analog-ml/CircuitGenome/pull/306)).
+- ♻️ The open-loop model moves out of `equations.py` into `open_loop_response.py` ([#300](https://github.com/analog-ml/CircuitGenome/pull/300)).
+- ♻️ The "Level-1" sizer is renamed the square-law sizer (`SquareLawModel`) ([#299](https://github.com/analog-ml/CircuitGenome/pull/299)).
+- 🧪 Only 6 tests are marked `slow` now (was 69) ([#255](https://github.com/analog-ml/CircuitGenome/pull/255)).
+- 🧪 `test_three_stage_pmos_cs_metrics_present` drops from 33 minutes to 2 seconds ([#253](https://github.com/analog-ml/CircuitGenome/pull/253)).
+- ⚡ Circuit recognition is up to 1,000× faster on large netlists ([#254](https://github.com/analog-ml/CircuitGenome/pull/254)).
+- 🔧 The tests now run on a fresh checkout with `uv run pytest tests/` ([#235](https://github.com/analog-ml/CircuitGenome/pull/235)).
+- ♻️ `gmid/blocks.py` is folded into `gmid/analyze.py`; behaviour is unchanged ([#230](https://github.com/analog-ml/CircuitGenome/pull/230)).
+- ♻️ `sizer/shared/` is split into `physics/` and `verify/`; public imports are kept ([#215](https://github.com/analog-ml/CircuitGenome/pull/215)).
+- ♻️ **Breaking:** `SizingResult` is simpler; `capacitors` replaces `cc_pf`/`cc2_pf` ([#251](https://github.com/analog-ml/CircuitGenome/pull/251)).
+- ♻️ The RNMC full model is now written as nodal equations solved with numpy ([#252](https://github.com/analog-ml/CircuitGenome/pull/252)).
+- ♻️ A circuit's structure is now worked out once, by `analyze_circuit` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
+- ♻️ Metrics are now computed from an explicit stage chain (`stage_chain.py`) ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
+- ♻️ Each device model now answers `realized_gm()` itself; results are unchanged ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
+
+### Removed
+
+- 🔥 Unused examples, `gallery/` and `docs/papers/` are removed; `tools/` is now `scripts/` ([#367](https://github.com/analog-ml/CircuitGenome/pull/367)).
+- 🔥 **Breaking:** unused sizer code is removed, such as `unstable_needs_crossing` ([#360](https://github.com/analog-ml/CircuitGenome/pull/360)).
+- 🔥 The hand-written HTML code walkthroughs are removed ([#318](https://github.com/analog-ml/CircuitGenome/pull/318)).
+- 🔥 `build_device_model()` is removed; nothing called it ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
+- 🔥 **Breaking:** `sizer.shared.spice_sim` removed; import from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
+- 🔥 **Breaking:** `rnmc_stable`/`rnmc_inner_damping` removed; use `rnmc_pole_damping` ([#252](https://github.com/analog-ml/CircuitGenome/pull/252)).
+
 ### Fixed
 
 - 🐛 The bias generator's reference mirror now stays saturated at high bias currents ([#382](https://github.com/analog-ml/CircuitGenome/pull/382)).
@@ -77,75 +153,6 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - 📝 `SizingResult.margins` is now documented correctly ([#251](https://github.com/analog-ml/CircuitGenome/pull/251)).
 - 📝 Six walkthrough pages for `sizer/verify/`, the ngspice bench ([#218](https://github.com/analog-ml/CircuitGenome/pull/218)).
 - 📝 New theory page, *RNMC Stability: Phase Margin and Damping* ([#252](https://github.com/analog-ml/CircuitGenome/pull/252)).
-
-### Changed
-
-- ⚡ The retarget loop skips the bench when re-sizing gives back the same circuit ([#381](https://github.com/analog-ml/CircuitGenome/pull/381)).
-- ♻️ The knob search's knobs and ranges move from the benchmark script to the library ([#376](https://github.com/analog-ml/CircuitGenome/pull/376)).
-- ♻️ The retarget loop and knob search replace "tier 1/2" in names, files and docs ([#375](https://github.com/analog-ml/CircuitGenome/pull/375)).
-- ♻️ **Breaking:** op-amp code moves to `sizer/opamp`, apart from the general toolbox ([#374](https://github.com/analog-ml/CircuitGenome/pull/374)).
-- ♻️ The CMRR/PSRR and CMFB solves now share one transistor stamp on `Network` ([#363](https://github.com/analog-ml/CircuitGenome/pull/363)).
-- ♻️ **Breaking:** both sizers now pass their plans and metrics in one shared shape ([#362](https://github.com/analog-ml/CircuitGenome/pull/362)).
-- ♻️ **Breaking:** `GmIdIntent` keeps its L and gm/Id choices in block intents only ([#361](https://github.com/analog-ml/CircuitGenome/pull/361)).
-- ♻️ A sized transistor is now read through one `SizedDevice` record ([#359](https://github.com/analog-ml/CircuitGenome/pull/359)).
-- ♻️ The gm/Id sizer walks a transistor stack to its rail with one shared function ([#358](https://github.com/analog-ml/CircuitGenome/pull/358)).
-- ♻️ Every SPICE bench now takes one `Bench` record in place of eight arguments ([#357](https://github.com/analog-ml/CircuitGenome/pull/357)).
-- ♻️ Metric names, units and spec fields now come from one table, `OPAMP_METRICS` ([#356](https://github.com/analog-ml/CircuitGenome/pull/356)).
-- ♻️ Small circuit lookups the sizer repeated are now each written once ([#355](https://github.com/analog-ml/CircuitGenome/pull/355)).
-- ♻️ The gm/Id sizer no longer decides a bias verdict by reading its own warning text ([#354](https://github.com/analog-ml/CircuitGenome/pull/354)).
-- ♻️ The gm/Id sizer re-sizes a device at a new gm/Id through one function ([#353](https://github.com/analog-ml/CircuitGenome/pull/353)).
-- ♻️ Both sizers now share one rule for matched devices and current mirrors ([#352](https://github.com/analog-ml/CircuitGenome/pull/352)).
-- ♻️ **Breaking:** the gm/Id sizer reads the slot maps; its block view is removed ([#351](https://github.com/analog-ml/CircuitGenome/pull/351)).
-- ♻️ **Breaking:** sizing steps read each compensation scheme's rules, not its name ([#350](https://github.com/analog-ml/CircuitGenome/pull/350)).
-- ♻️ `StageChain` now holds only the gain stages and the loop around them ([#329](https://github.com/analog-ml/CircuitGenome/pull/329)).
-- ♻️ `StageChain` has 16 fields instead of 20, and `build_stage_chain` is shorter ([#327](https://github.com/analog-ml/CircuitGenome/pull/327)).
-- ♻️ `sizer/verify` now has one module per SPICE measurement, in `verify/benches/` ([#324](https://github.com/analog-ml/CircuitGenome/pull/324)).
-- ♻️ **Breaking:** the sizing pipelines get new module paths (`sizer/square_law`) ([#323](https://github.com/analog-ml/CircuitGenome/pull/323)).
-- ♻️ `sizer/physics` is reorganised into seven folders, in pipeline order ([#322](https://github.com/analog-ml/CircuitGenome/pull/322)).
-- ♻️ `compute_requirements` no longer takes the unused `ids_map` argument ([#320](https://github.com/analog-ml/CircuitGenome/pull/320)).
-- ♻️ The two sizers now share the last steps of the two-stage re-plan ([#321](https://github.com/analog-ml/CircuitGenome/pull/321)).
-- ♻️ The sizer now answers structural questions in one place, `taxonomy.py` ([#319](https://github.com/analog-ml/CircuitGenome/pull/319)).
-- ♻️ Each compensation scheme is now one row of rules in `compensation.py` ([#317](https://github.com/analog-ml/CircuitGenome/pull/317)).
-- ♻️ `rnmc.py` is shorter with clearer names (`stabilize_rnmc`, `RnmcAmplifier`) ([#313](https://github.com/analog-ml/CircuitGenome/pull/313)).
-- ♻️ `circuit_view.py` reads each slot's devices with one function instead of three ([#312](https://github.com/analog-ml/CircuitGenome/pull/312)).
-- ♻️ `GmIdPolicy` lists its length multipliers first, then its gm/Id values ([#310](https://github.com/analog-ml/CircuitGenome/pull/310)).
-- ♻️ The open-loop model is now one class, `OpenLoopResponse`, not five functions ([#306](https://github.com/analog-ml/CircuitGenome/pull/306)).
-- ♻️ The open-loop model moves out of `equations.py` into `open_loop_response.py` ([#300](https://github.com/analog-ml/CircuitGenome/pull/300)).
-- ♻️ The "Level-1" sizer is renamed the square-law sizer (`SquareLawModel`) ([#299](https://github.com/analog-ml/CircuitGenome/pull/299)).
-- 🧪 Only 6 tests are marked `slow` now (was 69) ([#255](https://github.com/analog-ml/CircuitGenome/pull/255)).
-- 🧪 `test_three_stage_pmos_cs_metrics_present` drops from 33 minutes to 2 seconds ([#253](https://github.com/analog-ml/CircuitGenome/pull/253)).
-- ⚡ Circuit recognition is up to 1,000× faster on large netlists ([#254](https://github.com/analog-ml/CircuitGenome/pull/254)).
-- 🔧 The tests now run on a fresh checkout with `uv run pytest tests/` ([#235](https://github.com/analog-ml/CircuitGenome/pull/235)).
-- ♻️ `gmid/blocks.py` is folded into `gmid/analyze.py`; behaviour is unchanged ([#230](https://github.com/analog-ml/CircuitGenome/pull/230)).
-- ♻️ `sizer/shared/` is split into `physics/` and `verify/`; public imports are kept ([#215](https://github.com/analog-ml/CircuitGenome/pull/215)).
-- ♻️ **Breaking:** `SizingResult` is simpler; `capacitors` replaces `cc_pf`/`cc2_pf` ([#251](https://github.com/analog-ml/CircuitGenome/pull/251)).
-- ♻️ The RNMC full model is now written as nodal equations solved with numpy ([#252](https://github.com/analog-ml/CircuitGenome/pull/252)).
-
-### Added
-
-- ✨ `circuitgenome optimize` finds one circuit's best design by CMA-ES over its knobs ([#380](https://github.com/analog-ml/CircuitGenome/pull/380)).
-- ✨ The knob search gives up at once on a hopeless forecast; budget 10 is recommended ([#378](https://github.com/analog-ml/CircuitGenome/pull/378)).
-- ✨ `design --knob-search-budget` searches the sizer's knobs to fix a SPICE miss ([#377](https://github.com/analog-ml/CircuitGenome/pull/377)).
-- 🧪 New benchmark dataset to choose the optimizer for tier 2 of the sizing loop ([#370](https://github.com/analog-ml/CircuitGenome/pull/370)).
-- ✨ `design --retarget-rounds` re-sizes a circuit that misses its spec in SPICE ([#366](https://github.com/analog-ml/CircuitGenome/pull/366)).
-- ✨ `size_circuit` now takes an `intent`, to size a circuit at your own gm/Id choices ([#365](https://github.com/analog-ml/CircuitGenome/pull/365)).
-- 🔧 Continuous integration: every pull request now runs the tests and a wheel check ([#330](https://github.com/analog-ml/CircuitGenome/pull/330)).
-- ✨ The ngspice verification functions can now be imported from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
-
-### Changed
-
-- ♻️ A circuit's structure is now worked out once, by `analyze_circuit` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
-- ♻️ Metrics are now computed from an explicit stage chain (`stage_chain.py`) ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
-- ♻️ Each device model now answers `realized_gm()` itself; results are unchanged ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
-
-### Removed
-
-- 🔥 Unused examples, `gallery/` and `docs/papers/` are removed; `tools/` is now `scripts/` ([#367](https://github.com/analog-ml/CircuitGenome/pull/367)).
-- 🔥 **Breaking:** unused sizer code is removed, such as `unstable_needs_crossing` ([#360](https://github.com/analog-ml/CircuitGenome/pull/360)).
-- 🔥 The hand-written HTML code walkthroughs are removed ([#318](https://github.com/analog-ml/CircuitGenome/pull/318)).
-- 🔥 `build_device_model()` is removed; nothing called it ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
-- 🔥 **Breaking:** `sizer.shared.spice_sim` removed; import from `circuitgenome.sizer` ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
-- 🔥 **Breaking:** `rnmc_stable`/`rnmc_inner_damping` removed; use `rnmc_pole_damping` ([#252](https://github.com/analog-ml/CircuitGenome/pull/252)).
 
 ## [0.3.0] – 2026-08-24
 
@@ -355,7 +362,8 @@ the `recognize` CLI.
 - 📝 SR Milestone 2 design doc — primitive patterns & multi-level composition ([#43](https://github.com/analog-ml/CircuitGenome/pull/43)).
 - 📝 Remove MVP references and update recognizer coverage ([#50](https://github.com/analog-ml/CircuitGenome/pull/50)).
 
-[Unreleased]: https://github.com/analog-ml/CircuitGenome/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/analog-ml/CircuitGenome/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.4.0
 [0.3.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.3.0
 [0.2.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.2.0
 [0.1.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.1.0
