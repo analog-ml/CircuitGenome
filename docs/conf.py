@@ -3,9 +3,10 @@ import sys
 
 sys.path.insert(0, os.path.abspath(".."))
 
+from circuitgenome import __version__ as release  # noqa: E402
+
 project = "CircuitGenome"
 author = "CircuitGenome Contributors"
-release = "0.1.0"
 
 extensions = [
     "sphinx.ext.autodoc",
