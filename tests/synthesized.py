@@ -6,6 +6,8 @@ that read numbered netlists from ``circuits/`` (not in the repository) skipped
 everywhere, and by the time it was noticed the numbers named other circuits
 (#213).
 """
+from __future__ import annotations
+
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits

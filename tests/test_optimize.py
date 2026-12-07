@@ -6,6 +6,8 @@ op-amp's knob settings with a fake sizer whose power follows the second
 stage's current ratio, and measure them with a fake bench, so no test needs
 ngspice.
 """
+from __future__ import annotations
+
 import json
 import math
 import sys

@@ -7,6 +7,8 @@ benchmark at the end runs the search on the committed knob-search benchmark
 (``examples/knob_search_benchmark/``), with the recorded measurements in place
 of SPICE.
 """
+from __future__ import annotations
+
 import json
 import math
 import statistics
