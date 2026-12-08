@@ -60,7 +60,7 @@ def _read_op(
         return None, "sim-failed"
     sink = _iref_sink(body)
     vdd, ibias = spec.vdd, spec.ibias
-    vcm = (spec.vdd + spec.vss) / 2.0
+    vcm = spec.vcm
     # Generic device type per ref (nmos/pmos) — the OP handle can depend on it.
     models = {tok[0]: tok[5].lower() for line in body
               if len(tok := line.split()) >= 6 and tok[5].lower() in _MOS_MODELS}

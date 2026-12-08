@@ -209,10 +209,13 @@ How a sizing can end
    * - The integer program finds no sizes (square-law sizer)
      - ``transistors`` and ``metrics`` are empty, and ``solver_status`` is
        the solver's verdict, such as ``INFEASIBLE``.
-   * - The technology or the compensation scheme is not supported
+   * - The technology, the compensation scheme or the input common mode is
+       not supported
      - No result: :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` raises
        :class:`~circuitgenome.sizer.models.UnsupportedTechError`, or
-       ``ValueError`` for a three-stage scheme the sizer cannot model.
+       ``ValueError`` for a three-stage scheme the sizer cannot model or for a
+       fully-differential amplifier given an input common mode off
+       mid-supply (``vcm_v``).
 
 ----
 

@@ -61,7 +61,18 @@ def size_circuit(
         compensation cap, computed metrics, and safety margins.
     :raises ValueError: when ``intent`` is given for a technology without a
         gm/Id LUT; the square-law sizer has no gm/Id knobs to apply it to.
+        Also when ``spec.vcm_v`` moves a fully-differential amplifier's input
+        common mode off the supply midpoint: its output common mode stays at
+        the midpoint, and the sizer and the benches do not model the two
+        apart.
     """
+    if (topology.config.get("output_type") == "fully_differential"
+            and spec.vcm != (spec.vdd + spec.vss) / 2.0):
+        raise ValueError(
+            f"An input common mode other than mid-supply (vcm_v={spec.vcm_v} V) "
+            f"is supported for single-ended amplifiers only; '{topology.name}' "
+            f"is fully differential.")
+
     # gm/Id technologies (LUT present) use the block-based pipeline.
     if getattr(tech, "gmid_lut", None):
         from .gmid import intent_for_tech, size_gmid

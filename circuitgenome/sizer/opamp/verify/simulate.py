@@ -49,7 +49,7 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
     body_dut = _dut(tech, name, body, corner)
     topo = _Topo(ports)
     bench = Bench(name, ports, body_dut, topo, vdd=spec.vdd, ibias=spec.ibias,
-                  cl=spec.cl, vcm=(spec.vdd + spec.vss) / 2.0)
+                  cl=spec.cl, vcm=spec.vcm)
 
     out: dict[str, float | None] = {metric.key: None for metric in OPAMP_METRICS}
     notes: list[str] = []

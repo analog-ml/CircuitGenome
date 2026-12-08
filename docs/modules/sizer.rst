@@ -93,6 +93,13 @@ targets** the sizer solves against:
    * - ``output_swing_max_v`` / ``output_swing_min_v``
      - V
      - Output voltage swing limits
+   * - ``vcm_v``
+     - V
+     - Input common mode (default: mid-supply).  The unity-feedback benches
+       hold a single-ended output at the same level.  Single-ended
+       amplifiers only: :func:`~circuitgenome.sizer.opamp.sizer.size_circuit`
+       refuses any other level for a fully-differential one, whose output
+       common mode stays at mid-supply
 
 A metric the model cannot support is **omitted** from
 :attr:`~circuitgenome.sizer.models.SizingResult.metrics` rather than reported as
