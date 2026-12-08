@@ -351,7 +351,7 @@ def test_sky130_width_max_device_is_modelable():
         f"xM d g 0 0 sky130_fd_pr__pfet_01v8 w={tech.width.max} l=0.3 nf=1\n"
         "vg g 0 -0.9\nvdd d 0 -1.0\n"
         ".control\nop\nprint @m.xM.msky130_fd_pr__pfet_01v8[id]\n.endc\n.end\n")
-    out = ngspice_runner._run_capture(deck_text)
+    out = ngspice_runner.run_capture(deck_text)
     assert out and re.search(r"\[id\]\s*=\s*[-\d.eE+]+", out), (
         f"a device at sky130 width.max={tech.width.max}µm found no PDK model bin "
         f"(ngspice aborted before the .op):\n{out}")
@@ -814,8 +814,8 @@ def test_predicted_power_matches_the_supply_current(build):
     tail diode twice, and the off-chip reference) and to miss the CMFB:
     +93 % on the one-stage OTA, +44 % on the FD two-stage."""
     text, result, tech, spec = build()
-    name, ports, body = netlist._parse_subckt(text)
-    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
+    name, ports, body = netlist.parse_subckt(text)
+    body_dut = netlist.dut(tech, name, netlist.inject_sizes(body, result))
     measured = power._measure_power(rig.Bench(
         name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias, spec.cl,
         spec.vdd / 2))
@@ -1387,8 +1387,8 @@ def test_follower_swing_model_tracks_spice(template, follower):
     assert not result.bias_feasible
     assert any("source-follower" in w for w in result.warnings)
 
-    name, ports, body = netlist._parse_subckt(text)
-    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
+    name, ports, body = netlist.parse_subckt(text)
+    body_dut = netlist.dut(tech, name, netlist.inject_sizes(body, result))
     hi, lo = swing._measure_swing(rig.Bench(
         name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias, spec.cl,
         spec.vdd / 2))
@@ -1431,8 +1431,8 @@ def test_dda_cmfb_swing_model_tracks_spice(load, cmfb):
     assert not result.bias_feasible
     assert "difference-difference CMFB" in result.warnings[0]
 
-    name, ports, body = netlist._parse_subckt(text)
-    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
+    name, ports, body = netlist.parse_subckt(text)
+    body_dut = netlist.dut(tech, name, netlist.inject_sizes(body, result))
     hi, lo = swing._measure_swing(rig.Bench(
         name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias, spec.cl,
         spec.vdd / 2))
@@ -1621,9 +1621,9 @@ def test_ngspice_runs_single_threaded():
     """The bench runs ngspice with ``num_threads=1``: the system spinit may ask
     for one OpenMP thread per core, and parallel benches then oversubscribe
     the machine until healthy simulations time out."""
-    a = ngspice_runner._run(_TINY_DECK.format(step="10n", stop="4u"))
+    a = ngspice_runner.run(_TINY_DECK.format(step="10n", stop="4u"))
     assert a is not None and a.shape[0] > 10
-    out = ngspice_runner._run_capture("* echo\n.control\necho threads=$num_threads\n.endc\n.end\n")
+    out = ngspice_runner.run_capture("* echo\n.control\necho threads=$num_threads\n.endc\n.end\n")
     assert "threads=1" in out
 
 
@@ -1634,7 +1634,7 @@ def test_ngspice_cpu_limit_stops_a_runaway_simulation(monkeypatch):
     import time
     monkeypatch.setattr(ngspice_runner, "_CPU_LIMIT_S", 1)
     t0 = time.monotonic()
-    a = ngspice_runner._run(_TINY_DECK.format(step="1f", stop="1"))
+    a = ngspice_runner.run(_TINY_DECK.format(step="1f", stop="1"))
     assert a is None
     assert time.monotonic() - t0 < 30
 
@@ -1856,8 +1856,8 @@ def test_se_cmrr_psrr_model_tracks_spice(template, want):
                       slew_rate_min_vps=2e5)
     result = size_circuit(parsed, sr, assign_slots(sr, topo), topo, tech, spec)
 
-    name, ports, body = netlist._parse_subckt(text)
-    body_dut = netlist._dut(tech, name, netlist._inject_sizes(body, result))
+    name, ports, body = netlist.parse_subckt(text)
+    body_dut = netlist.dut(tech, name, netlist.inject_sizes(body, result))
     bench = rig.Bench(name, ports, body_dut, rig._Topo(ports), spec.vdd, spec.ibias,
                       spec.cl, spec.vdd / 2)
     gain, *_, polarity = ac._measure_ac(bench)

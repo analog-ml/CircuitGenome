@@ -903,7 +903,7 @@ no metrics worth measuring.
        **if** there is no operating point **then**
            **return** not sound: it railed, or did not converge
 
-       # read from the netlist's ports (:obj:`~circuitgenome.sizer.spice.netlist._parse_subckt`, :obj:`~circuitgenome.sizer.opamp.verify.rig._Topo`)
+       # read from the netlist's ports (:obj:`~circuitgenome.sizer.spice.netlist.parse_subckt`, :obj:`~circuitgenome.sizer.opamp.verify.rig._Topo`)
        **if** the circuit is fully differential **then**
            # kick the outputs and watch whether they settle
            ring ← :obj:`~circuitgenome.sizer.opamp.verify.op._fd_ringing`\ (netlist, result, tech, spec)
@@ -922,13 +922,13 @@ Then one testbench per metric.
 .. parsed-literal::
 
    **procedure** :obj:`~circuitgenome.sizer.opamp.verify.simulate.simulate_metrics`\ (netlist, result, tech, spec, corner)
-       name, ports, body ← :obj:`~circuitgenome.sizer.spice.netlist._parse_subckt`\ (netlist)
+       name, ports, body ← :obj:`~circuitgenome.sizer.spice.netlist.parse_subckt`\ (netlist)
        # a transistor the result has no size for is noted, not fatal
        unsized ← :obj:`~circuitgenome.sizer.spice.netlist.unsized_mos_refs`\ (body, result)
        # the sizer's W, L, R and C written into the netlist
-       body ← :obj:`~circuitgenome.sizer.spice.netlist._inject_sizes`\ (body, result)
+       body ← :obj:`~circuitgenome.sizer.spice.netlist.inject_sizes`\ (body, result)
        # the device under test, with the technology's model cards
-       dut ← :obj:`~circuitgenome.sizer.spice.netlist._dut`\ (tech, name, body, corner)
+       dut ← :obj:`~circuitgenome.sizer.spice.netlist.dut`\ (tech, name, body, corner)
        # which port is which, and whether the circuit is fully differential
        topo ← :obj:`~circuitgenome.sizer.opamp.verify.rig._Topo`\ (ports)
        # what every bench is handed: the DUT, and the spec's supply, bias current, load and common mode

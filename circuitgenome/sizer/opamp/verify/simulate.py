@@ -16,7 +16,7 @@ from .benches.rejection import (
 )
 from .benches.slew import _measure_sr
 from .benches.swing import _measure_swing
-from ...spice.netlist import _dut, _inject_sizes, _parse_subckt, unsized_mos_refs
+from ...spice.netlist import dut, inject_sizes, parse_subckt, unsized_mos_refs
 from .op import _bias_diagnostic
 from .rig import Bench, _Topo
 
@@ -43,10 +43,10 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
     predicts against.  ``corner`` overrides the PDK library corner (foundry
     techs only); ``None`` uses the tech's nominal corner.
     """
-    name, ports, body = _parse_subckt(netlist_text)
+    name, ports, body = parse_subckt(netlist_text)
     unsized = unsized_mos_refs(body, result)
-    body = _inject_sizes(body, result)
-    body_dut = _dut(tech, name, body, corner)
+    body = inject_sizes(body, result)
+    body_dut = dut(tech, name, body, corner)
     topo = _Topo(ports)
     bench = Bench(name, ports, body_dut, topo, vdd=spec.vdd, ibias=spec.ibias,
                   cl=spec.cl, vcm=spec.vcm)
@@ -93,7 +93,7 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
     if ac_clean and topo.fd:
         if tech.spice_lib and tech.spice_lib.mismatch_switch:
             with noting_failure("CMRR/PSRR"):
-                mc_bodies = [_dut(tech, name, body, corner, mismatch_seed=s)
+                mc_bodies = [dut(tech, name, body, corner, mismatch_seed=s)
                              for s in _MISMATCH_SEEDS]
                 out["cmrr_db"], out["psrr_db"], skipped = _measure_fd_rejection(
                     bench, mc_bodies, polarity)

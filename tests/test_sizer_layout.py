@@ -237,6 +237,18 @@ def test_docs_toolbox_knows_no_circuit_type():
         assert allowed <= set(TOOLBOX), part
 
 
+def test_docs_toolbox_is_read_through_public_names():
+    """Rule 1 of the page: code outside a toolbox part imports only its
+    public names, never a ``_``-prefixed one."""
+    for path in _source_files():
+        part = _part(path.parts)
+        for module, names in _sizer_imports(path):
+            target = _part(module)
+            if target in TOOLBOX and target != part:
+                private = sorted(n for n in names if n.startswith("_"))
+                assert not private, f"{path} imports {private} from {'.'.join(module)}"
+
+
 def test_docs_physics_phase_order():
     """Rule 5 of the page: inside the op-amp physics a phase imports only
     what comes before it, and never through the front door, which holds

@@ -110,9 +110,9 @@ def test_sky130_pdk_netlist_export():
 
 def test_sky130_op_handle_is_per_polarity():
     tech = load_tech("sky130")
-    assert (netlist._dev_prefix(tech, "m1_input_pair", "pmos")
+    assert (netlist.dev_prefix(tech, "m1_input_pair", "pmos")
             == "@m.xdut.x1_input_pair.msky130_fd_pr__pfet_01v8")
-    assert (netlist._dev_prefix(tech, "m5_tail", "nmos")
+    assert (netlist.dev_prefix(tech, "m5_tail", "nmos")
             == "@m.xdut.x5_tail.msky130_fd_pr__nfet_01v8")
 
 

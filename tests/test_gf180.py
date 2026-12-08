@@ -70,8 +70,8 @@ def test_gf180_device_translation_m_to_x():
 
 def test_gf180_op_handle_is_nested():
     tech = load_tech("gf180mcu")
-    assert netlist._dev_prefix(tech, "m1_input_pair", "pmos") == "@m.xdut.x1_input_pair.m0"
-    assert netlist._dev_prefix(load_tech("ptm45"), "m1_input_pair", "pmos") == "@m.xdut.m1_input_pair"
+    assert netlist.dev_prefix(tech, "m1_input_pair", "pmos") == "@m.xdut.x1_input_pair.m0"
+    assert netlist.dev_prefix(load_tech("ptm45"), "m1_input_pair", "pmos") == "@m.xdut.m1_input_pair"
 
 
 def test_device_handle_and_um_units():
@@ -83,9 +83,9 @@ def test_device_handle_and_um_units():
         device_handle={"nmos": "msky130_fd_pr__nfet_01v8", "pmos": "msky130_fd_pr__pfet_01v8"},
         wl_units="um",
     )
-    assert (netlist._dev_prefix(tech, "m1_input_pair", "pmos")
+    assert (netlist.dev_prefix(tech, "m1_input_pair", "pmos")
             == "@m.xdut.x1_input_pair.msky130_fd_pr__pfet_01v8")
-    assert (netlist._dev_prefix(tech, "m5_tail", "nmos")
+    assert (netlist.dev_prefix(tech, "m5_tail", "nmos")
             == "@m.xdut.x5_tail.msky130_fd_pr__nfet_01v8")
     # µm units: the SI micro suffix is dropped (bare numbers = microns under
     # the library's `.option scale=1.0u`); non-MOS lines untouched.
@@ -151,7 +151,7 @@ def test_wide_device_is_emitted_as_parallel_fingers():
                           capacitors={}, metrics={}, margins={},
                           solver_status="GMID")
     body = ["mp1_third_stage out bias vdd vdd pmos"]
-    lines = netlist._inject_sizes(body, result)
+    lines = netlist.inject_sizes(body, result)
     assert lines == [
         "mp1_third_stage out bias vdd vdd pmos W=100.00000u L=1.12000u",
         "mp1_third_stage__f2 out bias vdd vdd pmos W=100.00000u L=1.12000u",
