@@ -32,7 +32,7 @@ from .compatibility import (
     prune_cmfb,
     prune_tail_current,
 )
-from .loader import load_bias_legs, load_modules, load_topologies
+from .loader import load_bias_legs, load_circuit_type, load_modules, load_topologies
 from .models import (
     BiasLegLibrary,
     Device,
@@ -407,8 +407,9 @@ def synthesize(
     config: dict | None = None,
     modules_path: str | Path | None = None,
     topologies_path: str | Path | None = None,
+    circuit_type: str = "opamp",
 ) -> list[SynthesizedCircuit]:
-    """Generate all op-amp circuits matching the given configuration.
+    """Generate all circuits of one circuit type matching the given configuration.
 
     Loads YAML definitions, applies filters, and returns a flat list of
     :class:`~circuitgenome.synthesizer.models.SynthesizedCircuit` objects.
@@ -424,10 +425,16 @@ def synthesize(
                      ``"reversed_nested_miller"``.
 
     :param modules_path: Path to a custom modules YAML file.  Uses the
-                         built-in definitions when omitted.
+                         built-in definitions of ``circuit_type`` when
+                         omitted.
     :param topologies_path: Path to a custom topologies YAML file.  Uses the
-                            built-in definitions when omitted.
+                            built-in definitions of ``circuit_type`` when
+                            omitted.
+    :param circuit_type: Which built-in definitions to use, a key of
+                         :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES`
+                         such as ``"ldo"``; ``"opamp"`` by default.
     :returns: All synthesized circuits across every matching topology.
+    :raises ValueError: When ``circuit_type`` is not a known circuit type.
 
     Example::
 
@@ -438,8 +445,11 @@ def synthesize(
         print(f"{len(circuits)} circuits generated")
         print(to_flat_spice(circuits[0]))
     """
-    modules = load_modules(modules_path)
-    topologies = load_topologies(topologies_path)
+    modules, topologies = load_circuit_type(circuit_type)
+    if modules_path:
+        modules = load_modules(modules_path)
+    if topologies_path:
+        topologies = load_topologies(topologies_path)
 
     cfg = config or {}
     if "topology" in cfg:

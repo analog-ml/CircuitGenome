@@ -58,6 +58,9 @@ Supported filter keys for ``synthesize(config)``:
        "compensation_scheme": "reversed_nested_miller",
    })
 
+   # LDOs instead of op-amps (see the synthesizer page's "LDO circuits")
+   ldos = synthesize(circuit_type="ldo")
+
 Inspecting a circuit
 ~~~~~~~~~~~~~~~~~~~~~
 

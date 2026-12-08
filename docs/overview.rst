@@ -33,6 +33,9 @@ The synthesizer models an op-amp as a composition of **module slots**.  Each
 slot is filled by one **module variant** — a concrete circuit implementation
 of a functional category.  The synthesizer iterates over all valid
 combinations and wires them together according to a **topology template**.
+It also builds low-dropout regulators (LDOs) the same way: an op-amp's
+one-stage blocks as the error amplifier, plus a ``pass_device`` and a
+``feedback_network`` (:ref:`synthesizer-ldo`).
 
 Main components
 ~~~~~~~~~~~~~~~

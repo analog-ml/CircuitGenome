@@ -602,6 +602,51 @@ instances.  Shared variants are defined only once.
    ...
    .ends
 
+.. _synthesizer-ldo:
+
+LDO circuits
+------------
+
+The synthesizer also builds a second circuit type, the **low-dropout
+regulator** (LDO): an error amplifier driving a pass device, with a feedback
+network returning the divided-down output.  Ask for it with
+``synthesize(circuit_type="ldo")`` or ``circuitgenome synthesize --type ldo``;
+without a type the synthesizer builds op-amps exactly as before.  Each type's
+files are listed in
+:data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES`.
+
+**Modules.**  The error amplifier takes its blocks (``input_pair``, ``load``,
+``tail_current``) from the op-amp's ``opamp_modules.yaml``.
+``ldo_modules.yaml`` adds only the two categories an LDO needs, and the loader
+merges it over the op-amp's:
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/ldo_modules.yaml
+   :language: yaml
+   :start-after: modules:
+
+**Template.**  ``ldo_one_stage_ea`` copies the slots and wiring of
+``one_stage_opamp`` for its error amplifier (named in its ``config`` as
+``error_amp``), so the error amplifier's devices carry the same names
+(``<ref>_<slot>``) as in that op-amp, and adds ``pass_device`` and
+``feedback_network``.  Its external ports are ``ibias``, ``vref``, ``vout``,
+``vdd!`` and ``gnd!``: one rail, ``vdd!``, is the input supply for both the
+error amplifier and the pass device.  The load current and the output
+capacitor are not part of the circuit; a testbench adds them.
+
+**Feedback sign.**  The PMOS pass device inverts: a higher gate passes less
+current and lowers ``vout``.  So the loop is negative feedback only when
+``fb`` drives the error amplifier's *non-inverting* input.  In
+``one_stage_opamp``'s wiring that is ``in1``: ``in2``'s transistor has its
+drain on the output node (directly, or through a common-gate cascode), so
+``in2`` to the output is one inverting hop for every load, and ``in1``
+reaches the output only through the tail or the current mirror.  The template
+therefore wires ``fb`` to ``in1`` and ``vref`` to ``in2``.
+
+Every one-stage op-amp makes exactly one LDO, since ``pass_device`` and
+``feedback_network`` hold one variant each:
+
+.. include:: ../topology_counts_ldo.rst
+
 Analysis
 --------
 

@@ -15,7 +15,8 @@ Topology Synthesizer (SYN)
 --------------------------
 
 ``circuitgenome synthesize`` generates op-amp circuits from modular building
-blocks and writes them as SPICE netlists.
+blocks and writes them as SPICE netlists.  ``--type ldo`` generates
+low-dropout regulators instead (:ref:`synthesizer-ldo`).
 
 .. code-block:: bash
 
@@ -85,6 +86,9 @@ Generating circuits
    # correct) wirings, e.g. the stacked-diode cascode tails or FD circuits
    # whose load has no CMFB input
    circuitgenome synthesize --stages 2 --include-infeasible --dry-run
+
+   # LDOs: a one-stage error amplifier, a PMOS pass device and a divider
+   circuitgenome synthesize --type ldo --output-dir ./ldos/
 
 Sample output (``--stages 2 --dry-run``)::
 

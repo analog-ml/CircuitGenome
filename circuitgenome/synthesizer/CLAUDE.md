@@ -34,6 +34,14 @@ SPICE netlists.
 - `config/opamp_topologies.yaml` — topology templates: slots (which
   categories are needed, and under what local slot name) + `{slot, port,
   net}` connection rules.
+- `config/ldo_modules.yaml` / `config/ldo_topologies.yaml` — the LDO circuit
+  type (issue #388): only the categories an LDO adds (`pass_device`,
+  `feedback_network`), merged over `opamp_modules.yaml`, and the
+  `ldo_one_stage_ea` template, which copies `one_stage_opamp`'s slots and
+  wiring (its `config.error_amp`) so error-amp device names match the op-amp's.
+  `fb` drives `in1`, the non-inverting input (the PMOS pass device inverts).
+  `loader.CIRCUIT_TYPE_FILES` maps each circuit type to its files;
+  `load_circuit_type` / `synthesize(circuit_type=...)` load them.
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**

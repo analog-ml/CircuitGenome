@@ -142,3 +142,34 @@ def load_topologies(path: str | Path | None = None) -> list[TopologyTemplate]:
             )
         )
     return topologies
+
+
+#: The built-in configuration of each circuit type: its topologies file, and
+#: the modules files whose variants make up its pool, merged in order.  An LDO
+#: takes its error amplifier's blocks from the op-amp's modules and adds its
+#: own categories.
+CIRCUIT_TYPE_FILES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "opamp": ("opamp_topologies.yaml", ("opamp_modules.yaml",)),
+    "ldo": ("ldo_topologies.yaml", ("opamp_modules.yaml", "ldo_modules.yaml")),
+}
+
+
+def load_circuit_type(
+    circuit_type: str = "opamp",
+) -> tuple[dict[str, list[ModuleVariant]], list[TopologyTemplate]]:
+    """Load the built-in module pool and topology templates of one circuit type.
+
+    :param circuit_type: a key of :data:`CIRCUIT_TYPE_FILES`, e.g. ``"ldo"``.
+    :returns: ``(modules, topologies)``: the variants by category, merged
+        from the type's modules files in order, and its templates.
+    :raises ValueError: when ``circuit_type`` is not a known circuit type.
+    """
+    if circuit_type not in CIRCUIT_TYPE_FILES:
+        raise ValueError(f"Unknown circuit type '{circuit_type}'; "
+                         f"known: {', '.join(CIRCUIT_TYPE_FILES)}")
+    topologies_file, modules_files = CIRCUIT_TYPE_FILES[circuit_type]
+    modules: dict[str, list[ModuleVariant]] = {}
+    for filename in modules_files:
+        for category, variants in load_modules(_config_path(filename)).items():
+            modules.setdefault(category, []).extend(variants)
+    return modules, load_topologies(_config_path(topologies_file))
