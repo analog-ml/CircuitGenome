@@ -6,7 +6,8 @@ real.  They miss what decides a multi-stage amplifier's stability: poles that
 pair up and ring, zeros from the compensation caps, an output buffer's gain
 and pole.  This module writes the amplifier's small-signal half circuit as
 matrices, ``(G + s·C)·v = b`` (built with :class:`~.nodal.Network`), and
-reads GBW, phase margin and pole damping off the solution numerically.
+reads GBW, phase margin and pole damping off the solution numerically, with
+the toolbox's gain sweep and crossing readers (:mod:`~.frequency_response`).
 :doc:`/theory/open_loop_model` explains it step by step;
 :doc:`/theory/rnmc_stability` walks one RNMC amplifier through it.
 
@@ -24,8 +25,11 @@ import math
 from functools import cached_property
 from typing import NamedTuple
 
-import numpy as np
-
+from ....network.frequency_response import (
+    gain_sweep,
+    near_crossing_margins,
+    zero_db_crossings,
+)
 from ....network.nodal import Network, circuit_poles, has_rhp_pole
 
 
@@ -79,8 +83,8 @@ class CompensationScheme(NamedTuple):
         outer cap first: the cap runs from one stage's output to the other's.
     :param near_crossings_count: Whether the phase margin also counts every
         *near*-crossing: a stretch where the gain, after dropping more than
-        ``_NEAR_CROSSING_DB`` under 0 dB past the first crossing, climbs back
-        within it.
+        ``NEAR_CROSSING_DB`` (:mod:`~.frequency_response`) under 0 dB past the
+        first crossing, climbs back within it.
     """
 
     inverting: tuple[bool, ...]
@@ -179,14 +183,16 @@ class OpenLoopResponse:
 
     @cached_property
     def _sweep_points(self):
-        """The gain and phase sweep (:func:`_sweep`), run once."""
-        return _sweep(self._G, self._C, self._b, self._out, self._poles,
-                      self._nominal_crossover)
+        """The gain and phase sweep (:func:`~.frequency_response.gain_sweep`),
+        run once."""
+        return gain_sweep(self._G, self._C, self._b, self._out, self._poles,
+                          self._nominal_crossover)
 
     @cached_property
     def _zero_db_crossings(self) -> list[tuple[float, float]]:
-        """Every 0 dB crossing (:func:`_crossings`), found once."""
-        return _crossings(self._G, self._C, self._b, self._out, self._sweep_points)
+        """Every 0 dB crossing (:func:`~.frequency_response.zero_db_crossings`),
+        found once."""
+        return zero_db_crossings(self._G, self._C, self._b, self._out, self._sweep_points)
 
     @property
     def gbw_hz(self) -> float | None:
@@ -219,7 +225,7 @@ class OpenLoopResponse:
             return None
         margins = [pm for _w, pm in crossings]
         if self._scheme.near_crossings_count:
-            margins += _near_crossing_margins(self._sweep_points, crossings[0][0])
+            margins += near_crossing_margins(self._sweep_points, crossings[0][0])
         return min(margins)
 
     @property
@@ -314,90 +320,3 @@ def _amplifier_network(scheme, stages, caps_f, cl_f, mirror_pole_hz, buffer,
         net.vccs(v1p, m, -gm_c)
         net.vccs(v1n, m, -gm_c)
     return (*net.matrices(), (op, on))
-
-
-# ---------------------------------------------------------------------------
-# Internals: reading the loop
-# ---------------------------------------------------------------------------
-
-
-def _open_loop_gain(G, C, b, out, w):
-    """Open-loop gain ``A(jω)`` at each angular frequency in ``w``.
-
-    :param out: The output node, or a ``(p, n)`` pair read as ``v[p] − v[n]``.
-    :returns: Complex gains, signed so that ``A(0) > 0``.
-    """
-    def read(v):
-        return v[..., out[0]] - v[..., out[1]] if isinstance(out, tuple) else v[..., out]
-    rhs = np.broadcast_to(b[:, None], (len(w), len(b), 1))
-    v = np.linalg.solve(G + 1j * w[:, None, None] * C, rhs)[..., 0]
-    return read(v) * np.sign(read(np.linalg.solve(G, b)))
-
-
-def _sweep(G, C, b, out, poles, w_t):
-    """Open-loop gain on a 4000-point log sweep, from two decades below the
-    lowest of the poles and ``w_t`` (the nominal crossover in rad/s) to two
-    decades above the highest.
-
-    :returns: ``(ω in rad/s, |A| in dB, ∠A in °)`` arrays; the phase is
-        unwrapped.
-    """
-    corners = [abs(p) for p in poles if abs(p) > 0] + [w_t]
-    w = np.logspace(math.log10(min(corners)) - 2, math.log10(max(corners)) + 2, 4000)
-    a = _open_loop_gain(G, C, b, out, w)
-    return w, 20.0 * np.log10(np.abs(a)), np.degrees(np.unwrap(np.angle(a)))
-
-
-def _crossings(G, C, b, out, sweep) -> list[tuple[float, float]]:
-    """Every 0 dB crossing of the open loop, in order of frequency.
-
-    Each crossing is found between two points of ``sweep`` (what
-    :func:`_sweep` returns) and refined by three false-position steps, so it
-    does not depend on the sweep's grid.  The phase is read at the refined
-    point.
-
-    :returns: ``(ω in rad/s, phase margin in °)`` per crossing.
-    """
-    def gain(lw):
-        return _open_loop_gain(G, C, b, out, np.array([10.0 ** lw]))[0]
-
-    w, mag_db, phase = sweep
-    found = []
-    for i in np.nonzero(np.diff(np.sign(mag_db)))[0]:
-        x0, x1 = math.log10(w[i]), math.log10(w[i + 1])
-        d0, d1 = mag_db[i], mag_db[i + 1]
-        for _ in range(3):
-            x = x0 + d0 / (d0 - d1) * (x1 - x0)
-            d = 20.0 * math.log10(abs(gain(x)))
-            if d == 0.0:
-                break
-            if (d > 0.0) == (d0 > 0.0):
-                x0, d0 = x, d
-            else:
-                x1, d1 = x, d
-        lw = x if d == 0.0 else x0 + d0 / (d0 - d1) * (x1 - x0)
-        turn = np.angle(gain(lw) / gain(math.log10(w[i])), deg=True)
-        found.append((10.0 ** lw, float(180.0 + phase[i] + turn)))
-    return found
-
-
-#: dB under 0 dB within which a gain that climbs back counts as reaching it.
-#: Past the first crossing a lightly damped pole pair can lift the gain back
-#: toward 0 dB; model and SPICE agree on that peak only to 0.07–0.45 dB, so a
-#: peak at −0.3 dB in the model can be a real second crossing (#274).
-_NEAR_CROSSING_DB = 0.5
-
-
-def _near_crossing_margins(sweep, first_crossing) -> list[float]:
-    """Phase margin in ° at every sweep point of a near-crossing: a stretch
-    where the gain, after dropping more than ``_NEAR_CROSSING_DB`` under 0 dB
-    past the first crossing, climbs back within it.
-
-    :param sweep: What :func:`_sweep` returns.
-    :param first_crossing: The first 0 dB crossing in rad/s.
-    """
-    w, mag_db, phase = sweep
-    past = w > first_crossing
-    dipped = np.cumsum(past & (mag_db < -_NEAR_CROSSING_DB)) > 0
-    near = dipped & (mag_db >= -_NEAR_CROSSING_DB) & (mag_db < 0.0)
-    return [float(180.0 + p) for p in phase[near]]

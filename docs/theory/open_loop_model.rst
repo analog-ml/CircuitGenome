@@ -643,7 +643,7 @@ readings: its size is how much the signal grows, and its angle is how far it
 is delayed.  At 1 kHz the example gives :math:`A = 1031 - j2386`: a size of
 2599, which is 68.3 dB, at an angle of −66.6°.
 
-:func:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response._open_loop_gain` does
+:func:`~circuitgenome.sizer.network.frequency_response.loop_gain` does
 this for every frequency in one call.  It stacks one copy of the system per
 frequency (4000 systems of 2×2 for the example), solves them together, and
 keeps the output entry of each solution: one node's voltage, or the
@@ -651,13 +651,13 @@ difference of two for a fully-differential amplifier.  It then multiplies by
 the sign of the DC gain so that :math:`A(0) > 0`, so the phase starts at 0°
 and falls from there.
 
-:func:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response._sweep` picks the
+:func:`~circuitgenome.sizer.network.frequency_response.gain_sweep` picks the
 frequencies: 4000 log-spaced points from two decades below the lowest corner
 to two decades above the highest.  The corners are the poles and the nominal
 crossover :math:`g_{m1}/C_c` (the outer cap).  For the example that is
 4.3 Hz to 512 MHz, each point 0.47 % above the one before.
 
-:func:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response._crossings` then finds
+:func:`~circuitgenome.sizer.network.frequency_response.zero_db_crossings` then finds
 every place the gain changes sign in dB between two neighbouring points, and
 pins each one down by re-solving between them (three false-position steps),
 so the answer does not depend on the sweep's spacing.  For the two-stage
@@ -715,7 +715,7 @@ The ``near_crossings_count`` flag is set on the two Miller rows.
 Past the first crossing, once the gain has dropped more than 0.5 dB under
 0 dB, any stretch where it climbs back to within 0.5 dB counts as a crossing
 too, and its sweep points join the "worst margin"
-(:func:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response._near_crossing_margins`).
+(:func:`~circuitgenome.sizer.network.frequency_response.near_crossing_margins`).
 The reason is the model's accuracy: it and SPICE agree on the height of such
 a peak only to 0.07–0.45 dB, so a peak at −0.3 dB in the model can be a real
 second crossing in the circuit.
@@ -1170,14 +1170,14 @@ How the pieces call each other
    ├─ .damping                        poles only
    │
    ├─ .gbw_hz                         first crossing
-   │    └─ _crossings                 every 0 dB crossing, refined   (run once)
-   │         └─ _sweep                4000-point gain and phase      (run once)
-   │              └─ _open_loop_gain  solve (G + jω·C)·v = b
+   │    └─ zero_db_crossings          every 0 dB crossing, refined   (run once)
+   │         └─ gain_sweep            4000-point gain and phase      (run once)
+   │              └─ loop_gain        solve (G + jω·C)·v = b
    │
    └─ .phase_margin_deg               worst crossing
         ├─ has_rhp_pole               unstable → 0.0
-        ├─ _crossings                 (shared with .gbw_hz)
-        └─ _near_crossing_margins     only when the row's near_crossings_count is set
+        ├─ zero_db_crossings          (shared with .gbw_hz)
+        └─ near_crossing_margins      only when the row's near_crossings_count is set
 
 Reference
 ---------
@@ -1233,15 +1233,20 @@ Internals: reading the loop
 .. autofunction:: circuitgenome.sizer.network.nodal.has_rhp_pole
    :no-index:
 
-.. autofunction:: circuitgenome.sizer.opamp.physics.loop.open_loop_response._open_loop_gain
+.. autofunction:: circuitgenome.sizer.network.frequency_response.loop_gain
+   :no-index:
 
-.. autofunction:: circuitgenome.sizer.opamp.physics.loop.open_loop_response._sweep
+.. autofunction:: circuitgenome.sizer.network.frequency_response.gain_sweep
+   :no-index:
 
-.. autofunction:: circuitgenome.sizer.opamp.physics.loop.open_loop_response._crossings
+.. autofunction:: circuitgenome.sizer.network.frequency_response.zero_db_crossings
+   :no-index:
 
-.. autodata:: circuitgenome.sizer.opamp.physics.loop.open_loop_response._NEAR_CROSSING_DB
+.. autodata:: circuitgenome.sizer.network.frequency_response.NEAR_CROSSING_DB
+   :no-index:
 
-.. autofunction:: circuitgenome.sizer.opamp.physics.loop.open_loop_response._near_crossing_margins
+.. autofunction:: circuitgenome.sizer.network.frequency_response.near_crossing_margins
+   :no-index:
 
 Scope
 -----

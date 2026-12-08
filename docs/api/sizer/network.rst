@@ -9,5 +9,6 @@ Network
    network/rails
    network/stacks
    network/nodal
+   network/frequency_response
    network/node_levels
    network/rout

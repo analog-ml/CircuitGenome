@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import SizingSpec
-from circuitgenome.sizer.network import nodal
+from circuitgenome.sizer.network import frequency_response, nodal
 from circuitgenome.sizer.opamp.physics.loop import (
     compensation,
     open_loop_response as olr,
@@ -200,7 +200,7 @@ def test_docs_open_loop_model():
         return rad_per_s / (2 * math.pi)
 
     assert 1 / (2 * math.pi * 432.5) == pytest.approx(0.37e-3, rel=1e-2)
-    gain_1k, gain_100k = olr._open_loop_gain(
+    gain_1k, gain_100k = frequency_response.loop_gain(
         bare._G, bare._C, bare._b, bare._out, 2 * math.pi * np.array([1e3, 1e5]))
     assert (gain_1k.real, gain_1k.imag, abs(gain_1k)) == \
         pytest.approx((1031, -2386, 2599), rel=1e-3)
@@ -216,7 +216,7 @@ def test_docs_open_loop_model():
     ten_points = (np.array([5, 8, 10, 12, 15, 20, 28, 31, 34, 40.0]),
                   np.array([4.0, 1.0, -0.2, -1.5, -2.5, -1.2, -0.45, -0.40, -0.48, -3.0]),
                   np.array([-95, -100, -104, -110, -125, -150, -168, -171, -176, -185.0]))
-    assert olr._near_crossing_margins(ten_points, 9.0) == [12.0, 9.0, 4.0]
+    assert frequency_response.near_crossing_margins(ten_points, 9.0) == [12.0, 9.0, 4.0]
 
     # Numerical guards: the floored dominant pole is below test B's cut-off.
     lossless = miller(stages=(olr.SmallSignalStage(gm1), olr.SmallSignalStage(gm2)))
