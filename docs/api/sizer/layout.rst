@@ -311,8 +311,9 @@ Nine rules follow from it.
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.
    Inside the toolbox, ``network/`` reads ``devices/``, and every part reads
-   ``models.py``.  That is what lets a second circuit type stand on the same
-   toolbox without copying op-amp code.
+   ``models.py``.  Code outside a toolbox part reads it through its public
+   names only, never a ``_``-prefixed one.  That is what lets a second
+   circuit type stand on the same toolbox without copying op-amp code.
 2. **Op-amp physics knows no sizer.**  ``opamp/physics/`` imports nothing
    from ``gmid/``, ``square_law/`` or ``verify/``.  That is what lets both
    sizers use it.

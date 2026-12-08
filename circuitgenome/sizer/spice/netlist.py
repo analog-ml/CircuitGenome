@@ -14,7 +14,9 @@ from pathlib import Path
 
 from ..models import SizingResult, TechParams
 
-_MOS_MODELS = ("nmos", "pmos")
+#: The generic MOSFET model names a synthesized netlist uses: a body line whose
+#: sixth token is one of these is a transistor the sizer sizes.
+MOS_MODELS = ("nmos", "pmos")
 
 
 def _emit_model(tech: TechParams, corner: str | None = None,
@@ -60,15 +62,20 @@ def _xref(ref: str) -> str:
     return ("x" + ref[1:]) if ref[:1].lower() == "m" else ("x" + ref)
 
 
-def _dev_prefix(tech: TechParams, ref: str, model: str) -> str:
+def dev_prefix(tech: TechParams, ref: str, model: str) -> str:
     """ngspice operating-point handle prefix for device ``ref`` inside ``Xdut``.
 
     PTM/generic instantiate ``.model`` MOSFETs (flat ``@m.xdut.<ref>``); a PDK
     with a ``device_map`` instantiates subcircuits, so the BSIM4 device sits one
     level deeper at the subckt's internal instance — ``m0`` by default (GF180),
     or ``tech.device_handle[model]`` when the PDK names it per cell (sky130's
-    ``msky130_fd_pr__nfet_01v8``).  ``model`` is the generic device type of
-    ``ref`` (``"nmos"``/``"pmos"``).
+    ``msky130_fd_pr__nfet_01v8``).
+
+    :param tech: the technology the deck is built for.
+    :param ref: the device's reference in the netlist, e.g. ``"m1_input_pair"``.
+    :param model: the generic device type of ``ref`` (``"nmos"``/``"pmos"``).
+    :returns: the prefix, e.g. ``"@m.xdut.x1_input_pair.m0"``; append
+        ``[id]``, ``[vds]``, … to read one quantity.
     """
     if tech.device_map:
         handle = (tech.device_handle or {}).get(model, "m0")
@@ -103,8 +110,15 @@ def _emit_body(tech: TechParams, body: list[str]) -> list[str]:
     return out
 
 
-def _parse_subckt(netlist_text: str):
-    """Return ``(name, ports, body_lines)`` for the single ``.subckt`` block."""
+def parse_subckt(netlist_text: str):
+    """Split a netlist's single ``.subckt`` block into its parts.
+
+    :param netlist_text: a SPICE netlist holding one ``.subckt`` … ``.ends``
+        block.
+    :returns: ``(name, ports, body_lines)``: the subcircuit's name, its ports
+        in order, and its non-blank body lines.
+    :raises StopIteration: when the text has no ``.subckt`` or no ``.ends``.
+    """
     lines = netlist_text.splitlines()
     start = next(i for i, l in enumerate(lines) if l.strip().lower().startswith(".subckt"))
     end = next(i for i in range(start + 1, len(lines)) if lines[i].strip().lower().startswith(".ends"))
@@ -129,13 +143,13 @@ def sized_netlist(netlist_text: str, result: SizingResult) -> str:
     """
     lines = netlist_text.splitlines()
     start = next(i for i, l in enumerate(lines) if l.strip().lower().startswith(".subckt"))
-    name, ports, body = _parse_subckt(netlist_text)
+    name, ports, body = parse_subckt(netlist_text)
     unsized = unsized_mos_refs(body, result)
     if unsized:
         raise ValueError(
             f"netlist has unsized MOSFET(s): {', '.join(unsized)} — "
             "the sizing result carries no W/L for them")
-    body = _inject_sizes(body, result)
+    body = inject_sizes(body, result)
     out = lines[:start] + [f".subckt {name} {' '.join(ports)}"] + body + [".ends"]
     return "\n".join(out) + "\n"
 
@@ -164,7 +178,7 @@ def pdk_netlist(sized_text: str, tech: TechParams,
     def _path(p: str) -> str:
         return os.path.relpath(p, base_dir) if base_dir is not None else p
 
-    name, ports, body = _parse_subckt(sized_text)
+    name, ports, body = parse_subckt(sized_text)
     out = [f"* {name} sized for {tech.name} — PDK-native export "
            f"(corner: {lib.corner})",
            "* .lib/.include paths were resolved when this file was exported."]
@@ -178,23 +192,28 @@ def pdk_netlist(sized_text: str, tech: TechParams,
 
 
 def unsized_mos_refs(body: list[str], result: SizingResult) -> list[str]:
-    """MOSFET refs in ``body`` that :func:`_inject_sizes` would leave unsized."""
+    """MOSFET refs in ``body`` that :func:`inject_sizes` would leave unsized."""
     return [tok[0] for line in body
-            if len(tok := line.split()) >= 6 and tok[5].lower() in _MOS_MODELS
+            if len(tok := line.split()) >= 6 and tok[5].lower() in MOS_MODELS
             and tok[0] not in result.transistors]
 
 
-def _inject_sizes(body: list[str], result: SizingResult) -> list[str]:
+def inject_sizes(body: list[str], result: SizingResult) -> list[str]:
     """Set sized W/L (MOSFETs), C (comp caps) and R (sized load resistors).
 
     A MOSFET sized as ``fingers`` parallel devices is emitted as that many
     lines, ``<ref>`` then ``<ref>__f2`` …, each ``w_um / fingers`` wide.
+    Lines the result does not size are kept as they are.
+
+    :param body: the ``.subckt`` body lines (:func:`parse_subckt`).
+    :param result: the sizing whose values are written in.
+    :returns: the body lines with the sizes written in.
     """
     out = []
     for line in body:
         tok = line.split()
         ref = tok[0]
-        if len(tok) >= 6 and tok[5].lower() in _MOS_MODELS and ref in result.transistors:
+        if len(tok) >= 6 and tok[5].lower() in MOS_MODELS and ref in result.transistors:
             # A device wider than one PDK device is built from parallel
             # fingers; the first keeps the ref so op-point probes still find it.
             s = result.transistors[ref]
@@ -213,15 +232,23 @@ def _inject_sizes(body: list[str], result: SizingResult) -> list[str]:
     return out
 
 
-def _dut(tech: TechParams, name: str, body: list[str],
-         corner: str | None = None, mismatch_seed: int | None = None) -> str:
+def dut(tech: TechParams, name: str, body: list[str],
+        corner: str | None = None, mismatch_seed: int | None = None) -> str:
     """Title line + model block + the sized ``.subckt`` definition.
 
     The leading comment is mandatory: SPICE always treats the first deck line as
     the title and ignores it, which would otherwise swallow the first ``.model``.
     For a PDK tech the device lines are rewritten to subcircuit instances.
-    ``mismatch_seed`` turns on the PDK's device mismatch (see
-    :func:`_emit_model`).
+
+    :param tech: the technology whose models the block includes.
+    :param name: the subcircuit's name.
+    :param body: the sized body lines (:func:`inject_sizes`).
+    :param corner: the PDK library corner; ``None`` uses the technology's
+        nominal corner.
+    :param mismatch_seed: turns on the PDK's device mismatch with this seed
+        (see :func:`_emit_model`); ``None`` leaves it off.
+    :returns: the device-under-test block, with ``__PORTS__`` where a testbench
+        writes the subcircuit's port list.
     """
     return ("* circuitgenome spice verification\n"
             + _emit_model(tech, corner, mismatch_seed)

@@ -71,7 +71,7 @@ def test_operating_point_bench_biases_the_inputs_at_vcm(monkeypatch):
     netlist_text, result, tech = _size_one_stage(spec)
     decks: list[str] = []
     monkeypatch.setattr(op, "ngspice_available", lambda: True)
-    monkeypatch.setattr(op, "_run_capture", lambda deck: decks.append(deck))
+    monkeypatch.setattr(op, "run_capture", lambda deck: decks.append(deck))
     op.read_op_operating_point(netlist_text, result, tech, spec)
     assert decks and all("Vcm cm 0 1.2\n" in deck for deck in decks)
 

@@ -2,8 +2,8 @@
 
 Measurement-agnostic.  A run is single-threaded and bounded by CPU time, so a
 busy machine slows a healthy run down instead of turning it into a missing
-measurement.  :func:`_run` returns the table a deck writes with ``wrdata``,
-:func:`_run_capture` the text it prints; both return ``None`` for a run that
+measurement.  :func:`run` returns the table a deck writes with ``wrdata``,
+:func:`run_capture` the text it prints; both return ``None`` for a run that
 does not finish.
 """
 from __future__ import annotations
@@ -54,7 +54,7 @@ def _ngspice(sp: Path) -> subprocess.CompletedProcess | None:
     return None if p.returncode < 0 else p   # < 0: killed (e.g. the CPU limit)
 
 
-def _run(deck: str) -> np.ndarray | None:
+def run(deck: str) -> np.ndarray | None:
     """Run ``deck`` in ngspice -b and return the table its ``wrdata`` writes.
 
     :param deck: The netlist, with ``__OUT__`` where the wrdata filename goes
@@ -75,8 +75,13 @@ def _run(deck: str) -> np.ndarray | None:
         return np.atleast_2d(data)
 
 
-def _run_capture(deck: str) -> str | None:
-    """Run ``deck`` in ngspice -b and return stdout (for ``print`` output)."""
+def run_capture(deck: str) -> str | None:
+    """Run ``deck`` in ngspice -b and return what it prints.
+
+    :param deck: the netlist, with a ``.control`` block whose ``print``
+        commands write the values to read.
+    :returns: ngspice's standard output, or ``None`` when the run fails.
+    """
     with tempfile.TemporaryDirectory() as d:
         sp = Path(d) / "deck.sp"
         sp.write_text(deck)

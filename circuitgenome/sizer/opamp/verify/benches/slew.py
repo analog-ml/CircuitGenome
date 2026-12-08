@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ....spice.ngspice import _run
+from ....spice.ngspice import run
 from ..rig import Bench, _deck, _fb_netmap, _fd_inverting_fb, _pols
 
 _SR_SPAN = 0.2   # fraction of the total edge swing the slew window spans
@@ -172,7 +172,7 @@ def _measure_sr_se(bench: Bench, pols, t_edge):
         deck = _deck(bench, fb, netmap,
                      f"tran {(t0 + 2 * t_edge) / 2000} {t0 + 2 * t_edge}\n"
                      "wrdata __OUT__ v(out)")
-        a = _run(deck)
+        a = run(deck)
         if a is None or a.shape[0] < 10:
             continue
         t, vo = a[:, 0], a[:, 1]
@@ -210,7 +210,7 @@ def _measure_sr_fd(bench: Bench, pols, t_edge):
         deck = _deck(bench, _fd_inverting_fb(vcm, src), netmap,
                      f"tran {(t0 + 2 * t_edge) / 2000} {t0 + 2 * t_edge}\n"
                      "wrdata __OUT__ v(outp) v(outn)")
-        a = _run(deck)
+        a = run(deck)
         if a is None or a.shape[0] < 10 or a.shape[1] < 4:
             continue
         t, vp, vn = a[:, 0], a[:, 1], a[:, 3]

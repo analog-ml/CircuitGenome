@@ -15,7 +15,7 @@ from dataclasses import replace
 import numpy as np
 
 from ...bench_limits import AC_START_HZ
-from ....spice.ngspice import _run, _run_capture
+from ....spice.ngspice import run, run_capture
 from ..rig import Bench, _deck, _fb_netmap, _loop_fb
 
 
@@ -27,7 +27,7 @@ def _lf_mag(bench: Bench, fb, netmap, outexpr,
                "wrdata __OUT__ real(vod) imag(vod)")
     deck = _deck(bench, fb, netmap, control,
                  sup_ac=sup_ac)
-    a = _run(deck)
+    a = run(deck)
     if a is None or a.shape[1] < 4:
         return None
     row = a[0]
@@ -132,7 +132,7 @@ def _fd_draw(bench: Bench, netmap, sign) -> dict[str, float] | None:
     ``None`` when ngspice does not print all five (e.g. no ``.op``)."""
     vcm = bench.vcm
     deck = _deck(bench, _fd_servo_fb(vcm, sign), netmap, _FD_REJECTION_CONTROL)
-    txt = _run_capture(deck)
+    txt = run_capture(deck)
     if not txt:
         return None
     vals = dict(re.findall(r"^(vchk|vocm|adm|acm|avdd)\s*=\s*([-\d.eE+]+)",
@@ -162,7 +162,7 @@ def _measure_fd_rejection(bench: Bench, mc_bodies, polarity):
     A perfectly matched FD circuit turns neither input common mode nor supply
     ripple into a differential output — both halves move together — so its
     rejection is set by device mismatch alone.  Each body in ``mc_bodies`` is
-    the DUT with one seeded PDK mismatch draw (``netlist._dut(mismatch_seed=…)``).
+    the DUT with one seeded PDK mismatch draw (``netlist.dut(mismatch_seed=…)``).
     Per draw, the servo rig (:func:`_fd_servo_fb`) reads the 1 mHz differential
     output for a differential (Adm), common-mode (Acm) and supply (Avdd) 1 V
     stimulus at that draw's own operating point: ``CMRR = Adm/Acm`` and

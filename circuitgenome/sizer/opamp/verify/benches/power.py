@@ -1,7 +1,7 @@
 """The quiescent-power bench: the supply current at the DC operating point."""
 from __future__ import annotations
 
-from ....spice.ngspice import _run
+from ....spice.ngspice import run
 from ..rig import Bench, _deck, _fb_netmap, _loop_fb, _POLARITIES
 
 
@@ -24,7 +24,7 @@ def _measure_power(bench: Bench):
         if topo.has_vcm:
             netmap["vcm_ref"] = "cm"
         deck = _deck(bench, f"Vcm cm 0 {vcm}\n", netmap, "op\nwrdata __OUT__ i(Vsup)")
-        data = _run(deck)
+        data = run(deck)
         if data is None:
             return None
         return vdd * abs(float(data.flatten()[-1]))
@@ -34,7 +34,7 @@ def _measure_power(bench: Bench):
         deck = _deck(bench, fb,
                      _fb_netmap(topo, inp, inn),
                      "op\nwrdata __OUT__ i(Vsup) v(out)")
-        data = _run(deck)
+        data = run(deck)
         if data is None:
             continue
         row = data.flatten()

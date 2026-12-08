@@ -7,8 +7,8 @@ import numpy as np
 
 from ...models import SizingResult, TechParams
 from ..models import SizingSpec
-from ...spice.netlist import _MOS_MODELS, _dev_prefix, _dut, _inject_sizes, _parse_subckt
-from ...spice.ngspice import _run, _run_capture, ngspice_available
+from ...spice.netlist import MOS_MODELS, dev_prefix, dut, inject_sizes, parse_subckt
+from ...spice.ngspice import run, run_capture, ngspice_available
 from .rig import _Topo, _iref_sink, _rig, _xline
 
 
@@ -50,11 +50,11 @@ def _read_op(
     """
     if not ngspice_available():
         return None, "sim-failed"
-    name, ports, body = _parse_subckt(netlist_text)
+    name, ports, body = parse_subckt(netlist_text)
     topo = _Topo(ports)
     if topo.fd:
         return _read_op_fd(name, ports, body, topo, result, tech, spec)
-    body_dut = _dut(tech, name, _inject_sizes(body, result))
+    body_dut = dut(tech, name, inject_sizes(body, result))
     refs = list(result.transistors)
     if not refs:
         return None, "sim-failed"
@@ -63,8 +63,8 @@ def _read_op(
     vcm = spec.vcm
     # Generic device type per ref (nmos/pmos) — the OP handle can depend on it.
     models = {tok[0]: tok[5].lower() for line in body
-              if len(tok := line.split()) >= 6 and tok[5].lower() in _MOS_MODELS}
-    prefixes = {r: _dev_prefix(tech, r, models.get(r, "nmos")) for r in refs}
+              if len(tok := line.split()) >= 6 and tok[5].lower() in MOS_MODELS}
+    prefixes = {r: dev_prefix(tech, r, models.get(r, "nmos")) for r in refs}
     probe = "".join(
         f"print {pre}[id]\nprint {pre}[vds]\nprint {pre}[vdsat]\n"
         for pre in prefixes.values()
@@ -80,7 +80,7 @@ def _read_op(
                 + _rig(vdd, ibias, sink=sink)
                 + fb + _xline(name, ports, netmap) + "\n"
                 + ".control\nop\nprint v(out)\n" + probe + ".endc\n.end\n")
-        txt = _run_capture(deck)
+        txt = run_capture(deck)
         if txt is None:
             continue
         mo = re.search(r"v\(out\)\s*=\s*([-\d.eE+]+)", txt)
@@ -130,7 +130,7 @@ def _read_op_fd(name, ports, body, topo: _Topo, result: SizingResult,
     window or the outputs split apart at zero differential input; otherwise
     the per-device operating points feed the usual starved/triode checks.
     """
-    body_dut = _dut(tech, name, _inject_sizes(body, result))
+    body_dut = dut(tech, name, inject_sizes(body, result))
     refs = list(result.transistors)
     if not refs:
         return None, "sim-failed"
@@ -138,8 +138,8 @@ def _read_op_fd(name, ports, body, topo: _Topo, result: SizingResult,
     vcm = (spec.vdd + spec.vss) / 2.0
     # Generic device type per ref (nmos/pmos) — the OP handle can depend on it.
     models = {tok[0]: tok[5].lower() for line in body
-              if len(tok := line.split()) >= 6 and tok[5].lower() in _MOS_MODELS}
-    prefixes = {r: _dev_prefix(tech, r, models.get(r, "nmos")) for r in refs}
+              if len(tok := line.split()) >= 6 and tok[5].lower() in MOS_MODELS}
+    prefixes = {r: dev_prefix(tech, r, models.get(r, "nmos")) for r in refs}
     probe = "".join(
         f"print {pre}[id]\nprint {pre}[vds]\nprint {pre}[vdsat]\n"
         for pre in prefixes.values()
@@ -155,7 +155,7 @@ def _read_op_fd(name, ports, body, topo: _Topo, result: SizingResult,
             + fb + _xline(name, ports, netmap) + "\n"
             + ".control\nop\nprint v(outp)\nprint v(outn)\n"
             + probe + ".endc\n.end\n")
-    txt = _run_capture(deck)
+    txt = run_capture(deck)
     if txt is None:
         return None, "sim-failed"
     vouts = [float(m.group(2)) for m in
@@ -207,9 +207,9 @@ def _fd_ringing(netlist_text: str, result: SizingResult, tech: TechParams,
     The limit is on CPU, not wall-clock, time, so machine load alone cannot
     turn a healthy design's transient into ``None``.
     """
-    name, ports, body = _parse_subckt(netlist_text)
+    name, ports, body = parse_subckt(netlist_text)
     topo = _Topo(ports)
-    body_dut = _dut(tech, name, _inject_sizes(body, result))
+    body_dut = dut(tech, name, inject_sizes(body, result))
     vdd, ibias = spec.vdd, spec.ibias
     vcm = (spec.vdd + spec.vss) / 2.0
     t_kick = _KICK_FRAC * vdd * spec.cl / ibias
@@ -229,7 +229,7 @@ def _fd_ringing(netlist_text: str, result: SizingResult, tech: TechParams,
             + f".control\ntran {t_end / 4000} {t_end} 0 "
             + f"{min(t_end / 4000, _SETTLE_MAX_STEP_S)}\n"
             + "wrdata __OUT__ v(outp) v(outn)\n.endc\n.end\n")
-    a = _run(deck)
+    a = run(deck)
     if a is None or a.shape[0] < 20 or a.shape[1] < 4:
         return None
     late = a[:, 0] >= 0.75 * a[-1, 0]
@@ -308,7 +308,7 @@ def check_bias_soundness(netlist_text: str, result: SizingResult,
                            "point.")
         return False, ("SPICE bias check: the .op simulation failed or did not "
                        "converge — no operating point to assess.")
-    _, ports, _ = _parse_subckt(netlist_text)
+    _, ports, _ = parse_subckt(netlist_text)
     if _Topo(ports).fd:
         # Output-state verdict above plus settling after a kick: the FD gate.
         ring = _fd_ringing(netlist_text, result, tech, spec)
