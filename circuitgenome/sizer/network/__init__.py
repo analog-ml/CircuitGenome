@@ -3,7 +3,8 @@
 :mod:`.rails` says which nets are supply rails and the level each sits at,
 and :mod:`.stacks` finds the devices stacked between a net and a rail.
 :mod:`.nodal` writes a small-signal circuit as node equations and reads its
-poles.  :mod:`.node_levels` estimates the DC level of each net from a solved
-sizing, and :mod:`.rout` reads the output resistance at a node, cascodes
-included.  Nothing here knows a slot name or a spec.
+poles, and :mod:`.frequency_response` reads a loop's gain over frequency off
+them: its 0 dB crossings and phase margins.  :mod:`.node_levels` estimates
+the DC level of each net from a solved sizing, and :mod:`.rout` reads the
+output resistance at a node, cascodes included.  Nothing here knows a slot name or a spec.
 """

@@ -53,6 +53,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── rails.py                 which nets are rails, and the level each sits at
    │   ├── stacks.py                the devices stacked between a net and a rail
    │   ├── nodal.py                 a circuit as node equations, and its poles
+   │   ├── frequency_response.py    a loop's gain sweep, 0 dB crossings and phase margins
    │   ├── node_levels.py           the DC level of each net
    │   └── rout.py                  cascode-aware output resistance
    ├── spice/                       TOOLBOX: SPICE text and the simulator
@@ -191,8 +192,8 @@ to the general toolbox: :mod:`~circuitgenome.sizer.devices` answers "what
 does this transistor do at this size and current?", from the square law or
 from a measured table behind one interface, and
 :mod:`~circuitgenome.sizer.network` answers "what does a sized network of
-devices do?": its rails, its stacks, its node equations, the DC level of each
-net and the resistance looking into a node.  The third,
+devices do?": its rails, its stacks, its node equations, a loop's gain over
+frequency, the DC level of each net and the resistance looking into a node.  The third,
 :mod:`~circuitgenome.sizer.opamp.physics.loop`, answers "how does the op-amp's
 feedback loop respond?".
 
