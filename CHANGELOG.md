@@ -11,6 +11,10 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ## [Unreleased]
 
+### Added
+
+- ✨ A sizing spec can set a single-ended op-amp's input common mode (`vcm_v`) ([#402](https://github.com/analog-ml/CircuitGenome/pull/402)).
+
 ## [0.4.0] – 2026-12-07
 
 Simulator-in-the-loop sizing and SPICE-accurate predictions: `design

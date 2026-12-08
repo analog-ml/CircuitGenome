@@ -38,6 +38,12 @@ class SizingSpec:
     :param output_swing_min_v: Minimum output voltage in V (absolute, e.g. 0.4).
     :param cmrr_min_db: Minimum CMRR in dB.
     :param psrr_min_db: Minimum PSRR in dB (positive supply, approximate).
+    :param vcm_v: Input common mode in V; ``None`` (the default) puts it at
+        the supply midpoint.  The unity-feedback benches hold a single-ended
+        output at the same level.  Single-ended amplifiers only: a
+        fully-differential amplifier's output common mode stays at the
+        midpoint, so :func:`~.sizer.size_circuit` refuses any other level
+        for one.
     """
     vdd: float
     vss: float
@@ -54,11 +60,12 @@ class SizingSpec:
     output_swing_min_v: float | None = None
     cmrr_min_db: float | None = None
     psrr_min_db: float | None = None
+    vcm_v: float | None = None
 
     @property
     def vcm(self) -> float:
-        """Input common mode — currently assumed to be the supply midpoint."""
-        return (self.vdd + self.vss) / 2.0
+        """Input common mode: ``vcm_v`` when set, else the supply midpoint."""
+        return (self.vdd + self.vss) / 2.0 if self.vcm_v is None else self.vcm_v
 
     def rail_v(self, net: str) -> float:
         """DC level of supply net ``net`` (:func:`~.rails.rail_level`).
