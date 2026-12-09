@@ -138,14 +138,14 @@ def test_a_measured_ldo_is_judged_by_the_ldo_table():
 
 
 @ngspice
-def test_the_measurement_not_the_prediction_decides():
-    """With a 45° floor the sizer raises the bias until it predicts 45.4°;
-    ngspice measures about 41°, so the design is rejected."""
+def test_the_design_margin_covers_the_models_optimism():
+    """At a 45° floor the sizer raises the bias until it predicts 45° plus its
+    5° design margin; ngspice measures less than predicted, but above 45°, so
+    the design is accepted on its measurement."""
     outcome = _evaluate_ldo(_item(MIRROR_EA), None, _tech(),
                             replace(SPEC, phase_margin_min_deg=45))
-    assert outcome.stage == "spec_failed"
-    assert outcome.detail == "missed spec(s): phase_margin_deg"
-    assert outcome.metrics["phase_margin_deg"] < 45
+    assert outcome.stage == "accepted", outcome.detail
+    assert 45 <= outcome.metrics["phase_margin_deg"] < 50
 
 
 @ngspice

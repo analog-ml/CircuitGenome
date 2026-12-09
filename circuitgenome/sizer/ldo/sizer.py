@@ -46,6 +46,15 @@ PM_ROUNDS, PM_MAX_STEP = 5, 4.0
 #: undershoots, so a raise aimed at the target itself creeps up on it.
 PM_AIM_DEG = 1.0
 
+#: The design margin the predicted phase margin must clear the spec by, in
+#: degrees.  The model reads the LDO loop's margin about 4° above ngspice at
+#: heavy load (mirror-load error amplifiers on the GF180 benchmark, #392):
+#: its ``Cgd = Cgg − Cgs`` estimate understates the pass device's Miller
+#: capacitance.  The loop therefore sizes to ``phase_margin_min_deg`` plus
+#: this, so the *measured* margin meets the spec; a real ``Cgd`` in the gm/Id
+#: table would let it shrink.
+PM_MODEL_MARGIN_DEG = 5.0
+
 
 def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> SizingResult:
     """Size an LDO circuit to a spec.
@@ -54,9 +63,10 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> Si
     the error amplifier's output conductance against the gate's capacitance
     -- sits above the loop's crossover.  The error amplifier's bias current
     raises that conductance without moving the crossover, so when the
-    predicted margin falls short of ``phase_margin_min_deg`` the sizer raises
-    the current (:func:`bias_step`) and sizes again, for up to
-    :data:`PM_ROUNDS` rounds, within the ``iq_max_a`` budget.
+    predicted margin falls short of ``phase_margin_min_deg`` plus the model's
+    design margin (:data:`PM_MODEL_MARGIN_DEG`) the sizer raises the current
+    (:func:`bias_step`) and sizes again, for up to :data:`PM_ROUNDS` rounds,
+    within the ``iq_max_a`` budget.
 
     :param circuit: an LDO circuit, as ``synthesize(circuit_type="ldo")``
         builds it.
@@ -84,10 +94,11 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> Si
             break
         result = _size_at(circuit, tech, model, spec, result.ibias_a * step, pass_sizing)
     pm, target = result.metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
-    if pm is not None and target is not None and pm < target:
+    if pm is not None and target is not None and pm < target + PM_MODEL_MARGIN_DEG:
         result.warnings.append(
-            f"predicted phase margin {pm:.1f}° is short of {target:.1f}° at an "
-            f"error-amplifier bias of {result.ibias_a * 1e6:.1f} µA")
+            f"predicted phase margin {pm:.1f}° is short of {target:.1f}° plus the "
+            f"{PM_MODEL_MARGIN_DEG:.0f}° design margin at an error-amplifier bias "
+            f"of {result.ibias_a * 1e6:.1f} µA")
     return result
 
 
@@ -98,8 +109,9 @@ def bias_step(metrics: dict[str, float], spec: LdoSpec) -> float | None:
     For a two-pole loop ``PM ≈ 90° − atan(ω_u / p_g)``, and the gate pole
     ``p_g`` moves in proportion to the current while the crossover ``ω_u``
     does not.  Reaching the target from ``PM`` then takes
-    ``tan(90° − PM) / tan(90° − target)`` times the current; the raise aims
-    :data:`PM_AIM_DEG` past the target, and is capped at
+    ``tan(90° − PM) / tan(90° − target)`` times the current.  The target is
+    the spec plus :data:`PM_MODEL_MARGIN_DEG`; the raise aims
+    :data:`PM_AIM_DEG` past it, and is capped at
     :data:`PM_MAX_STEP` and at what the ``iq_max_a`` budget leaves (the
     quiescent current above the divider's bleed scales with the bias).
 
@@ -108,8 +120,11 @@ def bias_step(metrics: dict[str, float], spec: LdoSpec) -> float | None:
     :returns: the factor, above 1; ``None`` when the margin is met or
         unconstrained or unread, or the budget leaves no room.
     """
-    pm, target = metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
-    if pm is None or target is None or pm >= target:
+    pm, floor = metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
+    if pm is None or floor is None:
+        return None
+    target = floor + PM_MODEL_MARGIN_DEG
+    if pm >= target:
         return None
     needed = math.tan(math.radians(90.0 - pm)) if pm > 0 else math.inf
     aim = math.tan(math.radians(90.0 - target - PM_AIM_DEG))

@@ -14,6 +14,12 @@ snapshots the result into the docs:
 * ``docs/_extra/prediction_error_explorer/index.html`` -- an interactive
   predicted-vs-measured scatter (plotly.js from its CDN).
 
+Each circuit type the designer designs gets its own sample and section
+(:class:`Profile`): the op-amp's (the default) and the LDO's, whose outputs
+live under ``docs/prediction_error/ldo/`` and render as the page's "LDO
+regulators" section.  ``--type ldo`` selects it; the LDO set is every circuit
+the synthesizer builds (54) and has no interactive explorer.
+
 Sizing and simulating the sample takes ~1 s of ngspice per circuit -- minutes
 with one process per template on an idle machine, hours on a busy one -- so the
 work is split in two.  ``run`` sizes and simulates, appending one CSV row per circuit to
@@ -22,8 +28,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--template NAME ...]
-    python scripts/gen_prediction_error.py render
+    python scripts/gen_prediction_error.py run [--type ldo] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -38,8 +44,10 @@ import os
 import random
 import subprocess
 import time
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -95,6 +103,43 @@ COLUMNS = (["template", "index", "variants", "outcome", "detail",
             "open_loop_measurable", "seconds"]
            + [f"pred_{k}" for k in METRICS] + [f"meas_{k}" for k in METRICS])
 
+# The LDO's metrics, as _ERROR_FORMS: dropout in volts; regulation and
+# quiescent current, which span decades across error amplifiers, relative.
+_LDO_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "dropout_v": ("V", "abs"),
+    "loop_gain_db": ("dB", "abs"),
+    "phase_margin_deg": ("°", "abs"),
+    "line_reg_v_per_v": ("%", "rel"),
+    "load_reg_v_per_a": ("%", "rel"),
+    "iq_a": ("%", "rel"),
+    "psrr_db": ("dB", "abs"),
+}
+
+# The outcomes an LDO row can have: the LDO has no SPICE .op gate of its own.
+LDO_OUTCOMES = ("simulated", "sizing_failed", "bias_infeasible_sizer", "error")
+
+
+def _ldo_metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the LDO sizer's
+    own (``circuitgenome.sizer.ldo.LDO_METRICS``)."""
+    from circuitgenome.sizer.ldo import LDO_METRICS as table
+    labels = {m.key: m.label for m in table}
+    return {key: (labels[key], unit, form) for key, (unit, form) in _LDO_ERROR_FORMS.items()}
+
+
+LDO_METRICS: dict[str, tuple[str, str, str]] = _ldo_metrics()
+
+
+def columns(metrics: dict) -> list[str]:
+    """The CSV columns of a profile's rows.
+
+    :param metrics: the profile's metrics.
+    :returns: the column names, the op-amp's :data:`COLUMNS` for its metrics.
+    """
+    return (["template", "index", "variants", "outcome", "detail",
+             "open_loop_measurable", "seconds"]
+            + [f"pred_{k}" for k in metrics] + [f"meas_{k}" for k in metrics])
+
 
 # --------------------------------------------------------------------- run --
 
@@ -146,7 +191,35 @@ def _evaluate(template, index, netlist_text, variants, topology, tech, spec):
     return row
 
 
-def _provenance(n: int, seed: int) -> dict:
+def _evaluate_ldo(template, index, netlist_text, variants, circuit, tech, spec):
+    """Size one LDO from its synthesized circuit and, when the sizer finds it
+    biasable, measure it in ngspice."""
+    from circuitgenome.sizer.ldo import simulate_ldo, size_ldo
+
+    row = {"template": template, "index": index,
+           "variants": ";".join(f"{s}={v}" for s, v in variants.items())}
+    t0 = time.monotonic()
+    try:
+        try:
+            result = size_ldo(circuit, tech, spec)
+        except ValueError as e:
+            row.update(outcome="sizing_failed", detail=str(e))
+        else:
+            row.update({f"pred_{k}": result.metrics.get(k) for k in LDO_METRICS})
+            if not result.bias_feasible:
+                row.update(outcome="bias_infeasible_sizer",
+                           detail=next(iter(result.warnings), ""))
+            else:
+                sim = simulate_ldo(netlist_text, result, tech, spec)
+                row.update({f"meas_{k}": sim.get(k) for k in LDO_METRICS})
+                row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
+    except Exception as e:  # record and keep the run going
+        row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
+    row["seconds"] = round(time.monotonic() - t0, 1)
+    return row
+
+
+def _provenance(n: int, seed: int, spec: str = SPEC) -> dict:
     """What the sample depends on, recorded in ``run.json`` for the page header."""
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
                             capture_output=True, text=True).stdout.strip()
@@ -154,37 +227,47 @@ def _provenance(n: int, seed: int) -> dict:
                              text=True).stdout
     version = next((ln.strip("* ").split(":")[0].strip()
                     for ln in ngspice.splitlines() if "ngspice-" in ln), "ngspice")
-    return {"tech": TECH, "spec": SPEC, "n_per_template": n, "seed": seed,
+    return {"tech": TECH, "spec": spec, "n_per_template": n, "seed": seed,
             "commit": commit, "ngspice": version, "date": date.today().isoformat()}
 
 
-def run(templates: list[str] | None, n: int, seed: int) -> None:
-    """Size and simulate the sample, appending to the per-template CSVs."""
-    from circuitgenome.sizer import load_spec, load_tech, ngspice_available
-    from circuitgenome.synthesizer import enumerate_circuits, to_flat_spice
-    from circuitgenome.synthesizer.loader import load_modules, load_topologies
+def run(templates: list[str] | None, n: int, seed: int,
+        profile: Profile | None = None) -> None:
+    """Size and simulate the sample, appending to the per-template CSVs.
 
+    :param templates: only these templates; ``None`` for all of the type's.
+    :param n: circuits per template.
+    :param seed: the sampling seed.
+    :param profile: the circuit type's profile; the op-amp's when ``None``.
+    """
+    from circuitgenome.sizer import load_tech, ngspice_available
+    from circuitgenome.synthesizer import enumerate_circuits, to_flat_spice
+    from circuitgenome.synthesizer.loader import load_circuit_type
+
+    profile = profile or OPAMP
+    results_dir, run_info = profile.data_dir / "results", profile.data_dir / "run.json"
     if not ngspice_available():
         raise SystemExit("ngspice not found on PATH")
-    info = _provenance(n, seed)
-    if RUN_INFO.exists():
-        old = json.loads(RUN_INFO.read_text())
+    info = _provenance(n, seed, profile.spec)
+    if run_info.exists():
+        old = json.loads(run_info.read_text())
         keys = ("tech", "spec", "n_per_template", "seed")
         if any(old[k] != info[k] for k in keys):
-            raise SystemExit(f"{RUN_INFO} was sampled with different settings "
+            raise SystemExit(f"{run_info} was sampled with different settings "
                              f"{ {k: old[k] for k in keys} }; delete "
-                             f"{DATA_DIR} to start a fresh sample")
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+                             f"{profile.data_dir} to start a fresh sample")
+    results_dir.mkdir(parents=True, exist_ok=True)
     # Atomic, so templates running as parallel processes never read it half-written.
-    tmp = RUN_INFO.with_suffix(f".{os.getpid()}.tmp")
+    tmp = run_info.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps(info, indent=2) + "\n")
-    tmp.replace(RUN_INFO)
+    tmp.replace(run_info)
 
-    tech, spec, modules = load_tech(TECH), load_spec(ROOT / SPEC), load_modules()
-    for topology in load_topologies():
+    tech, spec = load_tech(TECH), profile.load_spec(ROOT / profile.spec)
+    modules, topologies = load_circuit_type(profile.name)
+    for topology in topologies:
         if templates and topology.name not in templates:
             continue
-        path = RESULTS_DIR / f"{topology.name}.csv"
+        path = results_dir / f"{topology.name}.csv"
         done = {int(r["index"]) for r in _read_csv(path)}
         count = sum(1 for _ in enumerate_circuits(topology, modules))
         todo = set(sample_indices(count, n, seed, topology.name)) - done
@@ -194,7 +277,7 @@ def run(templates: list[str] | None, n: int, seed: int) -> None:
             continue
         new_file = not path.exists()
         with path.open("a", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=COLUMNS)
+            writer = csv.DictWriter(f, fieldnames=columns(profile.metrics))
             if new_file:
                 writer.writeheader()
             for i, circuit in enumerate(enumerate_circuits(topology, modules), 1):
@@ -202,9 +285,9 @@ def run(templates: list[str] | None, n: int, seed: int) -> None:
                     continue
                 variants = {s: v.name for s, v in circuit.variant_map.items()
                             if v is not None}
-                row = _evaluate(topology.name, i,
-                                to_flat_spice(circuit, name=f"circuit_{i:05d}"),
-                                variants, topology, tech, spec)
+                row = profile.evaluate(topology.name, i,
+                                       to_flat_spice(circuit, name=f"circuit_{i:05d}"),
+                                       variants, circuit, topology, tech, spec)
                 writer.writerow(row)
                 f.flush()
                 todo.discard(i)
@@ -227,30 +310,35 @@ def _num(text: str | None) -> float | None:
     return float(text) if text not in (None, "", "None") else None
 
 
-def load_rows(results_dir: Path = RESULTS_DIR) -> list[dict]:
-    """Every CSV row, with metric columns parsed to ``float | None``."""
+def load_rows(results_dir: Path = RESULTS_DIR, metrics: dict = METRICS) -> list[dict]:
+    """Every CSV row, with metric columns parsed to ``float | None``.
+
+    :param results_dir: the profile's results directory.
+    :param metrics: the profile's metrics.
+    """
     rows = []
     for path in sorted(results_dir.glob("*.csv")):
         for r in _read_csv(path):
             r["index"] = int(r["index"])
-            r["open_loop_measurable"] = r["open_loop_measurable"] != "False"
-            for k in METRICS:
+            r["open_loop_measurable"] = r.get("open_loop_measurable") != "False"
+            for k in metrics:
                 r[f"pred_{k}"] = _num(r[f"pred_{k}"])
                 r[f"meas_{k}"] = _num(r[f"meas_{k}"])
             rows.append(r)
     return rows
 
 
-def prediction_error(metric: str, predicted: float, measured: float) -> float | None:
+def prediction_error(metric: str, predicted: float, measured: float,
+                     metrics: dict = METRICS) -> float | None:
     """measured − predicted, in the metric's error unit (see :data:`METRICS`)."""
-    if METRICS[metric][2] == "abs":
+    if metrics[metric][2] == "abs":
         return measured - predicted
     if predicted == 0:
         return None
     return 100.0 * (measured - predicted) / abs(predicted)
 
 
-def error_of(row: dict, metric: str) -> float | None:
+def error_of(row: dict, metric: str, metrics: dict = METRICS) -> float | None:
     """The row's prediction error for ``metric``, or ``None`` when excluded.
 
     A pair counts only when the circuit was simulated (sized, bias sound in
@@ -267,7 +355,7 @@ def error_of(row: dict, metric: str) -> float | None:
     pred, meas = row[f"pred_{metric}"], row[f"meas_{metric}"]
     if pred is None or meas is None:
         return None
-    return prediction_error(metric, pred, meas)
+    return prediction_error(metric, pred, meas, metrics)
 
 
 def stats(errors: list[float]) -> dict | None:
@@ -285,12 +373,13 @@ def stats(errors: list[float]) -> dict | None:
             "worst": max(s, key=abs)}
 
 
-def coverage(rows: list[dict]) -> dict[str, int]:
-    """Counts of each per-circuit outcome, plus the two partial-metric flags."""
-    out = {o: sum(r["outcome"] == o for r in rows) for o in OUTCOMES}
+def coverage(rows: list[dict], outcomes: tuple[str, ...] = OUTCOMES) -> dict[str, int]:
+    """Counts of each per-circuit outcome, plus the op-amp's two
+    partial-metric flags."""
+    out = {o: sum(r["outcome"] == o for r in rows) for o in outcomes}
     sim = [r for r in rows if r["outcome"] == "simulated"]
     out["sampled"] = len(rows)
-    out["no_predicted_gain"] = sum(r["pred_gain_db"] is None for r in sim)
+    out["no_predicted_gain"] = sum(r.get("pred_gain_db") is None for r in sim)
     out["above_ceiling"] = sum(not r["open_loop_measurable"] for r in sim)
     return out
 
@@ -304,8 +393,8 @@ def ordered_templates(rows: list[dict]) -> list[str]:
     return sorted(names, key=lambda t: (rank.get(t.split("_")[0], 9), names.index(t)))
 
 
-def _fmt(metric: str, value: float) -> str:
-    unit = METRICS[metric][1]
+def _fmt(metric: str, value: float, metrics: dict = METRICS) -> str:
+    unit = metrics[metric][1]
     if unit == "V":
         return f"{value:+.3f}"
     return f"{value:+.1f}"
@@ -319,25 +408,20 @@ def _list_table(header: list[str], body: list[list[str]], widths: str) -> list[s
     return lines + [""]
 
 
-def _stat_cells(metric: str, st: dict | None) -> list[str]:
+def _stat_cells(metric: str, st: dict | None, metrics: dict = METRICS) -> list[str]:
     if st is None:
         return ["0", "—", "—", "—", "—"]
-    return [str(st["n"])] + [_fmt(metric, st[k])
+    return [str(st["n"])] + [_fmt(metric, st[k], metrics)
                              for k in ("median", "p10", "p90", "worst")]
 
 
-def render_tables(rows: list[dict], info: dict, fig_rel: str) -> str:
-    """The generated reStructuredText: provenance, coverage, summary, per metric.
+def _opamp_intro(info: dict) -> list[str]:
+    """The op-amp section's "Run" and "Which pairs count" prose.
 
-    ``fig_rel`` is the figure directory relative to the *including* page.
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
     """
-    templates = ordered_templates(rows)
-    by_t = {t: [r for r in rows if r["template"] == t] for t in templates}
-    out = [
-        ".. DO NOT EDIT -- generated by scripts/gen_prediction_error.py.",
-        ".. Regenerate with `python scripts/gen_prediction_error.py render`;",
-        ".. re-sample with its `run` command (minutes to hours of ngspice).",
-        "",
+    return [
         "Run",
         "---",
         "",
@@ -368,54 +452,99 @@ def render_tables(rows: list[dict], info: dict, fig_rel: str) -> str:
         "every circuit-level exclusion:",
         "",
     ]
+
+
+def _ldo_intro(info: dict) -> list[str]:
+    """The LDO section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "LDO run",
+        "~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id sizer, foundry PDK at its",
+        "  nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the LDO benchmark (#392): 3.3 V in,",
+        "  1.8 V out, 10 µA–5 mA, a 45° phase-margin floor, sized by",
+        "  ``size_ldo`` with its bias-current loop and 5° design margin",
+        f"* **Sample:** every LDO the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 54 of ``ldo_one_stage_ea``)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which LDO pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "An LDO contributes when it sized, the sizer found its error amplifier",
+        "able to bias and to reach the pass gate's levels, and ngspice measured",
+        "the metric (``simulate_ldo``; the LDO has no SPICE ``.op`` gate of its",
+        "own).  The coverage table counts every circuit-level exclusion:",
+        "",
+    ]
+
+
+def render_tables(rows: list[dict], info: dict, fig_rel: str,
+                  profile: Profile | None = None) -> str:
+    """The generated reStructuredText: provenance, coverage, summary, per metric.
+
+    ``fig_rel`` is the figure directory relative to the *including* page.
+
+    :param profile: the circuit type's profile; the op-amp's when ``None``.
+    """
+    profile = profile or OPAMP
+    metrics, h, ref = profile.metrics, profile.heading, profile.label_prefix
+    templates = ordered_templates(rows)
+    by_t = {t: [r for r in rows if r["template"] == t] for t in templates}
+    out = [
+        ".. DO NOT EDIT -- generated by scripts/gen_prediction_error.py.",
+        f".. Regenerate with `python scripts/gen_prediction_error.py render{profile.flag}`;",
+        ".. re-sample with its `run` command (minutes to hours of ngspice).",
+        "",
+    ] + profile.intro(info)
+    keys = [k for k, _ in profile.coverage_columns]
     cov_rows = []
     for t in templates:
-        c = coverage(by_t[t])
-        cov_rows.append([f"``{t}``"] + [str(c[k]) for k in (
-            "sampled", "sizing_failed", "bias_infeasible_sizer",
-            "bias_infeasible_spice", "error", "simulated",
-            "no_predicted_gain", "above_ceiling")])
-    total = coverage(rows)
-    cov_rows.append(["**All templates**"] + [f"**{total[k]}**" for k in (
-        "sampled", "sizing_failed", "bias_infeasible_sizer",
-        "bias_infeasible_spice", "error", "simulated",
-        "no_predicted_gain", "above_ceiling")])
-    out += _list_table(
-        ["Template", "Sampled", "Sizing failed", "Bias-infeasible (sizer)",
-         "Bias-infeasible (SPICE .op)", "Error", "Simulated",
-         "No predicted gain", "Gain above open-loop ceiling"],
-        cov_rows, "28 8 8 9 9 6 8 8 9")
+        c = coverage(by_t[t], profile.outcomes)
+        cov_rows.append([f"``{t}``"] + [str(c[k]) for k in keys])
+    total = coverage(rows, profile.outcomes)
+    cov_rows.append(["**All templates**"] + [f"**{total[k]}**" for k in keys])
+    out += _list_table(["Template"] + [head for _, head in profile.coverage_columns],
+                       cov_rows, profile.coverage_widths)
 
-    out += ["Summary", "-------", "",
+    summary_title = profile.summary_title
+    out += [summary_title, h * len(summary_title), "",
             "All templates pooled.  The median is the model's systematic bias;",
             "p10–p90 is the spread; *worst* is the single largest error, signed.",
             ""]
     summary = []
-    for k, (label, unit, _) in METRICS.items():
-        errs = [e for r in rows if (e := error_of(r, k)) is not None]
-        summary.append([f":ref:`{label} <pe-{k}>`", unit] + _stat_cells(k, stats(errs)))
+    for k, (label, unit, _) in metrics.items():
+        errs = [e for r in rows if (e := error_of(r, k, metrics)) is not None]
+        summary.append([f":ref:`{label} <{ref}{k}>`", unit]
+                       + _stat_cells(k, stats(errs), metrics))
     out += _list_table(["Metric", "Unit", "n", "Median", "p10", "p90", "Worst"],
                        summary, "30 10 10 12 12 12 14")
 
-    for k, (label, unit, _) in METRICS.items():
-        heading = f"{label} ({unit})"
-        out += [f".. _pe-{k}:", "", heading, "-" * len(heading), "",
+    for k, (label, unit, _) in metrics.items():
+        heading = f"{profile.metric_heading_prefix}{label} ({unit})"
+        out += [f".. _{ref}{k}:", "", heading, h * len(heading), "",
                 f".. image:: {fig_rel}/{k}.svg",
                 f"   :alt: Box plot of the {label.lower()} prediction error per template",
                 "   :width: 100%", ""]
         body = []
         for t in templates:
-            errs = [e for r in by_t[t] if (e := error_of(r, k)) is not None]
-            body.append([f"``{t}``"] + _stat_cells(k, stats(errs)))
-        errs = [e for r in rows if (e := error_of(r, k)) is not None]
+            errs = [e for r in by_t[t] if (e := error_of(r, k, metrics)) is not None]
+            body.append([f"``{t}``"] + _stat_cells(k, stats(errs), metrics))
+        errs = [e for r in rows if (e := error_of(r, k, metrics)) is not None]
         body.append(["**All templates**"]
-                    + [f"**{c}**" for c in _stat_cells(k, stats(errs))])
+                    + [f"**{c}**" for c in _stat_cells(k, stats(errs), metrics)])
         out += _list_table(["Template", "n", "Median", "p10", "p90", "Worst"],
                            body, "40 10 12 12 12 14")
     return "\n".join(out).rstrip() + "\n"
 
 
-def render_figures(rows: list[dict], fig_dir: Path) -> None:
+def render_figures(rows: list[dict], fig_dir: Path, metrics: dict = METRICS) -> None:
     """One horizontal box plot (+ points) of the error per template, per metric."""
     import matplotlib
     matplotlib.use("Agg")
@@ -425,9 +554,9 @@ def render_figures(rows: list[dict], fig_dir: Path) -> None:
     blue, ink, muted = "#2a78d6", "#0b0b0b", "#52514e"
     templates = ordered_templates(rows)
     fig_dir.mkdir(parents=True, exist_ok=True)
-    for k, (label, unit, _) in METRICS.items():
+    for k, (label, unit, _) in metrics.items():
         data = [[e for r in rows if r["template"] == t
-                 and (e := error_of(r, k)) is not None] for t in templates]
+                 and (e := error_of(r, k, metrics)) is not None] for t in templates]
         fig, ax = plt.subplots(figsize=(8, 0.38 * len(templates) + 1.1))
         fig.patch.set_facecolor("white")
         ys = list(range(len(templates), 0, -1))
@@ -579,23 +708,114 @@ draw();
 
 
 def render(results_dir: Path = RESULTS_DIR, tables: Path = TABLES,
-           explorer: Path = EXPLORER, run_info: Path = RUN_INFO,
-           docs: Path = DOCS) -> None:
+           explorer: Path | None = EXPLORER, run_info: Path = RUN_INFO,
+           docs: Path = DOCS, profile: Profile | None = None) -> None:
     """Rebuild the tables, figures and explorer from the checked-in CSVs.
 
     ``docs`` is the directory of the page that includes ``tables``; figure
-    paths are written relative to it.
+    paths are written relative to it.  ``explorer`` ``None`` writes none.
     """
-    rows = load_rows(results_dir)
+    profile = profile or OPAMP
+    rows = load_rows(results_dir, profile.metrics)
     info = json.loads(run_info.read_text())
     fig_dir = results_dir.parent
-    render_figures(rows, fig_dir)
+    render_figures(rows, fig_dir, profile.metrics)
     tables.write_text(render_tables(rows, info,
-                                    fig_dir.relative_to(docs).as_posix()))
-    explorer.parent.mkdir(parents=True, exist_ok=True)
-    explorer.write_text(render_explorer(rows, info))
-    print(f"wrote {tables}, {len(METRICS)} figures and {explorer} "
-          f"({len(rows)} circuits)")
+                                    fig_dir.relative_to(docs).as_posix(), profile))
+    if explorer is not None:
+        explorer.parent.mkdir(parents=True, exist_ok=True)
+        explorer.write_text(render_explorer(rows, info))
+    print(f"wrote {tables}, {len(profile.metrics)} figures"
+          f"{f' and {explorer}' if explorer else ''} ({len(rows)} circuits)")
+
+
+@dataclass(frozen=True)
+class Profile:
+    """What differs between the circuit types' samples and sections.
+
+    :param name: the circuit type (``"opamp"``, ``"ldo"``).
+    :param metrics: key → (label, error unit, error form).
+    :param spec: the spec file, relative to the repository root.
+    :param load_spec: reads that spec.
+    :param data_dir: where the results, ``run.json``, figures and tables live.
+    :param evaluate: sizes and measures one circuit:
+        ``(template, index, netlist, variants, circuit, topology, tech, spec)``
+        → CSV row.
+    :param outcomes: the outcomes a row can have.
+    :param coverage_columns: the coverage table's columns, ``(key, header)``.
+    :param coverage_widths: their ``:widths:``, the template column first.
+    :param intro: the "Run" and "Which pairs count" prose, from ``run.json``.
+    :param heading: the underline character of the generated headings.
+    :param label_prefix: the prefix of the per-metric reference labels.
+    :param summary_title: the summary section's title.
+    :param metric_heading_prefix: prefixed to each per-metric heading.
+    :param explorer: the interactive explorer page, or ``None`` for none.
+    :param flag: the command-line flag that selects it (``""`` for the default).
+    """
+    name: str
+    metrics: dict
+    spec: str
+    load_spec: Callable
+    data_dir: Path
+    evaluate: Callable
+    outcomes: tuple[str, ...]
+    coverage_columns: tuple[tuple[str, str], ...]
+    coverage_widths: str
+    intro: Callable[[dict], list[str]]
+    heading: str
+    label_prefix: str
+    summary_title: str
+    metric_heading_prefix: str
+    explorer: Path | None
+    flag: str
+
+    @property
+    def tables(self) -> Path:
+        """The generated tables include file."""
+        return self.data_dir / "tables.inc"
+
+
+def _load_opamp_spec(path):
+    from circuitgenome.sizer import load_spec
+    return load_spec(path)
+
+
+def _load_ldo_spec(path):
+    from circuitgenome.sizer.ldo import load_ldo_spec
+    return load_ldo_spec(path)
+
+
+OPAMP = Profile(
+    name="opamp", metrics=METRICS, spec=SPEC, load_spec=_load_opamp_spec,
+    data_dir=DATA_DIR,
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate(t, i, text, v, topology, tech, spec),
+    outcomes=OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("bias_infeasible_sizer", "Bias-infeasible (sizer)"),
+                      ("bias_infeasible_spice", "Bias-infeasible (SPICE .op)"),
+                      ("error", "Error"), ("simulated", "Simulated"),
+                      ("no_predicted_gain", "No predicted gain"),
+                      ("above_ceiling", "Gain above open-loop ceiling")),
+    coverage_widths="28 8 8 9 9 6 8 8 9", intro=_opamp_intro, heading="-",
+    label_prefix="pe-", summary_title="Summary", metric_heading_prefix="",
+    explorer=EXPLORER, flag="")
+
+LDO = Profile(
+    name="ldo", metrics=LDO_METRICS, spec="examples/ldo_specs/spec_gf180.yaml",
+    load_spec=_load_ldo_spec, data_dir=DATA_DIR / "ldo",
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate_ldo(t, i, text, v, circuit, tech, spec),
+    outcomes=LDO_OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("bias_infeasible_sizer", "Bias-infeasible (sizer)"),
+                      ("error", "Error"), ("simulated", "Simulated")),
+    coverage_widths="30 12 12 16 10 12", intro=_ldo_intro, heading="~",
+    label_prefix="pe-ldo-", summary_title="LDO summary",
+    metric_heading_prefix="LDO ", explorer=None, flag=" --type ldo")
+
+#: The profiles by circuit type.
+PROFILES: dict[str, Profile] = {p.name: p for p in (OPAMP, LDO)}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -608,12 +828,18 @@ def main(argv: list[str] | None = None) -> None:
                        help=f"circuits per template (default {N_PER_TEMPLATE})")
     run_p.add_argument("--seed", type=int, default=SEED,
                        help=f"sampling seed (default {SEED})")
-    sub.add_parser("render", help="rebuild the docs tables from the CSVs (seconds)")
+    render_p = sub.add_parser("render", help="rebuild the docs tables from the CSVs (seconds)")
+    for p in (run_p, render_p):
+        p.add_argument("--type", choices=list(PROFILES), default="opamp",
+                       dest="circuit_type", help="circuit type (default: opamp)")
     args = parser.parse_args(argv)
+    profile = PROFILES[args.circuit_type]
     if args.command == "run":
-        run(args.templates, args.n, args.seed)
+        run(args.templates, args.n, args.seed, profile)
     else:
-        render()
+        data = profile.data_dir
+        render(data / "results", profile.tables, profile.explorer, data / "run.json",
+               DOCS, profile)
 
 
 if __name__ == "__main__":

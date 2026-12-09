@@ -23,7 +23,12 @@ from circuitgenome.sizer.ldo.error_amp import (
     output_window,
     size_error_amp,
 )
-from circuitgenome.sizer.ldo.sizer import PM_AIM_DEG, PM_MAX_STEP, bias_step
+from circuitgenome.sizer.ldo.sizer import (
+    PM_AIM_DEG,
+    PM_MAX_STEP,
+    PM_MODEL_MARGIN_DEG,
+    bias_step,
+)
 from circuitgenome.sizer.ldo.pass_device import (
     PASS_REF,
     VDSAT_FRACTION,
@@ -153,12 +158,15 @@ def test_an_nmos_input_error_amp_reaches_the_pass_gate():
 # --- the phase margin and the bias-current loop ----------------------------
 
 def test_bias_step_is_the_two_pole_ratio_aimed_past_the_target():
+    """The target is the floor plus the model's design margin."""
     spec = replace(SPEC, phase_margin_min_deg=45)
+    target = 45.0 + PM_MODEL_MARGIN_DEG
     tan = lambda deg: math.tan(math.radians(deg))  # noqa: E731
     assert bias_step({"phase_margin_deg": 40.0}, spec) == pytest.approx(
-        tan(50.0) / tan(45.0 - PM_AIM_DEG))
+        tan(50.0) / tan(90.0 - target - PM_AIM_DEG))
     assert bias_step({"phase_margin_deg": -10.0}, spec) == PM_MAX_STEP
-    assert bias_step({"phase_margin_deg": 45.0}, spec) is None
+    assert bias_step({"phase_margin_deg": 47.0}, spec) is not None   # inside the margin
+    assert bias_step({"phase_margin_deg": target}, spec) is None
     assert bias_step({"phase_margin_deg": 40.0}, SPEC) is None      # unconstrained
 
 
@@ -173,7 +181,7 @@ def test_loop_raises_the_bias_until_the_margin_is_met():
     spec = replace(SPEC, phase_margin_min_deg=45)
     result = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
     assert result.ibias_a > SPEC.ibias
-    assert result.metrics["phase_margin_deg"] >= 45
+    assert result.metrics["phase_margin_deg"] >= 45 + PM_MODEL_MARGIN_DEG
     assert not any("phase margin" in w for w in result.warnings)
 
 
@@ -234,7 +242,7 @@ def test_docs_ldo_sizing_phase_margin_example():
     spec = replace(SPEC, phase_margin_min_deg=45)
     mirror = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
     assert (round(mirror.ibias_a * 1e6, 1), round(mirror.metrics["phase_margin_deg"], 1)) == \
-        (25.6, 45.4)
+        (32.3, 50.1)
     cascode = size_ldo(_circuit(*folded), _tech(), spec)
-    assert round(cascode.ibias_a * 1e3, 1) == 1.6
+    assert round(cascode.ibias_a * 1e3, 1) == 2.4
     assert cascode.metrics["phase_margin_deg"] < 40
