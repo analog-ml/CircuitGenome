@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `size_ldo` sizes an LDO and predicts its dropout, loop gain and regulation ([#407](https://github.com/analog-ml/CircuitGenome/pull/407)).
 - ✨ `synthesize --type ldo` builds low-dropout regulators (LDOs) ([#405](https://github.com/analog-ml/CircuitGenome/pull/405)).
 - ✨ A sizing spec can set a single-ended output's quiescent level (`vout_level_v`) ([#406](https://github.com/analog-ml/CircuitGenome/pull/406)).
 - ✨ A sizing spec can set a single-ended op-amp's input common mode (`vcm_v`) ([#402](https://github.com/analog-ml/CircuitGenome/pull/402)).

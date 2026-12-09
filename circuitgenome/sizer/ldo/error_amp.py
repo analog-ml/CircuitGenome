@@ -1,0 +1,179 @@
+"""The error amplifier: sized by the op-amp sizer, checked against the pass gate.
+
+An LDO template copies one op-amp template for its error amplifier (its
+``config.error_amp``), so the error amplifier *is* that op-amp, built from the
+LDO's own variants (:func:`equivalent_opamp`).  :func:`error_amp_spec` turns
+the LDO spec into the op-amp spec it is sized to, and
+:func:`size_error_amp` sizes it through the op-amp's recognise-and-size path.
+Its devices carry the same names in both netlists, so the sizes carry over to
+the LDO by name.
+
+The op-amp sizer does not check that a one-stage amplifier's output can reach
+the levels the pass gate needs.  :func:`gate_range` gives those levels and
+:func:`output_window` the window the error amplifier's output can reach while
+every device under it stays saturated; :func:`swing_misses` compares them.
+"""
+from __future__ import annotations
+
+import math
+
+from circuitgenome.recognizer import assign_slots, parse, recognize
+from circuitgenome.synthesizer import to_flat_spice
+from circuitgenome.synthesizer.loader import load_circuit_type, load_topologies
+from circuitgenome.synthesizer.models import SynthesizedCircuit, TopologyTemplate
+from circuitgenome.synthesizer.synthesizer import build_circuit
+
+from ..devices.gmid_model import GmIdModel
+from ..models import SizingResult, TechParams, TransistorSizing
+from ..network.stacks import stack_bound
+from ..opamp.models import SizingSpec
+from ..opamp.sizer import size_circuit
+from .models import LdoSpec
+from .pass_device import at_load, pass_current
+
+#: The error amplifier's output net in its op-amp netlist, and the slot whose
+#: devices are its input pair.
+OPAMP_OUTPUT, INPUT_PAIR_SLOT = "out", "input_pair"
+
+
+def equivalent_opamp(circuit: SynthesizedCircuit) -> tuple[TopologyTemplate, SynthesizedCircuit]:
+    """The op-amp an LDO's error amplifier copies, built from the LDO's variants.
+
+    :param circuit: an LDO circuit.
+    :returns: ``(op-amp template, op-amp circuit)``.
+    :raises ValueError: when the circuit's template names no error amplifier,
+        or the op-amp's filters reject its variants.
+    """
+    ldo = next((t for t in load_circuit_type("ldo")[1] if t.name == circuit.topology), None)
+    opamp_name = ldo.config.get("error_amp") if ldo else None
+    opamp = next((t for t in load_topologies() if t.name == opamp_name), None)
+    if opamp is None:
+        raise ValueError(f"'{circuit.topology}' names no op-amp template as its "
+                         f"error amplifier (config.error_amp).")
+    built = build_circuit(opamp, {s.name: circuit.variant_map[s.name] for s in opamp.slots})
+    if built is None:
+        raise ValueError(f"'{opamp.name}' rejects the error amplifier of {circuit.name}.")
+    return opamp, built
+
+
+def gate_level(model: GmIdModel, pass_sizing: TransistorSizing, vin: float,
+               iload: float, spec: LdoSpec) -> float:
+    """The pass gate's level at a supply and a load: ``vin − |Vgs|``.
+
+    Below the gm/Id table's weakest inversion the table's edge is read, which
+    overstates ``|Vgs|``: the true gate sits somewhat higher.
+
+    :param model: the gm/Id model.
+    :param pass_sizing: the pass device's sizing.
+    :param vin: the supply in V.
+    :param iload: the load current in A.
+    :param spec: the LDO spec (for the divider's bleed current).
+    :returns: the gate level in V.
+    """
+    at = at_load(model, pass_sizing, pass_current(spec, iload))
+    return vin - abs(at.vgs_v)
+
+
+def gate_range(model: GmIdModel, pass_sizing: TransistorSizing,
+               spec: LdoSpec) -> tuple[float, float]:
+    """The pass gate levels the error amplifier must reach.
+
+    :param model: the gm/Id model.
+    :param pass_sizing: the pass device's sizing.
+    :param spec: the LDO spec.
+    :returns: ``(low, high)``: fully on at ``iload_max`` and the lowest
+        supply, ``vout + dropout_max_v`` (``vdd`` without a dropout bound);
+        nearly off at ``iload_min`` and ``vdd``.
+    """
+    vin_low = spec.vdd if spec.dropout_max_v is None else spec.vout + spec.dropout_max_v
+    return (gate_level(model, pass_sizing, vin_low, spec.iload_max, spec),
+            gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec))
+
+
+def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing,
+                   spec: LdoSpec) -> SizingSpec:
+    """The op-amp spec the error amplifier is sized to.
+
+    Its inputs sit at ``vref`` and its output at the pass gate's level at
+    ``iload_max``.  It drives the pass device's gate capacitance.  Its gain
+    must make up the loop gain the pass device and the divider do not give,
+    ``T = A_ea·β·A_pass`` at ``iload_max``, the worse load.  Its output must
+    reach the top of :func:`gate_range`, which the op-amp sizer turns into a
+    bound on the load devices' ``Vdsat``.
+
+    :param model: the gm/Id model.
+    :param pass_sizing: the pass device's sizing at ``iload_max``.
+    :param spec: the LDO spec.
+    :returns: the op-amp spec.
+    """
+    w, l, ids = pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a
+    gain_min_db = None
+    if spec.loop_gain_min_db is not None:
+        g_out = (model.gds("pmos", w, l, ids, vds=spec.vdd - spec.vout)
+                 + spec.i_bleed / spec.vout)
+        pass_gain = model.gm("pmos", w, l, ids) / g_out
+        gain_min_db = spec.loop_gain_min_db - 20.0 * math.log10(
+            spec.feedback_ratio * pass_gain)
+    return SizingSpec(
+        vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias,
+        cl=model.cgg("pmos", w, l, ids),
+        gain_min_db=gain_min_db,
+        output_swing_max_v=gate_range(model, pass_sizing, spec)[1],
+        vcm_v=spec.vref,
+        vout_level_v=spec.vdd - abs(pass_sizing.vgs_v))
+
+
+def size_error_amp(circuit: SynthesizedCircuit, tech: TechParams,
+                   ea_spec: SizingSpec) -> tuple[SynthesizedCircuit, SizingResult]:
+    """Size an LDO's error amplifier with the op-amp sizer.
+
+    :param circuit: the LDO circuit.
+    :param tech: the technology.
+    :param ea_spec: the op-amp spec (:func:`error_amp_spec`).
+    :returns: ``(the equivalent op-amp circuit, its sizing)``.
+    """
+    opamp, ea = equivalent_opamp(circuit)
+    parsed = parse(to_flat_spice(ea))
+    sr = recognize(parsed)
+    return ea, size_circuit(parsed, sr, assign_slots(sr, opamp), opamp, tech, ea_spec)
+
+
+def output_window(ea: SynthesizedCircuit, sizing: dict[str, TransistorSizing],
+                  ea_spec: SizingSpec) -> tuple[float | None, float | None]:
+    """How low and how high the error amplifier's output can go with every
+    device stacked under it still saturated
+    (:func:`~circuitgenome.sizer.network.stacks.stack_bound`).
+
+    :param ea: the equivalent op-amp circuit.
+    :param sizing: its devices' sizings.
+    :param ea_spec: its spec (rails and input level).
+    :returns: ``(low, high)`` in V; ``None`` on a side no MOSFET stack bounds
+        (a resistor load sets the level there).
+    """
+    devices = [d for _, d in ea.devices if d.type in ("nmos", "pmos")]
+    pair = {d.ref for d in devices if d.ref.endswith(f"_{INPUT_PAIR_SLOT}")}
+    levels = (ea_spec.vdd, ea_spec.vss, ea_spec.vcm)
+    return (stack_bound(OPAMP_OUTPUT, "nmos", devices, pair, sizing, *levels),
+            stack_bound(OPAMP_OUTPUT, "pmos", devices, pair, sizing, *levels))
+
+
+def swing_misses(window: tuple[float | None, float | None],
+                 needed: tuple[float, float]) -> list[str]:
+    """Where the error amplifier's output window falls short of the pass gate.
+
+    :param window: ``(low, high)`` from :func:`output_window`.
+    :param needed: ``(low, high)`` from :func:`gate_range`.
+    :returns: one message per edge the window misses; empty when it covers
+        the range.
+    """
+    (lo, hi), (need_lo, need_hi) = window, needed
+    misses = []
+    if hi is not None and hi < need_hi:
+        misses.append(
+            f"the error amplifier's output reaches only {hi:.2f} V, below the "
+            f"{need_hi:.2f} V that turns the pass device down to iload_min")
+    if lo is not None and lo > need_lo:
+        misses.append(
+            f"the error amplifier's output goes down only to {lo:.2f} V, above "
+            f"the {need_lo:.2f} V that turns the pass device fully on at dropout")
+    return misses

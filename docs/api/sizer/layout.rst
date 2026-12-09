@@ -27,7 +27,8 @@ The tree
 
 Read it top to bottom.  The first block is the front door and the general
 toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
-and never import the op-amp.  ``opamp/`` opens with what a caller of the
+and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
+amplifier it hands to the op-amp sizer.  ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
 ``knob_space.py`` defines the knobs the two searches turn.
@@ -59,6 +60,14 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    ├── spice/                       TOOLBOX: SPICE text and the simulator
    │   ├── netlist.py               model cards, the DUT subcircuit, the sizes written in
    │   └── ngspice.py               running ngspice under a CPU limit
+   │
+   ├── ldo/                         LDO: an error amplifier, a pass device and a divider
+   │   ├── sizer.py                 size_ldo: the pass device, the error amplifier, the readings
+   │   ├── models.py                LdoSpec and the LDO's metric table
+   │   ├── loader.py                load_ldo_spec
+   │   ├── pass_device.py           the pass device, saturated at dropout, and the divider
+   │   ├── error_amp.py             the error amplifier's op-amp spec, sizing and output window
+   │   └── loop.py                  the whole loop's nodal equations at DC
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -287,7 +296,10 @@ imports anything above it.
 
 .. code-block:: text
 
-   __init__.py   opamp/retarget.py   opamp/sizer.py       the front door, the retarget loop, the dispatcher
+   __init__.py   ldo/                                   the front door, the LDO sizer
+        │
+        ▼
+   opamp/retarget.py   opamp/sizer.py                   the retarget loop, the dispatcher
    opamp/optimize.py                                    single-circuit mode
    opamp/knob_search.py                                 the knob search
    opamp/knob_space.py                                  the knob search's knobs
@@ -306,7 +318,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Nine rules follow from it.
+Ten rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.
@@ -361,6 +373,13 @@ Nine rules follow from it.
    :func:`~circuitgenome.sizer.opamp.knob_search.measure_sizing`), so the
    two searches judge a knob setting the same way, and it needs no
    dispatcher of its own.
+10. **The LDO sizer sits on top of the op-amp's dispatcher.**
+    :mod:`~circuitgenome.sizer.ldo` imports the toolbox, the dispatcher
+    (its error amplifier is an op-amp, sized by
+    :func:`~circuitgenome.sizer.opamp.sizer.size_circuit`), the op-amp's
+    models and the gm/Id pipeline's design intent, and nothing in the sizer
+    imports it but the front door.  It sizes the error amplifier through
+    the same call a caller would, so it knows neither pipeline.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although

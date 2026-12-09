@@ -32,6 +32,10 @@ targets with :func:`~.retarget.retarget_and_resize`, or searched over the
 sizer's design knobs with :func:`~.knob_search.knob_search`.  For one chosen
 circuit, :func:`~.optimize.optimize_knobs` searches the same knobs for its
 best design by one objective.
+
+An LDO from ``synthesize(circuit_type="ldo")`` is sized by
+:func:`~.ldo.sizer.size_ldo` to an :class:`~.ldo.models.LdoSpec`
+(:mod:`~circuitgenome.sizer.ldo`).
 """
 from .loader import load_tech
 from .models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -53,6 +57,7 @@ from .opamp.sizer import size_circuit
 from .opamp.retarget import retarget_and_resize
 from .opamp.knob_search import KnobSearchResult, knob_search, require_scikit_learn
 from .opamp.optimize import OptimizeResult, describe_point, optimize_knobs, require_pycma
+from .ldo import LDO_METRICS, LdoSpec, load_ldo_spec, size_ldo
 
 __all__ = [
     "load_spec",
@@ -84,4 +89,8 @@ __all__ = [
     "TechParams",
     "TransistorSizing",
     "UnsupportedTechError",
+    "size_ldo",
+    "load_ldo_spec",
+    "LdoSpec",
+    "LDO_METRICS",
 ]
