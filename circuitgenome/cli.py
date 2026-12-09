@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .sizer import BEST_CRITERIA
 from .synthesizer import enumerate_circuits, to_flat_spice, to_hierarchical_spice
-from .synthesizer.loader import load_modules, load_topologies
+from .synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type, load_topologies
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -16,9 +16,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    synth = sub.add_parser("synthesize", help="Generate op-amp circuit variants")
-    synth.add_argument("--type", default="opamp", choices=["opamp"],
-                       help="Circuit type (default: opamp)")
+    synth = sub.add_parser("synthesize", help="Generate circuit variants")
+    synth.add_argument("--type", default="opamp", choices=list(CIRCUIT_TYPE_FILES),
+                       dest="circuit_type", help="Circuit type (default: opamp)")
     synth.add_argument("--stages", type=int, choices=[1, 2, 3],
                        help="Number of stages (1, 2, or 3)")
     synth.add_argument("--output-type", choices=["single_ended", "fully_differential"],
@@ -141,8 +141,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _cmd_synthesize(args: argparse.Namespace) -> None:
-    modules = load_modules()
-    topologies = load_topologies()
+    modules, topologies = load_circuit_type(args.circuit_type)
 
     if args.list_topologies:
         for t in topologies:

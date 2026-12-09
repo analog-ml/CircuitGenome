@@ -1,0 +1,42 @@
+# LDO module variant definitions: only the categories an LDO adds.
+# The error amplifier's blocks (input_pair, load, tail_current) come from
+# opamp_modules.yaml; for circuit_type "ldo" the loader merges this file over
+# that one.
+#
+# Canonical port signatures by category:
+#   pass_device:      gate, out, vdd
+#                       - gate : driven by the error amplifier's output
+#                       - out  : the regulated output, vout
+#   feedback_network: top, fb, gnd
+#                       - top  : the regulated output, vout
+#                       - fb   : the divided-down output the error amplifier
+#                                compares with vref
+
+modules:
+
+  # ── PASS DEVICE ─────────────────────────────────────────────────────────
+  # The big valve between the supply and the output.  A PMOS common source:
+  # its source sits on vdd (vin), so it regulates down to a dropout of one
+  # Vdsat.  It inverts, so the error amplifier's non-inverting input takes fb.
+  - name: pmos_common_source_pass
+    category: pass_device
+    display_name: "PMOS Common-Source Pass Device"
+    ports:
+      - {name: gate, role: input}
+      - {name: out,  role: output}
+      - {name: vdd,  role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: out, g: gate, s: vdd, b: vdd}
+
+  # ── FEEDBACK NETWORK ────────────────────────────────────────────────────
+  # Sets vout = vref·(1 + R1/R2).  Its current is also a minimum load.
+  - name: resistor_divider
+    category: feedback_network
+    display_name: "Resistor Divider"
+    ports:
+      - {name: top, role: input}
+      - {name: fb,  role: output}
+      - {name: gnd, role: supply}
+    devices:
+      - {ref: r1, type: resistor, t1: top, t2: fb}
+      - {ref: r2, type: resistor, t1: fb,  t2: gnd}

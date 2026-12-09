@@ -1,0 +1,229 @@
+"""The LDO circuit type in the synthesizer (issue #388).
+
+``synthesize(circuit_type="ldo")`` builds the ``ldo_one_stage_ea`` circuits:
+a one-stage error amplifier copied from ``one_stage_opamp``, a PMOS pass
+device and a resistor divider.  The error amplifier's devices keep the names
+they have in the equivalent op-amp, its feedback is negative, and every
+circuit reaches a DC operating point in ngspice.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import replace
+from functools import cache
+
+import pytest
+
+from circuitgenome.recognizer import assign_slots, parse, recognize
+from circuitgenome.sizer import SizingSpec, load_tech, size_circuit
+from circuitgenome.sizer.models import TransistorSizing
+from circuitgenome.sizer.opamp.verify.rig import _iref_sink, _rig
+from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
+from circuitgenome.sizer.spice.ngspice import ngspice_available, run_capture
+from circuitgenome.synthesizer import synthesize, to_flat_spice
+from circuitgenome.synthesizer.loader import (
+    load_circuit_type,
+    load_modules,
+    load_topologies,
+)
+from circuitgenome.synthesizer.synthesizer import build_circuit
+
+LDO = "ldo_one_stage_ea"
+
+#: Supply, reference and divider of the hand-sized test LDO: vout = 1.8 V.
+VDD, VREF, R1, R2 = 3.3, 1.2, 100e3, 200e3
+
+#: The error amplifier's spec: its inputs sit at vref.
+EA_SPEC = SizingSpec(vdd=VDD, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=30,
+                     vcm_v=VREF)
+
+#: A pass device wide enough for 1 mA at a few hundred mV of overdrive.
+PASS_W_UM, PASS_L_UM, ILOAD_A = 1000.0, 0.5, 1e-3
+
+
+@cache
+def _ldo_circuits():
+    """Every circuit of the LDO template, built once."""
+    return tuple(synthesize({"topology": LDO}, circuit_type="ldo"))
+
+
+@cache
+def _opamp_template():
+    """The op-amp template the LDO's error amplifier copies, loaded once."""
+    ldo = next(t for t in load_circuit_type("ldo")[1] if t.name == LDO)
+    return next(t for t in load_topologies() if t.name == ldo.config["error_amp"])
+
+
+def _error_amp(circuit):
+    """The op-amp the LDO's error amplifier copies, built from its variants.
+
+    :param circuit: an LDO circuit.
+    :returns: ``(op-amp template, op-amp circuit)``.
+    """
+    opamp = _opamp_template()
+    variants = {s.name: circuit.variant_map[s.name] for s in opamp.slots}
+    return opamp, build_circuit(opamp, variants)
+
+
+def test_default_circuit_type_is_the_op_amp():
+    """``synthesize()`` without a type keeps loading exactly the op-amp files."""
+    modules, topologies = load_circuit_type()
+    assert [t.name for t in topologies] == [t.name for t in load_topologies()]
+    assert {c: [v.name for v in vs] for c, vs in modules.items()} == \
+        {c: [v.name for v in vs] for c, vs in load_modules().items()}
+
+
+def test_unknown_circuit_type_is_refused():
+    with pytest.raises(ValueError, match="Unknown circuit type 'pll'"):
+        synthesize(circuit_type="pll")
+
+
+def test_ldo_modules_add_their_categories_to_the_op_amp_pool():
+    modules, topologies = load_circuit_type("ldo")
+    assert [t.name for t in topologies] == [LDO]
+    assert [v.name for v in modules["pass_device"]] == ["pmos_common_source_pass"]
+    assert [v.name for v in modules["feedback_network"]] == ["resistor_divider"]
+    assert [v.name for v in modules["input_pair"]] == \
+        [v.name for v in load_modules()["input_pair"]]
+
+
+def test_one_ldo_per_one_stage_error_amp():
+    """The pass device and the divider have one variant each, so the LDO
+    template builds exactly one circuit per one-stage op-amp."""
+    circuits = _ldo_circuits()
+    one_stage = synthesize({"topology": "one_stage_opamp"})
+    assert len(circuits) == len(one_stage) == 54
+    assert all(c.external_ports == ["ibias", "vref", "vout", "vdd!", "gnd!"]
+               for c in circuits)
+
+
+def test_error_amp_devices_carry_the_op_amp_names():
+    """Each error-amplifier device has the same name, type and role as in the
+    equivalent op-amp: only the nets it reaches outside the amplifier differ
+    (fb, vref and the pass gate for in1, in2 and out)."""
+    nets = {"fb": "in1", "vref": "in2", "net_gate": "out"}
+    for circuit in _ldo_circuits():
+        _, opamp = _error_amp(circuit)
+        ldo_devices = {ref: d for ref, d in circuit.devices
+                       if not ref.endswith(("_pass_device", "_feedback_network"))}
+        assert ldo_devices.keys() == dict(opamp.devices).keys()
+        for ref, d in opamp.devices:
+            renamed = {t: nets.get(n, n) for t, n in ldo_devices[ref].terminals.items()}
+            assert (ldo_devices[ref].type, renamed) == (d.type, d.terminals), ref
+
+
+def test_feedback_reaches_the_non_inverting_input():
+    """fb gates the input device whose drain does not reach the pass gate;
+    vref gates the one whose drain (or cascode) does."""
+    for circuit in _ldo_circuits():
+        devices = dict(circuit.devices)
+        assert devices["m1_input_pair"].terminals["g"] == "fb"
+        assert devices["m2_input_pair"].terminals["g"] == "vref"
+        assert devices["mp1_pass_device"].terminals == \
+            {"d": "vout", "g": "net_gate", "s": "vdd!", "b": "vdd!"}
+        assert {devices["r1_feedback_network"].terminals["t1"],
+                devices["r2_feedback_network"].terminals["t1"]} == {"vout", "fb"}
+
+
+# --- simulation (requires ngspice) -----------------------------------------
+
+def ngspice(test):
+    """Mark ``test`` ``spice`` and skip it when ngspice is not on PATH."""
+    skip = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
+    return pytest.mark.spice(skip(test))
+
+
+def _sized_body(circuit, tech):
+    """The LDO's ``.subckt`` with the error amplifier sized by the op-amp
+    sizer and the pass device and divider sized by hand.
+
+    :param circuit: an LDO circuit.
+    :param tech: the technology.
+    :returns: ``(name, ports, sized body lines)``.
+    """
+    opamp, ea = _error_amp(circuit)
+    parsed = parse(to_flat_spice(ea))
+    sr = recognize(parsed)
+    result = size_circuit(parsed, sr, assign_slots(sr, opamp), opamp, tech, EA_SPEC)
+    fingers = math.ceil(PASS_W_UM / tech.width.max)
+    result = replace(
+        result,
+        transistors={**result.transistors, "mp1_pass_device": TransistorSizing(
+            "mp1_pass_device", PASS_W_UM, PASS_L_UM, ILOAD_A, 0.0, 0.0, fingers)},
+        resistors={**result.resistors, "r1_feedback_network": R1,
+                   "r2_feedback_network": R2})
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    return name, ports, inject_sizes(body, result)
+
+
+def _op(name, ports, body, tech, probes, sources=""):
+    """Run a DC operating point of the sized LDO at 1 mA of load.
+
+    :param name: the subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param tech: the technology.
+    :param probes: the nets to print, inside the LDO (``xdut.<net>``).
+    :param sources: extra deck lines.
+    :returns: net -> level in V; empty when ngspice prints nothing.
+    """
+    netmap = {"ibias": "ibias", "vref": "vref", "vout": "vout",
+              "vdd!": "vdd", "gnd!": "0"}
+    deck = (dut(tech, name, body).replace("__PORTS__", " ".join(ports))
+            + _rig(VDD, EA_SPEC.ibias, sink=_iref_sink(body))
+            + f"Vref vref 0 dc {VREF}\nIload vout 0 dc {ILOAD_A}\n" + sources
+            + f"Xdut {' '.join(netmap[p] for p in ports)} {name}\n"
+            + ".control\nop\n"
+            + "".join(f"print v({p})\n" for p in probes) + ".endc\n.end\n")
+    text = run_capture(deck) or ""
+    return {m.group(1): float(m.group(2))
+            for m in re.finditer(r"^v\(([\w.]+)\)\s*=\s*([-\d.eE+]+)", text, re.M)}
+
+
+#: An error amplifier that can swing the pass gate near the supply: an NMOS
+#: pair into a PMOS mirror.
+NMOS_EA = {"input_pair": "differential_pair_nmos", "load": "active_load_pmos",
+           "tail_current": "current_mirror_tail_nmos"}
+
+
+def _circuit(variants):
+    return next(c for c in _ldo_circuits()
+                if all(c.variant_map[s].name == v for s, v in variants.items()))
+
+
+@ngspice
+def test_pass_gate_rises_with_fb():
+    """The loop is negative feedback.  With the loop opened at the error
+    amplifier's fb input, raising fb raises the pass gate: the PMOS pass
+    device then passes less current, which pulls vout and fb back down."""
+    tech = load_tech("gf180mcu")
+    name, ports, body = _sized_body(_circuit(NMOS_EA), tech)
+    opened = [line.replace(" fb ", " ea_in ", 1) if line.startswith("m1_input_pair")
+              else line for line in body]
+    gate = {}
+    for step in (-5e-3, 5e-3):
+        # The divider still loads vout; the error amplifier reads ea_in.
+        levels = _op(name, ports, opened + [f"Vin ea_in 0 dc {VREF + step}"],
+                     tech, ["xdut.net_gate"])
+        gate[step] = levels["xdut.net_gate"]
+    assert gate[5e-3] > gate[-5e-3] + 0.05
+
+
+@ngspice
+def test_closed_loop_regulates_to_the_divider_level():
+    tech = load_tech("gf180mcu")
+    levels = _op(*_sized_body(_circuit(NMOS_EA), tech), tech, ["vout", "xdut.fb"])
+    assert levels["vout"] == pytest.approx(VREF * (1 + R1 / R2), abs=0.02)
+    assert levels["xdut.fb"] == pytest.approx(VREF, abs=0.01)
+
+
+@ngspice
+def test_every_ldo_reaches_a_dc_operating_point():
+    """Each circuit simulates: ngspice finds an operating point with vout
+    inside the rails.  Whether it regulates depends on its error amplifier's
+    swing, which the sizer enforces (#389)."""
+    tech = load_tech("gf180mcu")
+    for circuit in _ldo_circuits():
+        levels = _op(*_sized_body(circuit, tech), tech, ["vout"])
+        assert 0.0 <= levels.get("vout", -1.0) <= VDD, circuit.name

@@ -30,6 +30,21 @@ def sample_netlist(tmp_path_factory):
     return path, topology
 
 
+def test_synthesize_type_ldo_writes_the_ldo_circuits(capsys, tmp_path):
+    main(["synthesize", "--type", "ldo", "--output-dir", str(tmp_path)])
+    assert "Generated 54 circuits" in capsys.readouterr().out
+    netlists = sorted(tmp_path.glob("*_flat.ckt"))
+    assert len(netlists) == 54
+    assert ".subckt circuit_0001 ibias vref vout vdd! gnd!" in netlists[0].read_text()
+
+
+def test_synthesize_type_ldo_lists_its_modules(capsys):
+    main(["synthesize", "--type", "ldo", "--list-modules"])
+    out = capsys.readouterr().out
+    assert "[pass_device]" in out and "[feedback_network]" in out
+    assert "[input_pair]" in out
+
+
 def test_recognize_sr_only(sample_netlist, capsys):
     path, _ = sample_netlist
     main(["recognize", str(path)])

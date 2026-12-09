@@ -10,7 +10,9 @@ Adding a module variant
 -----------------------
 
 Open ``circuitgenome/synthesizer/config/opamp_modules.yaml`` and append an
-entry under the ``modules`` list.
+entry under the ``modules`` list.  A variant of an LDO-only category
+(``pass_device``, ``feedback_network``) goes in ``ldo_modules.yaml`` instead
+(:ref:`synthesizer-ldo`).
 
 Required fields:
 
@@ -137,7 +139,7 @@ Adding a topology template
 --------------------------
 
 Open ``circuitgenome/synthesizer/config/opamp_topologies.yaml`` and append an
-entry under the ``topologies`` list.
+entry under the ``topologies`` list (``ldo_topologies.yaml`` for an LDO).
 
 Required fields:
 

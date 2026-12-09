@@ -14,24 +14,39 @@ filter, a template) to refresh the snapshot::
 
     python scripts/gen_topology_counts.py
 
-It rewrites ``docs/topology_counts.rst`` in place; commit the result.
+It rewrites one table per circuit type in place -- ``docs/topology_counts.rst``
+for the op-amp, ``docs/topology_counts_<type>.rst`` for the others (e.g.
+``topology_counts_ldo.rst``); commit the result.
 """
 from pathlib import Path
 
 from circuitgenome.synthesizer import enumerate_circuits
-from circuitgenome.synthesizer.loader import load_modules, load_topologies
+from circuitgenome.synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type
 
-OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "topology_counts.rst"
+DOCS = Path(__file__).resolve().parent.parent / "docs"
 
 
-def _count_per_template():
+def _output(circuit_type):
+    """The table file of one circuit type.
+
+    :param circuit_type: a key of ``CIRCUIT_TYPE_FILES``.
+    :returns: ``docs/topology_counts.rst`` for the op-amp,
+        ``docs/topology_counts_<type>.rst`` for any other type.
+    """
+    suffix = "" if circuit_type == "opamp" else f"_{circuit_type}"
+    return DOCS / f"topology_counts{suffix}.rst"
+
+
+def _count_per_template(circuit_type):
     """Return ``[(template_name, circuit_count), ...]`` under the default
     enumeration config (``unsupported`` / ``bias_infeasible`` variants excluded).
+
+    :param circuit_type: a key of ``CIRCUIT_TYPE_FILES``.
     """
-    modules = load_modules()
+    modules, topologies = load_circuit_type(circuit_type)
     rows = [
         (t.name, sum(1 for _ in enumerate_circuits(t, modules)))
-        for t in load_topologies()
+        for t in topologies
     ]
     # Group the rows by stage count (one_* , two_* , three_*) so all two-stage
     # templates sit together and all three-stage templates sit together; a
@@ -64,9 +79,11 @@ def _render(rows):
 
 
 def main():
-    rows = _count_per_template()
-    OUTPUT.write_text(_render(rows))
-    print(f"wrote {OUTPUT} ({len(rows)} templates, {sum(n for _, n in rows):,} total)")
+    for circuit_type in CIRCUIT_TYPE_FILES:
+        rows = _count_per_template(circuit_type)
+        output = _output(circuit_type)
+        output.write_text(_render(rows))
+        print(f"wrote {output} ({len(rows)} templates, {sum(n for _, n in rows):,} total)")
 
 
 if __name__ == "__main__":
