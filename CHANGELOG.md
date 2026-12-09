@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `simulate_ldo` measures a sized LDO's metrics in ngspice ([#409](https://github.com/analog-ml/CircuitGenome/pull/409)).
 - ✨ `size_ldo` predicts phase margin and raises the error amp's bias to meet it ([#408](https://github.com/analog-ml/CircuitGenome/pull/408)).
 - ✨ `size_ldo` sizes an LDO and predicts its dropout, loop gain and regulation ([#407](https://github.com/analog-ml/CircuitGenome/pull/407)).
 - ✨ `synthesize --type ldo` builds low-dropout regulators (LDOs) ([#405](https://github.com/analog-ml/CircuitGenome/pull/405)).

@@ -376,8 +376,8 @@ error amplifier goes to the op-amp sizer
 
 .. code-block:: python
 
-   from circuitgenome.sizer import LdoSpec, load_tech, size_ldo
-   from circuitgenome.synthesizer import synthesize
+   from circuitgenome.sizer import LdoSpec, load_tech, ngspice_available, simulate_ldo, size_ldo
+   from circuitgenome.synthesizer import synthesize, to_flat_spice
 
    spec = LdoSpec(vdd=3.3, vref=1.2, vout=1.8, iload_min=10e-6, iload_max=5e-3,
                   cl=1e-6, esr=0.1, ibias=20e-6,
@@ -387,6 +387,9 @@ error amplifier goes to the op-amp sizer
        result = size_ldo(circuit, tech, spec)
        if result.bias_feasible:
            print(circuit.name, result.metrics["loop_gain_db"], result.metrics["dropout_v"])
+           if ngspice_available():               # measured, keyed the same way
+               measured = simulate_ldo(to_flat_spice(circuit), result, tech, spec)
+               print("  measured:", measured["loop_gain_db"], measured["dropout_v"])
 
 ``result.metrics`` holds the predicted ``dropout_v``, ``loop_gain_db``,
 ``phase_margin_deg``, ``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db``
@@ -396,6 +399,8 @@ whose error amplifier cannot swing the pass gate far enough comes back
 ``phase_margin_min_deg``, the sizer raises the error amplifier's bias current
 until the margin is met (within ``iq_max_a``); ``result.ibias_a`` is the
 current it settled on, which a testbench must bias the circuit at.
+:func:`~circuitgenome.sizer.ldo.verify.simulate_ldo` does, and returns the
+measured metrics under the same keys (:doc:`../theory/ldo_sizing`, step 6).
 
 Designer (DES)
 --------------

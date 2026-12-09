@@ -2,7 +2,8 @@
 
 :mod:`.netlist` writes a sized design as SPICE: the technology's model block,
 the device-under-test ``.subckt`` with the sizes written in, and the
-PDK-native export.  :mod:`.ngspice` runs one deck under a CPU limit.  The
+PDK-native export.  :mod:`.rig` writes the supply and bias sources every
+testbench starts from.  :mod:`.ngspice` runs one deck under a CPU limit.  The
 testbenches that wrap a sized op-amp are in
 :mod:`circuitgenome.sizer.opamp.verify`.
 """

@@ -43,3 +43,9 @@ Loop
 .. automodule:: circuitgenome.sizer.ldo.loop
    :members:
    :undoc-members:
+
+Benches
+-------
+
+.. automodule:: circuitgenome.sizer.ldo.verify
+   :members:

@@ -1,0 +1,225 @@
+"""Measure a sized LDO in ngspice: one testbench per metric.
+
+Every bench wraps the sized LDO in the same rig:
+
+- the supply and the bias current (:func:`~circuitgenome.sizer.spice.rig.supply_and_bias`),
+  the bias at the current the sizer chose (``result.ibias_a``);
+- ``vref`` from an ideal source;
+- the load, an ideal current sink, and the output capacitor ``cl`` in series
+  with its ``esr``;
+- a ``.nodeset`` at the regulated levels, since the ideal sink has no DC path
+  and ngspice can otherwise settle on a dead state far below ground;
+- tight solver tolerances, since the regulation readings are millivolt
+  differences.
+
+The benches:
+
+* **Loop gain and phase margin.**  The loop is broken at the error
+  amplifier's ``fb`` input by a large inductor (closed at DC, open in AC),
+  and the input is driven through a large capacitor; the loop gain is minus
+  the voltage that comes back on ``fb``.  Read at :data:`LOOP_GAIN_HZ` and
+  at every 0 dB crossing, at ``iload_min`` and ``iload_max``; the worse of
+  each is reported.
+* **Dropout and line regulation.**  A DC sweep of the supply down from above
+  ``vdd`` at ``iload_max``.  Line regulation is the slope at ``vdd``;
+  dropout is ``vin − vout`` where ``vout`` has fallen 1 % below its value at
+  ``vdd``.
+* **Load regulation.**  A DC sweep of the load ±10 % around ``iload_max``.
+* **PSRR.**  The loop closed, 1 V AC on the supply, read at
+  :data:`LOOP_GAIN_HZ`.
+* **Quiescent current.**  The supply current at no external load.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ..models import SizingResult, TechParams
+from ..spice.netlist import dut, inject_sizes, parse_subckt
+from ..spice.ngspice import run
+from ..spice.rig import iref_sink, supply_and_bias
+from .models import LDO_METRICS, LdoSpec
+
+#: The low frequency the DC-like AC readings (loop gain, PSRR) are taken at,
+#: in Hz: below every LDO's dominant pole.
+LOOP_GAIN_HZ = 1e-3
+
+#: How far below its value at ``vdd`` the output may fall before the supply
+#: counts as at dropout: 1 %.
+DROPOUT_DROP = 0.01
+
+#: The loop break: an inductor that is closed at DC and open at every
+#: frequency swept, and a capacitor that is open at DC and closed in AC.
+_BREAK_L_H, _INJECT_C_F = 1e12, 1e3
+
+#: The LDO's ports as the rig names its nets.
+_NETMAP = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vdd!": "vdd", "gnd!": "0"}
+
+_OPTIONS = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
+
+
+def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
+          spec: LdoSpec, ibias: float, iload: float, control: str,
+          corner: str | None, supply_ac: bool = False) -> str:
+    """A full deck around the sized LDO.
+
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, output capacitor).
+    :param ibias: the bias current in A.
+    :param iload: the load current in A.
+    :param control: the ``.control`` block's commands.
+    :param corner: the PDK corner; ``None`` for the nominal one.
+    :param supply_ac: ride 1 V AC on the supply.
+    :returns: the deck text.
+    """
+    return (dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
+            + supply_and_bias(spec.vdd, ibias, supply_ac, sink=iref_sink(body))
+            + f"Vref vref 0 dc {spec.vref}\nIload vout 0 dc {iload}\n"
+            + (f"Cl vout cl_esr {spec.cl}\nResr cl_esr 0 {spec.esr}\n" if spec.esr > 0
+               else f"Cl vout 0 {spec.cl}\n")
+            + f".nodeset v(vout)={spec.vout} v(xdut.fb)={spec.vref}\n" + _OPTIONS
+            + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n"
+            + f".control\n{control}\n.endc\n.end\n")
+
+
+def _opened(body: list[str]) -> list[str]:
+    """The body with the loop broken at the error amplifier's ``fb`` input.
+
+    :param body: the sized body lines.
+    :returns: the lines, the transistor gated by ``fb`` reading ``ea_in``
+        instead, an inductor from ``fb`` to ``ea_in`` and the test source
+        driving ``ea_in`` through a capacitor.
+    """
+    out = []
+    for line in body:
+        tok = line.split()
+        if tok and tok[0][:1].lower() == "m" and len(tok) > 2 and tok[2] == "fb":
+            tok[2] = "ea_in"
+            line = " ".join(tok)
+        out.append(line)
+    return out + [f"Lbrk fb ea_in {_BREAK_L_H}", f"Cinj ea_in inj {_INJECT_C_F}",
+                  "Vinj inj 0 dc 0 ac 1"]
+
+
+def _loop(tech, name, ports, body, spec, ibias, iload, corner) -> tuple[float | None, float | None]:
+    """The loop gain and phase margin at one load.
+
+    :returns: ``(loop gain in dB at LOOP_GAIN_HZ, phase margin in °)``: the
+        margin is the worst over every 0 dB crossing; either is ``None``
+        when the run fails or the gain never reaches 0 dB.
+    """
+    control = (f"ac dec 50 {LOOP_GAIN_HZ} 1e9\n"
+               "let tl = -v(xdut.fb)/v(xdut.ea_in)\nwrdata __OUT__ real(tl) imag(tl)")
+    table = run(_deck(tech, name, ports, _opened(body), spec, ibias, iload, control, corner))
+    if table is None or table.shape[1] < 4:
+        return None, None
+    gain = table[:, 1] + 1j * table[:, 3]
+    loop_db = 20.0 * math.log10(abs(gain[0])) if abs(gain[0]) > 0 else None
+    phase = np.degrees(np.unwrap(np.angle(gain)))
+    crossings = np.nonzero(np.diff(np.sign(np.abs(gain) - 1.0)))[0]
+    pm = min(180.0 + float(phase[i]) for i in crossings) if len(crossings) else None
+    return loop_db, pm
+
+
+def _supply_sweep(tech, name, ports, body, spec, ibias, corner) -> tuple[float | None, float | None]:
+    """Line regulation and dropout from a DC sweep of the supply at ``iload_max``.
+
+    :returns: ``(line regulation in V/V, dropout in V)``; ``None`` when the
+        run fails or the output never falls 1 % within the sweep.
+    """
+    step = 5e-3
+    control = (f"dc Vsup {spec.vdd + 0.1} {spec.vout - 0.2} {-step}\n"
+               "wrdata __OUT__ v(vout)")
+    table = run(_deck(tech, name, ports, body, spec, ibias, spec.iload_max, control, corner))
+    if table is None:
+        return None, None
+    vin, vout = table[::-1, 0], table[::-1, 1]                 # ascending supply
+    at = lambda v: float(np.interp(v, vin, vout))              # noqa: E731
+    line = abs(at(spec.vdd + 0.1) - at(spec.vdd - 0.1)) / 0.2
+    nominal = at(spec.vdd)
+    low = np.nonzero(vout < (1.0 - DROPOUT_DROP) * nominal)[0]
+    if not len(low) or low[-1] + 1 >= len(vin):
+        return line, None
+    i = low[-1]                                                # last point below the line
+    target = (1.0 - DROPOUT_DROP) * nominal
+    x = vin[i] + (target - vout[i]) * (vin[i + 1] - vin[i]) / (vout[i + 1] - vout[i])
+    return line, float(x - target)
+
+
+def _load_sweep(tech, name, ports, body, spec, ibias, corner) -> float | None:
+    """Load regulation from a DC sweep of the load ±10 % around ``iload_max``.
+
+    :returns: ``|Δvout/Δiload|`` in Ω, ``None`` when the run fails.
+    """
+    lo, hi = 0.9 * spec.iload_max, 1.1 * spec.iload_max
+    control = f"dc Iload {lo} {hi} {(hi - lo) / 2}\nwrdata __OUT__ v(vout)"
+    table = run(_deck(tech, name, ports, body, spec, ibias, spec.iload_max, control, corner))
+    if table is None or len(table) < 2:
+        return None
+    return abs(float(table[-1, 1] - table[0, 1])) / (hi - lo)
+
+
+def _psrr(tech, name, ports, body, spec, ibias, corner) -> float | None:
+    """PSRR at :data:`LOOP_GAIN_HZ`, the loop closed, at ``iload_max``.
+
+    :returns: ``−20·log10 |vout / vdd|`` in dB, ``None`` when the run fails.
+    """
+    control = f"ac lin 1 {LOOP_GAIN_HZ} {LOOP_GAIN_HZ}\nwrdata __OUT__ mag(v(vout))"
+    table = run(_deck(tech, name, ports, body, spec, ibias, spec.iload_max, control,
+                      corner, supply_ac=True))
+    if table is None or table[0, 1] <= 0:
+        return None
+    return -20.0 * math.log10(float(table[0, 1]))
+
+
+def _iq(tech, name, ports, body, spec, ibias, corner) -> float | None:
+    """The supply current at no external load.
+
+    :returns: ``|I(vdd)|`` in A, ``None`` when the run fails.
+    """
+    control = "op\nwrdata __OUT__ i(Vsup)"
+    table = run(_deck(tech, name, ports, body, spec, ibias, 0.0, control, corner))
+    if table is None:
+        return None
+    return abs(float(table[0, -1]))
+
+
+def simulate_ldo(netlist_text: str, result: SizingResult, tech: TechParams,
+                 spec: LdoSpec, corner: str | None = None) -> dict:
+    """Measure a sized LDO's metrics in ngspice.
+
+    :param netlist_text: the LDO's flat, unsized netlist.
+    :param result: its sizing (:func:`~circuitgenome.sizer.ldo.sizer.size_ldo`);
+        the rig biases it at ``result.ibias_a`` (``spec.ibias`` when unset).
+    :param tech: the technology.
+    :param spec: the LDO spec.
+    :param corner: the PDK corner; ``None`` for the technology's nominal one.
+    :returns: one entry per :data:`~.models.LDO_METRICS` key, ``None`` for a
+        metric that could not be measured, and ``notes`` explaining each
+        ``None``.
+    """
+    name, ports, body = parse_subckt(netlist_text)
+    body = inject_sizes(body, result)
+    ibias = result.ibias_a or spec.ibias
+    args = (tech, name, ports, body, spec, ibias)
+    loops = [_loop(*args, iload, corner) for iload in (spec.iload_min, spec.iload_max)]
+    gains = [g for g, _ in loops]
+    margins = [pm for _, pm in loops]
+    line, dropout = _supply_sweep(*args, corner)
+    measured = {
+        "dropout_v": dropout,
+        "loop_gain_db": min(gains) if None not in gains else None,
+        "phase_margin_deg": min(margins) if None not in margins else None,
+        "line_reg_v_per_v": line,
+        "load_reg_v_per_a": _load_sweep(*args, corner),
+        "iq_a": _iq(*args, corner),
+        "psrr_db": _psrr(*args, corner),
+    }
+    labels = {m.key: m.label for m in LDO_METRICS}
+    measured["notes"] = [f"{labels[k]} not measured" for k, v in measured.items()
+                         if v is None]
+    return measured

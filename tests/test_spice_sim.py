@@ -23,6 +23,7 @@ from circuitgenome.sizer import (
 )
 from circuitgenome.sizer.opamp.verify import read_op_operating_point, rig
 from circuitgenome.sizer.spice import netlist
+from circuitgenome.sizer.spice import rig as spice_rig
 from circuitgenome.sizer.spice import ngspice as ngspice_runner
 from circuitgenome.sizer.opamp.verify.benches import ac, power, rejection, slew, swing
 
@@ -70,12 +71,12 @@ def test_iref_direction_follows_reference_diode():
     nmos_ref = ["mn1_bias_gen ibias ibias gnd! gnd! nmos"]
     pmos_ref = ["mp1_bias_gen ibias ibias vdd! vdd! pmos"]
     pdk_pmos_ref = ["xp1_bias_gen ibias ibias vdd! vdd! pmos_3p3 w=1u l=1u"]
-    assert rig._iref_sink(nmos_ref) is False
-    assert rig._iref_sink(pmos_ref) is True
-    assert rig._iref_sink(pdk_pmos_ref) is True
-    assert rig._iref_sink(["r1_load net_mid gnd! 1k"]) is False
-    assert "Iref 0 ibias" in rig._rig(3.3, 2e-5)
-    assert "Iref ibias 0" in rig._rig(3.3, 2e-5, sink=True)
+    assert spice_rig.iref_sink(nmos_ref) is False
+    assert spice_rig.iref_sink(pmos_ref) is True
+    assert spice_rig.iref_sink(pdk_pmos_ref) is True
+    assert spice_rig.iref_sink(["r1_load net_mid gnd! 1k"]) is False
+    assert "Iref 0 ibias" in spice_rig.supply_and_bias(3.3, 2e-5)
+    assert "Iref ibias 0" in spice_rig.supply_and_bias(3.3, 2e-5, sink=True)
 
 
 def test_deck_sinks_iref_for_pmos_referenced_dut():
