@@ -1,0 +1,22 @@
+# LDO benchmark on GF180MCU (issue #392): 3.3 V in, 1.8 V out, 10 µA–5 mA.
+#
+# iq_max_a is loose by literature standards, where output-capacitor PMOS LDOs
+# typically draw tens of µA at loads of tens of mA or more; CircuitGenome's
+# LDOs draw 105–170 µA at this 20 µA bias, since the bias generator's branches
+# carry a few times ibias.  200 µA keeps iq a real bound without hiding the
+# other six metrics behind it (#392 discussion).
+vdd: 3.3
+vref: 1.2
+vout: 1.8
+iload_min: 1.0e-5
+iload_max: 5.0e-3
+cl: 1.0e-6
+esr: 0.1
+ibias: 2.0e-5
+dropout_max_v: 0.3
+phase_margin_min_deg: 45
+loop_gain_min_db: 40
+line_reg_max_v_per_v: 0.01
+load_reg_max_v_per_a: 2
+iq_max_a: 2.0e-4
+psrr_min_db: 40

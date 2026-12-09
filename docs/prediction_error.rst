@@ -90,3 +90,55 @@ regenerated.
   carry no mismatch coefficients to build one from.
 
 .. include:: prediction_error/tables.inc
+
+LDO regulators
+--------------
+
+The same comparison for the LDO circuit type (:doc:`theory/ldo_sizing`):
+every LDO the synthesizer builds, sized by ``size_ldo`` and measured by
+``simulate_ldo`` at the LDO benchmark (``examples/ldo_specs/spec_gf180.yaml``,
+#392).  Errors are *measured − predicted*, as above: dropout in volts, loop
+gain and PSRR in dB, phase margin in degrees, and line regulation, load
+regulation and quiescent current as a percentage of the prediction.
+Re-render with ``python scripts/gen_prediction_error.py render --type ldo``
+and re-sample with its ``run --type ldo``.
+
+Key LDO observations
+~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``1d83e2d``, 54 LDOs, 16 simulated).
+These notes are hand-written; re-check them when the snapshot is regenerated.
+
+* **38 of the 54 never reach SPICE**, rejected by the sizer's own checks.
+  The 30 with a PMOS-input error amplifier cannot swing the pass gate high
+  enough to turn the pass device down at light load (their output tops out
+  near ``vref + |Vgs|``), and 8 have a cascode tail with no headroom at the
+  1.2 V reference.
+* **The phase margin is read optimistically where the pass-gate pole sets
+  it.**  On the mirror-load error amplifiers, whose output resistance puts
+  that pole near the loop's crossover, the measured margin is 4.3–4.6° below
+  the prediction, and 5.8–8.4° below with a degenerated input pair.  Where
+  the pole is far from the crossover the error is small: 1–2° on the
+  cascode loads, none on the resistor loads.  The model's ``Cgd`` is
+  ``Cgg − Cgs``, which understates the pass device's Miller capacitance, the
+  side this error leans to.  The sizer sizes to the floor plus a 5° design
+  margin (``PM_MODEL_MARGIN_DEG``), enough for the plain mirror loads (both
+  accepted, at 45.4° and 45.7°) but not the degenerated ones (44.3° and
+  41.7°).
+* **Finding: the gm/Id table needs a real Cgd.**  Characterising ``Cgd``
+  from the PDK's models, next to the table's ``gm/gds`` and ``fT``, would
+  close the phase-margin gap above and let the design margin shrink.
+* **The predicted dropout misses in both directions.**  It is the pass
+  device's ``Vdsat`` at the design point, 236 mV on every LDO.  An error
+  amplifier whose output swings low (the mirror and telescopic loads) pulls
+  the pass gate far down and holds the output into triode: 63–67 mV
+  measured.  A folded cascode's output cannot go as low: 0.38–0.46 V.  The
+  resistor loads' 29–38 dB of loop gain lets the output drift with the
+  supply, so it is 1 % low at 0.6–1.45 V.  A prediction from the error
+  amplifier's output window and the loop gain would follow the measurement.
+* **Loop gain, regulation, PSRR and quiescent current follow the
+  measurement closely**: loop gain within about 1 dB except on the cascode
+  loads, which the model over-predicts by 2–5 dB; PSRR within 1 dB and
+  quiescent current within 1.4 % at the median.
+
+.. include:: prediction_error/ldo/tables.inc

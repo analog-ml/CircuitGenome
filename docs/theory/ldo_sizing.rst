@@ -242,6 +242,11 @@ that factor (:func:`~circuitgenome.sizer.ldo.sizer.bias_step`) and sizes the
 error amplifier again, for up to
 :data:`~circuitgenome.sizer.ldo.sizer.PM_ROUNDS` rounds.  The rules:
 
+- the target is the spec's floor plus a **design margin**,
+  :data:`~circuitgenome.sizer.ldo.sizer.PM_MODEL_MARGIN_DEG` (5°).  The model
+  reads the loop's margin about 4° above ngspice at heavy load (step 6 and the
+  :doc:`prediction-error page <../prediction_error>`), so the sizer aims the
+  *predicted* margin that much higher and the *measured* one meets the spec;
 - each raise aims :data:`~circuitgenome.sizer.ldo.sizer.PM_AIM_DEG` past the
   target, because the two-pole estimate undershoots;
 - each round raises at most
@@ -253,11 +258,12 @@ error amplifier again, for up to
 The current it settles on is the result's ``ibias_a``, the current a
 testbench must bias the circuit at.  On the benchmark with a 45° floor:
 
-- the **mirror-load** error amplifier goes from 20 µA to **25.6 µA**, and its
-  predicted margin from 40.7° to **45.4°**;
+- the **mirror-load** error amplifier goes from 20 µA to **32.3 µA**, and its
+  predicted margin from 40.7° to **50.1°**; ngspice measures **45.4°**, so it
+  meets the 45° floor;
 - a **cascode** error amplifier cannot be compensated this way.  A higher
   current also lowers its gain, and without an ``iq`` budget the loop
-  stops at about 1.6 mA with the margin still under 40°.  It needs a buffer
+  stops at about 2.4 mA with the margin still under 40°.  It needs a buffer
   in front of the pass gate (#397).
 
 A margin still short at the end is a warning, with the current it reached.
@@ -347,5 +353,7 @@ What it does not model yet
   it, and its output sits where the pass gate needs it.
 - **Cgd.**  ``Cgg − Cgs`` is an estimate.  On the mirror-load error amplifier
   the predicted margin at 5 mA runs about 4° above ngspice's, the side a
-  too-small Miller capacitance errs on.  The LDO's prediction-error run
-  (#392) will show whether the gm/Id table needs a real ``Cgd``.
+  too-small Miller capacitance errs on, and the sizer carries a 5° design
+  margin for it.  A real ``Cgd`` in the gm/Id table, measured from the PDK's
+  models, would close the gap and let the margin shrink (the
+  :doc:`prediction-error page <../prediction_error>`, LDO section).

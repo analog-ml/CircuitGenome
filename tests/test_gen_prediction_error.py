@@ -6,6 +6,7 @@ the docs page, not here.
 import csv
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ import pytest
 _TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_prediction_error.py"
 _spec = importlib.util.spec_from_file_location("gen_prediction_error", _TOOL)
 pe = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = pe  # its dataclass looks its module up there
 _spec.loader.exec_module(pe)
 
 
