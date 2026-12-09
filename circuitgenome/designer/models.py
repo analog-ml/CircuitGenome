@@ -18,10 +18,10 @@ class DesignSolution:
         ``cg synthesize`` output.
     :param topology: the :class:`~circuitgenome.synthesizer.models.TopologyTemplate` name.
     :param variants: slot name → chosen module-variant name.
-    :param metrics: ngspice-measured metrics (``gain_db``, ``gbw_hz``,
-        ``phase_margin_deg``, ``slew_rate_vps``, ``power_w``, ``cmrr_db``,
-        ``psrr_db``, ``output_swing_max_v``, ``output_swing_min_v``); ``None``
-        when a measurement could not be extracted.
+    :param metrics: ngspice-measured metrics, keyed by the circuit type's
+        metric table (an op-amp's ``gain_db``, ``gbw_hz``, …; an LDO's
+        ``dropout_v``, ``loop_gain_db``, …); ``None`` when a measurement could
+        not be extracted.
     :param margins: normalized margin per constrained+measured spec
         (``(meas − min)/min`` for min-specs, ``(max − meas)/max`` for
         max-specs); every value is ≥ 0 by construction.
@@ -34,6 +34,9 @@ class DesignSolution:
         its first sizing met the spec, or when the knob search found it.
     :param knob_search_sims: how many bench sets the knob search ran on it,
         its first sizing's not counted: 0 when the search did not run.
+    :param ibias_a: the bias current in A the sized netlist must run at, when
+        the sizer chose it (an LDO's error amplifier); ``None`` means the
+        spec's ``ibias``.
     """
     name: str
     topology: str
@@ -45,6 +48,7 @@ class DesignSolution:
     notes: list[str] = field(default_factory=list)
     retarget_rounds: int = 0
     knob_search_sims: int = 0
+    ibias_a: float | None = None
 
 
 @dataclass
@@ -80,13 +84,18 @@ class TemplateStats:
 class DesignReport:
     """Output of :func:`~circuitgenome.designer.design`.
 
-    :param spec: echo of the target :class:`~circuitgenome.sizer.SizingSpec` fields.
+    :param spec: echo of the target spec's fields (an op-amp's
+        :class:`~circuitgenome.sizer.SizingSpec`, an LDO's
+        :class:`~circuitgenome.sizer.ldo.models.LdoSpec`).
     :param tech: technology name the run sized and simulated against.
+    :param circuit_type: the circuit type the run designed (``"opamp"``,
+        ``"ldo"``): which metric table ``metrics`` and ``margins`` follow
+        (:mod:`~circuitgenome.designer.circuit_types`).
     :param solutions: every accepted design, in enumeration order.
     :param stats: per-template counters, keyed by topology name.
-    :param best_points: criterion → the winning solution among ``solutions``
-        (``highest_gain``, ``highest_gbw``, ``highest_phase_margin``,
-        ``lowest_power``, ``most_robust``).
+    :param best_points: criterion → the winning solution among ``solutions``,
+        by the circuit type's criteria (an op-amp's ``highest_gain``, …; an
+        LDO's ``lowest_iq``, …; both have ``most_robust``).
     :param unverified_specs: constrained spec fields whose measurement came
         back ``None`` for at least one candidate (e.g. swing/slew on
         fully-differential topologies) — such candidates are **rejected** as
@@ -96,6 +105,7 @@ class DesignReport:
     """
     spec: dict
     tech: str
+    circuit_type: str = "opamp"
     solutions: list[DesignSolution] = field(default_factory=list)
     stats: dict[str, TemplateStats] = field(default_factory=dict)
     best_points: dict[str, DesignSolution] = field(default_factory=dict)

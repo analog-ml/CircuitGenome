@@ -1,9 +1,49 @@
 # CircuitGenome — Ubiquitous Language
 
 Shared vocabulary across synthesis, recognition, and gm/Id sizing of
-operational-amplifier topologies. Terms are grouped by area; the amplifier
-**stage** roles especially pin down where positional and structural notions are
-easy to conflate.
+operational-amplifier topologies and low-dropout regulators. Terms are grouped
+by area; the amplifier **stage** roles especially pin down where positional and
+structural notions are easy to conflate.
+
+## Circuit types
+
+**Circuit type**:
+A family of circuits the synthesizer builds, the sizer sizes and the designer
+designs: the op-amp or the LDO. Each has its own templates, spec, metric table
+and best-point criteria; the designer reads them from one record per type
+(`CircuitType` in `designer/circuit_types.py`). A design run designs one type.
+_Avoid_: Circuit family, circuit kind, design class.
+
+**LDO** (low-dropout regulator):
+A circuit that holds its output `vout` at a fixed voltage, below its supply,
+while the supply and the load current change: an **error amplifier** driving a
+**pass device**, with a **feedback network** closing the loop.
+_Avoid_: Regulator (without "LDO": a switching regulator is another type),
+voltage regulator.
+
+**Error amplifier**:
+The LDO's amplifier: compares the fed-back fraction of `vout` with `vref` and
+drives the pass device's gate. In CircuitGenome it is a one-stage op-amp, built
+from the op-amp's own blocks and sized by the op-amp sizer.
+_Avoid_: Op-amp (in prose about an LDO — it is the LDO's error amplifier).
+
+**Pass device**:
+The LDO's big PMOS between the supply and `vout`: the valve whose gate sets how
+much current flows to the output. The `pass_device` slot.
+_Avoid_: Pass transistor (fine in prose, but the slot is `pass_device`), power
+transistor.
+
+**Feedback network**:
+The LDO's resistor divider from `vout` to ground, whose tap `fb` hands the error
+amplifier the fraction `vref / vout` of the output. The `feedback_network` slot.
+_Avoid_: Divider (fine in prose), feedback resistors.
+
+**Dropout**:
+The smallest `vin − vout` at which the LDO still regulates: the supply at which
+`vout` has fallen 1 % below its value at the nominal supply, at full load. The
+sizer sizes the pass device to stay saturated there.
+_Avoid_: Headroom (the error amplifier's and stacks' own), dropout voltage
+(fine, but the metric is `dropout_v`).
 
 ## Amplifier stages
 
@@ -65,11 +105,12 @@ characterisation point (`Vds = Vdd/2`, `Vsb = 0`).
 _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 
 **Metric table**:
-The one list of the metrics a sizing reports (`OPAMP_METRICS` in
-`sizer/opamp/models.py`): each row holds a metric's key, the spec field that
-constrains it, whether that field is a floor or a ceiling, and its label and
-display unit. Predicted and measured metrics are keyed by its rows, and the
-designer and the CLI read their tables from it.
+The one list of the metrics a circuit type's sizing reports (`OPAMP_METRICS` in
+`sizer/opamp/models.py`, `LDO_METRICS` in `sizer/ldo/models.py`): each row, a
+`MetricDef`, holds a metric's key, the spec field that constrains it, whether
+that field is a floor or a ceiling, and its label and display unit. Predicted
+and measured metrics are keyed by its rows, and the designer and the CLI read
+their tables from it.
 _Avoid_: Spelling a metric's key, unit or spec field out in a second table.
 
 **Measured metrics**:

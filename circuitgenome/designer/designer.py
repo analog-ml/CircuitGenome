@@ -6,6 +6,13 @@ gm/Id sizer (recognizer + sizer), keep the circuits whose **ngspice-measured**
 metrics meet the target spec, export the survivors as sized flat SPICE
 netlists, and report statistics with the best design points.
 
+It designs one circuit type per run (:mod:`~.circuit_types`): op-amps, each
+evaluated by :func:`_evaluate_candidate`, or LDOs, by :func:`_evaluate_ldo`.
+Both judge the measurement the same way (:func:`_judge`).  The rest of this
+docstring describes the op-amp's evaluation; an LDO is sized from its
+synthesized circuit (there is no LDO recognizer), has no gain gate, and has
+no retarget loop or knob search.
+
 Acceptance is strict: a circuit is rejected when its sizing fails, its DC bias
 is infeasible (analytical or SPICE-grounded), the sizer's own gain estimate
 falls more than
@@ -46,14 +53,12 @@ from typing import Callable, Iterable, Iterator
 
 from ..recognizer import assign_slots, parse, recognize
 from ..sizer import (
-    BEST_CRITERIA,
     OPAMP_METRICS,
     SizingSpec,
     TechParams,
     analytic_gain_gate,
     bias_verdict,
     knob_search,
-    load_spec,
     load_tech,
     ngspice_available,
     normalized_margins,
@@ -65,17 +70,13 @@ from ..sizer import (
     sized_netlist,
     worst_margin,
 )
+from ..sizer.ldo import LDO_METRICS, simulate_ldo, size_ldo
+from ..sizer.models import MetricDef, SizingResult
+from ..sizer.models import normalized_margins as table_margins
 from ..synthesizer import enumerate_circuits, to_flat_spice
-from ..synthesizer.loader import load_modules, load_topologies
-from ..synthesizer.models import TopologyTemplate
+from ..synthesizer.loader import load_circuit_type
+from ..synthesizer.models import SynthesizedCircuit, TopologyTemplate
 from .models import DesignReport, DesignSolution, TemplateStats
-
-# Metric key → (SizingSpec attribute, is_min_spec) for every metric the ngspice
-# rig measures: the rows of the sizer's metric table.  A constrained spec whose
-# measurement comes back None rejects the candidate (stage "unverified") and is
-# reported in DesignReport.unverified_specs.
-_MEASURED_SPECS: dict[str, tuple[str, bool]] = {
-    metric.key: (metric.spec_field, metric.is_min) for metric in OPAMP_METRICS}
 
 _PROGRESS_EVERY = 25
 
@@ -99,6 +100,48 @@ class _Outcome:
     unverified_attrs: list[str] = field(default_factory=list)  # spec fields not measured
     retarget_rounds: int = 0  # the retarget round the final sizing came from
     knob_search_sims: int = 0  # new bench sets the knob search ran, only when accepted
+    ibias_a: float | None = None  # the bias current the sizer chose, only when accepted
+
+
+def _judge(index: int, variants: dict[str, str], measured: dict, spec,
+           metrics: tuple[MetricDef, ...], netlist_text: str, result: SizingResult,
+           **accepted: int | float | None) -> _Outcome:
+    """Judge a measured candidate against the spec by its type's metric table.
+
+    A missed metric rejects it (``spec_failed``); then a constrained metric
+    that could not be measured (``unverified``); otherwise it is accepted.
+
+    :param index: the candidate's enumeration index.
+    :param variants: slot name -> variant name.
+    :param measured: metric key -> measured value, with ``notes``.
+    :param spec: the target spec.
+    :param metrics: the circuit type's metric table.
+    :param netlist_text: the candidate's unsized netlist.
+    :param result: its sizing, written into the netlist when accepted.
+    :param accepted: extra :class:`_Outcome` fields for an accepted candidate.
+    :returns: the outcome.
+    """
+    values = {m.key: measured.get(m.key) for m in metrics}
+    notes = list(measured.get("notes") or [])
+    margins = table_margins(measured, spec, metrics)
+    if any(m < 0 for m in margins.values()):
+        missed = sorted(k for k, m in margins.items() if m < 0)
+        return _Outcome(index, variants, "spec_failed",
+                        metrics=values, margins=margins, notes=notes,
+                        detail="missed spec(s): " + ", ".join(missed))
+    unmeasured = sorted(m.spec_field for m in metrics
+                        if getattr(spec, m.spec_field) is not None
+                        and measured.get(m.key) is None)
+    if unmeasured:
+        detail = "constrained spec(s) not SPICE-measurable: " + ", ".join(unmeasured)
+        if notes:
+            detail += " — " + "; ".join(notes)
+        return _Outcome(index, variants, "unverified", metrics=values,
+                        margins=margins, notes=notes, detail=detail,
+                        unverified_attrs=unmeasured)
+    return _Outcome(index, variants, "accepted", metrics=values, margins=margins,
+                    notes=notes, netlist=sized_netlist(netlist_text, result),
+                    **accepted)
 
 
 def _evaluate_candidate(
@@ -112,7 +155,8 @@ def _evaluate_candidate(
     """Run one circuit through recognize → size → bias check → simulate →
     retarget → knob search → gate.
 
-    :param item: ``(enumeration index, flat netlist text, variant names)``.
+    :param item: ``(enumeration index, flat netlist text, variant names)``,
+        optionally followed by the synthesized circuit, which is not read.
     :param topology: the circuit's topology template.
     :param tech: the technology to size and simulate in.
     :param spec: the target spec.
@@ -125,7 +169,7 @@ def _evaluate_candidate(
         retarget loop; 0 skips the search.
     :returns: the candidate's outcome.
     """
-    index, netlist_text, variants = item
+    index, netlist_text, variants = item[:3]
     try:
         parsed = parse(netlist_text)
         sr = recognize(parsed)
@@ -157,30 +201,51 @@ def _evaluate_candidate(
             knob_search_sims = search.bench_sets
             if worst_margin(search.measured, spec) > worst_margin(sim, spec):
                 result, sim, rounds_taken = search.sizing, search.measured, 0
-        metrics = {k: sim.get(k) for k in _MEASURED_SPECS}
-        notes = list(sim.get("notes") or [])
-        margins = normalized_margins(sim, spec)
-        if any(m < 0 for m in margins.values()):
-            missed = sorted(k for k, m in margins.items() if m < 0)
-            return _Outcome(index, variants, "spec_failed",
-                            metrics=metrics, margins=margins, notes=notes,
-                            detail="missed spec(s): " + ", ".join(missed))
-        unmeasured = sorted(
-            attr for key, (attr, _is_min) in _MEASURED_SPECS.items()
-            if getattr(spec, attr) is not None and sim.get(key) is None)
-        if unmeasured:
-            detail = ("constrained spec(s) not SPICE-measurable: "
-                      + ", ".join(unmeasured))
-            if notes:
-                detail += " — " + "; ".join(notes)
-            return _Outcome(index, variants, "unverified", metrics=metrics,
-                            margins=margins, notes=notes, detail=detail,
-                            unverified_attrs=unmeasured)
-        return _Outcome(index, variants, "accepted", metrics=metrics,
-                        margins=margins, notes=notes,
-                        netlist=sized_netlist(netlist_text, result),
-                        retarget_rounds=rounds_taken,
-                        knob_search_sims=knob_search_sims)
+        return _judge(index, variants, sim, spec, OPAMP_METRICS, netlist_text, result,
+                      retarget_rounds=rounds_taken, knob_search_sims=knob_search_sims)
+    except Exception as e:  # count, report, and keep the run going
+        return _Outcome(index, variants, "errors",
+                        detail=f"{type(e).__name__}: {e}")
+
+
+def _evaluate_ldo(
+    item: tuple[int, str, dict[str, str], SynthesizedCircuit],
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec,
+) -> _Outcome:
+    """Run one LDO through size → bias check → simulate → gate.
+
+    The LDO is sized from its synthesized circuit
+    (:func:`~circuitgenome.sizer.ldo.sizer.size_ldo`); a sizing the sizer
+    finds unbiasable (``bias_feasible`` false: the error amplifier cannot bias
+    or cannot reach the pass gate's levels) is rejected before SPICE.  The
+    benches (:func:`~circuitgenome.sizer.ldo.verify.simulate_ldo`) then
+    measure it, and :func:`_judge` judges the measurement.
+
+    :param item: ``(enumeration index, flat netlist text, variant names,
+        synthesized circuit)``.
+    :param topology: the circuit's topology template (unused: the circuit
+        carries it).
+    :param tech: the technology to size and simulate in.
+    :param spec: the target :class:`~circuitgenome.sizer.ldo.models.LdoSpec`.
+    :returns: the candidate's outcome; an accepted one carries the bias
+        current the sizer chose.
+    """
+    index, netlist_text, variants, circuit = item
+    try:
+        try:
+            result = size_ldo(circuit, tech, spec)
+        except ValueError as e:
+            return _Outcome(index, variants, "sizing_failed", detail=str(e))
+        if not result.transistors:
+            return _Outcome(index, variants, "sizing_failed", detail=result.solver_status)
+        if not result.bias_feasible:
+            return _Outcome(index, variants, "bias_infeasible",
+                            detail=next(iter(result.warnings), "bias infeasible"))
+        measured = simulate_ldo(netlist_text, result, tech, spec)
+        return _judge(index, variants, measured, spec, LDO_METRICS, netlist_text,
+                      result, ibias_a=result.ibias_a)
     except Exception as e:  # count, report, and keep the run going
         return _Outcome(index, variants, "errors",
                         detail=f"{type(e).__name__}: {e}")
@@ -189,13 +254,15 @@ def _evaluate_candidate(
 def _candidates(topology: TopologyTemplate, modules: dict,
                 limit: int | None,
                 include_infeasible: bool = False,
-                ) -> Iterator[tuple[int, str, dict[str, str]]]:
-    """Yield ``(index, flat netlist text, variant names)`` per valid circuit."""
+                ) -> Iterator[tuple[int, str, dict[str, str], SynthesizedCircuit]]:
+    """Yield ``(index, flat netlist text, variant names, circuit)`` per valid
+    circuit: the netlist for the circuit types sized from text, the circuit
+    for those sized from it (an LDO)."""
     gen = enumerate_circuits(
         topology, modules, config={"include_infeasible": include_infeasible})
     for i, circuit in enumerate(islice(gen, limit), start=1):
         variants = {s: v.name for s, v in circuit.variant_map.items() if v is not None}
-        yield i, to_flat_spice(circuit, name=f"circuit_{i:04d}"), variants
+        yield i, to_flat_spice(circuit, name=f"circuit_{i:04d}"), variants, circuit
 
 
 def _outcomes(items: Iterator, worker, workers: int) -> Iterator[_Outcome]:
@@ -217,26 +284,43 @@ def _outcomes(items: Iterator, worker, workers: int) -> Iterator[_Outcome]:
             yield from pool.map(worker, chunk)
 
 
-def _select_templates(templates: list[str] | None) -> list[TopologyTemplate]:
-    topologies = load_topologies()
+def _select_templates(templates: list[str] | None, circuit_type: str | None = None):
+    """The circuit type a run designs, and its templates.
+
+    :param templates: template names, or ``None`` for every template of
+        ``circuit_type``.
+    :param circuit_type: the circuit type; ``None`` reads it from
+        ``templates``, or takes the op-amp when there are none.
+    :returns: ``(the circuit type's record, its templates)``.
+    :raises ValueError: for an unknown template or circuit type, templates
+        of more than one type, or a ``circuit_type`` the templates contradict.
+    """
+    from .circuit_types import CIRCUIT_TYPES, type_of
+
     if templates is None:
-        return topologies
-    by_name = {t.name: t for t in topologies}
-    unknown = [n for n in templates if n not in by_name]
-    if unknown:
-        raise ValueError(
-            f"unknown template(s): {', '.join(unknown)} — available: "
-            f"{', '.join(sorted(by_name))}")
-    return [by_name[n] for n in templates]
+        name = circuit_type or "opamp"
+        if name not in CIRCUIT_TYPES:
+            raise ValueError(f"unknown circuit type '{name}' — available: "
+                             f"{', '.join(CIRCUIT_TYPES)}")
+        return CIRCUIT_TYPES[name], load_circuit_type(name)[1]
+    types = {type_of(n).name for n in templates}
+    if len(types) > 1:
+        raise ValueError(f"templates of more than one circuit type ({', '.join(sorted(types))}) "
+                         f"cannot be designed in one run")
+    name = types.pop()
+    if circuit_type is not None and circuit_type != name:
+        raise ValueError(f"{', '.join(templates)} is a '{name}' template, "
+                         f"not '{circuit_type}'")
+    by_name = {t.name: t for t in load_circuit_type(name)[1]}
+    return CIRCUIT_TYPES[name], [by_name[n] for n in templates]
 
 
 def _criterion_value(solution: DesignSolution, key: str | None) -> float | None:
     """What a best-point criterion ranks a solution by.
 
     :param solution: an accepted design.
-    :param key: the criterion's metric key in
-        :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA`; ``None`` for
-        ``most_robust``.
+    :param key: the criterion's metric key (the circuit type's
+        ``best_criteria``); ``None`` for ``most_robust``.
     :returns: the measured metric, or the worst margin for ``most_robust``;
         ``None`` when the criterion cannot rank the solution: the metric was
         not measured, or no measured spec constrains it (an infinite worst
@@ -247,17 +331,19 @@ def _criterion_value(solution: DesignSolution, key: str | None) -> float | None:
     return solution.metrics.get(key)
 
 
-def _best_points(solutions: list[DesignSolution]) -> dict[str, DesignSolution]:
+def _best_points(solutions: list[DesignSolution],
+                 criteria: dict[str, tuple[str | None, bool]]) -> dict[str, DesignSolution]:
     """The best accepted design by each best-point criterion.
 
     :param solutions: the accepted designs.
-    :returns: criterion name -> its best design, in
-        :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA` order; the
+    :param criteria: the circuit type's criteria: name -> ``(metric key or
+        None for most_robust, whether larger is better)``.
+    :returns: criterion name -> its best design, in ``criteria`` order; the
         first one wins a tie, and a criterion no design can be ranked by is
         left out.
     """
     best: dict[str, DesignSolution] = {}
-    for crit, (key, pick_max) in BEST_CRITERIA.items():
+    for crit, (key, pick_max) in criteria.items():
         cands = [s for s in solutions if _criterion_value(s, key) is not None]
         if cands:
             best[crit] = (max if pick_max else min)(
@@ -302,6 +388,7 @@ def _write_report(report: DesignReport, output_dir: Path) -> None:
     payload = {
         "spec": report.spec,
         "tech": report.tech,
+        "circuit_type": report.circuit_type,
         "unverified_specs": report.unverified_specs,
         "runtime_s": report.runtime_s,
         "templates": {name: asdict(st) for name, st in report.stats.items()},
@@ -312,7 +399,7 @@ def _write_report(report: DesignReport, output_dir: Path) -> None:
 
 
 def design(
-    spec: SizingSpec | str | Path,
+    spec,
     output_dir: str | Path,
     templates: Iterable[str] | None = None,
     tech: TechParams | str | Path = "gf180mcu",
@@ -322,15 +409,19 @@ def design(
     progress: Callable[[str], None] | None = None,
     retarget_rounds: int = 0,
     knob_search_budget: int = 0,
+    circuit_type: str | None = None,
 ) -> DesignReport:
     """Synthesize, size and SPICE-verify circuits against ``spec``; export the
     designs that meet it.
 
-    :param spec: the target :class:`~circuitgenome.sizer.SizingSpec`, or a path
-        to its YAML file.
+    :param spec: the target spec of the run's circuit type (an op-amp's
+        :class:`~circuitgenome.sizer.SizingSpec`, an LDO's
+        :class:`~circuitgenome.sizer.ldo.models.LdoSpec`), or a path to its
+        YAML file.
     :param output_dir: where the sized netlists (one ``<topology>/`` folder per
         template) and ``report.json`` are written.  Created if missing.
-    :param templates: topology template names to design, or ``None`` for all.
+    :param templates: topology template names to design, all of one circuit
+        type, or ``None`` for every template of ``circuit_type``.
     :param tech: technology (``TechParams``, built-in name or YAML path).  Must
         carry a gm/Id LUT — this pipeline sizes with the gm/Id sizer.
     :param limit: evaluate at most this many circuits per template
@@ -356,21 +447,30 @@ def design(
         point is then judged against ``spec`` as before.  ``0`` (the default)
         turns the search off.  The search needs scikit-learn
         (``pip install 'circuitgenome[optimize]'``).
+    :param circuit_type: the circuit type to design (``"opamp"``, ``"ldo"``;
+        :data:`~.circuit_types.CIRCUIT_TYPES`).  ``None`` reads it from
+        ``templates``, or takes the op-amp when there are none.
     :returns: the :class:`~.models.DesignReport` (also written as ``report.json``).
     :raises RuntimeError: when ngspice is not on PATH (acceptance is
         SPICE-measured by definition), or when ``knob_search_budget`` is above
         0 and scikit-learn is not installed.
-    :raises ValueError: for an unknown template name or a tech without a
-        gm/Id LUT.
+    :raises ValueError: for an unknown template name or circuit type,
+        templates of more than one type, a spec that is not the type's, the
+        retarget loop or knob search asked of a type other than the op-amp,
+        or a tech without a gm/Id LUT.
     """
     if not ngspice_available():
         raise RuntimeError(
             "the designer verifies acceptance with ngspice, which was not "
             "found on PATH — install it (e.g. `brew install ngspice`).")
+    ctype, selected = _select_templates(
+        list(templates) if templates is not None else None, circuit_type)
+    if (retarget_rounds or knob_search_budget) and ctype.name != "opamp":
+        raise ValueError(f"the retarget loop and the knob search size op-amps "
+                         f"only; this run designs '{ctype.name}' circuits")
     if knob_search_budget:
         require_scikit_learn()
-    if not isinstance(spec, SizingSpec):
-        spec = load_spec(spec)
+    spec = ctype.spec_for(spec)
     if not isinstance(tech, TechParams):
         tech = load_tech(tech)
     if not tech.gmid_lut:
@@ -378,15 +478,16 @@ def design(
             f"technology '{tech.name}' has no gm/Id LUT — the designer sizes "
             "with the gm/Id pipeline (use e.g. 'gf180mcu').")
 
-    selected = _select_templates(list(templates) if templates is not None else None)
-    modules = load_modules()
+    modules = load_circuit_type(ctype.name)[0]
+    searches = {name: n for name, n in (("retarget_rounds", retarget_rounds),
+                                        ("knob_search_budget", knob_search_budget)) if n}
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     say = progress or (lambda _line: None)
 
     report = DesignReport(
         spec={k: v for k, v in asdict(spec).items() if v is not None},
-        tech=tech.name,
+        tech=tech.name, circuit_type=ctype.name,
     )
     unverified_attrs: set[str] = set()
     t_run = time.perf_counter()
@@ -396,9 +497,8 @@ def design(
         t0 = time.perf_counter()
         stats = TemplateStats(template=topology.name)
         reasons: Counter[str] = Counter()
-        worker = partial(_evaluate_candidate, topology=topology, tech=tech, spec=spec,
-                         retarget_rounds=retarget_rounds,
-                         knob_search_budget=knob_search_budget)
+        worker = partial(ctype.evaluate, topology=topology, tech=tech, spec=spec,
+                         **searches)
         tdir = output_dir / topology.name
 
         for outcome in _outcomes(_candidates(topology, modules, limit,
@@ -420,7 +520,8 @@ def design(
                     worst_margin=min(outcome.margins.values(), default=float("inf")),
                     netlist_path=str(path), notes=outcome.notes,
                     retarget_rounds=outcome.retarget_rounds,
-                    knob_search_sims=outcome.knob_search_sims))
+                    knob_search_sims=outcome.knob_search_sims,
+                    ibias_a=outcome.ibias_a))
             else:
                 setattr(stats, outcome.stage, getattr(stats, outcome.stage) + 1)
                 reasons[_normalize_reason(outcome.detail)] += 1
@@ -435,7 +536,7 @@ def design(
         say(f"  done: {stats.accepted}/{stats.enumerated} accepted "
             f"in {stats.runtime_s:.1f}s")
 
-    report.best_points = _best_points(report.solutions)
+    report.best_points = _best_points(report.solutions, ctype.best_criteria)
     # Constrained specs that could not be measured on at least one candidate:
     # those candidates were rejected as "unverified".
     report.unverified_specs = sorted(unverified_attrs)

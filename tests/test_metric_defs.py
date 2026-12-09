@@ -47,10 +47,12 @@ def test_predicted_metrics_and_margins_use_the_table_keys():
 
 
 def test_the_designer_checks_every_metric_in_report_order():
-    """The designer's table is the metric table's, row for row (it was a
-    second copy before)."""
-    from circuitgenome.designer.designer import _MEASURED_SPECS
-    assert list(_MEASURED_SPECS.items()) == [
+    """The designer judges an op-amp by the metric table itself, read from the
+    op-amp's circuit-type record (it was a second copy before)."""
+    from circuitgenome.designer.circuit_types import CIRCUIT_TYPES
+    metrics = CIRCUIT_TYPES["opamp"].metrics
+    assert metrics is OPAMP_METRICS
+    assert [(m.key, (m.spec_field, m.is_min)) for m in metrics] == [
         ("gain_db", ("gain_min_db", True)),
         ("gbw_hz", ("gbw_min_hz", True)),
         ("phase_margin_deg", ("phase_margin_min_deg", True)),

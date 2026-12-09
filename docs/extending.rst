@@ -233,6 +233,36 @@ phase margin.  To model a new scheme, add:
    in ``gmid/refine/``, listed in
    :data:`~circuitgenome.sizer.opamp.gmid.refine.REFINERS` under the scheme's row.
 
+Adding a circuit type
+---------------------
+
+A new family of circuits (the LDO was the second, after the op-amp) is a
+circuit type: the synthesizer builds it, the sizer sizes it and the designer
+designs it.  It takes code as well as YAML, in four places:
+
+1. **Its templates and module variants.**  A topologies YAML and a modules
+   YAML holding only the categories it adds, listed under its name in
+   :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES`; the loader
+   merges its modules over the ones it reuses.  ``synthesize(circuit_type=…)``
+   and ``synthesize --type`` then build it (:ref:`synthesizer-ldo`).
+2. **Its sizer.**  A package under ``sizer/`` with its spec class, its metric
+   table of :class:`~circuitgenome.sizer.models.MetricDef` rows and a sizing
+   function that returns a :class:`~circuitgenome.sizer.models.SizingResult`
+   (the LDO's: :mod:`circuitgenome.sizer.ldo`, :doc:`theory/ldo_sizing`).
+3. **Its benches.**  A function that measures a sized circuit in ngspice and
+   returns its metrics under the metric table's keys
+   (:func:`~circuitgenome.sizer.ldo.verify.simulate_ldo`).
+4. **Its record.**  One :class:`~circuitgenome.designer.circuit_types.CircuitType`
+   in :data:`~circuitgenome.designer.circuit_types.CIRCUIT_TYPES`: its spec
+   loader and class, metric table, best-point criteria, and an evaluate
+   function that sizes, measures and judges one candidate, ending in the
+   designer's shared judging step.
+
+``design`` and ``circuitgenome design --all --type`` then design it, with the
+same accounting, ranking and report as every other type.
+``docs/adr/0003-circuit-types-are-records-drawn-from-two-cases.md`` records
+why the record holds only what every type needs.
+
 Using custom files at runtime
 ------------------------------
 

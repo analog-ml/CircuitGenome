@@ -253,7 +253,9 @@ Sizer (SZ)
 
 ``circuitgenome size`` sizes the transistors in a flat SPICE netlist to meet a
 set of DC performance specifications.  It needs the topology name (for FBR slot
-assignment) and a YAML spec file.
+assignment) and a YAML spec file.  It sizes op-amps: it starts from the
+recognizer, which knows no LDO yet, so ``size``, ``optimize`` and
+``recognize`` refuse an LDO template and point to ``design --topology``.
 
 .. code-block:: bash
 
@@ -429,6 +431,9 @@ so ngspice must be on ``PATH``.
      --output-dir designs/ --limit 50 --retarget-rounds 3 \
      --knob-search-budget 10
 
+   # LDOs instead of op-amps: every LDO template, to an LDO spec
+   circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/
+
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With
 ``--retarget-rounds``, the summary also says how many of the accepted circuits
@@ -447,8 +452,15 @@ Options
      - Description
      - Default
    * - ``--topology NAME`` / ``--all``
-     - Design one template by name, or every template — exactly one is required
+     - Design one template by name, or every template of ``--type`` —
+       exactly one is required
      - (required)
+   * - ``--type opamp|ldo``
+     - With ``--all``, the circuit type to design; with ``--topology``, read
+       from the template and only checked.  An LDO run takes an LDO spec and
+       has no retarget loop or knob search (:doc:`../modules/designer`,
+       *Designing LDOs*)
+     - ``opamp``
    * - ``--spec PATH``
      - Path to the YAML performance specification file
      - (required)

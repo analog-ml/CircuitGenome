@@ -388,7 +388,7 @@ def test_best_points_follow_the_best_criteria():
         solution("a", 0.1, gain_db=80.0, gbw_hz=1e6, power_w=1e-3),
         solution("b", 0.3, gain_db=70.0, gbw_hz=2e6, phase_margin_deg=60.0, power_w=2e-3),
         solution("c", float("inf"), gain_db=90.0, power_w=0.5e-3),
-    ])
+    ], BEST_CRITERIA)
     assert list(best) == list(BEST_CRITERIA)
     assert {crit: s.name for crit, s in best.items()} == {
         "highest_gain": "c", "highest_gbw": "b", "highest_phase_margin": "b",
@@ -480,9 +480,9 @@ def test_design_end_to_end_loose_spec(tmp_path):
         assert robust.worst_margin == max(s.worst_margin for s in report.solutions)
 
     data = json.loads((tmp_path / "report.json").read_text())
-    assert set(data) == {"spec", "tech", "unverified_specs", "runtime_s",
+    assert set(data) == {"spec", "tech", "circuit_type", "unverified_specs", "runtime_s",
                          "templates", "best_points", "solutions"}
-    assert data["tech"] == "gf180mcu_3v3"
+    assert (data["tech"], data["circuit_type"]) == ("gf180mcu_3v3", "opamp")
     assert len(data["solutions"]) == st.accepted
 
 
