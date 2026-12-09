@@ -182,7 +182,11 @@ sink, so it adds nothing to the small-signal network.  It is solved at
 
 ``tests/test_ldo_sizer.py`` checks these against ngspice for a resistor-load
 and a mirror-load error amplifier: the loop gain within 2 dB at the worse
-load, and the line and load regulation within 30 % at ``iload_max``.
+load, and the line and load regulation within 30 % at ``iload_max``.  The
+test measures the loop gain by stepping the opened input by ±0.1 mV, which
+holds only while the output's swing stays small: a cascode error amplifier's
+90 dB and more of loop gain turns that step into volts, clips the opened
+loop, and reads low.  Its loop gain is measured in AC instead (#390).
 
 ----
 
@@ -196,6 +200,3 @@ What it does not model yet
 - **The error amplifier's bias between loads.**  Only the pass device is read
   at each load.  The error amplifier keeps the currents the op-amp sizer gave
   it, and its output sits where the pass gate needs it.
-- **High-gain error amplifiers.**  On cascode error amplifiers the predicted
-  loop gain runs about 10 dB above SPICE's, like the op-amp's own gain on
-  those loads.  The LDO's prediction-error run (#392) will measure it.
