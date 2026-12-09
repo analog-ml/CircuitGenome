@@ -38,9 +38,9 @@ def size_load_resistors(
     it falls back to the analytical ``|vth| + Vov`` estimate.
 
     ``single_stage`` marks a load that drives no next stage: its node is the
-    amplifier's own output, which feedback holds at the input common mode, so
-    the drop is ``Vcm − Vss`` (gnd) or ``Vdd − Vcm`` (vdd) and ``seed_v`` is
-    unused.  Any other drop leaves the output where the pair can only reach
+    amplifier's own output, at :attr:`~.SizingSpec.vout_level` (the input
+    common mode unless the spec sets it), so the drop is ``Vout − Vss`` (gnd)
+    or ``Vdd − Vout`` (vdd) and ``seed_v`` is unused.  Any other drop leaves the output where the pair can only reach
     Vcm by steering most of its tail current to one side (issue #284).
 
     Only the ``load`` slot is sized; other resistor roles keep their netlist
@@ -53,13 +53,13 @@ def size_load_resistors(
     for r in slot_resistors.get("load", []):
         nets = [str(n).lower() for n in r.terminals.values()]
         if any("gnd" in n or n in ("0", "vss!") for n in nets):
-            driven, rail_to_vcm = "nmos", spec.vcm - spec.vss
+            driven, rail_to_out = "nmos", spec.vout_level - spec.vss
         elif any("vdd" in n for n in nets):
-            driven, rail_to_vcm = "pmos", spec.vdd - spec.vcm
+            driven, rail_to_out = "pmos", spec.vdd - spec.vout_level
         else:
             continue  # not a rail-referenced load resistor
         if single_stage:
-            v = rail_to_vcm
+            v = rail_to_out
         elif seed_v:
             v = seed_v[driven]
         else:

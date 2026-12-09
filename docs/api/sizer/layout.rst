@@ -51,7 +51,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   └── gmid_lut.py              GmIdLut: reads the gm/Id table
    ├── network/                     TOOLBOX: a sized network of devices
    │   ├── rails.py                 which nets are rails, and the level each sits at
-   │   ├── stacks.py                the devices stacked between a net and a rail
+   │   ├── stacks.py                the devices stacked between a net and a rail, and their bound
    │   ├── nodal.py                 a circuit as node equations, and its poles
    │   ├── frequency_response.py    a loop's gain sweep, 0 dB crossings and phase margins
    │   ├── node_levels.py           the DC level of each net

@@ -482,7 +482,7 @@ that depend on the sizes.
 
        # where the load's output leg stays saturated:
        # above its NMOS stack, below its PMOS stack
-       window ← :obj:`~circuitgenome.sizer.opamp.gmid.size.stage_interface._stack_bound`\ (...) for each side
+       window ← :obj:`~circuitgenome.sizer.network.stacks.stack_bound`\ (...) for each side
        # where the second stage's gate holds the node
        pin ← :obj:`~circuitgenome.sizer.opamp.gmid.size.stage_interface._pin_level`\ (second)
        **if** pin is inside the window by :obj:`~circuitgenome.sizer.opamp.gmid.size.stage_interface._MARGIN_V` **then return** sizing, feasible

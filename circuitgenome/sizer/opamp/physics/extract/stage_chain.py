@@ -384,8 +384,8 @@ def _output_buffer(follower: Device | None, bias_devs: list[Device],
     ``gm``/``cgs`` are the follower's; ``g_out`` (the buffer's ``g``) sums
     the other conductances on its output node: every output-stage device's
     ``gds``, plus the follower's body transconductance when its bulk sits on
-    a rail rather than on its source.  The source is the amplifier output,
-    which the feedback holds at ``spec.vcm``; there an NMOS follower's ``gmb``
+    a rail rather than on its source.  The source is the amplifier output, at
+    :attr:`~.SizingSpec.vout_level`; there an NMOS follower's ``gmb``
     is ~13 % of its ``gm`` on GF180, so its gain ``gm/(gm + g_out)`` is ~0.88,
     not 1 (issue #274).
 
@@ -405,7 +405,7 @@ def _output_buffer(follower: Device | None, bias_devs: list[Device],
                 for d in (follower, *bias_devs) if d.ref in sizing)
     bulk = follower.terminals.get("b")
     if bulk in RAILS and bulk != follower.terminals.get("s"):
-        g_out += fol.gmb(abs(spec.vcm - spec.rail_v(bulk)))
+        g_out += fol.gmb(abs(spec.vout_level - spec.rail_v(bulk)))
     return Buffer(fol.gm, fol.cgs, g_out)
 
 

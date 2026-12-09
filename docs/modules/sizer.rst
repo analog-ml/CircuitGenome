@@ -100,6 +100,11 @@ targets** the sizer solves against:
        amplifiers only: :func:`~circuitgenome.sizer.opamp.sizer.size_circuit`
        refuses any other level for a fully-differential one, whose output
        common mode stays at mid-supply
+   * - ``vout_level_v``
+     - V
+     - Quiescent level of a single-ended output (default: the input common
+       mode, where the unity-feedback benches hold it).  An LDO's error
+       amplifier sets it to the pass device's gate level
 
 A metric the model cannot support is **omitted** from
 :attr:`~circuitgenome.sizer.models.SizingResult.metrics` rather than reported as
