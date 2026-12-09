@@ -29,6 +29,7 @@ from ..sizer import (
     require_pycma,
     sized_netlist,
 )
+from .circuit_types import require_opamp_template
 from .designer import _select_templates, write_sized_netlist
 
 
@@ -83,10 +84,13 @@ def optimize(
     :returns: the search's :class:`~circuitgenome.sizer.opamp.optimize.OptimizeResult`.
     :raises RuntimeError: when ngspice is not on PATH, or pycma is not
         installed.
-    :raises ValueError: for an unknown template or objective, a technology
+    :raises ValueError: for an unknown template or objective, a template of
+        another circuit type than the op-amp (an LDO is sized from its
+        synthesized circuit, by :func:`~.designer.design`), a technology
         without a gm/Id table, a budget below 1, or ``most_robust`` with a
         spec that constrains no metric.
     """
+    require_opamp_template(topology)
     if not ngspice_available():
         raise RuntimeError(
             "single-circuit mode measures every design with ngspice, which was "
@@ -100,7 +104,7 @@ def optimize(
         raise ValueError(
             f"technology '{tech.name}' has no gm/Id LUT — single-circuit mode "
             "turns the gm/Id sizer's knobs (use e.g. 'gf180mcu').")
-    template = _select_templates([topology])[0]
+    template = _select_templates([topology])[1][0]
     netlist_text = Path(netlist).read_text()
     parsed = parse(netlist_text)
     sr_result = recognize(parsed)

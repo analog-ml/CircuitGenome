@@ -18,6 +18,13 @@ W/L makes this circuit meet a spec?"*, the Designer answers the end-to-end
 question: *"given a spec, which topologies actually deliver it — and what are the
 best ones?"*
 
+A run designs one **circuit type**: op-amps (the default) or LDOs.  The type
+comes from the templates (``--topology ldo_one_stage_ea``) or is named
+(``--all --type ldo``), and its record
+(:mod:`~circuitgenome.designer.circuit_types`) supplies the spec class, the
+metric table, the best-point criteria and the per-candidate evaluation
+(`Designing LDOs`_).
+
 Entry points
 ------------
 
@@ -106,9 +113,10 @@ The design report
 -----------------
 
 :func:`~circuitgenome.designer.designer.design` returns a
-:class:`~circuitgenome.designer.models.DesignReport`, and (unless the run finds
-nothing) writes it as ``report.json`` alongside the sized netlists.  Two parts
-matter most:
+:class:`~circuitgenome.designer.models.DesignReport`, and writes it as
+``report.json`` alongside the sized netlists, also when no circuit is
+accepted.  ``circuit_type`` says which metric table its numbers follow.  Two
+parts matter most:
 
 **Acceptance accounting** —
 :class:`~circuitgenome.designer.models.TemplateStats` per template counts every
@@ -142,15 +150,19 @@ search fixed; it is 0 unless the run used ``--knob-search-budget``.
 
 **Best design points** —
 :attr:`~circuitgenome.designer.models.DesignReport.best_points` picks the winning
-survivor per criterion (highest gain, highest GBW, highest phase margin, lowest
-power, and *most robust* — the design whose ``worst_margin`` across all
-constrained specs is largest).  Each accepted
+survivor per criterion of the circuit type: for an op-amp highest gain,
+highest GBW, highest phase margin and lowest power; for an LDO lowest
+quiescent current, lowest dropout, highest loop gain and highest phase
+margin; and for both *most robust* — the design whose ``worst_margin`` across
+all constrained specs is largest.  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
 ``metrics``, the normalized ``margins`` per spec, its ``worst_margin``, the
 ``netlist_path`` of its exported netlist, ``retarget_rounds``, the
 retarget rounds it took (0 when its first sizing met the spec), and
 ``knob_search_sims``, the bench sets the knob search spent on it, its first
-sizing's not counted (0 when the search did not run).
+sizing's not counted (0 when the search did not run).  An LDO's also
+carries ``ibias_a``, the bias current its sized netlist must run at: the LDO
+sizer may raise it to meet the phase margin.
 
 Running it
 ----------
@@ -171,7 +183,7 @@ Example output
 
 .. code-block:: text
 
-   Design summary (tech: gf180mcu_3v3):
+   Design summary (tech: gf180mcu_3v3, circuit type: opamp):
      template                                     evaluated  sizing✗  bias✗  spec✗  unverif✗  error  accepted
      two_stage_opamp_single_ended                        12        0      0      9         0      0         3
 
@@ -181,11 +193,11 @@ Example output
             9  missed spec(s): gain_db
 
    Best design points:
-     Highest gain           two_stage_opamp_single_ended/circuit_0010  (81.21 dB)
-     Highest GBW            two_stage_opamp_single_ended/circuit_0011  (8.13 MHz)
-     Highest phase margin   two_stage_opamp_single_ended/circuit_0011  (112.93 °)
-     Lowest power           two_stage_opamp_single_ended/circuit_0010  (0.37 mW)
-     Most robust            two_stage_opamp_single_ended/circuit_0010  (worst-case margin +10%)
+     Highest open-loop gain     two_stage_opamp_single_ended/circuit_0010  (81.21 dB)
+     Highest GBW                two_stage_opamp_single_ended/circuit_0011  (8.13 MHz)
+     Highest phase margin       two_stage_opamp_single_ended/circuit_0011  (112.93 °)
+     Lowest quiescent power     two_stage_opamp_single_ended/circuit_0010  (0.37 mW)
+     Most robust                two_stage_opamp_single_ended/circuit_0010  (worst-case margin +10%)
 
    Sized netlists + report.json written to designs/
 
@@ -197,6 +209,36 @@ full record — measured metrics, per-spec margins, and its netlist path:
 
    "circuit_0010": gain_db 81.21, gbw_hz 7.47e6, phase_margin_deg 83.27,
                    worst_margin +0.098 (output_swing_max_v) → the binding spec
+
+Designing LDOs
+--------------
+
+An LDO run takes an :class:`~circuitgenome.sizer.ldo.models.LdoSpec`
+(``--spec`` YAML with its fields) and evaluates each candidate differently
+from an op-amp:
+
+.. code-block:: text
+
+   for each LDO template (--topology ldo_one_stage_ea | --all --type ldo):
+     enumerate variants ─► for each circuit:
+        1. size        size_ldo from the synthesized circuit       ─► sizing✗   if it cannot be sized
+        2. bias check  the sizer's own: the error amplifier biases
+                       and reaches the pass gate's levels          ─► bias✗     if not
+        3. simulate    simulate_ldo: dropout, loop gain, phase
+                       margin, regulation, PSRR, quiescent current ─► unverif✗  if a spec is unmeasurable
+        4. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
+                                                                    ─► accepted + export sized netlist
+
+There is no LDO recognizer yet, so the LDO is sized from the circuit the
+synthesizer built, not from its netlist; there is no gain gate, and no
+retarget loop or knob search (``--retarget-rounds`` and
+``--knob-search-budget`` are refused).  The netlist commands ``size``,
+``optimize`` and ``recognize`` refuse LDO templates for the same reason.
+:doc:`../theory/ldo_sizing` explains the sizing and the benches.
+
+.. code-block:: bash
+
+   circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/
 
 Further reading
 ---------------
@@ -216,5 +258,6 @@ API reference
    :maxdepth: 1
 
    ../api/designer/designer
+   ../api/designer/circuit_types
    ../api/designer/single_circuit
    ../api/designer/models

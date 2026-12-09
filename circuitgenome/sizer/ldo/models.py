@@ -1,8 +1,10 @@
 """The LDO's specification and metrics.
 
 :class:`LdoSpec` is what an LDO sizing is asked to meet, and
-:data:`LDO_METRICS` the one list of the metrics it reports, in the op-amp's
-:class:`~circuitgenome.sizer.models.MetricDef` form.
+:data:`LDO_METRICS` the one list of the metrics it reports, in the
+:class:`~circuitgenome.sizer.models.MetricDef` form every circuit type shares,
+with the criteria a design run ranks its accepted LDOs by
+(:data:`LDO_BEST_CRITERIA`).
 """
 from __future__ import annotations
 
@@ -99,3 +101,14 @@ LDO_METRICS: tuple[MetricDef, ...] = (
               error_scale="log"),
     MetricDef("psrr_db", "PSRR", "psrr_min_db", True, "dB"),
 )
+
+#: The best-point criteria a design run ranks accepted LDOs by: the metric and
+#: whether a larger value is better.  ``most_robust`` has no metric: it ranks
+#: by the worst normalised margin.
+LDO_BEST_CRITERIA: dict[str, tuple[str | None, bool]] = {
+    "lowest_iq": ("iq_a", False),
+    "lowest_dropout": ("dropout_v", False),
+    "highest_loop_gain": ("loop_gain_db", True),
+    "highest_phase_margin": ("phase_margin_deg", True),
+    "most_robust": (None, True),
+}

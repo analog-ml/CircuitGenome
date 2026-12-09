@@ -1,0 +1,114 @@
+"""Circuit types: what the designer needs to know to design each kind of circuit.
+
+A **circuit type** is a family of circuits the synthesizer builds and the
+sizer sizes: the op-amp, the LDO.  :class:`CircuitType` holds what a design
+run needs of one: how its spec is loaded and checked, its metric table, the
+criteria its best designs are ranked by, and how one candidate is sized,
+measured and judged.  :data:`CIRCUIT_TYPES` lists them by name, the same names
+as the synthesizer's :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES`,
+and :func:`type_of` finds a template's type.
+
+The record holds only what both types need.  The op-amp's retarget loop and
+knob search stay outside it, as options :func:`~.designer.design` takes for
+op-amps alone.  Docs: ``docs/adr/0003-circuit-types-are-records-drawn-from-two-cases.md``.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from ..sizer import OPAMP_METRICS, BEST_CRITERIA, SizingSpec, load_spec
+from ..sizer.ldo import LDO_BEST_CRITERIA, LDO_METRICS, LdoSpec, load_ldo_spec
+from ..sizer.models import MetricDef
+from ..synthesizer.loader import load_circuit_type
+from .designer import _evaluate_candidate, _evaluate_ldo
+
+
+@dataclass(frozen=True)
+class CircuitType:
+    """What the designer needs to know to design one circuit type.
+
+    :param name: the type's name, a key of the synthesizer's
+        :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES`, which
+        says where its templates and module variants are.
+    :param load_spec: reads the type's spec from a YAML file.
+    :param spec_class: the type's spec class.
+    :param metrics: the type's metric table: what its benches measure and its
+        spec bounds.
+    :param best_criteria: the criteria a run ranks its accepted designs by:
+        name -> ``(metric key, or None for most_robust; whether larger is
+        better)``.
+    :param evaluate: sizes, measures and judges one candidate: called with
+        ``(item, topology=, tech=, spec=)`` and returning the designer's
+        outcome.  A module-level function, so a worker process can run it.
+    """
+    name: str
+    load_spec: Callable[[str | Path], object]
+    spec_class: type
+    metrics: tuple[MetricDef, ...]
+    best_criteria: dict[str, tuple[str | None, bool]]
+    evaluate: Callable
+
+    def spec_for(self, spec) -> object:
+        """The spec a run of this type designs to.
+
+        :param spec: a spec object, or the path of its YAML file.
+        :returns: the spec, loaded when given as a path.
+        :raises ValueError: when the spec object is another type's, or the
+            file does not hold this type's spec.
+        """
+        if isinstance(spec, (str, Path)):
+            try:
+                return self.load_spec(spec)
+            except TypeError as e:          # the spec class's missing fields
+                raise ValueError(f"{spec} is not a '{self.name}' spec: {e}") from e
+        if not isinstance(spec, self.spec_class):
+            raise ValueError(f"a '{self.name}' run needs a {self.spec_class.__name__}, "
+                             f"not a {type(spec).__name__}")
+        return spec
+
+
+#: Every circuit type the designer can design, by name.
+CIRCUIT_TYPES: dict[str, CircuitType] = {
+    "opamp": CircuitType("opamp", load_spec, SizingSpec, OPAMP_METRICS, BEST_CRITERIA,
+                         _evaluate_candidate),
+    "ldo": CircuitType("ldo", load_ldo_spec, LdoSpec, LDO_METRICS, LDO_BEST_CRITERIA,
+                       _evaluate_ldo),
+}
+
+
+def type_of(template: str) -> CircuitType:
+    """The circuit type a template belongs to.
+
+    :param template: a topology template's name.
+    :returns: its circuit type.
+    :raises ValueError: when no circuit type has a template of that name.
+    """
+    for ctype in CIRCUIT_TYPES.values():
+        if any(t.name == template for t in load_circuit_type(ctype.name)[1]):
+            return ctype
+    known = sorted(t.name for name in CIRCUIT_TYPES for t in load_circuit_type(name)[1])
+    raise ValueError(f"unknown template(s): {template} — available: {', '.join(known)}")
+
+
+def require_opamp_template(template: str) -> None:
+    """Refuse a template that cannot be sized from a netlist.
+
+    Sizing from a netlist (``size``, ``optimize``, ``recognize``) starts from
+    the recognizer, which knows the op-amp's blocks only: an LDO is sized from
+    its synthesized circuit, by a design run.
+
+    :param template: a topology template's name; an unknown one passes, for
+        the caller's own lookup to report.
+    :raises ValueError: when the template belongs to another circuit type.
+    """
+    try:
+        ctype = type_of(template)
+    except ValueError:
+        return
+    if ctype.name != "opamp":
+        raise ValueError(
+            f"'{template}' is an {ctype.name.upper()} template; sizing an "
+            f"{ctype.name.upper()} from a netlist needs its recognizer, not yet "
+            f"built — use `circuitgenome design --topology {template}`")

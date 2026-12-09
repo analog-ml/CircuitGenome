@@ -1,0 +1,170 @@
+"""Circuit types in the designer and the CLI (issue #391).
+
+A design run designs one circuit type, read from its templates or named; its
+spec, metric table, best-point criteria and per-candidate evaluation come from
+the type's record.  An LDO is sized from its synthesized circuit, so the
+netlist commands (``size``, ``optimize``, ``recognize``) refuse its templates.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+
+import pytest
+
+from circuitgenome.cli import main
+from circuitgenome.designer import design
+from circuitgenome.designer import designer as designer_module
+from circuitgenome.designer.circuit_types import (
+    CIRCUIT_TYPES,
+    require_opamp_template,
+    type_of,
+)
+from circuitgenome.designer.designer import _evaluate_ldo, _select_templates
+from circuitgenome.sizer import SizingSpec
+from circuitgenome.sizer.ldo import LDO_BEST_CRITERIA, LDO_METRICS, LdoSpec
+from circuitgenome.sizer.spice.ngspice import ngspice_available
+from circuitgenome.synthesizer import to_flat_spice
+from circuitgenome.synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type
+from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
+
+LDO = "ldo_one_stage_ea"
+OPAMP_SPEC = SizingSpec(vdd=3.3, vss=0.0, ibias=2e-5, cl=2e-12, gain_min_db=40)
+LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-3\n"
+            "cl: 1.0e-6\nesr: 0.1\nibias: 2.0e-5\nloop_gain_min_db: 30\n")
+
+
+# --- the registry ------------------------------------------------------------
+
+def test_the_designer_knows_every_type_the_synthesizer_builds():
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    ldo = CIRCUIT_TYPES["ldo"]
+    assert (ldo.spec_class, ldo.metrics, ldo.best_criteria) == \
+        (LdoSpec, LDO_METRICS, LDO_BEST_CRITERIA)
+
+
+def test_type_of_reads_the_template():
+    assert type_of(LDO).name == "ldo"
+    assert type_of("two_stage_opamp_single_ended").name == "opamp"
+    with pytest.raises(ValueError, match="unknown template"):
+        type_of("pll_charge_pump")
+
+
+def test_a_run_designs_one_type():
+    ctype, templates = _select_templates(None, "ldo")
+    assert (ctype.name, [t.name for t in templates]) == ("ldo", [LDO])
+    ctype, templates = _select_templates(None)
+    assert ctype.name == "opamp" and len(templates) == len(load_circuit_type("opamp")[1])
+    with pytest.raises(ValueError, match="more than one circuit type"):
+        _select_templates([LDO, "one_stage_opamp"])
+    with pytest.raises(ValueError, match="'ldo' template, not 'opamp'"):
+        _select_templates([LDO], "opamp")
+
+
+def test_a_run_takes_only_its_types_spec(tmp_path):
+    ldo, opamp = CIRCUIT_TYPES["ldo"], CIRCUIT_TYPES["opamp"]
+    path = tmp_path / "ldo.yaml"
+    path.write_text(LDO_YAML)
+    assert ldo.spec_for(path).loop_gain_min_db == 30
+    with pytest.raises(ValueError, match="needs a LdoSpec, not a SizingSpec"):
+        ldo.spec_for(OPAMP_SPEC)
+    with pytest.raises(ValueError, match="is not a 'opamp' spec"):
+        opamp.spec_for(path)
+
+
+def test_the_retarget_loop_and_knob_search_are_op_amp_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(designer_module, "ngspice_available", lambda: True)
+    with pytest.raises(ValueError, match="op-amps only"):
+        design(SPEC, tmp_path, templates=[LDO], retarget_rounds=2)
+
+
+def test_netlist_commands_refuse_an_ldo_template():
+    with pytest.raises(ValueError, match="needs its recognizer, not yet built"):
+        require_opamp_template(LDO)
+    require_opamp_template("one_stage_opamp")
+    require_opamp_template("no_such_template")     # left to the caller's lookup
+
+
+@pytest.mark.parametrize("argv", [
+    ["size", "x.ckt", "--topology", LDO, "--spec", "s.yaml"],
+    ["optimize", "x.ckt", "--topology", LDO, "--spec", "s.yaml", "-o", "out"],
+    ["recognize", "x.ckt", "--topology", LDO],
+], ids=["size", "optimize", "recognize"])
+def test_cli_netlist_commands_point_to_design(argv, tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "x.ckt").write_text(to_flat_spice(_circuit(*MIRROR_EA)))
+    (tmp_path / "s.yaml").write_text(LDO_YAML)
+    monkeypatch.setattr("circuitgenome.designer.single_circuit.ngspice_available",
+                        lambda: True)
+    with pytest.raises(SystemExit) as stop:
+        main(argv)
+    assert stop.value.code == 1
+    assert "use `circuitgenome design --topology ldo_one_stage_ea`" in capsys.readouterr().err
+
+
+# --- an LDO candidate --------------------------------------------------------
+
+def _item(variants):
+    circuit = _circuit(*variants)
+    return 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+
+
+def test_an_ldo_whose_error_amplifier_cannot_reach_the_gate_is_rejected_before_spice():
+    outcome = _evaluate_ldo(_item(PMOS_EA), None, _tech(), SPEC)
+    assert outcome.stage == "bias_infeasible"
+    assert "turns the pass device down to iload_min" in outcome.detail
+
+
+def test_an_impossible_dropout_is_a_sizing_failure():
+    outcome = _evaluate_ldo(_item(MIRROR_EA), None, _tech(), replace(SPEC, dropout_max_v=0.02))
+    assert outcome.stage == "sizing_failed" and "below what" in outcome.detail
+
+
+def ngspice(test):
+    """Mark ``test`` ``spice`` and skip it when ngspice is not on PATH."""
+    skip = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
+    return pytest.mark.spice(skip(test))
+
+
+@ngspice
+def test_a_measured_ldo_is_judged_by_the_ldo_table():
+    accepted = _evaluate_ldo(_item(MIRROR_EA), None, _tech(), SPEC)
+    assert accepted.stage == "accepted", accepted.detail
+    assert set(accepted.metrics) == {m.key for m in LDO_METRICS}
+    assert accepted.ibias_a == SPEC.ibias
+    assert accepted.netlist.lstrip().startswith(".subckt")
+    missed = _evaluate_ldo(_item(MIRROR_EA), None, _tech(), replace(SPEC, iq_max_a=50e-6))
+    assert missed.stage == "spec_failed" and "iq_a" in missed.detail
+
+
+@ngspice
+def test_the_measurement_not_the_prediction_decides():
+    """With a 45° floor the sizer raises the bias until it predicts 45.4°;
+    ngspice measures about 41°, so the design is rejected."""
+    outcome = _evaluate_ldo(_item(MIRROR_EA), None, _tech(),
+                            replace(SPEC, phase_margin_min_deg=45))
+    assert outcome.stage == "spec_failed"
+    assert outcome.detail == "missed spec(s): phase_margin_deg"
+    assert outcome.metrics["phase_margin_deg"] < 45
+
+
+@ngspice
+def test_design_runs_an_ldo_template(tmp_path):
+    """The first two LDOs have PMOS-input error amplifiers, which cannot turn
+    the pass device off: both rejected before SPICE, and the report says it
+    designed LDOs."""
+    report = design(SPEC, tmp_path, templates=[LDO], limit=2)
+    stats = report.stats[LDO]
+    assert (report.circuit_type, stats.enumerated, stats.bias_infeasible) == ("ldo", 2, 2)
+    data = json.loads((tmp_path / "report.json").read_text())
+    assert data["circuit_type"] == "ldo"
+
+
+@ngspice
+def test_cli_designs_an_ldo(tmp_path, capsys):
+    spec = tmp_path / "ldo.yaml"
+    spec.write_text(LDO_YAML)
+    main(["design", "--all", "--type", "ldo", "--spec", str(spec),
+          "-o", str(tmp_path / "out"), "--limit", "2"])
+    out = capsys.readouterr().out
+    assert "circuit type: ldo" in out and LDO in out

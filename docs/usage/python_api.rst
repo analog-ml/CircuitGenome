@@ -430,6 +430,9 @@ on ``PATH``.
    for name, stats in report.stats.items():
        print(f"  {name}: {stats.accepted}/{stats.enumerated} accepted")
 
+   # LDOs: every LDO template, to an LdoSpec (or its YAML path)
+   ldos = design("ldo_spec.yaml", "ldos/", circuit_type="ldo")
+
 Each accepted design's sized netlist is written under ``output_dir`` and
 described by a :class:`~circuitgenome.designer.models.DesignSolution` in
 ``report.solutions``; ``report.best_points`` maps each ranking criterion to its
@@ -442,6 +445,12 @@ spec, with that many bench sets, its first sizing's included; 10 is the
 recommended budget, and it needs ``pip install 'circuitgenome[optimize]'``.  Each solution records the new
 bench sets the search spent on it in ``knob_search_sims``, and each template's
 ``accepted_by_knob_search`` counts the circuits accepted only because of it.
+
+A run designs one circuit type, read from ``templates`` or named with
+``circuit_type`` (``"opamp"`` by default); ``report.circuit_type`` records it.
+An LDO run's solutions carry ``ibias_a``, the bias current their sized
+netlist must run at, and it takes no ``retarget_rounds`` or
+``knob_search_budget`` (:doc:`../modules/designer`, *Designing LDOs*).
 
 Single-circuit mode (OPT)
 -------------------------

@@ -70,7 +70,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     which = design.add_mutually_exclusive_group(required=True)
     which.add_argument("--topology", help="Topology template name to design")
     which.add_argument("--all", action="store_true", dest="all_templates",
-                       help="Design every topology template")
+                       help="Design every topology template of --type")
+    design.add_argument("--type", choices=list(CIRCUIT_TYPE_FILES), dest="circuit_type",
+                        help="Circuit type: with --all, which templates to design "
+                             "(default: opamp); with --topology, read from the "
+                             "template and only checked")
     design.add_argument("--spec", type=Path, dest="spec_file", required=True,
                         help="Performance specification YAML file")
     design.add_argument("--output-dir", "-o", type=Path, dest="output_dir",
@@ -234,6 +238,7 @@ def _cmd_recognize(args: argparse.Namespace) -> None:
                 print(f"    {cat:<32}  {structs[0].name}  (devices: {devices})")
         return
 
+    _require_opamp_template(args.topology)
     topology = next((t for t in load_topologies() if t.name == args.topology), None)
     if topology is None:
         print(f"Unknown topology: {args.topology}", file=sys.stderr)
@@ -260,6 +265,7 @@ def _cmd_size(args: argparse.Namespace) -> None:
     from .recognizer import parse, recognize, assign_slots
     from .sizer import load_spec, load_tech, size_circuit, UnsupportedTechError
 
+    _require_opamp_template(args.topology)
     netlist_text = args.netlist_file.read_text()
     parsed = parse(netlist_text)
     sr_result = recognize(parsed)
@@ -458,6 +464,32 @@ def _cmd_size(args: argparse.Namespace) -> None:
             print("  (SPICE = best-effort cross-check; FD AC metrics may show n/a)")
 
 
+def _lower_first(label: str) -> str:
+    """A metric label for the middle of a sentence: its first letter in lower
+    case, unless it starts an acronym (``"Open-loop gain"`` -> ``"open-loop
+    gain"``, ``"GBW"`` stays).
+
+    :param label: the metric's label.
+    :returns: the label, maybe with its first letter lowered.
+    """
+    return label if label[1:2].isupper() else label[:1].lower() + label[1:]
+
+
+def _require_opamp_template(name: str) -> None:
+    """Exit with the reason when a netlist command is given another circuit
+    type's template (:func:`~.designer.circuit_types.require_opamp_template`).
+
+    :param name: the template name the command was given.
+    """
+    from .designer.circuit_types import require_opamp_template
+
+    try:
+        require_opamp_template(name)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
 def _cmd_design(args: argparse.Namespace) -> None:
     from .designer import design
 
@@ -467,7 +499,8 @@ def _cmd_design(args: argparse.Namespace) -> None:
                         tech=args.tech, limit=args.limit, workers=args.workers,
                         include_infeasible=args.include_infeasible,
                         progress=print, retarget_rounds=args.retarget_rounds,
-                        knob_search_budget=args.knob_search_budget)
+                        knob_search_budget=args.knob_search_budget,
+                        circuit_type=args.circuit_type)
     except (RuntimeError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
@@ -475,7 +508,7 @@ def _cmd_design(args: argparse.Namespace) -> None:
     total = sum(s.enumerated for s in report.stats.values())
     accepted = len(report.solutions)
 
-    print(f"\nDesign summary (tech: {report.tech}):")
+    print(f"\nDesign summary (tech: {report.tech}, circuit type: {report.circuit_type}):")
     print(f"  {'template':<44}{'evaluated':>10}{'sizing✗':>9}{'bias✗':>7}"
           f"{'spec✗':>7}{'unverif✗':>10}{'error':>7}{'accepted':>10}")
     for name, st in report.stats.items():
@@ -503,23 +536,21 @@ def _cmd_design(args: argparse.Namespace) -> None:
                 print(f"    {n:>6}  {reason}")
 
     if report.best_points:
-        from .sizer import OPAMP_METRIC
-        _BEST_ROWS = [(crit, label, BEST_CRITERIA[crit][0]) for crit, label in (
-            ("highest_gain", "Highest gain"),
-            ("highest_gbw", "Highest GBW"),
-            ("highest_phase_margin", "Highest phase margin"),
-            ("lowest_power", "Lowest power"),
-        )]
+        from .designer.circuit_types import CIRCUIT_TYPES
+        ctype = CIRCUIT_TYPES[report.circuit_type]
+        by_key = {m.key: m for m in ctype.metrics}
         print("\nBest design points:")
-        for crit, label, key in _BEST_ROWS:
-            scale, unit = OPAMP_METRIC[key].display_scale, OPAMP_METRIC[key].display_unit
+        for crit, (key, pick_max) in ctype.best_criteria.items():
             sol = report.best_points.get(crit)
-            if sol is not None and sol.metrics.get(key) is not None:
-                print(f"  {label:<22} {sol.topology}/{sol.name}  "
-                      f"({sol.metrics[key] * scale:.2f} {unit})")
+            if key is None or sol is None or sol.metrics.get(key) is None:
+                continue
+            metric = by_key[key]
+            label = f"{'Highest' if pick_max else 'Lowest'} {_lower_first(metric.label)}"
+            print(f"  {label:<26} {sol.topology}/{sol.name}  "
+                  f"({sol.metrics[key] * metric.display_scale:.2f} {metric.display_unit})")
         robust = report.best_points.get("most_robust")
         if robust is not None:
-            print(f"  {'Most robust':<22} {robust.topology}/{robust.name}  "
+            print(f"  {'Most robust':<26} {robust.topology}/{robust.name}  "
                   f"(worst-case margin +{robust.worst_margin * 100:.0f}%)")
 
     if accepted:

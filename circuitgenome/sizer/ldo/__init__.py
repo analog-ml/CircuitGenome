@@ -8,8 +8,8 @@ by the op-amp sizer (:mod:`~.error_amp`); the pass device and divider here
 ngspice.
 """
 from .loader import load_ldo_spec
-from .models import LDO_METRICS, LdoSpec
+from .models import LDO_BEST_CRITERIA, LDO_METRICS, LdoSpec
 from .sizer import size_ldo
 from .verify import simulate_ldo
 
-__all__ = ["LDO_METRICS", "LdoSpec", "load_ldo_spec", "simulate_ldo", "size_ldo"]
+__all__ = ["LDO_BEST_CRITERIA", "LDO_METRICS", "LdoSpec", "load_ldo_spec", "simulate_ldo", "size_ldo"]
