@@ -2,13 +2,13 @@
 
 :class:`LdoSpec` is what an LDO sizing is asked to meet, and
 :data:`LDO_METRICS` the one list of the metrics it reports, in the op-amp's
-:class:`~circuitgenome.sizer.opamp.models.MetricDef` form.
+:class:`~circuitgenome.sizer.models.MetricDef` form.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..opamp.models import MetricDef
+from ..models import MetricDef
 
 
 @dataclass

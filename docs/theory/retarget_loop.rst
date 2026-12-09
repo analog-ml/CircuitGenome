@@ -108,7 +108,7 @@ A normalised margin is the margin as a fraction of the limit: ``0.02`` clears
 the spec by 2 %.  For a 92 dB gain floor that is 92 × 1.02 = 93.84 dB.  For
 the low output-swing edge, which is a *ceiling* (the output must get down to
 at least 0.35 V), it is 0.35 × 0.98 = 0.343 V: past a ceiling means below it.
-:meth:`~circuitgenome.sizer.opamp.models.MetricDef.value_at_margin` does this in
+:meth:`~circuitgenome.sizer.models.MetricDef.value_at_margin` does this in
 both directions.
 
 The new target is the last target moved by the gap between that wanted

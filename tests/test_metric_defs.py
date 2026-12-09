@@ -99,3 +99,18 @@ def test_normalized_margin_and_its_inverse():
 def test_normalized_margins_skip_what_was_not_measured_or_constrained():
     assert normalized_margins({"gbw_hz": 2e6, "power_w": None, "gain_db": 80.0},
                               _SPEC) == {"gbw_hz": 1.0}
+
+
+def test_margin_rules_hold_for_any_circuit_types_table():
+    """The toolbox rules read the spec fields a table names, so they judge an
+    LDO's metrics as they judge an op-amp's."""
+    from circuitgenome.sizer.ldo import LDO_METRICS, LdoSpec
+    from circuitgenome.sizer.models import normalized_margins as margins
+    from circuitgenome.sizer.models import worst_margin as worst
+    spec = LdoSpec(vdd=3.3, vref=1.2, vout=1.8, iload_min=1e-5, iload_max=5e-3,
+                   cl=1e-6, esr=0.1, ibias=2e-5, loop_gain_min_db=40, iq_max_a=1e-4)
+    measured = {"loop_gain_db": 44.0, "iq_a": 1.2e-4, "psrr_db": 50.0}
+    assert margins(measured, spec, LDO_METRICS) == pytest.approx(
+        {"loop_gain_db": 0.1, "iq_a": -0.2})
+    assert worst(measured, spec, LDO_METRICS) == pytest.approx(-0.2)
+    assert worst({"loop_gain_db": 44.0}, spec, LDO_METRICS) == float("-inf")
