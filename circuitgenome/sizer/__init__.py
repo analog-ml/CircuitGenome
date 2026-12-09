@@ -38,7 +38,7 @@ An LDO from ``synthesize(circuit_type="ldo")`` is sized by
 by :func:`~.ldo.verify.simulate_ldo` (:mod:`~circuitgenome.sizer.ldo`).
 """
 from .loader import load_tech
-from .models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
+from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
 from .spice.netlist import pdk_netlist, sized_netlist
 from .spice.ngspice import ngspice_available
 from .opamp.loader import load_spec
@@ -46,7 +46,6 @@ from .opamp.models import (
     BEST_CRITERIA,
     OPAMP_METRIC,
     OPAMP_METRICS,
-    MetricDef,
     SizingSpec,
     analytic_gain_gate,
     normalized_margins,

@@ -40,7 +40,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
 
    circuitgenome/sizer/
    ├── __init__.py                  front door: every name the CLI and the designer import
-   ├── models.py                    TechParams, TransistorSizing, SizingResult
+   ├── models.py                    TechParams, TransistorSizing, SizingResult, MetricDef, margins
    ├── loader.py                    load_tech
    ├── config/                      technology files: tech_*.yaml, gm/Id tables, model cards
    ├── pdk/                         vendored foundry libraries (gf180, sky130)

@@ -4,16 +4,19 @@
 metric definitions (:data:`OPAMP_METRICS`) is here too, next to the spec
 whose fields it names, with the best-point criteria that rank designs by
 those metrics (:data:`BEST_CRITERIA`), the normalised margin a measurement is
-judged by (:func:`normalized_margins`, :func:`worst_margin`) and the analytic
-gain gate that keeps a hopeless prediction away from SPICE
+judged by over that table (:func:`normalized_margins`, :func:`worst_margin`)
+and the analytic gain gate that keeps a hopeless prediction away from SPICE
 (:func:`analytic_gain_gate`).
-The data every circuit type shares -- the technology and one transistor's
-sizing -- is in :mod:`circuitgenome.sizer.models`.
+The data every circuit type shares -- the technology, one transistor's
+sizing, the form of a metric definition and the margin rules -- is in
+:mod:`circuitgenome.sizer.models`.
 """
 from __future__ import annotations
-import math
 from dataclasses import dataclass
 
+from ..models import MetricDef
+from ..models import normalized_margins as _normalized_margins
+from ..models import worst_margin as _worst_margin
 from ..network.rails import rail_level
 
 
@@ -86,89 +89,6 @@ class SizingSpec:
         return rail_level(net, self.vdd, self.vss)
 
 
-@dataclass(frozen=True)
-class MetricDef:
-    """One performance metric: its key, the spec field that constrains it and
-    how a report shows it.
-
-    :param key: the metric's key in ``SizingResult.metrics``, in the dict
-        ``simulate_metrics`` returns and in every margins dict, e.g.
-        ``"gbw_hz"``.
-    :param label: its name in a report, e.g. ``"GBW"``.
-    :param spec_field: the :class:`SizingSpec` field that constrains it, e.g.
-        ``"gbw_min_hz"``.
-    :param is_min: ``True`` when that field is a floor the metric must reach,
-        ``False`` when it is a ceiling the metric must stay under.
-    :param display_unit: the unit a report shows it in, e.g. ``"MHz"``.
-    :param display_scale: what the stored value, in SI units, is multiplied by
-        to get ``display_unit``, e.g. ``1e-6``.
-    :param retarget_scale: how the retarget loop
-        (:mod:`~circuitgenome.sizer.opamp.retarget`) moves this metric's target by
-        a measured shortfall: ``"additive"`` adds it (dB, degrees, volts),
-        ``"ratio"`` multiplies by it (Hz, V/s).  ``None`` when the sizer does
-        not steer on this target, so moving it cannot fix a miss.
-    :param error_scale: the scale this metric's prediction error is taken on:
-        ``"additive"`` (measured − predicted) for dB, degrees and volts,
-        ``"log"`` (ln measured/predicted) for the figures that span decades
-        (GBW, slew rate, power).  The knob search
-        (:mod:`~circuitgenome.sizer.opamp.knob_search`) models the error on
-        this scale.
-    """
-    key: str
-    label: str
-    spec_field: str
-    is_min: bool
-    display_unit: str
-    display_scale: float = 1.0
-    retarget_scale: str | None = None
-    error_scale: str = "additive"
-
-    def margin(self, value: float, spec: SizingSpec) -> float | None:
-        """How far ``value`` clears the spec, in the metric's own unit.
-
-        :param value: the metric, predicted or measured, in SI units.
-        :param spec: the spec to hold it against.
-        :returns: ``value − limit`` for a floor and ``limit − value`` for a
-            ceiling, so a positive margin means the spec is met; ``None``
-            when the spec does not constrain this metric.
-        """
-        limit = getattr(spec, self.spec_field)
-        if limit is None:
-            return None
-        return value - limit if self.is_min else limit - value
-
-    def normalized_margin(self, value: float, spec: SizingSpec) -> float | None:
-        """:meth:`margin` as a fraction of the limit, so margins of different
-        metrics compare: ``0.02`` clears the spec by 2 %.
-
-        :param value: the metric, predicted or measured, in SI units.
-        :param spec: the spec to hold it against.
-        :returns: the margin divided by the size of the limit (by 1 when the
-            limit is 0); ``None`` when the spec does not constrain this metric.
-        """
-        raw = self.margin(value, spec)
-        return None if raw is None else raw / self._margin_unit(spec)
-
-    def value_at_margin(self, normalized: float, spec: SizingSpec) -> float:
-        """The value whose :meth:`normalized_margin` is ``normalized``.
-
-        :param normalized: a normalised margin, e.g. ``0.02``.
-        :param spec: the spec; it must constrain this metric.
-        :returns: the metric value, in SI units: above the limit for a floor
-            and below it for a ceiling when ``normalized`` is positive.
-        """
-        side = 1.0 if self.is_min else -1.0
-        return getattr(spec, self.spec_field) + side * normalized * self._margin_unit(spec)
-
-    def _margin_unit(self, spec: SizingSpec) -> float:
-        """What a normalised margin of 1 is worth in the metric's own unit.
-
-        :param spec: the spec; it must constrain this metric.
-        :returns: the size of the limit, or 1 when the limit is 0.
-        """
-        return abs(getattr(spec, self.spec_field)) or 1.0
-
-
 #: The op-amp's metrics, in the order a report lists them.  The high output
 #: edge is a floor (the output must reach at least ``output_swing_max_v``) and
 #: the low edge a ceiling.  The sizer never reads ``power_max_w`` or
@@ -213,7 +133,9 @@ BEST_CRITERIA: dict[str, tuple[str | None, bool]] = {
 
 def normalized_margins(measured: dict[str, float | None],
                        spec: SizingSpec) -> dict[str, float]:
-    """The normalised margin of every constrained metric that was measured.
+    """The normalised margin of every constrained op-amp metric that was
+    measured: :func:`~circuitgenome.sizer.models.normalized_margins` over
+    :data:`OPAMP_METRICS`.
 
     This is the margin the designer accepts a circuit by, and the one the
     retarget loop judges each round by.
@@ -222,41 +144,25 @@ def normalized_margins(measured: dict[str, float | None],
         :func:`~circuitgenome.sizer.opamp.verify.simulate.simulate_metrics` returns
         it; ``None`` for a metric that could not be measured.
     :param spec: the spec to hold the metrics against.
-    :returns: metric key -> :meth:`MetricDef.normalized_margin`, in report
-        order; a metric the spec does not constrain, or that was not measured,
-        has no entry (it is unverified, not failed).
+    :returns: metric key -> normalised margin, in report order.
     """
-    out: dict[str, float] = {}
-    for metric in OPAMP_METRICS:
-        value = measured.get(metric.key)
-        if value is None or getattr(spec, metric.spec_field) is None:
-            continue
-        out[metric.key] = metric.normalized_margin(value, spec)
-    return out
-
+    return _normalized_margins(measured, spec, OPAMP_METRICS)
 
 
 def worst_margin(measured: dict[str, float | None], spec: SizingSpec) -> float:
-    """The worst normalised margin of a measurement: the one number a circuit
-    is accepted by.
+    """The worst normalised margin of an op-amp measurement:
+    :func:`~circuitgenome.sizer.models.worst_margin` over :data:`OPAMP_METRICS`.
 
-    It is at least 0 exactly when the designer accepts the circuit: every
-    metric the spec constrains was measured and clears its limit.  The
-    retarget loop and the knob search rank and judge their rounds by it.
+    The retarget loop and the knob search rank and judge their rounds by it.
 
     :param measured: metric key -> value, as
         :func:`~circuitgenome.sizer.opamp.verify.simulate.simulate_metrics` returns
         it; ``None`` for a metric that could not be measured.
     :param spec: the spec to hold the metrics against.
-    :returns: the smallest of :func:`normalized_margins`; ``-inf`` when a
-        constrained metric was not measured, since the designer cannot accept
-        the circuit then, and ``inf`` when the spec constrains nothing.
+    :returns: the smallest normalised margin; ``-inf`` when a constrained
+        metric was not measured, ``inf`` when the spec constrains nothing.
     """
-    margins = normalized_margins(measured, spec)
-    constrained = sum(getattr(spec, m.spec_field) is not None for m in OPAMP_METRICS)
-    if len(margins) < constrained:
-        return -math.inf
-    return min(margins.values(), default=math.inf)
+    return _worst_margin(measured, spec, OPAMP_METRICS)
 
 
 #: How far the sizer's own gain prediction may fall below ``gain_min_db``, in
