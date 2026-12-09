@@ -4,7 +4,8 @@ into it.
 Everything here is measurement-agnostic: emitting the technology's model
 block, parsing the DUT ``.subckt`` and injecting sized W/L/R/Cc values.
 :func:`sized_netlist` and :func:`pdk_netlist` return a sized design as SPICE
-text; the testbenches wrap the same text in a rig (:mod:`.rig`).
+text; the testbenches wrap the same text in a rig
+(:mod:`~circuitgenome.sizer.spice.rig`).
 """
 from __future__ import annotations
 

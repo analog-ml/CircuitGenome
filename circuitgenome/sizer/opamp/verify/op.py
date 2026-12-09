@@ -9,7 +9,8 @@ from ...models import SizingResult, TechParams
 from ..models import SizingSpec
 from ...spice.netlist import MOS_MODELS, dev_prefix, dut, inject_sizes, parse_subckt
 from ...spice.ngspice import run, run_capture, ngspice_available
-from .rig import _Topo, _iref_sink, _rig, _xline
+from ...spice.rig import iref_sink, supply_and_bias
+from .rig import _Topo, _xline
 
 
 def read_op_operating_point(
@@ -58,7 +59,7 @@ def _read_op(
     refs = list(result.transistors)
     if not refs:
         return None, "sim-failed"
-    sink = _iref_sink(body)
+    sink = iref_sink(body)
     vdd, ibias = spec.vdd, spec.ibias
     vcm = spec.vcm
     # Generic device type per ref (nmos/pmos) — the OP handle can depend on it.
@@ -77,7 +78,7 @@ def _read_op(
         fb = (f"Vcm cm 0 {vcm}\nLfb out inn 1e12\nCfb inn cm 1e3\n"
               f"Vid inp cm dc 0\n")
         deck = (body_dut.replace("__PORTS__", " ".join(ports))
-                + _rig(vdd, ibias, sink=sink)
+                + supply_and_bias(vdd, ibias, sink=sink)
                 + fb + _xline(name, ports, netmap) + "\n"
                 + ".control\nop\nprint v(out)\n" + probe + ".endc\n.end\n")
         txt = run_capture(deck)
@@ -151,7 +152,7 @@ def _read_op_fd(name, ports, body, topo: _Topo, result: SizingResult,
         netmap["vcm_ref"] = "ocm"
         fb += f"Vocm ocm 0 {vcm}\n"
     deck = (body_dut.replace("__PORTS__", " ".join(ports))
-            + _rig(vdd, spec.ibias, sink=_iref_sink(body))
+            + supply_and_bias(vdd, spec.ibias, sink=iref_sink(body))
             + fb + _xline(name, ports, netmap) + "\n"
             + ".control\nop\nprint v(outp)\nprint v(outn)\n"
             + probe + ".endc\n.end\n")
@@ -223,7 +224,7 @@ def _fd_ringing(netlist_text: str, result: SizingResult, tech: TechParams,
         netmap["vcm_ref"] = "ocm"
         fb += f"Vocm ocm 0 {vcm}\n"
     deck = (body_dut.replace("__PORTS__", " ".join(ports))
-            + _rig(vdd, ibias, sink=_iref_sink(body))
+            + supply_and_bias(vdd, ibias, sink=iref_sink(body))
             + f"Cl1 outp 0 {spec.cl}\nCl2 outn 0 {spec.cl}\n"
             + fb + _xline(name, ports, netmap) + "\n"
             + f".control\ntran {t_end / 4000} {t_end} 0 "

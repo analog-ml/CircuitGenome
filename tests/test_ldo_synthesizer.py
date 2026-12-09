@@ -18,7 +18,7 @@ import pytest
 from circuitgenome.recognizer import assign_slots, parse, recognize
 from circuitgenome.sizer import SizingSpec, load_tech, size_circuit
 from circuitgenome.sizer.models import TransistorSizing
-from circuitgenome.sizer.opamp.verify.rig import _iref_sink, _rig
+from circuitgenome.sizer.spice.rig import iref_sink, supply_and_bias
 from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run_capture
 from circuitgenome.synthesizer import synthesize, to_flat_spice
@@ -171,7 +171,7 @@ def _op(name, ports, body, tech, probes, sources=""):
     netmap = {"ibias": "ibias", "vref": "vref", "vout": "vout",
               "vdd!": "vdd", "gnd!": "0"}
     deck = (dut(tech, name, body).replace("__PORTS__", " ".join(ports))
-            + _rig(VDD, EA_SPEC.ibias, sink=_iref_sink(body))
+            + supply_and_bias(VDD, EA_SPEC.ibias, sink=iref_sink(body))
             + f"Vref vref 0 dc {VREF}\nIload vout 0 dc {ILOAD_A}\n" + sources
             + f"Xdut {' '.join(netmap[p] for p in ports)} {name}\n"
             + ".control\nop\n"

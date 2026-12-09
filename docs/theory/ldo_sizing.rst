@@ -180,13 +180,7 @@ sink, so it adds nothing to the small-signal network.  It is solved at
      - The error amplifier's and bias generator's supply current (the op-amp
        sizer's power over ``vdd``) plus the divider's bleed.
 
-``tests/test_ldo_sizer.py`` checks these against ngspice for a resistor-load
-and a mirror-load error amplifier: the loop gain within 2 dB at the worse
-load, and the line and load regulation within 30 % at ``iload_max``.  The
-test measures the loop gain by stepping the opened input by ±0.1 mV, which
-holds only while the output's swing stays small: a cascode error amplifier's
-90 dB and more of loop gain turns that step into volts, clips the opened
-loop, and reads low.  Its loop gain is measured in AC instead (#390).
+Step 6 below compares these with what ngspice measures.
 
 ----
 
@@ -267,10 +261,81 @@ testbench must bias the circuit at.  On the benchmark with a 45° floor:
   in front of the pass gate (#397).
 
 A margin still short at the end is a warning, with the current it reached.
-``tests/test_ldo_sizer.py`` checks the margin after the loop against an
-ngspice AC sweep with the loop broken by an inductor at the error
-amplifier's input, at both loads, within 5°, for the resistor-load and the
-mirror-load error amplifier.
+
+----
+
+Step 6: measuring it in ngspice
+-------------------------------
+
+:func:`~circuitgenome.sizer.ldo.verify.simulate_ldo` measures a sized LDO
+with one testbench per metric (:mod:`~circuitgenome.sizer.ldo.verify`).
+Every bench shares one rig:
+
+- the supply, and the bias current at the one the sizer chose
+  (``result.ibias_a``);
+- ``vref`` from an ideal source;
+- the load as an ideal current sink;
+- ``cl`` in series with its ``esr``.
+
+Two details matter.  The ideal sink has no DC path, so without a starting
+point ngspice can settle on a dead state, ``vout`` hundreds of volts below
+ground.  A ``.nodeset`` at the regulated levels starts it in the right place.  And the regulation readings are
+millivolt differences, so the solver's tolerances are tightened well below
+them.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Metric
+     - Bench
+   * - Loop gain, phase margin
+     - AC, with the loop broken at the error amplifier's ``fb`` input by a
+       1 TH inductor (closed at DC, open at every frequency swept) and the
+       input driven through a large capacitor.  The loop gain is read at
+       1 mHz, below every LDO's dominant pole, and the margin at every 0 dB
+       crossing; the worse of the two loads is reported.
+   * - Dropout, line regulation
+     - A DC sweep of the supply down from just above ``vdd``, at
+       ``iload_max``.  Line regulation is the slope at ``vdd``; dropout is
+       ``vin − vout`` where ``vout`` has fallen 1 % below its value at
+       ``vdd``.
+   * - Load regulation
+     - A DC sweep of the load ±10 % around ``iload_max``.
+   * - PSRR
+     - The loop closed, 1 V AC on the supply, read at 1 mHz.
+   * - Quiescent current
+     - The supply current at no external load.
+
+An earlier check stepped the opened loop's input by ±0.1 mV to read its DC
+gain.  That only works while the output's swing stays small: a cascode error
+amplifier's 90 dB and more turns the step into volts and clips the opened
+loop.  The AC reading has no such limit.
+
+**The predictions against the benches.**  ``tests/test_ldo_verify.py``
+holds them, for the resistor-load and the mirror-load error amplifier:
+
+- the loop gain and PSRR within 2 dB;
+- the phase margin within 5°;
+- line and load regulation within 30 %;
+- the quiescent current within 5 %.
+
+**Dropout is the exception.**  The predicted dropout is the pass device's
+``Vdsat`` at the design point, 236 mV on the benchmark.  The benches show
+that real dropout depends on the error amplifier instead:
+
+- the **mirror-load** error amplifier pulls the pass gate far down as the
+  supply falls.  The pass device goes into triode with a large overdrive, a
+  switch of about 13 Ω at 5 mA, and the output holds within 1 % down to
+  **66 mV** of dropout;
+- the **resistor-load** error amplifier, with only 38 dB of loop gain, lets
+  ``vout`` drift with the supply (0.017 V/V), so the output is already 1 %
+  low at about **0.6 V**.
+
+The ``Vdsat`` rule is still the right one for *sizing*: it keeps the loop's
+gain at dropout.  As a *prediction*, the dropout should come from how far the
+error amplifier can pull the gate, and from the loop gain that holds the
+output there.  The prediction-error run (#392) will quantify the gap.
 
 ----
 

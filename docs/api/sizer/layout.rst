@@ -59,6 +59,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   └── rout.py                  cascode-aware output resistance
    ├── spice/                       TOOLBOX: SPICE text and the simulator
    │   ├── netlist.py               model cards, the DUT subcircuit, the sizes written in
+   │   ├── rig.py                   the supply and bias sources every testbench starts from
    │   └── ngspice.py               running ngspice under a CPU limit
    │
    ├── ldo/                         LDO: an error amplifier, a pass device and a divider
@@ -67,7 +68,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loader.py                load_ldo_spec
    │   ├── pass_device.py           the pass device, saturated at dropout, and the divider
    │   ├── error_amp.py             the error amplifier's op-amp spec, sizing and output window
-   │   └── loop.py                  the whole loop's nodal equations at DC
+   │   ├── loop.py                  the whole loop's nodal equations: DC readings and phase margin
+   │   └── verify.py                simulate_ldo: one ngspice testbench per metric
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -374,7 +376,8 @@ Ten rules follow from it.
    two searches judge a knob setting the same way, and it needs no
    dispatcher of its own.
 10. **The LDO sizer sits on top of the op-amp's dispatcher.**
-    :mod:`~circuitgenome.sizer.ldo` imports the toolbox, the dispatcher
+    :mod:`~circuitgenome.sizer.ldo` imports the toolbox (its benches run
+    through ``spice/``), the dispatcher
     (its error amplifier is an op-amp, sized by
     :func:`~circuitgenome.sizer.opamp.sizer.size_circuit`), the op-amp's
     models and the gm/Id pipeline's design intent, and nothing in the sizer

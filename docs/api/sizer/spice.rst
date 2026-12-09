@@ -15,6 +15,12 @@ Netlist
    :private-members:
    :undoc-members:
 
+Testbench sources
+-----------------
+
+.. automodule:: circuitgenome.sizer.spice.rig
+   :members:
+
 Running ngspice
 ---------------
 

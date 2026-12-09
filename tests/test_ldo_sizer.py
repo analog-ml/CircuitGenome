@@ -2,17 +2,15 @@
 
 The pass device is sized to stay saturated at dropout, the divider to set
 ``vout``, and the error amplifier by the op-amp sizer, its bias current
-raised until the loop's phase margin is met.  The predicted readings are
-checked against ngspice on a resistor-load and a mirror-load error amplifier.
+raised until the loop's phase margin is met.  ``tests/test_ldo_verify.py``
+checks the predictions against ngspice.
 """
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import replace
 from functools import cache
 
-import numpy as np
 import pytest
 
 from circuitgenome.sizer import load_tech
@@ -33,10 +31,7 @@ from circuitgenome.sizer.ldo.pass_device import (
     size_pass_device,
 )
 from circuitgenome.sizer.opamp.gmid.intent import intent_for_tech
-from circuitgenome.sizer.opamp.verify.rig import _iref_sink, _rig
-from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
-from circuitgenome.sizer.spice.ngspice import ngspice_available, run, run_capture
-from circuitgenome.synthesizer import synthesize, to_flat_spice
+from circuitgenome.synthesizer import synthesize
 
 #: The LDO benchmark's operating point (#384): 3.3 V in, 1.8 V out.
 SPEC = LdoSpec(vdd=3.3, vref=1.2, vout=1.8, iload_min=10e-6, iload_max=5e-3,
@@ -155,76 +150,6 @@ def test_an_nmos_input_error_amp_reaches_the_pass_gate():
         result.metrics["loop_gain_db"] - SPEC.loop_gain_min_db)
 
 
-# --- the predictions against ngspice ---------------------------------------
-
-def ngspice(test):
-    """Mark ``test`` ``spice`` and skip it when ngspice is not on PATH."""
-    skip = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
-    return pytest.mark.spice(skip(test))
-
-
-def _op(name, ports, body, vdd, iload, probes, ibias=SPEC.ibias):
-    """A DC operating point of a sized LDO, started near regulation.
-
-    The ideal load sink has no DC path, so ngspice can otherwise settle on a
-    dead state with ``vout`` far below ground; the nodeset starts it at the
-    regulated levels.  The tight tolerances keep the millivolt differences the
-    regulation readings take above the solver's convergence noise.
-    """
-    netmap = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vdd!": "vdd", "gnd!": "0"}
-    deck = (dut(_tech(), name, body).replace("__PORTS__", " ".join(ports))
-            + _rig(vdd, ibias, sink=_iref_sink(body))
-            + f"Vref vref 0 dc {SPEC.vref}\nIload vout 0 dc {iload}\n"
-            + f".nodeset v(vout)={SPEC.vout} v(xdut.fb)={SPEC.vref}\n"
-            + ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
-            + f"Xdut {' '.join(netmap[p] for p in ports)} {name}\n.control\nop\n"
-            + "".join(f"print v({p})\n" for p in probes) + ".endc\n.end\n")
-    text = run_capture(deck) or ""
-    return {m.group(1): float(m.group(2))
-            for m in re.finditer(r"^v\(([\w.]+)\)\s*=\s*([-\d.eE+]+)", text, re.M)}
-
-
-def _measured(circuit, result, iload):
-    """Loop gain, line and load regulation of a sized LDO, from ngspice.
-
-    :returns: ``(loop gain in dB, line regulation in V/V, load regulation in Ω)``.
-    """
-    name, ports, body = parse_subckt(to_flat_spice(circuit))
-    body = inject_sizes(body, result)
-
-    def vout(vdd, i):
-        return _op(name, ports, body, vdd, i, ["vout"])["vout"]
-
-    # Central differences: 0.1 V of supply, 10 % of the load current.
-    line = abs(vout(SPEC.vdd + 0.1, iload) - vout(SPEC.vdd - 0.1, iload)) / 0.2
-    load = abs(vout(SPEC.vdd, 1.1 * iload) - vout(SPEC.vdd, 0.9 * iload)) / (0.2 * iload)
-    base = _op(name, ports, body, SPEC.vdd, iload, ["xdut.fb"])
-    # Open the loop at the error amplifier's fb input and step that input.
-    opened = [line_.replace(" fb ", " ea_in ", 1) if line_.startswith("m1_input_pair")
-              else line_ for line_ in body]
-    fb = [_op(name, ports, opened + [f"Vin ea_in 0 dc {base['xdut.fb'] + step}"],
-              SPEC.vdd, iload, ["xdut.fb"])["xdut.fb"] for step in (-1e-4, 1e-4)]
-    gain = -(fb[1] - fb[0]) / 2e-4
-    return 20 * math.log10(gain), line, load
-
-
-@ngspice
-@pytest.mark.parametrize("variants", [RESISTOR_EA, MIRROR_EA], ids=["resistor", "mirror"])
-def test_dc_readings_match_ngspice(variants):
-    """Loop gain within 2 dB at both loads; line and load regulation within
-    30 % at iload_max, where they are reported."""
-    circuit = _circuit(*variants)
-    result = size_ldo(circuit, _tech(), SPEC)
-    measured = {iload: _measured(circuit, result, iload)
-                for iload in (SPEC.iload_min, SPEC.iload_max)}
-    assert result.metrics["loop_gain_db"] == pytest.approx(
-        min(gain for gain, _, _ in measured.values()), abs=2.0)
-    _, line, load = measured[SPEC.iload_max]
-    assert result.metrics["line_reg_v_per_v"] == pytest.approx(line, rel=0.3)
-    assert result.metrics["load_reg_v_per_a"] == pytest.approx(load, rel=0.3)
-
-
-
 # --- the phase margin and the bias-current loop ----------------------------
 
 def test_bias_step_is_the_two_pole_ratio_aimed_past_the_target():
@@ -263,45 +188,6 @@ def test_loop_stops_at_the_budget_and_says_so():
 def test_loop_leaves_a_met_margin_alone():
     spec = replace(SPEC, phase_margin_min_deg=45)
     assert size_ldo(_circuit(*RESISTOR_EA), _tech(), spec).ibias_a == SPEC.ibias
-
-
-def _measured_phase_margin(circuit, result, iload):
-    """The loop's phase margin from an ngspice AC sweep, broken at the error
-    amplifier's ``fb`` input by a large inductor (DC closed, AC open) and
-    driven through a large capacitor.
-
-    :returns: the phase margin in ° at the first 0 dB crossing.
-    """
-    name, ports, body = parse_subckt(to_flat_spice(circuit))
-    body = inject_sizes(body, result)
-    opened = [line.replace(" fb ", " ea_in ", 1) if line.startswith("m1_input_pair")
-              else line for line in body]
-    opened += ["Lbrk fb ea_in 1e12", "Cinj ea_in inj 1e3", "Vinj inj 0 dc 0 ac 1"]
-    netmap = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vdd!": "vdd", "gnd!": "0"}
-    deck = (dut(_tech(), name, opened).replace("__PORTS__", " ".join(ports))
-            + _rig(SPEC.vdd, result.ibias_a, sink=_iref_sink(body))
-            + f"Vref vref 0 dc {SPEC.vref}\nIload vout 0 dc {iload}\n"
-            + f"Cl vout cesr {SPEC.cl}\nResr cesr 0 {SPEC.esr}\n"
-            + f".nodeset v(vout)={SPEC.vout} v(xdut.fb)={SPEC.vref}\n"
-            + f"Xdut {' '.join(netmap[p] for p in ports)} {name}\n.control\n"
-            + "ac dec 100 0.1 1e9\nlet tl = -v(xdut.fb)/v(xdut.ea_in)\n"
-            + "wrdata __OUT__ real(tl) imag(tl)\n.endc\n.end\n")
-    table = run(deck)
-    gain = table[:, 1] + 1j * table[:, 3]
-    first = np.nonzero(np.diff(np.sign(np.abs(gain) - 1.0)))[0][0]
-    return 180.0 + float(np.degrees(np.unwrap(np.angle(gain)))[first])
-
-
-@ngspice
-@pytest.mark.parametrize("variants", [RESISTOR_EA, MIRROR_EA], ids=["resistor", "mirror"])
-def test_phase_margin_matches_ngspice(variants):
-    """The worse load's phase margin within 5°, after the bias loop."""
-    spec = replace(SPEC, phase_margin_min_deg=45)
-    circuit = _circuit(*variants)
-    result = size_ldo(circuit, _tech(), spec)
-    measured = min(_measured_phase_margin(circuit, result, iload)
-                   for iload in (SPEC.iload_min, SPEC.iload_max))
-    assert result.metrics["phase_margin_deg"] == pytest.approx(measured, abs=5.0)
 
 
 # --- the theory page's worked example (docs/theory/ldo_sizing.rst) ---------
