@@ -22,6 +22,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ Metric definitions and margin rules move to the shared sizer toolbox ([#410](https://github.com/analog-ml/CircuitGenome/pull/410)).
 - ♻️ The SPICE netlist and ngspice helpers the benches use are now public ([#404](https://github.com/analog-ml/CircuitGenome/pull/404)).
 - ♻️ Loop gain-sweep and phase-margin readers move to the shared sizer toolbox ([#403](https://github.com/analog-ml/CircuitGenome/pull/403)).
 
