@@ -389,10 +389,13 @@ error amplifier goes to the op-amp sizer
            print(circuit.name, result.metrics["loop_gain_db"], result.metrics["dropout_v"])
 
 ``result.metrics`` holds the predicted ``dropout_v``, ``loop_gain_db``,
-``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db`` and ``iq_a``
-(:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing whose error
-amplifier cannot swing the pass gate far enough comes back
-``bias_feasible = False``, with the reason in ``result.warnings``.
+``phase_margin_deg``, ``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db``
+and ``iq_a`` (:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing
+whose error amplifier cannot swing the pass gate far enough comes back
+``bias_feasible = False``, with the reason in ``result.warnings``.  With a
+``phase_margin_min_deg``, the sizer raises the error amplifier's bias current
+until the margin is met (within ``iq_max_a``); ``result.ibias_a`` is the
+current it settled on, which a testbench must bias the circuit at.
 
 Designer (DES)
 --------------

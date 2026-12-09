@@ -7,14 +7,17 @@
 2. the error amplifier, sized by the op-amp sizer to the spec the LDO spec
    maps to (:mod:`~.error_amp`), and checked for reaching the pass gate's
    levels;
-3. the predicted metrics: the loop's DC readings at both loads
-   (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout and the quiescent current.
+3. the predicted metrics: the loop's readings at both loads
+   (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout and the quiescent current;
+4. while the phase margin falls short, a higher bias current for the error
+   amplifier (:func:`bias_step`), and steps 2--3 again.
 
 :doc:`/theory/ldo_sizing` explains each step.
 """
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
@@ -30,23 +33,41 @@ from .error_amp import (
     size_error_amp,
     swing_misses,
 )
-from .loop import dc_readings, to_db
+from .loop import loop_readings, to_db
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import PASS_REF, at_load, pass_current, size_divider, size_pass_device
+
+
+#: The most rounds the phase-margin loop takes, and the most it raises the
+#: error amplifier's bias current in one round.
+PM_ROUNDS, PM_MAX_STEP = 5, 4.0
+
+#: How far past the target a raise aims, in degrees: the two-pole estimate
+#: undershoots, so a raise aimed at the target itself creeps up on it.
+PM_AIM_DEG = 1.0
 
 
 def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> SizingResult:
     """Size an LDO circuit to a spec.
 
+    The loop's phase margin is set by how far the pole at the pass gate --
+    the error amplifier's output conductance against the gate's capacitance
+    -- sits above the loop's crossover.  The error amplifier's bias current
+    raises that conductance without moving the crossover, so when the
+    predicted margin falls short of ``phase_margin_min_deg`` the sizer raises
+    the current (:func:`bias_step`) and sizes again, for up to
+    :data:`PM_ROUNDS` rounds, within the ``iq_max_a`` budget.
+
     :param circuit: an LDO circuit, as ``synthesize(circuit_type="ldo")``
         builds it.
     :param tech: the technology; it must have a gm/Id table.
-    :param spec: the LDO spec.
+    :param spec: the LDO spec; its ``ibias`` is where the bias current starts.
     :returns: every device's sizing and the predicted metrics, keyed by
-        :data:`~.models.LDO_METRICS`.  ``solver_status`` and the error
-        amplifier's warnings are the op-amp sizer's; ``bias_feasible`` is
-        ``False`` when the error amplifier cannot bias or cannot reach the
-        pass gate's levels, with the reason in ``warnings``.
+        :data:`~.models.LDO_METRICS`, with ``ibias_a`` the bias current the
+        last round sized at.  ``solver_status`` and the error amplifier's
+        warnings are the op-amp sizer's; ``bias_feasible`` is ``False`` when
+        the error amplifier cannot bias or cannot reach the pass gate's
+        levels.  A phase margin still short at the end is a warning.
     :raises UnsupportedTechError: when ``tech`` has no gm/Id table.
     :raises ValueError: when the dropout bound is below what the technology
         reaches (:func:`~.pass_device.size_pass_device`).
@@ -56,16 +77,70 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> Si
             f"LDO sizing needs a gm/Id table; technology '{tech.name}' has none.")
     model = GmIdModel(tech, GmIdLut(tech.gmid_lut), intent_for_tech(tech.name).role_policy())
     pass_sizing = size_pass_device(model, spec)
-    divider = size_divider(spec)
-    ea_spec = error_amp_spec(model, pass_sizing, spec)
+    result = _size_at(circuit, tech, model, spec, spec.ibias, pass_sizing)
+    for _ in range(PM_ROUNDS):
+        step = bias_step(result.metrics, spec)
+        if step is None:
+            break
+        result = _size_at(circuit, tech, model, spec, result.ibias_a * step, pass_sizing)
+    pm, target = result.metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
+    if pm is not None and target is not None and pm < target:
+        result.warnings.append(
+            f"predicted phase margin {pm:.1f}° is short of {target:.1f}° at an "
+            f"error-amplifier bias of {result.ibias_a * 1e6:.1f} µA")
+    return result
+
+
+def bias_step(metrics: dict[str, float], spec: LdoSpec) -> float | None:
+    """How much to raise the error amplifier's bias current for the phase
+    margin, or ``None`` when no raise is needed or allowed.
+
+    For a two-pole loop ``PM ≈ 90° − atan(ω_u / p_g)``, and the gate pole
+    ``p_g`` moves in proportion to the current while the crossover ``ω_u``
+    does not.  Reaching the target from ``PM`` then takes
+    ``tan(90° − PM) / tan(90° − target)`` times the current; the raise aims
+    :data:`PM_AIM_DEG` past the target, and is capped at
+    :data:`PM_MAX_STEP` and at what the ``iq_max_a`` budget leaves (the
+    quiescent current above the divider's bleed scales with the bias).
+
+    :param metrics: the predicted metrics of the last round.
+    :param spec: the LDO spec.
+    :returns: the factor, above 1; ``None`` when the margin is met or
+        unconstrained or unread, or the budget leaves no room.
+    """
+    pm, target = metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
+    if pm is None or target is None or pm >= target:
+        return None
+    needed = math.tan(math.radians(90.0 - pm)) if pm > 0 else math.inf
+    aim = math.tan(math.radians(90.0 - target - PM_AIM_DEG))
+    step = min(needed / max(aim, 1e-3), PM_MAX_STEP)
+    iq = metrics.get("iq_a")
+    if spec.iq_max_a is not None and iq is not None and iq > spec.i_bleed:
+        step = min(step, (spec.iq_max_a - spec.i_bleed) / (iq - spec.i_bleed))
+    return step if step > 1.0 else None
+
+
+def _size_at(circuit, tech, model, spec, ibias, pass_sizing) -> SizingResult:
+    """One sizing of the LDO with its error amplifier at a bias current.
+
+    :param circuit: the LDO circuit.
+    :param tech: the technology.
+    :param model: the gm/Id model.
+    :param spec: the LDO spec; the metrics' margins are taken against it.
+    :param ibias: the error amplifier's bias current in A.
+    :param pass_sizing: the pass device's sizing.
+    :returns: the sizing, with ``ibias_a = ibias``.
+    """
+    biased = replace(spec, ibias=ibias)
+    ea_spec = error_amp_spec(model, pass_sizing, biased)
     ea, ea_result = size_error_amp(circuit, tech, ea_spec)
     transistors = {**ea_result.transistors, PASS_REF: pass_sizing}
-    resistors = {**ea_result.resistors, **divider}
+    resistors = {**ea_result.resistors, **size_divider(spec)}
     warnings = [f"error amplifier: {w}" for w in ea_result.warnings]
     misses = swing_misses(output_window(ea, ea_result.transistors, ea_spec),
                           gate_range(model, pass_sizing, spec))
     warnings += misses
-    metrics = _predicted_metrics(circuit, model, transistors, resistors, spec,
+    metrics = _predicted_metrics(circuit, model, transistors, resistors, biased,
                                  ea_result) if ea_result.transistors else {}
     margins = {m.key: m.margin(metrics[m.key], spec) for m in LDO_METRICS
                if metrics.get(m.key) is not None
@@ -73,7 +148,8 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> Si
     return SizingResult(
         transistors=transistors, resistors=resistors, capacitors={},
         metrics=metrics, margins=margins, solver_status=ea_result.solver_status,
-        bias_feasible=ea_result.bias_feasible and not misses, warnings=warnings)
+        bias_feasible=ea_result.bias_feasible and not misses, warnings=warnings,
+        ibias_a=ibias)
 
 
 def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
@@ -92,15 +168,17 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
     readings = {}
     for iload in (spec.iload_min, spec.iload_max):
         at = at_load(model, pass_sizing, pass_current(spec, iload))
-        readings[iload] = dc_readings(
+        readings[iload] = loop_readings(
             circuit, model, {**transistors, PASS_REF: at}, resistors, spec,
             gate_level(model, pass_sizing, spec.vdd, iload, spec))
     gains = [r["loop_gain"] for r in readings.values()]
+    margins = [r["phase_margin_deg"] for r in readings.values()]
     heavy = readings[spec.iload_max]
     power = ea_result.metrics.get("power_w")
     metrics = {
         "dropout_v": abs(pass_sizing.vds_sat_v),
         "loop_gain_db": to_db(min(gains)) if None not in gains else None,
+        "phase_margin_deg": min(margins) if None not in margins else None,
         "line_reg_v_per_v": heavy["line_v_per_v"],
         "load_reg_v_per_a": heavy["zout_ohm"],
         "psrr_db": (-20.0 * math.log10(heavy["line_v_per_v"])
