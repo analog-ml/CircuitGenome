@@ -148,7 +148,8 @@ def circuit_rejection_db(view: CircuitView, mosfets: list[Device],
     """:func:`_se_rejection_db` of the whole sized circuit.
 
     Each MOSFET is read at its own quiescent bias (:mod:`~.node_levels`), with
-    the output pinned at Vcm as the benches' DC loop holds it -- the level that
+    the output pinned at :attr:`~.SizingSpec.vout_level` (Vcm, as the benches'
+    DC loop holds it, unless the spec sets it) -- the level that
     sets how far the pair's output-side drain sits from its diode-side one.
     Resistors take their sized value; the load resistors theirs from
     ``gd_load_r``, and an unsized one the netlist value it is simulated at.
@@ -158,7 +159,8 @@ def circuit_rejection_db(view: CircuitView, mosfets: list[Device],
     :param ip_devs: the input pair's two devices.
     :param sizing: each device's sizing by ref.
     :param model: the device model.
-    :param spec: the sizing spec, read for the rail and common-mode levels.
+    :param spec: the sizing spec, read for the rail, common-mode and output
+        levels.
     :param resistor_ohms: sized resistor values by ref.
     :param gd_load_r: the first-stage load resistor's conductance in A/V,
         ``0.0`` without one.
@@ -166,7 +168,7 @@ def circuit_rejection_db(view: CircuitView, mosfets: list[Device],
         not give it.
     """
     pinned = quiescent_pins(view, spec)
-    pinned[_SE_OUTPUT] = spec.vcm
+    pinned[_SE_OUTPUT] = spec.vout_level
     by_ref = {r.ref: (slot, r) for slot, rs in view.slot_resistors.items() for r in rs}
     levels = estimate_node_levels(mosfets, view.resistors, resistor_ohms,
                                   sizing, model, pinned)

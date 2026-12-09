@@ -1,8 +1,11 @@
-"""An input common mode other than mid-supply (``SizingSpec.vcm_v``, issue #385).
+"""An input common mode other than mid-supply (``SizingSpec.vcm_v``, issue #385),
+and an output level other than the input common mode (``vout_level_v``, #389).
 
 An LDO's error amplifier is a one-stage op-amp whose inputs sit at the
-reference voltage, not at mid-supply.  Single-ended amplifiers follow
-``vcm_v`` in the sizer and in the benches; fully-differential ones refuse it.
+reference voltage, not at mid-supply, and whose output sits at the pass
+device's gate.  Single-ended amplifiers follow ``vcm_v`` in the sizer and in
+the benches; fully-differential ones refuse it.  ``vout_level_v`` moves the
+output level the sizer assumes.
 """
 from __future__ import annotations
 
@@ -54,6 +57,19 @@ def test_one_stage_load_resistors_follow_the_input_common_mode():
         assert result.solver_status == "GMID"
         assert result.resistors == pytest.approx(
             {"r1_load": spec.vcm / 10e-6, "r2_load": spec.vcm / 10e-6})
+
+
+def test_output_level_is_the_input_common_mode_unless_set():
+    assert replace(SPEC, vcm_v=1.2).vout_level == 1.2
+    assert replace(SPEC, vcm_v=1.2, vout_level_v=2.4).vout_level == 2.4
+
+
+def test_one_stage_load_resistors_follow_the_output_level():
+    """The resistor loads drop the output level, not the inputs' level."""
+    spec = replace(SPEC, vcm_v=1.2, vout_level_v=2.0)
+    _, result, _ = _size_one_stage(spec)
+    assert result.resistors == pytest.approx(
+        {"r1_load": 2.0 / 10e-6, "r2_load": 2.0 / 10e-6})
 
 
 def test_fully_differential_refuses_an_off_midpoint_input_common_mode():

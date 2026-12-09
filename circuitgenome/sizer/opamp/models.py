@@ -44,6 +44,10 @@ class SizingSpec:
         fully-differential amplifier's output common mode stays at the
         midpoint, so :func:`~.sizer.size_circuit` refuses any other level
         for one.
+    :param vout_level_v: Quiescent level of a single-ended amplifier's output
+        in V; ``None`` (the default) puts it at the input common mode, where
+        the unity-feedback benches hold it.  An LDO's error amplifier sets it:
+        its output sits at the pass device's gate, not at its inputs' level.
     """
     vdd: float
     vss: float
@@ -61,11 +65,17 @@ class SizingSpec:
     cmrr_min_db: float | None = None
     psrr_min_db: float | None = None
     vcm_v: float | None = None
+    vout_level_v: float | None = None
 
     @property
     def vcm(self) -> float:
         """Input common mode: ``vcm_v`` when set, else the supply midpoint."""
         return (self.vdd + self.vss) / 2.0 if self.vcm_v is None else self.vcm_v
+
+    @property
+    def vout_level(self) -> float:
+        """Single-ended output level: ``vout_level_v`` when set, else :attr:`vcm`."""
+        return self.vcm if self.vout_level_v is None else self.vout_level_v
 
     def rail_v(self, net: str) -> float:
         """DC level of supply net ``net`` (:func:`~.rails.rail_level`).

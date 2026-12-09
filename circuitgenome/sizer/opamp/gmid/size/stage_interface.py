@@ -61,69 +61,13 @@ from ...physics.structure.conventions import (
     is_signal_device,
     next_stage_signal_device,
 )
-from ....network.stacks import first_by_drain, stack_from
+from ....network.stacks import stack_bound
 from ...physics.structure.recognition import has_cascode, mirror_groups
 
 __all__ = ["check_stage_interface"]
 
 #: Saturation slack the repair aims for between the pin and each stack bound.
 _MARGIN_V = 0.05
-
-
-def _diode_level(net: str | None, diode_by_net: dict, sizing: dict,
-                 spec: SizingSpec) -> float | None:
-    """DC level of ``net`` when a diode chain ties it to a rail, else ``None``.
-
-    Each diode of the chain sits one ``V_GS`` further from the rail, so the
-    drops are added from the rail outward.
-    """
-    diodes = list(stack_from(net, diode_by_net))
-    end = diodes[-1].terminals.get("s") if diodes else net
-    if end not in RAILS or any(d.ref not in sizing for d in diodes):
-        return None
-    level = spec.rail_v(end)
-    for d in reversed(diodes):
-        vgs = abs(sizing[d.ref].vgs_v)
-        level = level + vgs if d.type == "nmos" else level - vgs
-    return level
-
-
-def _stack_bound(net: str, dtype: str, devs: list, pair_refs: set[str],
-                 sizing: dict, spec: SizingSpec) -> float | None:
-    """Level the ``dtype`` stack at ``net`` demands of the node.
-
-    ``nmos`` → a *lower* bound (the node must sit above the stack to keep it
-    saturated); ``pmos`` → an *upper* bound.  ``None`` when no such stack
-    hangs off ``net``.
-
-    Walks drain→source from ``net`` toward the rail, accumulating each crossed
-    device's Vdsat, until an anchor with a known level: a supply rail, a
-    mirror cascode whose gate level comes from diode drops (source pinned at
-    gate − ``V_GS``), or the input pair (source pinned at Vcm ∓ ``V_GS`` by
-    the feedback-held inputs).
-    """
-    sgn = 1.0 if dtype == "nmos" else -1.0
-    vcm = spec.vcm
-    by_drain = first_by_drain(devs, dtype)
-    diode_by_net = first_by_drain(
-        (d for d in devs if d.terminals.get("g") == d.terminals.get("d")), dtype)
-    floor = 0.0
-    for dev in stack_from(net, by_drain):
-        s = sizing.get(dev.ref)
-        if s is None:
-            return None
-        floor += abs(s.vds_sat_v)
-        if dev.ref in pair_refs:
-            return vcm - sgn * abs(s.vgs_v) + sgn * floor
-        gate = dev.terminals.get("g")
-        g_lvl = (_diode_level(gate, diode_by_net, sizing, spec)
-                 if gate != dev.terminals.get("d") else None)
-        if g_lvl is not None:
-            return g_lvl - sgn * abs(s.vgs_v) + sgn * floor
-        src = dev.terminals.get("s")
-        if src in RAILS:
-            return spec.rail_v(src) + sgn * floor
-    return None
 
 
 def _pin_level(dev, s: TransistorSizing, spec: SizingSpec) -> float | None:
@@ -325,8 +269,9 @@ def check_stage_interface(
     stack_devs = load_devs + ip_devs
 
     def window(szg):
-        return (_stack_bound(net_mid, "nmos", stack_devs, pair_refs, szg, spec),
-                _stack_bound(net_mid, "pmos", stack_devs, pair_refs, szg, spec))
+        levels = (spec.vdd, spec.vss, spec.vcm)
+        return (stack_bound(net_mid, "nmos", stack_devs, pair_refs, szg, *levels),
+                stack_bound(net_mid, "pmos", stack_devs, pair_refs, szg, *levels))
 
     def slack(pin, lo, hi):
         vals = [pin - lo if lo is not None else float("inf"),
