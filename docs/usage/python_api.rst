@@ -366,6 +366,34 @@ CMRR/PSRR/output-swing are not).
 See the :doc:`Sizer (SZ) module page <../modules/sizer>` for the sizer's
 constraint-derivation order and CP-SAT linearisation details.
 
+Sizing an LDO
+~~~~~~~~~~~~~
+
+An LDO from ``synthesize(circuit_type="ldo")`` is sized from the synthesized
+circuit itself, not from a netlist: there is no LDO recognizer yet.  Its
+error amplifier goes to the op-amp sizer
+(:doc:`../theory/ldo_sizing`).
+
+.. code-block:: python
+
+   from circuitgenome.sizer import LdoSpec, load_tech, size_ldo
+   from circuitgenome.synthesizer import synthesize
+
+   spec = LdoSpec(vdd=3.3, vref=1.2, vout=1.8, iload_min=10e-6, iload_max=5e-3,
+                  cl=1e-6, esr=0.1, ibias=20e-6,
+                  dropout_max_v=0.3, loop_gain_min_db=40)
+   tech = load_tech("gf180mcu")
+   for circuit in synthesize(circuit_type="ldo"):
+       result = size_ldo(circuit, tech, spec)
+       if result.bias_feasible:
+           print(circuit.name, result.metrics["loop_gain_db"], result.metrics["dropout_v"])
+
+``result.metrics`` holds the predicted ``dropout_v``, ``loop_gain_db``,
+``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db`` and ``iq_a``
+(:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing whose error
+amplifier cannot swing the pass gate far enough comes back
+``bias_feasible = False``, with the reason in ``result.warnings``.
+
 Designer (DES)
 --------------
 

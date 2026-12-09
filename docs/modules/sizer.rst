@@ -339,3 +339,4 @@ Further reading
    ../api/sizer/network
    ../api/sizer/spice
    ../api/sizer/opamp
+   ../api/sizer/ldo

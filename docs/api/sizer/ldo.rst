@@ -1,0 +1,45 @@
+LDO
+===
+
+The LDO sizer: the pass device, the feedback divider and the error amplifier,
+and the loop's predicted metrics.  :doc:`../../theory/ldo_sizing` explains
+each step.
+
+.. automodule:: circuitgenome.sizer.ldo
+
+Sizer
+-----
+
+.. automodule:: circuitgenome.sizer.ldo.sizer
+   :members:
+
+Spec and metrics
+----------------
+
+.. automodule:: circuitgenome.sizer.ldo.models
+   :members:
+   :undoc-members:
+
+.. automodule:: circuitgenome.sizer.ldo.loader
+   :members:
+
+Pass device and divider
+-----------------------
+
+.. automodule:: circuitgenome.sizer.ldo.pass_device
+   :members:
+   :undoc-members:
+
+Error amplifier
+---------------
+
+.. automodule:: circuitgenome.sizer.ldo.error_amp
+   :members:
+   :undoc-members:
+
+Loop
+----
+
+.. automodule:: circuitgenome.sizer.ldo.loop
+   :members:
+   :undoc-members:
