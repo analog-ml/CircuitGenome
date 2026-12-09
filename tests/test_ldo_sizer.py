@@ -1,9 +1,9 @@
-"""The LDO sizer at DC (issue #389, PR 2 of 3).
+"""The LDO sizer (issue #389).
 
 The pass device is sized to stay saturated at dropout, the divider to set
-``vout``, and the error amplifier by the op-amp sizer.  The predicted DC
-readings are checked against ngspice on a resistor-load and a mirror-load
-error amplifier.
+``vout``, and the error amplifier by the op-amp sizer, its bias current
+raised until the loop's phase margin is met.  The predicted readings are
+checked against ngspice on a resistor-load and a mirror-load error amplifier.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import re
 from dataclasses import replace
 from functools import cache
 
+import numpy as np
 import pytest
 
 from circuitgenome.sizer import load_tech
@@ -24,6 +25,7 @@ from circuitgenome.sizer.ldo.error_amp import (
     output_window,
     size_error_amp,
 )
+from circuitgenome.sizer.ldo.sizer import PM_AIM_DEG, PM_MAX_STEP, bias_step
 from circuitgenome.sizer.ldo.pass_device import (
     PASS_REF,
     VDSAT_FRACTION,
@@ -33,7 +35,7 @@ from circuitgenome.sizer.ldo.pass_device import (
 from circuitgenome.sizer.opamp.gmid.intent import intent_for_tech
 from circuitgenome.sizer.opamp.verify.rig import _iref_sink, _rig
 from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
-from circuitgenome.sizer.spice.ngspice import ngspice_available, run_capture
+from circuitgenome.sizer.spice.ngspice import ngspice_available, run, run_capture
 from circuitgenome.synthesizer import synthesize, to_flat_spice
 
 #: The LDO benchmark's operating point (#384): 3.3 V in, 1.8 V out.
@@ -161,7 +163,7 @@ def ngspice(test):
     return pytest.mark.spice(skip(test))
 
 
-def _op(name, ports, body, vdd, iload, probes):
+def _op(name, ports, body, vdd, iload, probes, ibias=SPEC.ibias):
     """A DC operating point of a sized LDO, started near regulation.
 
     The ideal load sink has no DC path, so ngspice can otherwise settle on a
@@ -171,7 +173,7 @@ def _op(name, ports, body, vdd, iload, probes):
     """
     netmap = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vdd!": "vdd", "gnd!": "0"}
     deck = (dut(_tech(), name, body).replace("__PORTS__", " ".join(ports))
-            + _rig(vdd, SPEC.ibias, sink=_iref_sink(body))
+            + _rig(vdd, ibias, sink=_iref_sink(body))
             + f"Vref vref 0 dc {SPEC.vref}\nIload vout 0 dc {iload}\n"
             + f".nodeset v(vout)={SPEC.vout} v(xdut.fb)={SPEC.vref}\n"
             + ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
@@ -222,6 +224,86 @@ def test_dc_readings_match_ngspice(variants):
     assert result.metrics["load_reg_v_per_a"] == pytest.approx(load, rel=0.3)
 
 
+
+# --- the phase margin and the bias-current loop ----------------------------
+
+def test_bias_step_is_the_two_pole_ratio_aimed_past_the_target():
+    spec = replace(SPEC, phase_margin_min_deg=45)
+    tan = lambda deg: math.tan(math.radians(deg))  # noqa: E731
+    assert bias_step({"phase_margin_deg": 40.0}, spec) == pytest.approx(
+        tan(50.0) / tan(45.0 - PM_AIM_DEG))
+    assert bias_step({"phase_margin_deg": -10.0}, spec) == PM_MAX_STEP
+    assert bias_step({"phase_margin_deg": 45.0}, spec) is None
+    assert bias_step({"phase_margin_deg": 40.0}, SPEC) is None      # unconstrained
+
+
+def test_bias_step_stays_inside_the_quiescent_current_budget():
+    """Above the divider's bleed, the quiescent current scales with the bias."""
+    spec = replace(SPEC, phase_margin_min_deg=45, iq_max_a=105e-6)
+    assert bias_step({"phase_margin_deg": 10.0, "iq_a": 55e-6}, spec) == pytest.approx(2.0)
+    assert bias_step({"phase_margin_deg": 10.0, "iq_a": 105e-6}, spec) is None
+
+
+def test_loop_raises_the_bias_until_the_margin_is_met():
+    spec = replace(SPEC, phase_margin_min_deg=45)
+    result = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
+    assert result.ibias_a > SPEC.ibias
+    assert result.metrics["phase_margin_deg"] >= 45
+    assert not any("phase margin" in w for w in result.warnings)
+
+
+def test_loop_stops_at_the_budget_and_says_so():
+    spec = replace(SPEC, phase_margin_min_deg=45, iq_max_a=120e-6)
+    result = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
+    assert result.metrics["iq_a"] == pytest.approx(120e-6, rel=1e-3)
+    assert result.metrics["phase_margin_deg"] < 45
+    assert any("phase margin" in w and "short of 45.0°" in w for w in result.warnings)
+
+
+def test_loop_leaves_a_met_margin_alone():
+    spec = replace(SPEC, phase_margin_min_deg=45)
+    assert size_ldo(_circuit(*RESISTOR_EA), _tech(), spec).ibias_a == SPEC.ibias
+
+
+def _measured_phase_margin(circuit, result, iload):
+    """The loop's phase margin from an ngspice AC sweep, broken at the error
+    amplifier's ``fb`` input by a large inductor (DC closed, AC open) and
+    driven through a large capacitor.
+
+    :returns: the phase margin in ° at the first 0 dB crossing.
+    """
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    body = inject_sizes(body, result)
+    opened = [line.replace(" fb ", " ea_in ", 1) if line.startswith("m1_input_pair")
+              else line for line in body]
+    opened += ["Lbrk fb ea_in 1e12", "Cinj ea_in inj 1e3", "Vinj inj 0 dc 0 ac 1"]
+    netmap = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vdd!": "vdd", "gnd!": "0"}
+    deck = (dut(_tech(), name, opened).replace("__PORTS__", " ".join(ports))
+            + _rig(SPEC.vdd, result.ibias_a, sink=_iref_sink(body))
+            + f"Vref vref 0 dc {SPEC.vref}\nIload vout 0 dc {iload}\n"
+            + f"Cl vout cesr {SPEC.cl}\nResr cesr 0 {SPEC.esr}\n"
+            + f".nodeset v(vout)={SPEC.vout} v(xdut.fb)={SPEC.vref}\n"
+            + f"Xdut {' '.join(netmap[p] for p in ports)} {name}\n.control\n"
+            + "ac dec 100 0.1 1e9\nlet tl = -v(xdut.fb)/v(xdut.ea_in)\n"
+            + "wrdata __OUT__ real(tl) imag(tl)\n.endc\n.end\n")
+    table = run(deck)
+    gain = table[:, 1] + 1j * table[:, 3]
+    first = np.nonzero(np.diff(np.sign(np.abs(gain) - 1.0)))[0][0]
+    return 180.0 + float(np.degrees(np.unwrap(np.angle(gain)))[first])
+
+
+@ngspice
+@pytest.mark.parametrize("variants", [RESISTOR_EA, MIRROR_EA], ids=["resistor", "mirror"])
+def test_phase_margin_matches_ngspice(variants):
+    """The worse load's phase margin within 5°, after the bias loop."""
+    spec = replace(SPEC, phase_margin_min_deg=45)
+    circuit = _circuit(*variants)
+    result = size_ldo(circuit, _tech(), spec)
+    measured = min(_measured_phase_margin(circuit, result, iload)
+                   for iload in (SPEC.iload_min, SPEC.iload_max))
+    assert result.metrics["phase_margin_deg"] == pytest.approx(measured, abs=5.0)
+
+
 # --- the theory page's worked example (docs/theory/ldo_sizing.rst) ---------
 
 def test_docs_ldo_sizing_worked_example():
@@ -251,3 +333,22 @@ def test_docs_ldo_sizing_worked_example():
             circuit, sized.transistors, ea))
     assert windows[MIRROR_EA] == (0.49, 3.13)
     assert windows[PMOS_EA][1] == 2.01
+
+
+def test_docs_ldo_sizing_phase_margin_example():
+    """The phase-margin numbers the page quotes for the benchmark."""
+    model, p = _model(), size_pass_device(_model(), SPEC)
+    cgd = model.cgg("pmos", p.w_um, p.l_um, p.ids_a) - model.cgs("pmos", p.w_um, p.l_um)
+    assert round(cgd * 1e12, 1) == 0.1
+    folded = ("differential_pair_nmos", "folded_cascode_load_nmos_input_single_output",
+              "current_mirror_tail_nmos")
+    at_spec_bias = {v: round(size_ldo(_circuit(*v), _tech(), SPEC).metrics["phase_margin_deg"], 1)
+                    for v in (RESISTOR_EA, MIRROR_EA, folded)}
+    assert at_spec_bias == {RESISTOR_EA: 90.6, MIRROR_EA: 40.7, folded: 7.6}
+    spec = replace(SPEC, phase_margin_min_deg=45)
+    mirror = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
+    assert (round(mirror.ibias_a * 1e6, 1), round(mirror.metrics["phase_margin_deg"], 1)) == \
+        (25.6, 45.4)
+    cascode = size_ldo(_circuit(*folded), _tech(), spec)
+    assert round(cascode.ibias_a * 1e3, 1) == 1.6
+    assert cascode.metrics["phase_margin_deg"] < 40

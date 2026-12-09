@@ -154,7 +154,7 @@ value.  The levels are pinned at the rails, ``vref``, ``fb = vref`` (the loop
 holds it there), ``vout`` and the pass gate.  The load is an ideal current
 sink, so it adds nothing to the small-signal network.  It is solved at
 ``iload_min`` and ``iload_max``, the pass device read at each current
-(:func:`~circuitgenome.sizer.ldo.loop.dc_readings`):
+(:func:`~circuitgenome.sizer.ldo.loop.loop_readings`):
 
 .. list-table::
    :header-rows: 1
@@ -190,13 +190,97 @@ loop, and reads low.  Its loop gain is measured in AC instead (#390).
 
 ----
 
+Step 5: the phase margin, and the bias current that sets it
+-----------------------------------------------------------
+
+**The capacitances.**  For the phase margin the same network gets every
+transistor's capacitances and the output capacitor, ``cl`` in series with
+its ``esr``.  The device model has ``Cgs`` (⅔·W·L·Cox) and ``Cdb``, and the
+gate capacitance the gm/Id table measured, ``Cgg = gm/(2π·fT)``, but no
+``Cgd``.  The network takes ``Cgd = Cgg − Cgs``, what the table measured
+beyond the channel's share.  For the pass device that is small, about
+0.1 pF on 1,050 µm, but the pass device's own gain (48 at 5 mA) multiplies
+it at the gate (the Miller effect), so it sets the pole there.
+
+**The reading.**  The opened loop is swept over frequency and its 0 dB
+crossings found
+(:func:`~circuitgenome.sizer.network.frequency_response.gain_sweep`,
+:func:`~circuitgenome.sizer.network.frequency_response.zero_db_crossings`),
+as for an op-amp's open loop (:doc:`open_loop_model`).  The margin is
+``180° + ∠T`` at the crossing, the worst over every crossing; a pole in the
+right half plane gives 0.  The worse of the two loads is reported.
+
+**Why the load matters.**  The output capacitor makes the loop's slowest pole,
+at ``vout``; the loop then crosses 0 dB near ``ω_u ≈ A_ea·β·gm_pass / cl``.
+The second pole sits at the pass gate, ``p_g ≈ g_out,ea / C_gate``: the
+error amplifier's output conductance against the gate's capacitance,
+Miller-multiplied.  ``gm_pass`` grows with the load current, so heavy load
+pulls the crossover up towards ``p_g``, and that is where the margin is
+lowest.  On the benchmark at the spec's 20 µA bias:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * - Error amplifier (NMOS pair)
+     - Phase margin at 5 mA
+     - Why
+   * - resistor load
+     - **90.6°**
+     - low output resistance: ``p_g`` far above ``ω_u``
+   * - PMOS mirror load
+     - **40.7°**
+     - ``p_g`` near ``ω_u``
+   * - folded cascode
+     - **7.6°**
+     - high output resistance: ``p_g`` far below ``ω_u``
+
+**The bias current.**  Raising the error amplifier's gain-bandwidth at a
+fixed current would raise its gain, and with it ``ω_u``, while ``p_g`` stays
+put: the margin would get worse.  Its bias current is the lever that works.
+The output conductance grows with the current while the gain ``A_ea =
+gm/g_out`` stays about the same, so ``p_g`` rises and ``ω_u`` does not
+move.  For a two-pole loop ``PM ≈ 90° − atan(ω_u / p_g)``, so reaching the
+target takes ``tan(90° − PM) / tan(90° − target)`` times the current.
+
+:func:`~circuitgenome.sizer.ldo.sizer.size_ldo` therefore raises ``ibias`` by
+that factor (:func:`~circuitgenome.sizer.ldo.sizer.bias_step`) and sizes the
+error amplifier again, for up to
+:data:`~circuitgenome.sizer.ldo.sizer.PM_ROUNDS` rounds.  The rules:
+
+- each raise aims :data:`~circuitgenome.sizer.ldo.sizer.PM_AIM_DEG` past the
+  target, because the two-pole estimate undershoots;
+- each round raises at most
+  :data:`~circuitgenome.sizer.ldo.sizer.PM_MAX_STEP` times;
+- no raise goes past the ``iq_max_a`` budget.  The quiescent current above
+  the divider's bleed grows with the bias, since it is the error amplifier's
+  and the bias generator's.
+
+The current it settles on is the result's ``ibias_a``, the current a
+testbench must bias the circuit at.  On the benchmark with a 45° floor:
+
+- the **mirror-load** error amplifier goes from 20 µA to **25.6 µA**, and its
+  predicted margin from 40.7° to **45.4°**;
+- a **cascode** error amplifier cannot be compensated this way.  A higher
+  current also lowers its gain, and without an ``iq`` budget the loop
+  stops at about 1.6 mA with the margin still under 40°.  It needs a buffer
+  in front of the pass gate (#397).
+
+A margin still short at the end is a warning, with the current it reached.
+``tests/test_ldo_sizer.py`` checks the margin after the loop against an
+ngspice AC sweep with the loop broken by an inductor at the error
+amplifier's input, at both loads, within 5°, for the resistor-load and the
+mirror-load error amplifier.
+
+----
+
 What it does not model yet
 --------------------------
 
-- **Phase margin.**  The loop's capacitances (the pass device's Miller
-  capacitance, ``cl`` and its ESR) and the phase margin at both loads come in
-  the next step of #389, with a bounded loop that re-sizes the error
-  amplifier when the margin falls short.
 - **The error amplifier's bias between loads.**  Only the pass device is read
   at each load.  The error amplifier keeps the currents the op-amp sizer gave
   it, and its output sits where the pass gate needs it.
+- **Cgd.**  ``Cgg − Cgs`` is an estimate.  On the mirror-load error amplifier
+  the predicted margin at 5 mA runs about 4° above ngspice's, the side a
+  too-small Miller capacitance errs on.  The LDO's prediction-error run
+  (#392) will show whether the gm/Id table needs a real ``Cgd``.

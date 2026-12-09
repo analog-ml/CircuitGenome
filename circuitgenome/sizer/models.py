@@ -238,6 +238,12 @@ class SizingResult:
         deprioritise, not prune, on it.
     :param warnings: Advisory messages, e.g. a likely ``--topology``/netlist
         mismatch. Empty when the netlist cleanly matches the topology.
+    :param ibias_a: The bias current in A the sizing was done at, when the
+        sizer chose it rather than taking the spec's: the LDO sizer raises its
+        error amplifier's bias current until the loop's phase margin meets
+        the spec (:func:`~circuitgenome.sizer.ldo.sizer.size_ldo`).  A
+        testbench must then bias the circuit at this current.  ``None`` means
+        the spec's ``ibias``.
     """
     # sized components: device ref -> value
     transistors: dict[str, TransistorSizing]
@@ -252,3 +258,5 @@ class SizingResult:
     open_loop_gain_measurable: bool = True
     # advisory messages
     warnings: list[str] = field(default_factory=list)
+    # the bias current the sizer chose, when it is not the spec's
+    ibias_a: float | None = None
