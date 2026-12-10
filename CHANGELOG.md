@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `design --type comparator` designs StrongARMs, rejecting any that decides wrong ([#441](https://github.com/analog-ml/CircuitGenome/pull/441)).
 - ✨ `simulate_comparator` measures StrongARMs in ngspice and counts wrong decisions ([#440](https://github.com/analog-ml/CircuitGenome/pull/440)).
 - ✨ `size_comparator` sizes StrongARMs and predicts delay, energy and reset time ([#439](https://github.com/analog-ml/CircuitGenome/pull/439)).
 - ✨ GF180 ships an I–V table for switches and devices far above threshold ([#438](https://github.com/analog-ml/CircuitGenome/pull/438)).
