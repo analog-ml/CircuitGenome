@@ -106,8 +106,10 @@ Sample output (``--stages 2 --dry-run``)::
 
    Total: 1782 circuits (dry run — no files written)
 
-Output filenames follow the pattern ``circuit_NNNN_flat.ckt`` /
-``circuit_NNNN_hier.ckt``, numbered sequentially within each topology.
+Each topology writes to its own folder under the output directory, for
+example ``circuits/two_stage_opamp_single_ended/``.  Filenames follow the
+pattern ``circuit_NNNN_flat.ckt`` / ``circuit_NNNN_hier.ckt``, numbered
+sequentially within each topology.
 
 Options
 ~~~~~~~
@@ -132,7 +134,7 @@ Options
      - SPICE output format
      - ``flat``
    * - ``--output-dir PATH``
-     - Directory for output files (created if absent)
+     - Parent directory for the per-topology output folders (created if absent)
      - ``.``
    * - ``--dry-run``
      - Count circuits without writing files
@@ -508,12 +510,12 @@ explains how it ranks designs and when it stops.
    # Write the circuits of a template, then find circuit 26's most robust design,
    # measuring each generation's points in 10 processes
    circuitgenome synthesize --topology two_stage_opamp_single_ended --output-dir circuits/
-   circuitgenome optimize circuits/circuit_0026_flat.ckt \
+   circuitgenome optimize circuits/two_stage_opamp_single_ended/circuit_0026_flat.ckt \
      --topology two_stage_opamp_single_ended \
      --spec spec.yaml --output-dir best/ --workers 10
 
    # Its lowest-power design that still meets the spec, on a smaller budget
-   circuitgenome optimize circuits/circuit_0026_flat.ckt \
+   circuitgenome optimize circuits/two_stage_opamp_single_ended/circuit_0026_flat.ckt \
      --topology two_stage_opamp_single_ended \
      --spec spec.yaml --output-dir best_power/ --objective lowest_power --budget 100
 

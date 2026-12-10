@@ -27,7 +27,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     synth.add_argument("--format", choices=["flat", "hierarchical", "both"],
                        default="flat", help="SPICE output format (default: flat)")
     synth.add_argument("--output-dir", type=Path, default=Path("."),
-                       dest="output_dir", help="Directory for output files (default: .)")
+                       dest="output_dir", help="Parent directory for per-topology output folders (default: .)")
     synth.add_argument("--list-topologies", action="store_true", dest="list_topologies",
                        help="Print available topology names and exit")
     synth.add_argument("--list-modules", action="store_true", dest="list_modules",
@@ -175,12 +175,12 @@ def _cmd_synthesize(args: argparse.Namespace) -> None:
         print("No topologies match the given filters.", file=sys.stderr)
         sys.exit(1)
 
-    if not args.dry_run:
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-
     enum_config = {"include_infeasible": args.include_infeasible}
     total = 0
     for topology in filtered:
+        topology_dir = args.output_dir / topology.name
+        if not args.dry_run:
+            topology_dir.mkdir(parents=True, exist_ok=True)
         print(f"\nTopology: {topology.name}")
         count = 0
         for circuit in enumerate_circuits(topology, modules, config=enum_config):
@@ -192,11 +192,11 @@ def _cmd_synthesize(args: argparse.Namespace) -> None:
                 continue
 
             if args.format in ("flat", "both"):
-                flat_path = args.output_dir / f"{short_name}_flat.ckt"
+                flat_path = topology_dir / f"{short_name}_flat.ckt"
                 flat_path.write_text(to_flat_spice(circuit, name=short_name))
 
             if args.format in ("hierarchical", "both"):
-                hier_path = args.output_dir / f"{short_name}_hier.ckt"
+                hier_path = topology_dir / f"{short_name}_hier.ckt"
                 hier_path.write_text(to_hierarchical_spice(circuit, name=short_name))
 
         print(f"  Generated {count} circuits")
