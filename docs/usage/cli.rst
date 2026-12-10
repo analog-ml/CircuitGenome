@@ -265,8 +265,9 @@ Sizer (SZ)
 ``circuitgenome size`` sizes the transistors in a flat SPICE netlist to meet a
 set of DC performance specifications.  It needs the topology name (for FBR slot
 assignment) and a YAML spec file.  It sizes op-amps: it starts from the
-recognizer, which knows no LDO or comparator yet, so ``size``, ``optimize``
-and ``recognize`` refuse their templates and point to ``design --topology``.
+recognizer, which knows no LDO, comparator or VCO yet, so ``size``,
+``optimize`` and ``recognize`` refuse their templates and point to
+``design --topology``.
 
 .. code-block:: bash
 
@@ -449,6 +450,9 @@ so ngspice must be on ``PATH``.
    circuitgenome design --all --type comparator --spec comparator_spec.yaml \
        --output-dir comparators/
 
+   # Current-starved ring VCOs, to a VCO spec
+   circuitgenome design --all --type vco --spec vco_spec.yaml --output-dir vcos/
+
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With
 ``--retarget-rounds``, the summary also says how many of the accepted circuits
@@ -470,11 +474,12 @@ Options
      - Design one template by name, or every template of ``--type`` —
        exactly one is required
      - (required)
-   * - ``--type opamp|ldo|comparator``
+   * - ``--type opamp|ldo|comparator|vco``
      - With ``--all``, the circuit type to design; with ``--topology``, read
-       from the template and only checked.  An LDO or comparator run takes
-       its own spec and has no retarget loop or knob search
-       (:doc:`../modules/designer`, *Designing LDOs*, *Designing comparators*)
+       from the template and only checked.  An LDO, comparator or VCO run
+       takes its own spec and has no retarget loop or knob search
+       (:doc:`../modules/designer`, *Designing LDOs*, *Designing comparators*,
+       *Designing VCOs*)
      - ``opamp``
    * - ``--spec PATH``
      - Path to the YAML performance specification file

@@ -1,7 +1,7 @@
 """Circuit types: what the designer needs to know to design each kind of circuit.
 
 A **circuit type** is a family of circuits the synthesizer builds and the
-sizer sizes: the op-amp, the LDO, the comparator.  :class:`CircuitType` holds what a design
+sizer sizes: the op-amp, the LDO, the comparator, the VCO.  :class:`CircuitType` holds what a design
 run needs of one: how its spec is loaded and checked, its metric table, the
 criteria its best designs are ranked by, and how one candidate is sized,
 measured and judged.  :data:`CIRCUIT_TYPES` lists them by name, the same names
@@ -9,7 +9,7 @@ as the synthesizer's :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES
 and :func:`type_of` finds a template's type.
 
 The record holds only what every type needs; it was drawn from the op-amp
-and the LDO, and the comparator fits it unchanged.  The op-amp's retarget loop and
+and the LDO, and the comparator and the VCO fit it unchanged.  The op-amp's retarget loop and
 knob search stay outside it, as options :func:`~.designer.design` takes for
 op-amps alone.  Docs: ``docs/adr/0003-circuit-types-are-records-drawn-from-two-cases.md``.
 """
@@ -28,8 +28,9 @@ from ..sizer.comparator import (
 )
 from ..sizer.ldo import LDO_BEST_CRITERIA, LDO_METRICS, LdoSpec, load_ldo_spec
 from ..sizer.models import MetricDef
+from ..sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec, load_vco_spec
 from ..synthesizer.loader import load_circuit_type
-from .designer import _evaluate_candidate, _evaluate_comparator, _evaluate_ldo
+from .designer import _evaluate_candidate, _evaluate_comparator, _evaluate_ldo, _evaluate_vco
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,8 @@ CIRCUIT_TYPES: dict[str, CircuitType] = {
     "comparator": CircuitType("comparator", load_comparator_spec, ComparatorSpec,
                               COMPARATOR_METRICS, COMPARATOR_BEST_CRITERIA,
                               _evaluate_comparator),
+    "vco": CircuitType("vco", load_vco_spec, VcoSpec, VCO_METRICS, VCO_BEST_CRITERIA,
+                       _evaluate_vco),
 }
 
 
@@ -106,8 +109,9 @@ def require_opamp_template(template: str) -> None:
     """Refuse a template that cannot be sized from a netlist.
 
     Sizing from a netlist (``size``, ``optimize``, ``recognize``) starts from
-    the recognizer, which knows the op-amp's blocks only: an LDO or a
-    comparator is sized from its synthesized circuit, by a design run.
+    the recognizer, which knows the op-amp's blocks only: an LDO, a
+    comparator or a VCO is sized from its synthesized circuit, by a design
+    run.
 
     :param template: a topology template's name; an unknown one passes, for
         the caller's own lookup to report.

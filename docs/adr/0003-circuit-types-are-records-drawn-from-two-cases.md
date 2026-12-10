@@ -59,10 +59,11 @@ before.
   `recognize` start from the recognizer, which knows no LDO yet; they refuse
   an LDO template and point to `design --topology`. An LDO recognizer (#394)
   would lift that.
-- **A third type fitted unchanged.** The comparator (#393, #417) is a record
-  like the other two: its YAML files, its sizer and bench
-  (`sizer/comparator/`), and an evaluate function. Its one addition, failing
-  a comparator that decides the wrong way, lives in that function, before
-  the shared judging.
+- **A third and a fourth type fitted unchanged.** The comparator (#393, #417)
+  and the VCO (#422) are records like the other two: their YAML files, their
+  sizers and benches (`sizer/comparator/`, `sizer/vco/`), and an evaluate
+  function each. Their one addition each, failing a comparator that decides
+  the wrong way and a VCO that does not oscillate rail to rail, lives in that
+  function, before the shared judging.
 - **The number 0002 is not reused.** `0002-walkthroughs-as-raw-html.md` was
   added and later deleted (`6f5aefa`), and its number is in the history.

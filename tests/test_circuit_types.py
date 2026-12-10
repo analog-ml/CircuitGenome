@@ -23,6 +23,7 @@ from circuitgenome.designer.circuit_types import (
 from circuitgenome.designer.designer import (
     _evaluate_comparator,
     _evaluate_ldo,
+    _evaluate_vco,
     _select_templates,
 )
 from circuitgenome.sizer import SizingSpec
@@ -37,7 +38,11 @@ from circuitgenome.synthesizer import to_flat_spice
 from circuitgenome.synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type
 from tests.test_comparator_sizer import SPEC as COMPARATOR_SPEC
 from tests.test_comparator_sizer import _circuit as _comparator
+from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
+from tests.test_vco_sizer import BOTH, NMOS_ONLY
+from tests.test_vco_sizer import SPEC as VCO_SPEC
+from tests.test_vco_sizer import _vco
 
 LDO = "ldo_one_stage_ea"
 OPAMP_SPEC = SizingSpec(vdd=3.3, vss=0.0, ibias=2e-5, cl=2e-12, gain_min_db=40)
@@ -48,10 +53,10 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    """All but the VCO, which the synthesizer builds before the designer can
-    design it (#419 ahead of #422)."""
-    assert CIRCUIT_TYPE_FILES.keys() - CIRCUIT_TYPES.keys() == {"vco"}
-    assert CIRCUIT_TYPES.keys() <= CIRCUIT_TYPE_FILES.keys()
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    vco = CIRCUIT_TYPES["vco"]
+    assert (vco.spec_class, vco.metrics, vco.best_criteria) == \
+        (VcoSpec, VCO_METRICS, VCO_BEST_CRITERIA)
     ldo, comparator = CIRCUIT_TYPES["ldo"], CIRCUIT_TYPES["comparator"]
     assert (ldo.spec_class, ldo.metrics, ldo.best_criteria) == \
         (LdoSpec, LDO_METRICS, LDO_BEST_CRITERIA)
@@ -62,6 +67,7 @@ def test_the_designer_knows_every_type_the_synthesizer_builds():
 def test_type_of_reads_the_template():
     assert type_of(LDO).name == "ldo"
     assert type_of("strongarm_comparator_buffered").name == "comparator"
+    assert type_of("ring_vco_5").name == "vco"
     assert type_of("two_stage_opamp_single_ended").name == "opamp"
     with pytest.raises(ValueError, match="unknown template"):
         type_of("pll_charge_pump")
@@ -100,6 +106,8 @@ def test_netlist_commands_refuse_an_ldo_template():
         require_opamp_template(LDO)
     with pytest.raises(ValueError, match="is a 'comparator' template"):
         require_opamp_template("strongarm_comparator")
+    with pytest.raises(ValueError, match="is a 'vco' template"):
+        require_opamp_template("ring_vco_3")
     require_opamp_template("one_stage_opamp")
     require_opamp_template("no_such_template")     # left to the caller's lookup
 
@@ -247,3 +255,61 @@ def test_cli_designs_comparators(tmp_path, capsys):
     data = json.loads((tmp_path / "out" / "report.json").read_text())
     assert data["circuit_type"] == "comparator"
     assert data["templates"]["strongarm_comparator"]["enumerated"] == 2
+
+
+# --- a VCO candidate ------------------------------------------------------------
+
+VCO_YAML = ("vdd: 3.3\nvctrl_min: 1.0\nvctrl_max: 3.0\ncl: 1.0e-14\n"
+            "f_high_min_hz: 3.0e8\nf_low_max_hz: 5.0e7\n")
+
+
+def _vco_item(variants):
+    circuit = _vco(*variants)
+    return 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+
+
+def test_a_vco_whose_vctrl_min_is_under_threshold_is_rejected_before_spice():
+    outcome = _evaluate_vco(_vco_item(BOTH), None, _tech(), replace(VCO_SPEC, vctrl_min=0.5))
+    assert outcome.stage == "bias_infeasible" and "starving NMOS" in outcome.detail
+
+
+def test_an_unreachable_f_low_is_a_vco_sizing_failure():
+    outcome = _evaluate_vco(_vco_item(BOTH), None, _tech(), replace(VCO_SPEC, f_low_max_hz=1e6))
+    assert outcome.stage == "sizing_failed" and "No starving length" in outcome.detail
+
+
+def test_a_vco_that_meets_its_spec_is_accepted(monkeypatch):
+    """The wiring alone: a measurement that meets the spec is accepted and
+    exported (the model reads the frequency high, so few rings meet a target
+    in ngspice yet; #423)."""
+    monkeypatch.setattr(designer_module, "simulate_vco", lambda *a: {
+        "f_low_hz": 30e6, "f_high_hz": 320e6, "power_w": 8e-4, "not_oscillating": [],
+        "notes": []})
+    outcome = _evaluate_vco(_vco_item(BOTH), None, _tech(), VCO_SPEC)
+    assert outcome.stage == "accepted" and outcome.netlist.lstrip().startswith(".subckt")
+
+
+@ngspice
+def test_a_ring_below_its_frequency_target_is_judged_by_the_vco_table():
+    outcome = _evaluate_vco(_vco_item(BOTH), None, _tech(), VCO_SPEC)
+    assert outcome.stage == "spec_failed" and "f_high_hz" in outcome.detail
+    assert set(outcome.metrics) == {m.key for m in VCO_METRICS}
+
+
+@ngspice
+def test_a_ring_that_does_not_swing_fails_whatever_its_metrics():
+    outcome = _evaluate_vco(_vco_item(NMOS_ONLY), None, _tech(), VCO_SPEC)
+    assert outcome.stage == "spec_failed"
+    assert outcome.detail == "does not oscillate rail to rail at vctrl = 3 V and 1 V"
+
+
+@ngspice
+def test_cli_designs_vcos(tmp_path, capsys):
+    spec = tmp_path / "vco.yaml"
+    spec.write_text(VCO_YAML)
+    main(["design", "--all", "--type", "vco", "--spec", str(spec),
+          "-o", str(tmp_path / "out"), "--limit", "2"])
+    out = capsys.readouterr().out
+    assert "circuit type: vco" in out and "ring_vco_3" in out
+    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    assert data["circuit_type"] == "vco" and data["templates"]["ring_vco_3"]["enumerated"] == 2
