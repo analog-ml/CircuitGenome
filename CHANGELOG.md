@@ -29,6 +29,10 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ♻️ The SPICE netlist and ngspice helpers the benches use are now public ([#404](https://github.com/analog-ml/CircuitGenome/pull/404)).
 - ♻️ Loop gain-sweep and phase-margin readers move to the shared sizer toolbox ([#403](https://github.com/analog-ml/CircuitGenome/pull/403)).
 
+### Fixed
+
+- 🐛 **Breaking:** `synthesize` puts each topology in its own folder, so none is lost ([#436](https://github.com/analog-ml/CircuitGenome/pull/436)).
+
 ## [0.4.0] – 2026-12-07
 
 Simulator-in-the-loop sizing and SPICE-accurate predictions: `design

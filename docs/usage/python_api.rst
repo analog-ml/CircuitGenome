@@ -467,7 +467,7 @@ as a hard constraint, and writes that design the way ``design`` does
 
    if __name__ == "__main__":          # needed when workers > 1
        result = optimize(
-           "circuits/circuit_0026_flat.ckt",           # flat, unsized netlist
+           "circuits/two_stage_opamp_single_ended/circuit_0026_flat.ckt",  # flat, unsized netlist
            "two_stage_opamp_single_ended",             # its topology template
            "spec.yaml",                                # SizingSpec or YAML path
            "best/",                                    # output directory

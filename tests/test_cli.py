@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from pathlib import Path
 
@@ -33,9 +35,20 @@ def sample_netlist(tmp_path_factory):
 def test_synthesize_type_ldo_writes_the_ldo_circuits(capsys, tmp_path):
     main(["synthesize", "--type", "ldo", "--output-dir", str(tmp_path)])
     assert "Generated 54 circuits" in capsys.readouterr().out
-    netlists = sorted(tmp_path.glob("*_flat.ckt"))
+    netlists = sorted((tmp_path / "ldo_one_stage_ea").glob("*_flat.ckt"))
     assert len(netlists) == 54
     assert ".subckt circuit_0001 ibias vref vout vdd! gnd!" in netlists[0].read_text()
+
+
+def test_synthesize_keeps_every_topology_in_its_own_folder(capsys, tmp_path):
+    """Both two-stage single-ended templates number from circuit_0001; neither may overwrite the other."""
+    main(["synthesize", "--stages", "2", "--output-type", "single_ended",
+          "--output-dir", str(tmp_path)])
+    out = capsys.readouterr().out
+    for name in ("two_stage_opamp_single_ended", "two_stage_opamp_buffered_single_ended"):
+        generated = int(re.search(rf"Topology: {name}\n  Generated (\d+) circuits", out).group(1))
+        assert len(list((tmp_path / name).glob("*_flat.ckt"))) == generated
+    assert not list(tmp_path.glob("*.ckt"))
 
 
 def test_synthesize_type_ldo_lists_its_modules(capsys):
