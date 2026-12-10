@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `size_vco` sizes ring VCOs and predicts their frequency range and power ([#444](https://github.com/analog-ml/CircuitGenome/pull/444)).
 - ✨ `synthesize --type vco` builds current-starved ring VCOs of three and five stages ([#443](https://github.com/analog-ml/CircuitGenome/pull/443)).
 - 📝 The prediction-error page gains a comparator section; the benchmark accepts 8 of 16 ([#442](https://github.com/analog-ml/CircuitGenome/pull/442)).
 - ✨ `design --type comparator` designs StrongARMs, rejecting any that decides wrong ([#441](https://github.com/analog-ml/CircuitGenome/pull/441)).

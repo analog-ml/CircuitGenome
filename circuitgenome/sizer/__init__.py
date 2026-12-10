@@ -40,7 +40,9 @@ StrongARM comparator from ``synthesize(circuit_type="comparator")`` is sized by
 :func:`~.comparator.sizer.size_comparator` to a
 :class:`~.comparator.models.ComparatorSpec` and measured by
 :func:`~.comparator.verify.simulate_comparator`
-(:mod:`~circuitgenome.sizer.comparator`).
+(:mod:`~circuitgenome.sizer.comparator`), and a current-starved ring from
+``synthesize(circuit_type="vco")`` by :func:`~.vco.sizer.size_vco` to a
+:class:`~.vco.models.VcoSpec` (:mod:`~circuitgenome.sizer.vco`).
 """
 from .loader import load_tech
 from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -69,6 +71,7 @@ from .comparator import (
     simulate_comparator,
     size_comparator,
 )
+from .vco import VCO_METRICS, VcoSpec, load_vco_spec, size_vco
 
 __all__ = [
     "load_spec",
@@ -110,4 +113,8 @@ __all__ = [
     "load_comparator_spec",
     "ComparatorSpec",
     "COMPARATOR_METRICS",
+    "size_vco",
+    "load_vco_spec",
+    "VcoSpec",
+    "VCO_METRICS",
 ]

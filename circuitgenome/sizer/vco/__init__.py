@@ -1,0 +1,12 @@
+"""The VCO sizer: a current-starved ring sized from its starving current.
+
+:func:`~.sizer.size_vco` sizes a ring to a :class:`~.models.VcoSpec` and
+predicts its :data:`~.models.VCO_METRICS`: the frequency at both ends of the
+control range and the power (:mod:`~.ring`).  It reads the I–V table for
+every device's current and the gm/Id table for the bias mirror.
+"""
+from .loader import load_vco_spec
+from .models import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
+from .sizer import size_vco
+
+__all__ = ["VCO_BEST_CRITERIA", "VCO_METRICS", "VcoSpec", "load_vco_spec", "size_vco"]
