@@ -28,8 +28,8 @@ The tree
 Read it top to bottom.  The first block is the front door and the general
 toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
-amplifier it hands to the op-amp sizer, and ``comparator/`` a StrongARM
-comparator.  ``opamp/`` opens with what a caller of the
+amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM
+comparator, and ``vco/`` a current-starved ring VCO.  ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
 ``knob_space.py`` defines the knobs the two searches turn.
@@ -80,6 +80,12 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loader.py                load_comparator_spec
    │   ├── timing.py                the delay, energy and reset-time models
    │   └── verify.py                simulate_comparator: one clocked transient, every metric
+   │
+   ├── vco/                         VCO: a current-starved ring sized from its starving current
+   │   ├── sizer.py                 size_vco: the sizing rules and the starving-length search
+   │   ├── models.py                VcoSpec and the VCO's metric table
+   │   ├── loader.py                load_vco_spec
+   │   └── ring.py                  the frequency and power models
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology

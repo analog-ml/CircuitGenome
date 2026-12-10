@@ -1,0 +1,138 @@
+Sizing a current-starved ring VCO
+=================================
+
+*How does the sizer turn a VCO spec into transistor sizes, and how does it
+predict the oscillation frequency without a simulator?*
+
+This page explains :mod:`circuitgenome.sizer.vco`, planned in issue #420.
+Its entry point, :func:`~circuitgenome.sizer.vco.sizer.size_vco`, sizes a ring
+that ``synthesize(circuit_type="vco")`` built (:ref:`synthesizer-vco`) to a
+:class:`~circuitgenome.sizer.vco.models.VcoSpec`.
+
+----
+
+What a current-starved ring does
+--------------------------------
+
+A ring of an odd number of inverters has no resting state: each stage flips
+the next, and the last flips the first.  Each ring node swings rail to rail,
+and how fast it swings sets the frequency.  In a **current-starved** ring,
+"starving" transistors between each inverter and the rails limit the current
+it can draw, and the control voltage ``vctrl`` sets that limit.
+
+In plumbing terms: a loop of tanks, each filled and emptied in turn, with a
+valve on every drain that ``vctrl`` opens.  Open the valves further and the
+tanks empty faster, so the loop cycles faster.
+
+``vctrl`` gates every NMOS starving device directly.  On a ring starved on
+both rails, a bias branch turns the same current into ``vbp``, the gate level
+of the PMOS starving devices.  On a ring starved on the NMOS side only, the
+inverters pull up through their own PMOS.
+
+----
+
+The frequency and the power
+---------------------------
+
+:mod:`~circuitgenome.sizer.vco.ring` takes a stage to switch once its output
+has moved half the supply.  Ring node ``k``, with capacitance ``C_k``, charges
+through ``vdd/2`` at the pull-up current and discharges through it at the
+pull-down current, and one period holds one rising and one falling edge on
+every node:
+
+    ``T = Σ_k C_k·(vdd/2)·(1/I_fall + 1/I_rise)``,  ``f = 1/T``.
+
+This is issue #393's ``f ≈ 1/(2·N·t_d)`` with ``t_d = C·vdd/(2·I)``, kept
+per node and per edge.  The node that drives the output inverter carries its
+gates too, and on an NMOS-only ring the pull-up is the inverter PMOS's
+on-current rather than the starving current.
+
+A node's capacitance is its two inverter devices' drains (``cdb``) and the
+next stage's gates (``cgs``): the inverters switch rail to rail, so their
+gate capacitance is read from the oxide, not the gm/Id table.
+
+Each period charges every ring node and the load once from ``vdd``, and the
+bias branch draws its current throughout:
+
+    ``P = f·vdd²·(Σ_k C_k + cl) + vdd·I_bias``.
+
+----
+
+Sizing
+------
+
+The sizer targets the frequency at ``vctrl_max``,
+``f_high_min_hz·(1 +`` :data:`~circuitgenome.sizer.vco.sizer.F_MARGIN` ``)``,
+and reads the frequency at ``vctrl_min`` from the same devices.  Currents come
+from the I–V table (:mod:`~circuitgenome.sizer.devices.iv_table`), at the
+device's gate voltage with half the supply across it: the gm/Id table stops
+near 1 V of ``Vgs``, and ``vctrl`` reaches 3 V.
+
+- **Inverters.**  Minimum length; each carries
+  :data:`~circuitgenome.sizer.vco.sizer.INVERTER_RATIO` times the starving
+  current when fully on, so the starving device, not the inverter, sets the
+  current.
+- **Starving NMOS.**  At the starving length, as wide as passes the ring's
+  current at ``Vgs = vctrl_max``.  The current and the inverters' sizes depend
+  on each other, so they settle by a short fixed point.
+- **A slow target at a high supply.**  When even the narrowest starving
+  device passes more current than the target needs, it stays at the
+  narrowest width and the inverters are widened instead.  Their gates load
+  the ring until it slows to the target.  On GF180 at 3.3 V this is the usual
+  case below a few hundred MHz: a 0.22 µm device passes about 92 µA at 3 V.
+- **Bias mirror.**  On a ring starved on both rails, the bias branch's NMOS
+  copies the starving NMOS, and its PMOS diode, at gm/Id
+  :data:`~circuitgenome.sizer.vco.sizer.MIRROR_GM_ID`, sets ``vbp`` for PMOS
+  starving devices of the same size: a 1:1 mirror.
+- **Output inverter.**  Swings ``cl`` through half the supply in
+  :data:`~circuitgenome.sizer.vco.sizer.BUFFER_SHARE` of a half-period.
+- **Starving length.**  When the frequency at ``vctrl_min`` is above
+  ``f_low_max_hz``, the sizer lengthens the starving devices: a longer channel
+  has a higher threshold, so the current falls further between the two
+  control voltages.  It takes the shortest length on the I–V table's axis
+  that keeps ``f_low`` under its ceiling; if none does, it raises
+  ``ValueError``.
+
+**Rejected before SPICE.**  When ``vctrl_min`` is not at least
+:data:`~circuitgenome.sizer.vco.sizer.VTH_MARGIN` above the starving device's
+threshold, the ring would not oscillate there, and the sizing comes back
+``bias_feasible = False``.
+
+----
+
+A worked example
+----------------
+
+The 3-stage ring starved on both rails, on GF180 at 3.3 V, ``vctrl`` from
+1.0 V to 3.0 V, 10 fF of load, to reach 300 MHz at 3.0 V and stay under 50 MHz
+at 1.0 V:
+
+- **Current.**  A minimum-width (0.22 µm) starving NMOS at 0.28 µm passes
+  92.5 µA at 3.0 V: more than a minimum-size ring needs for 330 MHz.  So the
+  starving devices stay at 0.22 µm and the inverters are widened to an NMOS
+  of 7.38 µm and a PMOS of 16.27 µm.  Each ring node is then about 28 fF
+  (84.9 fF in all).
+- **Frequencies.**  330 MHz at 3.0 V, on target.  At 1.0 V the same starving
+  device passes 8.1 µA, so 28.9 MHz, under the 50 MHz ceiling at the shortest
+  length.
+- **Power.**  646 µW at 3.0 V: 341 µW switching the nodes and the load, and
+  305 µW in the bias branch, which carries the full starving current.
+
+----
+
+What it does not model yet
+--------------------------
+
+- **The inverter in series.**  A falling edge's current flows through the
+  inverter's NMOS and the starving NMOS in series; the model takes the
+  starving device's current alone, at half the supply across it.
+- **Partial swing.**  The model assumes every node swings rail to rail.  On
+  an NMOS-only ring whose inverters were widened to slow it, the strong PMOS
+  pull-ups can turn a node back up before the starved pull-down has brought it
+  low, and the ring oscillates over part of the supply only.  Then the output
+  inverter may never switch.  The benches (#421) check for a full swing.
+- **Phase noise, jitter, ``K_VCO`` linearity and supply sensitivity**
+  (#430, #431).
+
+The prediction-error page (#423) will measure how far these models are from
+ngspice across every VCO.

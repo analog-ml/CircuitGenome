@@ -343,3 +343,4 @@ Further reading
    ../api/sizer/opamp
    ../api/sizer/ldo
    ../api/sizer/comparator
+   ../api/sizer/vco

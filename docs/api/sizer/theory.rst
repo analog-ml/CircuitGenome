@@ -30,7 +30,8 @@ over the sizer's own design knobs for the misses that loop cannot fix, and
 one circuit's best design.  :doc:`../../theory/ldo_sizing` explains how an
 LDO is sized: its pass device, its divider, its error amplifier (through the
 op-amp sizer) and its loop, and :doc:`../../theory/comparator_sizing` how a
-StrongARM comparator is sized from one tail current.  Which path runs for a given technology is decided in
+StrongARM comparator is sized from one tail current, and
+:doc:`../../theory/vco_sizing` how a current-starved ring VCO is sized.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
 
 .. toctree::
@@ -51,3 +52,4 @@ StrongARM comparator is sized from one tail current.  Which path runs for a give
    ../../theory/single_circuit_mode
    ../../theory/ldo_sizing
    ../../theory/comparator_sizing
+   ../../theory/vco_sizing
