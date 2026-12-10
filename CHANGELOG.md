@@ -30,7 +30,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
-- 🐛 **Breaking:** `synthesize` writes each topology to its own folder, so none overwrites another ([#TBD](https://github.com/analog-ml/CircuitGenome/pull/TBD)).
+- 🐛 **Breaking:** `synthesize` puts each topology in its own folder, so none is lost ([#436](https://github.com/analog-ml/CircuitGenome/pull/436)).
 
 ## [0.4.0] – 2026-12-07
 
