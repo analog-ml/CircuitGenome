@@ -64,6 +64,9 @@ Supported filter keys for ``synthesize(config)``:
    # StrongARM comparators (see the synthesizer page's "Comparator circuits")
    comparators = synthesize(circuit_type="comparator")
 
+   # Current-starved ring VCOs (see the synthesizer page's "VCO circuits")
+   vcos = synthesize(circuit_type="vco")
+
 Inspecting a circuit
 ~~~~~~~~~~~~~~~~~~~~~
 

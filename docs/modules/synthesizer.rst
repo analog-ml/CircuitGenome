@@ -701,6 +701,43 @@ polarity:
 
 .. include:: ../topology_counts_comparator.rst
 
+.. _synthesizer-vco:
+
+VCO circuits
+------------
+
+The fourth circuit type is the **voltage-controlled oscillator** (VCO), a
+current-starved ring: ``synthesize(circuit_type="vco")`` or
+``circuitgenome synthesize --type vco``.
+
+A ring of an odd number of inverters has no stable state: each stage flips
+the next, and the last flips the first, so the ring oscillates.  Its frequency
+is set by how fast each stage switches.  In a **current-starved** ring, extra
+"starving" transistors between each inverter and the rails limit its
+current, and the control voltage ``vctrl`` sets that limit.  More ``vctrl``
+means more current, faster stages and a higher frequency.
+
+**Modules.**  ``vco_modules.yaml`` holds the ring's three categories:
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/vco_modules.yaml
+   :language: yaml
+   :start-after: modules:
+
+``vctrl`` gates every NMOS starving device directly.  The ``vctrl_bias``
+branch mirrors the current it sets into ``vbp``, the PMOS starving gates.
+The output is a single inverter, ``output_inverter``, rather than the
+comparator's ``output_buffer`` pair, since a ring has one output.
+
+**Templates.**  ``ring_vco_3`` and ``ring_vco_5`` have three and five stages,
+with the external ports ``vctrl``, ``out``, ``vdd!`` and ``gnd!``.  Every
+stage holds the same variant, and a ring of NMOS-only stages drops the bias
+branch that would feed nothing (:ref:`compat-ring`).  The load and the
+start-up kick are not part of the circuit; a testbench adds them.
+
+Each template makes two circuits, one per delay cell:
+
+.. include:: ../topology_counts_vco.rst
+
 Analysis
 --------
 

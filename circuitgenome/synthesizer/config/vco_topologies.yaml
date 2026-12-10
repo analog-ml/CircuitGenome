@@ -1,0 +1,79 @@
+# VCO topology templates.  Same schema as opamp_topologies.yaml.
+#
+# A ring of N current-starved inverters (N odd), stage k driving stage k+1 and
+# the last driving the first; vctrl gates every NMOS starving device and the
+# bias branch's mirror sets every PMOS one.  An output inverter buffers ring
+# node net_n1 onto out.  Every stage holds the same delay_cell variant
+# (is_ring_uniform): a ring of mixed stages has no single stage delay.
+#
+# No bias current: vctrl, set by the testbench, is the only control.
+
+topologies:
+
+  # ── 3 STAGES ──────────────────────────────────────────────────────────
+  - name: ring_vco_3
+    config:
+      stages: 3
+    external_ports: [vctrl, out, vdd!, gnd!]
+    slots:
+      - {name: stage1, category: delay_cell}
+      - {name: stage2, category: delay_cell}
+      - {name: stage3, category: delay_cell}
+      - {name: bias,   category: vctrl_bias}
+      - {name: buffer, category: output_inverter}
+    connections:
+      - {slot: stage1, port: in,  net: net_n1}
+      - {slot: stage1, port: out, net: net_n2}
+      - {slot: stage1, port: vbn, net: vctrl}
+      - {slot: stage1, port: vbp, net: net_vbp}
+      - {slot: stage2, port: in,  net: net_n2}
+      - {slot: stage2, port: out, net: net_n3}
+      - {slot: stage2, port: vbn, net: vctrl}
+      - {slot: stage2, port: vbp, net: net_vbp}
+      - {slot: stage3, port: in,  net: net_n3}
+      - {slot: stage3, port: out, net: net_n1}
+      - {slot: stage3, port: vbn, net: vctrl}
+      - {slot: stage3, port: vbp, net: net_vbp}
+      - {slot: bias,   port: vctrl, net: vctrl}
+      - {slot: bias,   port: vbp,   net: net_vbp}
+      - {slot: buffer, port: in,    net: net_n1}
+      - {slot: buffer, port: out,   net: out}
+
+  # ── 5 STAGES ──────────────────────────────────────────────────────────
+  - name: ring_vco_5
+    config:
+      stages: 5
+    external_ports: [vctrl, out, vdd!, gnd!]
+    slots:
+      - {name: stage1, category: delay_cell}
+      - {name: stage2, category: delay_cell}
+      - {name: stage3, category: delay_cell}
+      - {name: stage4, category: delay_cell}
+      - {name: stage5, category: delay_cell}
+      - {name: bias,   category: vctrl_bias}
+      - {name: buffer, category: output_inverter}
+    connections:
+      - {slot: stage1, port: in,  net: net_n1}
+      - {slot: stage1, port: out, net: net_n2}
+      - {slot: stage1, port: vbn, net: vctrl}
+      - {slot: stage1, port: vbp, net: net_vbp}
+      - {slot: stage2, port: in,  net: net_n2}
+      - {slot: stage2, port: out, net: net_n3}
+      - {slot: stage2, port: vbn, net: vctrl}
+      - {slot: stage2, port: vbp, net: net_vbp}
+      - {slot: stage3, port: in,  net: net_n3}
+      - {slot: stage3, port: out, net: net_n4}
+      - {slot: stage3, port: vbn, net: vctrl}
+      - {slot: stage3, port: vbp, net: net_vbp}
+      - {slot: stage4, port: in,  net: net_n4}
+      - {slot: stage4, port: out, net: net_n5}
+      - {slot: stage4, port: vbn, net: vctrl}
+      - {slot: stage4, port: vbp, net: net_vbp}
+      - {slot: stage5, port: in,  net: net_n5}
+      - {slot: stage5, port: out, net: net_n1}
+      - {slot: stage5, port: vbn, net: vctrl}
+      - {slot: stage5, port: vbp, net: net_vbp}
+      - {slot: bias,   port: vctrl, net: vctrl}
+      - {slot: bias,   port: vbp,   net: net_vbp}
+      - {slot: buffer, port: in,    net: net_n1}
+      - {slot: buffer, port: out,   net: out}

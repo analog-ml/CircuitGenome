@@ -33,6 +33,7 @@ from .compensation import is_compensation_compatible, stage_inversions
 from .load_branch import is_load_branch_compatible, untapped_branch_is_dc_defined
 from .output import is_output_type_compatible
 from .polarity import is_combination_valid
+from .ring import is_ring_uniform, prune_vctrl_bias
 from .symmetry import is_half_symmetric
 from .stage_interface import (
     is_stage_interface_compatible,
@@ -58,6 +59,8 @@ __all__ = [
     "is_output_type_compatible",
     "is_combination_valid",
     "is_half_symmetric",
+    "is_ring_uniform",
+    "prune_vctrl_bias",
     "is_stage_interface_compatible",
     "required_pair_type",
     "signal_device_type",

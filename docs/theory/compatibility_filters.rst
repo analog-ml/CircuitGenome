@@ -378,6 +378,23 @@ counted as a needed bias rail
    six identical ones: whichever ``tail_current`` was chosen, the prune leaves
    the same tail-less netlist.
 
+.. _compat-ring:
+
+Ring-oscillator rules
+---------------------
+
+A VCO template is a ring of ``delay_cell`` slots (:ref:`synthesizer-vco`).
+Its frequency is set by its stage delay, so every stage must hold the same
+variant: a ring of mixed stages would have a different delay per stage, and no
+single sizing rule would hold for them all
+(:func:`~circuitgenome.synthesizer.compatibility.ring.is_ring_uniform`).
+
+The ``vctrl_bias`` branch turns ``vctrl`` into ``vbp``, the gate level of the
+PMOS starving devices.  A ring of NMOS-only starved inverters has no PMOS
+starving device, so nothing reads ``vbp`` and the branch would only burn
+current.  For those rings it is pruned to an empty placeholder
+(:func:`~circuitgenome.synthesizer.compatibility.ring.prune_vctrl_bias`).
+
 ----
 
 Per-module API reference
@@ -398,3 +415,4 @@ the sections above; these pages are the API surface (import from the
    ../api/compatibility/load_branch
    ../api/compatibility/cmfb
    ../api/compatibility/tail_current
+   ../api/compatibility/ring

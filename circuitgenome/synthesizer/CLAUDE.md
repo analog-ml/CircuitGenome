@@ -50,6 +50,14 @@ SPICE netlists.
   variant cannot join nets); no `bias_generation`, no `ibias`, and no `load`
   or `tail_current` slot, so the load/tail filters and the alias pass skip
   them. NMOS input evaluates while `clk` is high, PMOS input while it is low.
+- `config/vco_modules.yaml` / `config/vco_topologies.yaml` — the VCO circuit
+  type (issue #419): current-starved rings. Categories `delay_cell` (starved
+  on both rails, or the NMOS side only), `vctrl_bias` (vctrl → `vbp` mirror)
+  and `output_inverter` (one inverter; the comparator's buffer is a pair).
+  Templates `ring_vco_3` / `ring_vco_5`, ports `[vctrl, out, vdd!, gnd!]`.
+  `compatibility/ring.py`: `is_ring_uniform` (every stage the same variant)
+  and `prune_vctrl_bias` (empty bias for an NMOS-only ring, whose `vbp`
+  nothing reads).
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**
