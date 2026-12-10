@@ -5,10 +5,12 @@
 :data:`~.models.COMPARATOR_METRICS`: the decision delay, the energy per
 decision and the reset time (:mod:`~.timing`).  It reads the gm/Id table for
 the input pair and the latch, and the I–V table for the switches.
+:func:`~.verify.simulate_comparator` measures a sized StrongARM in ngspice.
 """
 from .loader import load_comparator_spec
 from .models import COMPARATOR_BEST_CRITERIA, COMPARATOR_METRICS, ComparatorSpec
 from .sizer import size_comparator
+from .verify import simulate_comparator
 
 __all__ = ["COMPARATOR_BEST_CRITERIA", "COMPARATOR_METRICS", "ComparatorSpec",
-           "load_comparator_spec", "size_comparator"]
+           "load_comparator_spec", "simulate_comparator", "size_comparator"]

@@ -38,7 +38,8 @@ An LDO from ``synthesize(circuit_type="ldo")`` is sized by
 by :func:`~.ldo.verify.simulate_ldo` (:mod:`~circuitgenome.sizer.ldo`).  A
 StrongARM comparator from ``synthesize(circuit_type="comparator")`` is sized by
 :func:`~.comparator.sizer.size_comparator` to a
-:class:`~.comparator.models.ComparatorSpec`
+:class:`~.comparator.models.ComparatorSpec` and measured by
+:func:`~.comparator.verify.simulate_comparator`
 (:mod:`~circuitgenome.sizer.comparator`).
 """
 from .loader import load_tech
@@ -61,7 +62,13 @@ from .opamp.retarget import retarget_and_resize
 from .opamp.knob_search import KnobSearchResult, knob_search, require_scikit_learn
 from .opamp.optimize import OptimizeResult, describe_point, optimize_knobs, require_pycma
 from .ldo import LDO_METRICS, LdoSpec, load_ldo_spec, simulate_ldo, size_ldo
-from .comparator import COMPARATOR_METRICS, ComparatorSpec, load_comparator_spec, size_comparator
+from .comparator import (
+    COMPARATOR_METRICS,
+    ComparatorSpec,
+    load_comparator_spec,
+    simulate_comparator,
+    size_comparator,
+)
 
 __all__ = [
     "load_spec",
@@ -99,6 +106,7 @@ __all__ = [
     "LdoSpec",
     "LDO_METRICS",
     "size_comparator",
+    "simulate_comparator",
     "load_comparator_spec",
     "ComparatorSpec",
     "COMPARATOR_METRICS",

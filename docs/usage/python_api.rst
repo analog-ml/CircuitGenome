@@ -414,8 +414,9 @@ synthesized circuit too, from one tail current
 
 .. code-block:: python
 
-   from circuitgenome.sizer import ComparatorSpec, load_tech, size_comparator
-   from circuitgenome.synthesizer import synthesize
+   from circuitgenome.sizer import (ComparatorSpec, load_tech, ngspice_available,
+                                    simulate_comparator, size_comparator)
+   from circuitgenome.synthesizer import synthesize, to_flat_spice
 
    spec = ComparatorSpec(vdd=3.3, vcm=1.65, overdrive_v=1e-3, f_clk=100e6,
                          t_rise=100e-12, cl=20e-15, delay_max_s=1e-9, reset_max_s=1e-9)
@@ -424,6 +425,9 @@ synthesized circuit too, from one tail current
        result = size_comparator(circuit, tech, spec)
        if result.bias_feasible:
            print(circuit.name, result.metrics["delay_s"], result.metrics["energy_j"])
+           if ngspice_available():               # measured, keyed the same way
+               measured = simulate_comparator(to_flat_spice(circuit), result, tech, spec)
+               print("  measured:", measured["delay_s"], measured["wrong_decisions"])
 
 ``result.metrics`` holds the predicted ``delay_s``, ``energy_j`` and
 ``reset_s`` (:data:`~circuitgenome.sizer.comparator.models.COMPARATOR_METRICS`).
@@ -431,6 +435,9 @@ The tail switch's ``ids_a`` is the tail current the sizer chose.  A comparator
 whose input pair leaves the tail switch no headroom at ``vcm`` comes back
 ``bias_feasible = False``, with the reason in ``result.warnings``; a delay no
 current can reach raises ``ValueError``.
+:func:`~circuitgenome.sizer.comparator.verify.simulate_comparator` returns the
+measured metrics under the same keys, and ``wrong_decisions``: how many of
+its four decisions did not follow the input (:doc:`../theory/comparator_sizing`).
 
 Designer (DES)
 --------------

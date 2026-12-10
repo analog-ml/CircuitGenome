@@ -78,7 +78,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── sizer.py                 size_comparator: the sizing rules and the bisection on I_peak
    │   ├── models.py                ComparatorSpec and the comparator's metric table
    │   ├── loader.py                load_comparator_spec
-   │   └── timing.py                the delay, energy and reset-time models
+   │   ├── timing.py                the delay, energy and reset-time models
+   │   └── verify.py                simulate_comparator: one clocked transient, every metric
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
