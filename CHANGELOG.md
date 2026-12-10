@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ The SPICE toolbox can write clock pulses and read crossings and averages ([#435](https://github.com/analog-ml/CircuitGenome/pull/435)).
 - 📝 The prediction-error page gains an LDO section; the LDO benchmark accepts 2 of 54 ([#412](https://github.com/analog-ml/CircuitGenome/pull/412)).
 - ✨ `design --all --type ldo` designs LDOs end to end ([#411](https://github.com/analog-ml/CircuitGenome/pull/411)).
 - ✨ `simulate_ldo` measures a sized LDO's metrics in ngspice ([#409](https://github.com/analog-ml/CircuitGenome/pull/409)).
