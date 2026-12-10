@@ -21,6 +21,7 @@ device_map:                                      # generic type -> PDK subcircui
   pmos: pmos_3p3
 
 gmid_lut: models/gf180mcu_gmid.npz   # gm/Id LUT (drives sizing)
+iv_table: models/gf180mcu_iv.npz   # large-signal I–V table (switches, strong inversion)
 
 # The gm/Id path sizes off the LUT above, so no square-law params are
 # needed (issue #158): mu_cox/lam and vth are all omitted. The load-resistor

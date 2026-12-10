@@ -10,3 +10,4 @@ Devices
    devices/square_law_model
    devices/gmid_model
    devices/gmid_lut
+   devices/iv_table

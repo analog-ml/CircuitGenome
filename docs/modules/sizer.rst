@@ -199,7 +199,9 @@ The sizer reads its device parameters from a technology YAML, selected with
      - GlobalFoundries **GF180MCU** open PDK, 3.3 V core (``nmos_3p3``/``pmos_3p3``).
        A foundry PDK: devices are subcircuits and a process corner is selected with
        ``.lib <file> <corner>``.  Sizes from a gm/Id LUT (characterized at the
-       ``typical`` corner); ships ``models/gf180mcu_gmid.npz``.
+       ``typical`` corner); ships ``models/gf180mcu_gmid.npz``, and a
+       large-signal I–V table, ``models/gf180mcu_iv.npz``, for switches and
+       devices far above threshold (:mod:`~circuitgenome.sizer.devices.iv_table`).
 
 A PTM node or foundry PDK sizes from its gm/Id LUT (LUT-accurate
 ``gm``/``gds``/``Vdsat`` from the BSIM4 device), while the card-less ``generic``

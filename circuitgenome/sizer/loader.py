@@ -103,6 +103,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
     # ngspice runs from its own temporary directory (verify.ngspice._ngspice).
     spice_model = _resolve(data.get("spice_model"))
     gmid_lut = _resolve(data.get("gmid_lut"))
+    iv_table = _resolve(data.get("iv_table"))
 
     spice_lib = None
     lib_d = data.get("spice_lib")
@@ -140,6 +141,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         ),
         spice_model=spice_model,
         gmid_lut=gmid_lut,
+        iv_table=iv_table,
         spice_lib=spice_lib,
         device_map=device_map,
         device_handle=device_handle,

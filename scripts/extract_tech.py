@@ -17,6 +17,11 @@ by simulating the actual BSIM4 device in ngspice and fitting:
 Because mu_cox(effective) and lam are bias/length dependent, the extraction
 geometry (``Wext``, ``Lext``) and bias are recorded in the emitted YAML header.
 
+An ``--iv`` pass tabulates the large-signal drain current, ``Id/W`` over a
+``Vgs`` × ``Vds`` grid from 0 to Vdd per channel length, for devices the
+gm/Id table does not cover: switches driven fully on, and devices far above
+threshold (issue #415).
+
 A ``--body-effect`` pass additionally fits the square-law body-effect pair
 (``γ``, ``2φF``) from a reverse-body-bias sweep of ``vth`` and injects them
 into the tech YAML — the rail planner uses them to place cascode gates that
@@ -27,6 +32,7 @@ Usage::
     python3 scripts/extract_tech.py                     # regenerate all built-in nodes
     python3 scripts/extract_tech.py --node 45           # one node
     python3 scripts/extract_tech.py --gm-id --node gf180mcu       # gm/Id LUT only
+    python3 scripts/extract_tech.py --iv --node gf180mcu          # I–V table only
     python3 scripts/extract_tech.py --body-effect --node gf180mcu # γ/2φF only
 
 Requires: ngspice on PATH, numpy.
@@ -591,6 +597,85 @@ def inject_gmid_lut_yaml(node: str, npz_name: str) -> None:
     yml.write_text("".join(lines))
 
 
+# Points per axis of the I–V table, from 0 to Vdd inclusive: 0.05 V steps at
+# 3.3 V, fine enough for a switch's small-Vds slope and the square-law bend.
+_IV_POINTS = 67
+# Lengths of the I–V table, log-spaced from L_min to L_max: twice the gm/Id
+# table's, because near threshold the current moves fast with L at short
+# channels (the threshold itself does), and a VCO's starving device sits there.
+_IV_LENGTHS = 20
+
+
+def _iv_sweep(model: _Model, dev: str, vdd: float, w_um: float, l_um: float,
+              axis: np.ndarray) -> np.ndarray:
+    """``Id/W`` over the ``axis`` × ``axis`` grid of ``(|Vgs|, |Vds|)`` at one L.
+
+    One nested DC sweep: the drain inside, the gate outside.  The source and
+    body sit on the source rail (ground for NMOS, Vdd for PMOS).
+
+    :returns: A/µm magnitudes, shaped ``(n_vgs, n_vds)``.
+    """
+    w, l = w_um * _UM, l_um * _UM
+    step = float(axis[1] - axis[0])
+    if dev == "nmos":
+        src = f"Vd d 0 0\nVg g 0 0\n{model.inst('nmos', 'd g 0 0', w, l)}\n"
+        sweep = f".dc Vd 0 {vdd} {step:.6e} Vg 0 {vdd} {step:.6e}"
+    else:
+        src = (f"Vs s 0 {vdd}\nVd d 0 {vdd}\nVg g 0 {vdd}\n"
+               f"{model.inst('pmos', 'd g s s', w, l)}\n")
+        sweep = f".dc Vd {vdd} 0 {-step:.6e} Vg {vdd} 0 {-step:.6e}"
+    deck = (f"* iv {dev}\n{model.include}{src}{sweep}\n"
+            ".control\nrun\nwrdata __OUT__ i(Vd)\n.endc\n.end\n")
+    data = _run_ngspice(deck)
+    n = axis.size
+    if data.shape[0] != n * n:
+        raise RuntimeError(f"I–V sweep returned {data.shape[0]} points, not {n * n}")
+    # The drain is the inner sweep, so rows run Vds fastest within each Vgs.
+    return np.abs(data[:, 1]).reshape(n, n) / w_um
+
+
+def extract_iv(node: str) -> dict:
+    """Build the I–V table arrays for one node (both polarities), stored as
+    float32: the table holds about 180,000 points per polarity."""
+    cfg = NODES[node]
+    model = _Model(cfg)
+    vdd, w = cfg["vdd"], cfg["w_ext_um"]
+    lmin, lmax, lstep = cfg["length"]
+    raw = np.geomspace(lmin, lmax, _IV_LENGTHS)
+    l_axis = np.unique(np.round(np.round(raw / lstep) * lstep, 6))
+    axis = np.linspace(0.0, vdd, _IV_POINTS)
+    data: dict[str, np.ndarray] = {"l_axis": l_axis, "vgs_axis": axis, "vds_axis": axis}
+    for dev in ("nmos", "pmos"):
+        data[f"{dev}_id_w"] = np.asarray(
+            [_iv_sweep(model, dev, vdd, w, float(l_um), axis) for l_um in l_axis],
+            dtype=np.float32)
+    return data
+
+
+def inject_tech_yaml_key(node: str, key: str, rel: str, comment: str) -> None:
+    """Add or update a ``key: rel`` line in the node's tech YAML, after the
+    ``gmid_lut:`` line (or at the end).
+
+    :param node: the node, a key of :data:`NODES`.
+    :param key: the YAML key, e.g. ``"iv_table"``.
+    :param rel: its value, a path relative to the config directory.
+    :param comment: the trailing comment.
+    """
+    yml = _CONFIG / f"tech_{NODES[node].get('out', f'ptm{node}')}.yaml"
+    if not yml.exists():
+        return
+    new = f"{key}: {rel}   # {comment}\n"
+    lines = yml.read_text().splitlines(keepends=True)
+    at = next((i for i, l in enumerate(lines) if l.lstrip().startswith(f"{key}:")), None)
+    if at is not None:
+        lines[at] = new
+    else:
+        after = next((i for i, l in enumerate(lines)
+                      if l.lstrip().startswith("gmid_lut:")), None)
+        lines.insert(after + 1 if after is not None else len(lines), new)
+    yml.write_text("".join(lines))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--node", choices=sorted(NODES), help="One node (default: all)")
@@ -601,8 +686,21 @@ def main() -> None:
                     help="Extract γ/2φF from a reverse-body-bias sweep and inject "
                          "gamma:/phi: into the tech YAML (issue #106). Separate pass; "
                          "run after the base extraction.")
+    ap.add_argument("--iv", action="store_true",
+                    help="Tabulate the large-signal I–V table (write *_iv.npz + YAML "
+                         "iv_table:): Id/W over Vgs × Vds per length (issue #415).")
     args = ap.parse_args()
     nodes = [args.node] if args.node else sorted(NODES)
+    if args.iv:
+        for node in nodes:
+            data = extract_iv(node)
+            out = _MODELS / f"{NODES[node].get('out', f'ptm{node}')}_iv.npz"
+            np.savez_compressed(out, **data)
+            inject_tech_yaml_key(node, "iv_table", f"models/{out.name}",
+                                 "large-signal I–V table (switches, strong inversion)")
+            print(f"{node} I–V table: {data['l_axis'].size} lengths × "
+                  f"{data['vgs_axis'].size}² bias points  ->  {out.name}")
+        return
     if args.body_effect:
         for node in nodes:
             be = extract_body_effect(node)

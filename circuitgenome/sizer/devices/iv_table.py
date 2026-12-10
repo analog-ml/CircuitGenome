@@ -1,0 +1,114 @@
+"""Large-signal I–V table.  It answers: at this gate and drain voltage, how much
+current does a transistor of this length carry per µm of width?
+
+The gm/Id table (:mod:`.gmid_lut`) describes a saturated device near
+threshold, at ``Vds = Vdd/2``: on GF180 its ``|Vgs|`` spans about 0.47–1.0 V.
+A clocked circuit also drives devices far outside that range: a switch fully
+on at ``Vgs = Vdd`` with almost no ``Vds``, or a device biased well above
+threshold.  This table covers them, from the same PDK models.
+
+A technology that has one ships a ``*_iv.npz``, written by
+``scripts/extract_tech.py --iv`` and named by ``iv_table:`` in its tech YAML.
+
+**The grid.**  ``id_w`` is ``Id/W`` in A/µm, shaped
+``(n_L, n_vgs, n_vds)``, once per polarity, with ``vgs_axis`` and
+``vds_axis`` uniform from 0 to Vdd and ``l_axis`` log-spaced over the
+technology's lengths, twice as densely as the gm/Id table's.
+All voltages and currents are magnitudes, so a PMOS reads like an NMOS.
+:class:`IvTable` reads between the grid points: in ``log Id/W`` along
+``Vgs`` (the current is exponential in it below threshold) and linearly along
+``Vds``; in ``log Id/W`` along L as well, since near threshold L moves the
+current through the threshold voltage, not only as ``1/L``.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+#: The current density that defines the threshold voltage, in A/µm at
+#: L = 1 µm: :meth:`IvTable.vth` is the ``|Vgs|`` where ``Id/W`` reaches
+#: ``VTH_CURRENT_DENSITY / L`` (the constant-current definition,
+#: ``Id = 100 nA · W/L``).
+VTH_CURRENT_DENSITY = 1e-7
+
+#: A floor under ``Id/W`` (A/µm) before taking its log: at ``Vds = 0`` the
+#: table holds zero current.
+_FLOOR = 1e-30
+
+
+def _bracket(axis: np.ndarray, x: float) -> tuple[int, float]:
+    """The upper index of the two axis points around ``x`` and the fraction
+    of the way from the lower one, ``x`` clamped to the axis."""
+    x = float(np.clip(x, axis[0], axis[-1]))
+    j = int(np.clip(np.searchsorted(axis, x), 1, axis.size - 1))
+    return j, (x - axis[j - 1]) / (axis[j] - axis[j - 1])
+
+
+class IvTable:
+    """Interpolating large-signal I–V table for both NMOS and PMOS."""
+
+    def __init__(self, path: Path | str):
+        """Load the committed ``*_iv.npz`` table from ``path``.
+
+        :param path: the table file.
+        """
+        data = np.load(path)
+        self.l_axis: np.ndarray = data["l_axis"]
+        self.vgs_axis: np.ndarray = data["vgs_axis"]
+        self.vds_axis: np.ndarray = data["vds_axis"]
+        self._id_w = {dtype: data[f"{dtype}_id_w"].astype(float) for dtype in ("nmos", "pmos")}
+
+    def _at_length(self, dtype: str, l_um: float) -> np.ndarray:
+        """The ``(n_vgs, n_vds)`` grid at ``l_um``, between the two nearest
+        lengths in ``log Id/W`` (clamped to the axis)."""
+        grid = self._id_w[dtype]
+        j, t = _bracket(self.l_axis, l_um)
+        low, high = np.log(np.maximum(grid[j - 1], _FLOOR)), np.log(np.maximum(grid[j], _FLOOR))
+        return np.exp(low * (1.0 - t) + high * t)
+
+    def id_per_w(self, dtype: str, l_um: float, vgs: float, vds: float) -> float:
+        """Drain current per µm of width at a bias point.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :param vgs: gate-source voltage magnitude in V.
+        :param vds: drain-source voltage magnitude in V.
+        :returns: ``|Id|/W`` in A/µm, each axis clamped to the table.
+        """
+        grid = self._at_length(dtype, l_um)
+        jg, tg = _bracket(self.vgs_axis, vgs)
+        jd, td = _bracket(self.vds_axis, vds)
+        log_rows = np.log(np.maximum(grid[jg - 1 : jg + 1], _FLOOR))
+        rows = np.exp(log_rows[0] * (1.0 - tg) + log_rows[1] * tg)
+        return float(rows[jd - 1] * (1.0 - td) + rows[jd] * td)
+
+    def r_on_w(self, dtype: str, l_um: float, vgs: float) -> float:
+        """A switch's on-resistance times its width, at small ``Vds``.
+
+        Read from the first drain step above 0 V, where the device is a
+        resistor: ``R·W = Vds / (Id/W)``.  A switch ``w_um`` wide has
+        ``R = r_on_w / w_um``.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :param vgs: gate-source voltage magnitude in V, e.g. ``vdd``.
+        :returns: Ω·µm.
+        """
+        vds = float(self.vds_axis[1])
+        return vds / self.id_per_w(dtype, l_um, vgs, vds)
+
+    def vth(self, dtype: str, l_um: float) -> float:
+        """Threshold voltage: the ``|Vgs|`` at which ``Id/W`` reaches
+        :data:`VTH_CURRENT_DENSITY` ``/ L``, with the drain at the top of the
+        table (saturated).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :returns: V, interpolated in ``log Id/W`` between gate steps.
+        """
+        column = self._at_length(dtype, l_um)[:, -1]
+        target = VTH_CURRENT_DENSITY / l_um
+        k = int(np.argmax(column >= target))
+        t = (np.log(target) - np.log(column[k - 1])) / (np.log(column[k]) - np.log(column[k - 1]))
+        return float(self.vgs_axis[k - 1] + t * (self.vgs_axis[k] - self.vgs_axis[k - 1]))
