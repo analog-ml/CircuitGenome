@@ -1,0 +1,85 @@
+# VCO module variant definitions: the categories a current-starved ring
+# oscillator needs.  For circuit_type "vco" the loader merges this file over
+# opamp_modules.yaml, though a ring uses none of the op-amp's blocks.
+#
+# A current-starved ring: an odd number of inverters in a loop, each one's
+# current limited by "starving" transistors.  vctrl sets that current: it
+# gates the NMOS starving devices directly, and the bias branch turns it into
+# the PMOS starving gate level vbp.  More current switches each stage faster,
+# so the ring oscillates faster.
+#
+# Canonical port signatures by category:
+#   delay_cell:      in, out, vbn, vbp, vdd, gnd
+#                      - vbn : the NMOS starving gate (vctrl)
+#                      - vbp : the PMOS starving gate; the NMOS-only variant
+#                              has no PMOS starving device and no vbp port
+#   vctrl_bias:      vctrl, vbp, vdd, gnd
+#                      - vbp : the PMOS starving gate, mirrored from the
+#                              current vctrl sets
+#   output_inverter: in, out, vdd, gnd
+#                      - one inverter between the ring and the load
+
+modules:
+
+  # ── DELAY CELL ──────────────────────────────────────────────────────────
+  # An inverter whose current is limited by starving devices between it and
+  # the rails.
+  - name: starved_inverter
+    category: delay_cell
+    display_name: "Current-Starved Inverter (Both Rails)"
+    ports:
+      - {name: in,  role: input}
+      - {name: out, role: output}
+      - {name: vbn, role: input}
+      - {name: vbp, role: input}
+      - {name: vdd, role: supply}
+      - {name: gnd, role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: sp,  g: vbp, s: vdd, b: vdd}
+      - {ref: mp2, type: pmos, d: out, g: in,  s: sp,  b: vdd}
+      - {ref: mn2, type: nmos, d: out, g: in,  s: sn,  b: gnd}
+      - {ref: mn1, type: nmos, d: sn,  g: vbn, s: gnd, b: gnd}
+
+  - name: starved_inverter_nmos
+    category: delay_cell
+    display_name: "Current-Starved Inverter (NMOS Side Only)"
+    ports:
+      - {name: in,  role: input}
+      - {name: out, role: output}
+      - {name: vbn, role: input}
+      - {name: vdd, role: supply}
+      - {name: gnd, role: supply}
+    devices:
+      - {ref: mp2, type: pmos, d: out, g: in,  s: vdd, b: vdd}
+      - {ref: mn2, type: nmos, d: out, g: in,  s: sn,  b: gnd}
+      - {ref: mn1, type: nmos, d: sn,  g: vbn, s: gnd, b: gnd}
+
+  # ── VCTRL BIAS ──────────────────────────────────────────────────────────
+  # vctrl sets a current in mn1; the diode mp1 turns it into vbp, so the PMOS
+  # starving devices mirror it.
+  - name: vctrl_mirror
+    category: vctrl_bias
+    display_name: "Control-Voltage Mirror"
+    ports:
+      - {name: vctrl, role: input}
+      - {name: vbp,   role: output}
+      - {name: vdd,   role: supply}
+      - {name: gnd,   role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: vbp, g: vctrl, s: gnd, b: gnd}
+      - {ref: mp1, type: pmos, d: vbp, g: vbp,   s: vdd, b: vdd}
+
+  # ── OUTPUT INVERTER ─────────────────────────────────────────────────────
+  # One inverter, so the load does not slow the ring's last stage.  (The
+  # comparator's output_buffer is a pair: a ring has a single output.)
+  - name: output_inverter
+    category: output_inverter
+    display_name: "Output Inverter"
+    ports:
+      - {name: in,  role: input}
+      - {name: out, role: output}
+      - {name: vdd, role: supply}
+      - {name: gnd, role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: out, g: in, s: vdd, b: vdd}
+      - {ref: mn1, type: nmos, d: out, g: in, s: gnd, b: gnd}

@@ -18,7 +18,8 @@ Topology Synthesizer (SYN)
 blocks and writes them as SPICE netlists.  ``--type ldo`` generates
 low-dropout regulators instead (:ref:`synthesizer-ldo`), and
 ``--type comparator`` clocked StrongARM comparators
-(:ref:`synthesizer-comparator`).
+(:ref:`synthesizer-comparator`), and ``--type vco`` current-starved ring
+VCOs (:ref:`synthesizer-vco`).
 
 .. code-block:: bash
 
@@ -94,6 +95,9 @@ Generating circuits
 
    # StrongARM comparators, with and without an output buffer
    circuitgenome synthesize --type comparator --output-dir ./comparators/
+
+   # Current-starved ring VCOs, three and five stages
+   circuitgenome synthesize --type vco --output-dir ./vcos/
 
 Sample output (``--stages 2 --dry-run``)::
 

@@ -26,11 +26,13 @@ from .compatibility import (
     is_half_symmetric,
     is_load_branch_compatible,
     is_output_type_compatible,
+    is_ring_uniform,
     is_stage_interface_compatible,
     is_tail_current_compatible,
     orient_cmfb,
     prune_cmfb,
     prune_tail_current,
+    prune_vctrl_bias,
 )
 from .loader import load_bias_legs, load_circuit_type, load_modules, load_topologies
 from .models import (
@@ -145,6 +147,7 @@ def build_circuit(
     :func:`~circuitgenome.synthesizer.compatibility.stage_interface.is_stage_interface_compatible`,
     :func:`~circuitgenome.synthesizer.compatibility.compensation.is_compensation_compatible`,
     :func:`~circuitgenome.synthesizer.compatibility.symmetry.is_half_symmetric`,
+    :func:`~circuitgenome.synthesizer.compatibility.ring.is_ring_uniform`,
     :func:`~circuitgenome.synthesizer.compatibility.output.is_output_type_compatible`,
     :func:`~circuitgenome.synthesizer.compatibility.load_branch.is_load_branch_compatible`,
     :func:`~circuitgenome.synthesizer.compatibility.cmfb.is_cmfb_compatible`, or
@@ -170,6 +173,11 @@ def build_circuit(
         return None
     if not is_half_symmetric(topology, variant_map):
         return None
+    if not is_ring_uniform(variant_map):
+        return None
+    for slot in topology.slots:
+        if slot.category == "vctrl_bias":
+            variant_map[slot.name] = prune_vctrl_bias(variant_map[slot.name], variant_map)
     if not is_output_type_compatible(topology, variant_map):
         return None
     if not is_load_branch_compatible(topology, variant_map):

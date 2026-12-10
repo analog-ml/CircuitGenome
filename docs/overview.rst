@@ -37,7 +37,8 @@ It also builds low-dropout regulators (LDOs) the same way: an op-amp's
 one-stage blocks as the error amplifier, plus a ``pass_device`` and a
 ``feedback_network`` (:ref:`synthesizer-ldo`), and clocked StrongARM
 comparators: the op-amp's input pair with a clocked tail, a latch and reset
-switches (:ref:`synthesizer-comparator`).
+switches (:ref:`synthesizer-comparator`), and current-starved ring VCOs
+(:ref:`synthesizer-vco`).
 
 Main components
 ~~~~~~~~~~~~~~~

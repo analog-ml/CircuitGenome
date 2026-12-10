@@ -48,7 +48,10 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    """All but the VCO, which the synthesizer builds before the designer can
+    design it (#419 ahead of #422)."""
+    assert CIRCUIT_TYPE_FILES.keys() - CIRCUIT_TYPES.keys() == {"vco"}
+    assert CIRCUIT_TYPES.keys() <= CIRCUIT_TYPE_FILES.keys()
     ldo, comparator = CIRCUIT_TYPES["ldo"], CIRCUIT_TYPES["comparator"]
     assert (ldo.spec_class, ldo.metrics, ldo.best_criteria) == \
         (LdoSpec, LDO_METRICS, LDO_BEST_CRITERIA)
