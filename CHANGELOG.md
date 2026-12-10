@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `size_comparator` sizes StrongARMs and predicts delay, energy and reset time ([#439](https://github.com/analog-ml/CircuitGenome/pull/439)).
 - ✨ GF180 ships an I–V table for switches and devices far above threshold ([#438](https://github.com/analog-ml/CircuitGenome/pull/438)).
 - ✨ `synthesize --type comparator` builds 16 clocked StrongARM comparators ([#437](https://github.com/analog-ml/CircuitGenome/pull/437)).
 - ✨ The SPICE toolbox can write clock pulses and read crossings and averages ([#435](https://github.com/analog-ml/CircuitGenome/pull/435)).

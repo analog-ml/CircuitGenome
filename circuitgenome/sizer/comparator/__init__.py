@@ -1,0 +1,14 @@
+"""The comparator sizer: a StrongARM latch sized from one tail current.
+
+:func:`~.sizer.size_comparator` sizes a StrongARM to a
+:class:`~.models.ComparatorSpec` and predicts its
+:data:`~.models.COMPARATOR_METRICS`: the decision delay, the energy per
+decision and the reset time (:mod:`~.timing`).  It reads the gm/Id table for
+the input pair and the latch, and the I–V table for the switches.
+"""
+from .loader import load_comparator_spec
+from .models import COMPARATOR_BEST_CRITERIA, COMPARATOR_METRICS, ComparatorSpec
+from .sizer import size_comparator
+
+__all__ = ["COMPARATOR_BEST_CRITERIA", "COMPARATOR_METRICS", "ComparatorSpec",
+           "load_comparator_spec", "size_comparator"]

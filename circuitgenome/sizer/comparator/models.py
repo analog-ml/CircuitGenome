@@ -1,0 +1,97 @@
+"""The comparator's specification and metrics.
+
+:class:`ComparatorSpec` is what a comparator sizing is asked to meet, and
+:data:`COMPARATOR_METRICS` the one list of the metrics it reports, in the
+:class:`~circuitgenome.sizer.models.MetricDef` form every circuit type shares,
+with the criteria a design run ranks its accepted comparators by
+(:data:`COMPARATOR_BEST_CRITERIA`).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..models import MetricDef
+
+
+@dataclass
+class ComparatorSpec:
+    """Performance specification for a clocked comparator sizing.
+
+    The first six fields are the operating point.  ``delay_max_s`` is the
+    bound the sizer sizes to, so it is required; the bounds after it are
+    optional, ``None`` meaning unconstrained.
+
+    :param vdd: Supply in V.
+    :param vcm: Input common mode in V.
+    :param overdrive_v: The differential input ``|inp − inn|`` in V the
+        decision delay is measured at.
+    :param f_clk: Clock frequency in Hz, at a 50 % duty cycle.
+    :param t_rise: The clock's rise and fall time in s.
+    :param cl: Load capacitance on each output in F.
+    :param delay_max_s: Maximum decision delay in s: from the clock's
+        evaluation edge at 50 % until ``|outp − outn|`` reaches ``vdd/2``, at
+        ``overdrive_v``.
+    :param energy_max_j: Maximum energy drawn from ``vdd`` per decision, in J.
+    :param reset_max_s: Maximum reset time in s: from the clock's reset edge at
+        50 % until every reset node is within 10 % of the rail it resets to.
+    :raises ValueError: when the operating point cannot work: ``vcm`` outside
+        the rails, a non-positive overdrive or load, clock edges longer than
+        half a period, or a delay or reset bound longer than the half-period
+        it must fit in.
+    """
+    vdd: float
+    vcm: float
+    overdrive_v: float
+    f_clk: float
+    t_rise: float
+    cl: float
+    delay_max_s: float
+    energy_max_j: float | None = None
+    reset_max_s: float | None = None
+
+    def __post_init__(self):
+        if not 0.0 < self.vcm < self.vdd:
+            raise ValueError(f"A comparator needs 0 < vcm < vdd; got vcm={self.vcm} V, "
+                             f"vdd={self.vdd} V.")
+        if self.overdrive_v <= 0 or self.cl <= 0:
+            raise ValueError(f"A comparator needs a positive overdrive and load; got "
+                             f"{self.overdrive_v} V and {self.cl} F.")
+        if not 0.0 < self.t_rise < self.half_period:
+            raise ValueError(f"The clock's {self.t_rise} s edges do not fit in its "
+                             f"{self.half_period} s half-period.")
+        for name in ("delay_max_s", "reset_max_s"):
+            bound = getattr(self, name)
+            if bound is not None and not 0.0 < bound <= self.half_period:
+                raise ValueError(f"{name} = {bound} s must be positive and fit in the "
+                                 f"clock's {self.half_period} s half-period.")
+
+    @property
+    def vss(self) -> float:
+        """The ground rail, 0 V: a comparator here runs from one supply."""
+        return 0.0
+
+    @property
+    def half_period(self) -> float:
+        """Half the clock period in s: the time one decision, or one reset, has."""
+        return 0.5 / self.f_clk
+
+
+#: The comparator's metrics, in the order a report lists them; all three are
+#: ceilings.  Their errors are taken on the log scale: they span decades.
+COMPARATOR_METRICS: tuple[MetricDef, ...] = (
+    MetricDef("delay_s", "Decision delay", "delay_max_s", False, "ps", 1e12,
+              error_scale="log"),
+    MetricDef("energy_j", "Energy per decision", "energy_max_j", False, "fJ", 1e15,
+              error_scale="log"),
+    MetricDef("reset_s", "Reset time", "reset_max_s", False, "ps", 1e12,
+              error_scale="log"),
+)
+
+#: The best-point criteria a design run ranks accepted comparators by: the
+#: metric and whether a larger value is better.  ``most_robust`` has no
+#: metric: it ranks by the worst normalised margin.
+COMPARATOR_BEST_CRITERIA: dict[str, tuple[str | None, bool]] = {
+    "lowest_delay": ("delay_s", False),
+    "lowest_energy": ("energy_j", False),
+    "most_robust": (None, True),
+}

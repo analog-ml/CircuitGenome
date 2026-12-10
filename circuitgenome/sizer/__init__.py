@@ -35,7 +35,11 @@ best design by one objective.
 
 An LDO from ``synthesize(circuit_type="ldo")`` is sized by
 :func:`~.ldo.sizer.size_ldo` to an :class:`~.ldo.models.LdoSpec` and measured
-by :func:`~.ldo.verify.simulate_ldo` (:mod:`~circuitgenome.sizer.ldo`).
+by :func:`~.ldo.verify.simulate_ldo` (:mod:`~circuitgenome.sizer.ldo`).  A
+StrongARM comparator from ``synthesize(circuit_type="comparator")`` is sized by
+:func:`~.comparator.sizer.size_comparator` to a
+:class:`~.comparator.models.ComparatorSpec`
+(:mod:`~circuitgenome.sizer.comparator`).
 """
 from .loader import load_tech
 from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -57,6 +61,7 @@ from .opamp.retarget import retarget_and_resize
 from .opamp.knob_search import KnobSearchResult, knob_search, require_scikit_learn
 from .opamp.optimize import OptimizeResult, describe_point, optimize_knobs, require_pycma
 from .ldo import LDO_METRICS, LdoSpec, load_ldo_spec, simulate_ldo, size_ldo
+from .comparator import COMPARATOR_METRICS, ComparatorSpec, load_comparator_spec, size_comparator
 
 __all__ = [
     "load_spec",
@@ -93,4 +98,8 @@ __all__ = [
     "load_ldo_spec",
     "LdoSpec",
     "LDO_METRICS",
+    "size_comparator",
+    "load_comparator_spec",
+    "ComparatorSpec",
+    "COMPARATOR_METRICS",
 ]
