@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- 📝 The prediction-error page gains a comparator section; the benchmark accepts 8 of 16 ([#442](https://github.com/analog-ml/CircuitGenome/pull/442)).
 - ✨ `design --type comparator` designs StrongARMs, rejecting any that decides wrong ([#441](https://github.com/analog-ml/CircuitGenome/pull/441)).
 - ✨ `simulate_comparator` measures StrongARMs in ngspice and counts wrong decisions ([#440](https://github.com/analog-ml/CircuitGenome/pull/440)).
 - ✨ `size_comparator` sizes StrongARMs and predicts delay, energy and reset time ([#439](https://github.com/analog-ml/CircuitGenome/pull/439)).

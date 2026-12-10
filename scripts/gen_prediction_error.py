@@ -15,10 +15,13 @@ snapshots the result into the docs:
   predicted-vs-measured scatter (plotly.js from its CDN).
 
 Each circuit type the designer designs gets its own sample and section
-(:class:`Profile`): the op-amp's (the default) and the LDO's, whose outputs
-live under ``docs/prediction_error/ldo/`` and render as the page's "LDO
-regulators" section.  ``--type ldo`` selects it; the LDO set is every circuit
-the synthesizer builds (54) and has no interactive explorer.
+(:class:`Profile`): the op-amp's (the default), the LDO's and the
+comparator's.  The LDO's and the comparator's outputs live under
+``docs/prediction_error/ldo/`` and ``docs/prediction_error/comparator/`` and
+render as the page's "LDO regulators" and "Comparators" sections.
+``--type ldo`` or ``--type comparator`` selects one; each set is every circuit
+the synthesizer builds (54 LDOs, 16 comparators) and has no interactive
+explorer.
 
 Sizing and simulating the sample takes ~1 s of ngspice per circuit -- minutes
 with one process per template on an idle machine, hours on a busy one -- so the
@@ -28,8 +31,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo]
+    python scripts/gen_prediction_error.py run [--type ldo|comparator] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|comparator]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -129,6 +132,31 @@ def _ldo_metrics() -> dict[str, tuple[str, str, str]]:
 
 LDO_METRICS: dict[str, tuple[str, str, str]] = _ldo_metrics()
 
+# The comparator's metrics, as _ERROR_FORMS: all three relative, since the
+# delay, energy and reset time span decades across tail currents.
+_COMPARATOR_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "delay_s": ("%", "rel"),
+    "energy_j": ("%", "rel"),
+    "reset_s": ("%", "rel"),
+}
+
+# The outcomes a comparator row can have: a comparator that decides any of the
+# bench's decisions the wrong way is measured but its pairs do not count.
+COMPARATOR_OUTCOMES = ("simulated", "sizing_failed", "bias_infeasible_sizer",
+                       "wrong_decisions", "error")
+
+
+def _comparator_metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the comparator
+    sizer's own (``circuitgenome.sizer.comparator.COMPARATOR_METRICS``)."""
+    from circuitgenome.sizer.comparator import COMPARATOR_METRICS as table
+    labels = {m.key: m.label for m in table}
+    return {key: (labels[key], unit, form)
+            for key, (unit, form) in _COMPARATOR_ERROR_FORMS.items()}
+
+
+COMPARATOR_METRICS: dict[str, tuple[str, str, str]] = _comparator_metrics()
+
 
 def columns(metrics: dict) -> list[str]:
     """The CSV columns of a profile's rows.
@@ -213,6 +241,40 @@ def _evaluate_ldo(template, index, netlist_text, variants, circuit, tech, spec):
                 sim = simulate_ldo(netlist_text, result, tech, spec)
                 row.update({f"meas_{k}": sim.get(k) for k in LDO_METRICS})
                 row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
+    except Exception as e:  # record and keep the run going
+        row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
+    row["seconds"] = round(time.monotonic() - t0, 1)
+    return row
+
+
+def _evaluate_comparator(template, index, netlist_text, variants, circuit, tech, spec):
+    """Size one comparator from its synthesized circuit and, when the sizer
+    finds headroom for its tail switch, measure it in ngspice."""
+    from circuitgenome.sizer.comparator import simulate_comparator, size_comparator
+
+    row = {"template": template, "index": index,
+           "variants": ";".join(f"{s}={v}" for s, v in variants.items())}
+    t0 = time.monotonic()
+    try:
+        try:
+            result = size_comparator(circuit, tech, spec)
+        except ValueError as e:
+            row.update(outcome="sizing_failed", detail=str(e))
+        else:
+            row.update({f"pred_{k}": result.metrics.get(k) for k in COMPARATOR_METRICS})
+            if not result.bias_feasible:
+                row.update(outcome="bias_infeasible_sizer",
+                           detail=next(iter(result.warnings), ""))
+            else:
+                sim = simulate_comparator(netlist_text, result, tech, spec)
+                row.update({f"meas_{k}": sim.get(k) for k in COMPARATOR_METRICS})
+                wrong = sim.get("wrong_decisions")
+                if wrong:
+                    row.update(outcome="wrong_decisions",
+                               detail=f"{wrong} of the bench's decisions the wrong way")
+                else:
+                    row.update(outcome="simulated",
+                               detail="; ".join(sim.get("notes") or []))
     except Exception as e:  # record and keep the run going
         row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
     row["seconds"] = round(time.monotonic() - t0, 1)
@@ -481,6 +543,39 @@ def _ldo_intro(info: dict) -> list[str]:
         "able to bias and to reach the pass gate's levels, and ngspice measured",
         "the metric (``simulate_ldo``; the LDO has no SPICE ``.op`` gate of its",
         "own).  The coverage table counts every circuit-level exclusion:",
+        "",
+    ]
+
+
+def _comparator_intro(info: dict) -> list[str]:
+    """The comparator section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "Comparator run",
+        "~~~~~~~~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id sizer and I–V table,",
+        "  foundry PDK at its nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the comparator benchmark (#418): 3.3 V,",
+        "  a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay",
+        "  and reset bounds, sized by ``size_comparator``",
+        f"* **Sample:** every comparator the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 16)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which comparator pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "A comparator contributes when it sized, the sizer found headroom for",
+        "its tail switch, ngspice measured the metric (``simulate_comparator``),",
+        "and every one of the bench's decisions followed the input.  A",
+        "comparator that decides the wrong way is measured but left out: the",
+        "models describe a correct decision.  The coverage table counts every",
+        "circuit-level exclusion:",
         "",
     ]
 
@@ -785,6 +880,11 @@ def _load_ldo_spec(path):
     return load_ldo_spec(path)
 
 
+def _load_comparator_spec(path):
+    from circuitgenome.sizer.comparator import load_comparator_spec
+    return load_comparator_spec(path)
+
+
 OPAMP = Profile(
     name="opamp", metrics=METRICS, spec=SPEC, load_spec=_load_opamp_spec,
     data_dir=DATA_DIR,
@@ -814,8 +914,23 @@ LDO = Profile(
     label_prefix="pe-ldo-", summary_title="LDO summary",
     metric_heading_prefix="LDO ", explorer=None, flag=" --type ldo")
 
+COMPARATOR = Profile(
+    name="comparator", metrics=COMPARATOR_METRICS,
+    spec="examples/comparator_specs/spec_gf180.yaml",
+    load_spec=_load_comparator_spec, data_dir=DATA_DIR / "comparator",
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate_comparator(t, i, text, v, circuit, tech, spec),
+    outcomes=COMPARATOR_OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("bias_infeasible_sizer", "Bias-infeasible (sizer)"),
+                      ("error", "Error"), ("wrong_decisions", "Decided wrong"),
+                      ("simulated", "Simulated")),
+    coverage_widths="30 10 10 14 8 10 10", intro=_comparator_intro, heading="~",
+    label_prefix="pe-cmp-", summary_title="Comparator summary",
+    metric_heading_prefix="Comparator ", explorer=None, flag=" --type comparator")
+
 #: The profiles by circuit type.
-PROFILES: dict[str, Profile] = {p.name: p for p in (OPAMP, LDO)}
+PROFILES: dict[str, Profile] = {p.name: p for p in (OPAMP, LDO, COMPARATOR)}
 
 
 def main(argv: list[str] | None = None) -> None:
