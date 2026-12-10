@@ -70,13 +70,13 @@ def test_the_unbuffered_latch_drives_the_ports():
 
 
 def test_cli_synthesizes_the_comparators(capsys, tmp_path):
-    main(["synthesize", "--type", "comparator", "--dry-run"])
-    assert "Total: 16 circuits" in capsys.readouterr().out
-    main(["synthesize", "--type", "comparator", "--topology", TEMPLATES[0],
-          "--output-dir", str(tmp_path)])
-    netlists = sorted(tmp_path.glob("*_flat.ckt"))
-    assert len(netlists) == 8
-    assert ".subckt circuit_0001 clk inp inn outp outn vdd! gnd!" in netlists[0].read_text()
+    main(["synthesize", "--type", "comparator", "--output-dir", str(tmp_path)])
+    assert "Total: 16 circuits written" in capsys.readouterr().out
+    for template in TEMPLATES:
+        netlists = sorted((tmp_path / template).glob("*_flat.ckt"))
+        assert len(netlists) == 8
+        assert (".subckt circuit_0001 clk inp inn outp outn vdd! gnd!"
+                in netlists[0].read_text())
 
 
 # --- simulation (requires ngspice) -----------------------------------------

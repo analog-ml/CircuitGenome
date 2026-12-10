@@ -92,9 +92,8 @@ Generating circuits
    # LDOs: a one-stage error amplifier, a PMOS pass device and a divider
    circuitgenome synthesize --type ldo --output-dir ./ldos/
 
-   # StrongARM comparators, one template at a time
-   circuitgenome synthesize --type comparator --topology strongarm_comparator \
-       --output-dir ./comparators/
+   # StrongARM comparators, with and without an output buffer
+   circuitgenome synthesize --type comparator --output-dir ./comparators/
 
 Sample output (``--stages 2 --dry-run``)::
 
