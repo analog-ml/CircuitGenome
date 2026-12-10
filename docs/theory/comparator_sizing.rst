@@ -129,6 +129,34 @@ swing 90 % of the supply on the buffer's on-current.
 
 ----
 
+Measuring it in ngspice
+-----------------------
+
+:func:`~circuitgenome.sizer.comparator.verify.simulate_comparator` measures a
+sized StrongARM in one clocked transient, with ideal sources for the clock and
+the inputs and ``cl`` on each output.  It clocks the comparator through five
+decisions and discards the first, which starts from the operating point rather
+than from a previous decision.  The input's sign runs ``+ + − −``
+(:data:`~circuitgenome.sizer.comparator.verify.SIGNS`), switching in the
+middle of a reset, so each sign is decided once after a decision the same way
+and once after one the other way.
+
+- **Decision delay** is the worst of the four decisions, from the evaluation
+  edge at 50 % until ``|outp − outn|`` reaches ``vdd/2``.
+- **Wrong decisions** are counted: a decision is wrong when, at the end of
+  the evaluation phase, ``outp − outn`` is not more than ``vdd/2`` the
+  input's way.
+- **Energy per decision** is the supply's energy over the four periods,
+  divided by four.  The clock source's energy is not counted: the clock is
+  another circuit's cost.
+- **Reset time** is the worst of the four resets, from the reset edge at 50 %
+  until the last reset node settles within 10 % of its rail.  The reset nodes
+  are the two outputs and, on the four-switch reset, the input pair's drains.
+  An NMOS-input StrongARM resets its latch to ``vdd`` and a PMOS-input one to
+  ground; a buffer inverts the outputs' rail.
+
+----
+
 A worked example
 ----------------
 
@@ -157,9 +185,10 @@ What it does not model yet
 
 - **Memory of the previous decision.**  The two-switch reset leaves ``P``/``Q``
   where the last decision put them, unbalanced.  At a millivolt input that
-  imbalance can outweigh the input, and the comparator then decides the wrong
-  way.  The model assumes every decision starts balanced; the benches (#416)
-  report a wrong decision.
+  imbalance can outweigh the input.  The plain NMOS-input StrongARM with that
+  reset decides two of the bench's four decisions the wrong way at 1 mV: the
+  two that follow a decision the same way.  The model assumes every decision
+  starts balanced; the bench counts the wrong decisions.
 - **Devices that change regime mid-decision.**  Each device is read at one
   operating point (gm/Id at ``I_peak/2``, or a switch's on-resistance), while
   in the circuit its current and voltages sweep from rail to rail.

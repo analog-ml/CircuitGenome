@@ -11,7 +11,6 @@ import math
 from dataclasses import replace
 from functools import cache
 
-import numpy as np
 import pytest
 
 from circuitgenome.sizer import UnsupportedTechError, load_tech
@@ -30,10 +29,7 @@ from circuitgenome.sizer.comparator.sizer import (
     size_at,
 )
 from circuitgenome.sizer.comparator.timing import LatchState, delay, energy, reset_time
-from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
-from circuitgenome.sizer.spice.ngspice import ngspice_available, run
-from circuitgenome.sizer.spice.waveform import pulse_source
-from circuitgenome.synthesizer import synthesize, to_flat_spice
+from circuitgenome.synthesizer import synthesize
 
 SPEC = ComparatorSpec(vdd=3.3, vcm=1.65, overdrive_v=1e-3, f_clk=100e6, t_rise=100e-12,
                       cl=20e-15, delay_max_s=1e-9, reset_max_s=1e-9)
@@ -233,39 +229,3 @@ def test_docs_comparator_sizing_worked_example():
     m = result.metrics
     assert (round(m["delay_s"] * 1e9, 2), round(m["energy_j"] * 1e15),
             round(m["reset_s"] * 1e12)) == (1.0, 481, 988)
-
-
-# --- in ngspice ----------------------------------------------------------------
-
-@pytest.mark.spice
-@pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
-@pytest.mark.parametrize("pair, reset", [
-    ("differential_pair_nmos", "reset_outputs_and_internal_pmos"),
-    ("differential_pair_pmos", "reset_outputs_and_internal_nmos"),
-])
-def test_a_sized_full_strongarm_decides_by_the_input_sign(pair, reset):
-    """At the spec's 1 mV overdrive, both signs: the outputs split the input's
-    way by the end of the evaluation phase.  (The benches come in #416.)"""
-    circuit = _circuit("strongarm_comparator", pair, reset)
-    result = size_comparator(circuit, _tech(), SPEC)
-    name, ports, body = parse_subckt(to_flat_spice(circuit))
-    body = inject_sizes(body, result)
-    evaluates_high = pair == "differential_pair_nmos"
-    low, high = (0.0, SPEC.vdd) if evaluates_high else (SPEC.vdd, 0.0)
-    period, start = 1 / SPEC.f_clk, 1e-9
-    netmap = {"clk": "clk", "inp": "inp", "inn": "inn", "outp": "outp", "outn": "outn",
-              "vdd!": "vdd", "gnd!": "0"}
-    for sign in (+1, -1):
-        vdiff = sign * SPEC.overdrive_v
-        deck = (dut(_tech(), name, body).replace("__PORTS__", " ".join(ports))
-                + f"Vsup vdd 0 dc {SPEC.vdd}\n"
-                + pulse_source("Vclk", "clk", low, high, period, SPEC.t_rise, start)
-                + f"\nVp inp 0 dc {SPEC.vcm + vdiff / 2}\nVn inn 0 dc {SPEC.vcm - vdiff / 2}\n"
-                + f"Cp outp 0 {SPEC.cl}\nCn outn 0 {SPEC.cl}\n"
-                + f"Xdut {' '.join(netmap[p] for p in ports)} {name}\n"
-                + f".options reltol=1e-4\n.control\ntran 5p {start + period}\n"
-                + "wrdata __OUT__ v(outp) v(outn)\n.endc\n.end\n")
-        table = run(deck)
-        decided = float(np.interp(start + period / 2 - 0.2e-9, table[:, 0],
-                                  table[:, 1] - table[:, 3]))
-        assert sign * decided > 0.9 * SPEC.vdd, (sign, decided)
