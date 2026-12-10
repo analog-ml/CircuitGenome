@@ -142,3 +142,52 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   quiescent current within 1.4 % at the median.
 
 .. include:: prediction_error/ldo/tables.inc
+
+Comparators
+-----------
+
+The same comparison for the StrongARM comparators (:doc:`theory/comparator_sizing`):
+every comparator the synthesizer builds, sized by ``size_comparator`` and
+measured by ``simulate_comparator`` at the comparator benchmark
+(``examples/comparator_specs/spec_gf180.yaml``, #418).  Errors are
+*measured − predicted*, as a percentage of the prediction, for all three
+metrics.  Re-render with
+``python scripts/gen_prediction_error.py render --type comparator`` and
+re-sample with its ``run --type comparator``.
+
+Key comparator observations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``0cd2c57``, 16 comparators, 14 counted).
+These notes are hand-written; re-check them when the snapshot is regenerated.
+
+* **Two decide the wrong way.**  The plain and the degenerated NMOS-input
+  StrongARMs with the two-switch reset get two of the bench's four decisions
+  wrong at 1 mV: the two that follow a decision the same way.  Their input
+  pair's drains keep the previous decision's charge, which outweighs the
+  input.  They are left out of the error tables, since the models describe a
+  correct decision.
+* **The energy is under-predicted by about half, everywhere.**  Every counted
+  comparator draws 1.7–2.1 times the predicted energy.  So uniform a gap points
+  at something the model leaves out of every decision rather than a wrong
+  capacitance.  The likely candidates are the winning side's swing (the model
+  lets it dip by one threshold; both sides fall a long way before
+  regeneration sorts them out) and the current that flows straight through
+  the latch's inverters, and through the buffer's, while they switch.
+* **The delay is read pessimistically for NMOS inputs.**  NMOS-input designs
+  decide in 0.4–0.8 times the predicted delay.  The PMOS-input unbuffered
+  ones take 1.1–1.5 times it, slow enough to miss the 1 ns bound.
+* **The two-switch reset is 2–3 times slower than predicted.**  Its outputs
+  recharge the unreset internal nodes through the latch's stacked devices on
+  the way up, a load the model does not see.  The other resets land within
+  0.8–2 times their prediction.
+* **The benchmark accepts 8 of 16**, all buffered, in
+  ``design --all --type comparator``:
+
+  - **Unbuffered designs, all rejected:** four PMOS-input ones miss the
+    delay and the energy, two NMOS-input full StrongARMs miss the energy
+    alone, and two decide wrong.
+  - **Best accepted:** the fastest decides in 417 ps, the most frugal draws
+    124 fJ.
+
+.. include:: prediction_error/comparator/tables.inc
