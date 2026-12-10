@@ -2,7 +2,8 @@ VCO
 ===
 
 The VCO sizer: a current-starved ring sized from its starving current, and
-its predicted frequency range and power.  :doc:`../../theory/vco_sizing`
+its predicted frequency range and power, and the ngspice bench that measures
+them.  :doc:`../../theory/vco_sizing`
 explains each step.
 
 .. automodule:: circuitgenome.sizer.vco
@@ -29,3 +30,9 @@ Frequency and power
 .. automodule:: circuitgenome.sizer.vco.ring
    :members:
    :undoc-members:
+
+Bench
+-----
+
+.. automodule:: circuitgenome.sizer.vco.verify
+   :members:
