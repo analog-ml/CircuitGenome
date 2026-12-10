@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `design --type vco` designs ring VCOs, rejecting any that does not swing fully ([#446](https://github.com/analog-ml/CircuitGenome/pull/446)).
 - ✨ `simulate_vco` measures ring VCOs and reports any that fail to swing rail to rail ([#445](https://github.com/analog-ml/CircuitGenome/pull/445)).
 - ✨ `size_vco` sizes ring VCOs and predicts their frequency range and power ([#444](https://github.com/analog-ml/CircuitGenome/pull/444)).
 - ✨ `synthesize --type vco` builds current-starved ring VCOs of three and five stages ([#443](https://github.com/analog-ml/CircuitGenome/pull/443)).

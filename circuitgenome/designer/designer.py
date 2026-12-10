@@ -7,13 +7,14 @@ metrics meet the target spec, export the survivors as sized flat SPICE
 netlists, and report statistics with the best design points.
 
 It designs one circuit type per run (:mod:`~.circuit_types`): op-amps, each
-evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`, or
-comparators by :func:`_evaluate_comparator`.  All three judge the measurement
-the same way (:func:`_judge`).  The rest of this docstring describes the
-op-amp's evaluation; an LDO or a comparator is sized from its synthesized
-circuit (neither has a recognizer), has no gain gate, and has no retarget
-loop or knob search.  A comparator that decides the wrong way is rejected
-before its metrics are judged.
+evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`,
+comparators by :func:`_evaluate_comparator`, or VCOs by :func:`_evaluate_vco`.
+All four judge the measurement the same way (:func:`_judge`).  The rest of
+this docstring describes the op-amp's evaluation; an LDO, a comparator or a
+VCO is sized from its synthesized circuit (none has a recognizer), has no
+gain gate, and has no retarget loop or knob search.  A comparator that
+decides the wrong way, or a VCO that does not oscillate rail to rail, is
+rejected before its metrics are judged.
 
 Acceptance is strict: a circuit is rejected when its sizing fails, its DC bias
 is infeasible (analytical or SPICE-grounded), the sizer's own gain estimate
@@ -75,6 +76,7 @@ from ..sizer import (
 from ..sizer.comparator import COMPARATOR_METRICS, simulate_comparator, size_comparator
 from ..sizer.comparator.verify import DECISIONS
 from ..sizer.ldo import LDO_METRICS, simulate_ldo, size_ldo
+from ..sizer.vco import VCO_METRICS, simulate_vco, size_vco
 from ..sizer.models import MetricDef, SizingResult
 from ..sizer.models import normalized_margins as table_margins
 from ..synthesizer import enumerate_circuits, to_flat_spice
@@ -300,6 +302,55 @@ def _evaluate_comparator(
                        f"±{spec.overdrive_v * 1e3:g} mV")
         return _judge(index, variants, measured, spec, COMPARATOR_METRICS, netlist_text,
                       result)
+    except Exception as e:  # count, report, and keep the run going
+        return _Outcome(index, variants, "errors",
+                        detail=f"{type(e).__name__}: {e}")
+
+
+def _evaluate_vco(
+    item: tuple[int, str, dict[str, str], SynthesizedCircuit],
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec,
+) -> _Outcome:
+    """Run one VCO through size → threshold check → simulate → gate.
+
+    The VCO is sized from its synthesized circuit
+    (:func:`~circuitgenome.sizer.vco.sizer.size_vco`); one whose ``vctrl_min``
+    does not turn its starving devices on is rejected before SPICE.  The bench
+    (:func:`~circuitgenome.sizer.vco.verify.simulate_vco`) then measures it.  A
+    ring that does not oscillate rail to rail at either end of the control
+    range fails, whatever its metrics; otherwise :func:`_judge` judges the
+    measurement.
+
+    :param item: ``(enumeration index, flat netlist text, variant names,
+        synthesized circuit)``.
+    :param topology: the circuit's topology template (unused: the circuit
+        carries it).
+    :param tech: the technology to size and simulate in.
+    :param spec: the target :class:`~circuitgenome.sizer.vco.models.VcoSpec`.
+    :returns: the candidate's outcome.
+    """
+    index, netlist_text, variants, circuit = item
+    try:
+        try:
+            result = size_vco(circuit, tech, spec)
+        except ValueError as e:
+            return _Outcome(index, variants, "sizing_failed", detail=str(e))
+        if not result.bias_feasible:
+            return _Outcome(index, variants, "bias_infeasible",
+                            detail=next(iter(result.warnings), "bias infeasible"))
+        measured = simulate_vco(netlist_text, result, tech, spec)
+        stalled = measured.get("not_oscillating")
+        if stalled:
+            values = {m.key: measured.get(m.key) for m in VCO_METRICS}
+            at = " and ".join(f"{v:g} V" for v in stalled)
+            return _Outcome(
+                index, variants, "spec_failed", metrics=values,
+                margins=table_margins(measured, spec, VCO_METRICS),
+                notes=list(measured.get("notes") or []),
+                detail=f"does not oscillate rail to rail at vctrl = {at}")
+        return _judge(index, variants, measured, spec, VCO_METRICS, netlist_text, result)
     except Exception as e:  # count, report, and keep the run going
         return _Outcome(index, variants, "errors",
                         detail=f"{type(e).__name__}: {e}")

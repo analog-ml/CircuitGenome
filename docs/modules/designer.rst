@@ -18,12 +18,12 @@ W/L makes this circuit meet a spec?"*, the Designer answers the end-to-end
 question: *"given a spec, which topologies actually deliver it — and what are the
 best ones?"*
 
-A run designs one **circuit type**: op-amps (the default), LDOs or
-comparators.  The type comes from the templates (``--topology ldo_one_stage_ea``)
+A run designs one **circuit type**: op-amps (the default), LDOs,
+comparators or VCOs.  The type comes from the templates (``--topology ldo_one_stage_ea``)
 or is named (``--all --type ldo``), and its record
 (:mod:`~circuitgenome.designer.circuit_types`) supplies the spec class, the
 metric table, the best-point criteria and the per-candidate evaluation
-(`Designing LDOs`_, `Designing comparators`_).
+(`Designing LDOs`_, `Designing comparators`_, `Designing VCOs`_).
 
 Entry points
 ------------
@@ -153,7 +153,8 @@ search fixed; it is 0 unless the run used ``--knob-search-budget``.
 survivor per criterion of the circuit type: for an op-amp highest gain,
 highest GBW, highest phase margin and lowest power; for an LDO lowest
 quiescent current, lowest dropout, highest loop gain and highest phase
-margin; for a comparator lowest delay and lowest energy; and for every type
+margin; for a comparator lowest delay and lowest energy; for a VCO lowest
+power and highest frequency; and for every type
 *most robust* — the design whose ``worst_margin`` across
 all constrained specs is largest.  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
@@ -272,6 +273,33 @@ bench.
 
    circuitgenome design --all --type comparator --spec comparator_spec.yaml \
        --output-dir comparators/
+
+Designing VCOs
+--------------
+
+A VCO run takes a :class:`~circuitgenome.sizer.vco.models.VcoSpec`
+(``--spec`` YAML with its fields) and evaluates each ring like a comparator,
+from its synthesized circuit, with its own must-work check:
+
+.. code-block:: text
+
+   for each VCO template (--all --type vco):
+     enumerate variants ─► for each circuit:
+        1. size        size_vco from the synthesized circuit       ─► sizing✗   if no starving length keeps f_low under its ceiling
+        2. bias check  vctrl_min turns the starving devices on     ─► bias✗     if not
+        3. simulate    simulate_vco: a kicked transient at each
+                       end of vctrl, frequency and power           ─► unverif✗  if a spec is unmeasurable
+        4. oscillation the output swings rail to rail at both ends ─► spec✗     if not
+        5. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
+                                                                    ─► accepted + export sized netlist
+
+A ring that does not oscillate rail to rail fails whatever its metrics: an
+oscillator whose output never switches drives nothing.
+:doc:`../theory/vco_sizing` explains the sizing and the bench.
+
+.. code-block:: bash
+
+   circuitgenome design --all --type vco --spec vco_spec.yaml --output-dir vcos/
 
 Further reading
 ---------------

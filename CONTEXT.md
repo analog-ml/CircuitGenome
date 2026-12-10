@@ -9,7 +9,7 @@ structural notions are easy to conflate.
 
 **Circuit type**:
 A family of circuits the synthesizer builds, the sizer sizes and the designer
-designs: the op-amp, the LDO or the comparator. Each has its own templates, spec, metric table
+designs: the op-amp, the LDO, the comparator or the VCO. Each has its own templates, spec, metric table
 and best-point criteria; the designer reads them from one record per type
 (`CircuitType` in `designer/circuit_types.py`). A design run designs one type.
 _Avoid_: Circuit family, circuit kind, design class.
@@ -29,6 +29,16 @@ cross-coupled latch and reset switches. A decision that does not follow the
 input's sign is a **wrong decision**, which fails the design whatever its
 metrics.
 _Avoid_: Latch (the latch is one block of it), sense amplifier.
+
+**VCO** (voltage-controlled oscillator):
+A circuit whose output oscillates at a frequency set by a control voltage
+`vctrl`. CircuitGenome's is the **current-starved ring**: an odd number of
+inverters in a loop, each one's current limited by starving transistors that
+`vctrl` gates. A ring whose output does not swing rail to rail at both ends of
+the control range **does not oscillate**, which fails the design whatever its
+metrics.
+_Avoid_: Ring (without "VCO": a ring is its structure), oscillator (an LC or
+relaxation oscillator is another type).
 
 **Error amplifier**:
 The LDO's amplifier: compares the fed-back fraction of `vout` with `vref` and
@@ -116,7 +126,8 @@ _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 **Metric table**:
 The one list of the metrics a circuit type's sizing reports (`OPAMP_METRICS` in
 `sizer/opamp/models.py`, `LDO_METRICS` in `sizer/ldo/models.py`,
-`COMPARATOR_METRICS` in `sizer/comparator/models.py`): each row, a
+`COMPARATOR_METRICS` in `sizer/comparator/models.py`, `VCO_METRICS` in
+`sizer/vco/models.py`): each row, a
 `MetricDef`, holds a metric's key, the spec field that constrains it, whether
 that field is a floor or a ceiling, and its label and display unit. Predicted
 and measured metrics are keyed by its rows, and the designer and the CLI read
