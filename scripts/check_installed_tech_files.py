@@ -17,7 +17,7 @@ no longer names, and the check then passes when CI's would fail.
 
 For every built-in ``tech_*.yaml`` it loads the tech as a user would, then
 checks that each file the tech points to (``spice_model``, ``gmid_lut``,
-``spice_lib.file`` and ``spice_lib.design``), and each file those SPICE
+``iv_table``, ``spice_lib.file`` and ``spice_lib.design``), and each file those SPICE
 libraries pull in with ``.include`` or ``.lib``, is inside the installed
 package.  It exits with status 1 when one is missing.
 """
@@ -58,15 +58,15 @@ def tech_files(tech_name: str) -> set[Path]:
     """Every file the built-in tech ``tech_name`` needs at run time.
 
     :param tech_name: The tech's short name, e.g. ``"sky130"``.
-    :returns: Resolved paths of its gm/Id table and its SPICE files, with
-        everything those include.
+    :returns: Resolved paths of its gm/Id and I–V tables and its SPICE files,
+        with everything those include.
     """
     tech = load_tech(tech_name)
     lib = tech.spice_lib
     spice_roots = [Path(p) for p in (tech.spice_model, lib and lib.file,
                                      lib and lib.design) if p]
-    lut = {Path(tech.gmid_lut).resolve()} if tech.gmid_lut else set()
-    return lut | spice_files(spice_roots)
+    tables = {Path(p).resolve() for p in (tech.gmid_lut, tech.iv_table) if p}
+    return tables | spice_files(spice_roots)
 
 
 def main() -> int:

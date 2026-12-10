@@ -135,6 +135,10 @@ class TechParams:
         committed gm/Id lookup table (``*_gmid.npz`` from
         ``scripts/extract_tech.py --gm-id``). When present, sizing uses the
         procedural gm/Id path instead of the square-law analytical sizer.
+    :param iv_table: Optional path (relative to the config dir, or absolute) to
+        a committed large-signal I–V table (``*_iv.npz`` from
+        ``scripts/extract_tech.py --iv``): ``Id/W`` over ``Vgs`` × ``Vds``, for
+        switches and devices outside the gm/Id table's range.
     :param spice_lib: Optional :class:`SpiceLib` for a corner-based foundry PDK.
         Mutually exclusive with ``spice_model``.
     :param device_map: Optional mapping from the generic device type
@@ -158,6 +162,7 @@ class TechParams:
     cap: GridSpec
     spice_model: str | None = None
     gmid_lut: str | None = None
+    iv_table: str | None = None
     spice_lib: SpiceLib | None = None
     device_map: dict[str, str] | None = None
     device_handle: dict[str, str] | None = None
