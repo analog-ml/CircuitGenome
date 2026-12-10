@@ -7,11 +7,13 @@ metrics meet the target spec, export the survivors as sized flat SPICE
 netlists, and report statistics with the best design points.
 
 It designs one circuit type per run (:mod:`~.circuit_types`): op-amps, each
-evaluated by :func:`_evaluate_candidate`, or LDOs, by :func:`_evaluate_ldo`.
-Both judge the measurement the same way (:func:`_judge`).  The rest of this
-docstring describes the op-amp's evaluation; an LDO is sized from its
-synthesized circuit (there is no LDO recognizer), has no gain gate, and has
-no retarget loop or knob search.
+evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`, or
+comparators by :func:`_evaluate_comparator`.  All three judge the measurement
+the same way (:func:`_judge`).  The rest of this docstring describes the
+op-amp's evaluation; an LDO or a comparator is sized from its synthesized
+circuit (neither has a recognizer), has no gain gate, and has no retarget
+loop or knob search.  A comparator that decides the wrong way is rejected
+before its metrics are judged.
 
 Acceptance is strict: a circuit is rejected when its sizing fails, its DC bias
 is infeasible (analytical or SPICE-grounded), the sizer's own gain estimate
@@ -70,6 +72,8 @@ from ..sizer import (
     sized_netlist,
     worst_margin,
 )
+from ..sizer.comparator import COMPARATOR_METRICS, simulate_comparator, size_comparator
+from ..sizer.comparator.verify import DECISIONS
 from ..sizer.ldo import LDO_METRICS, simulate_ldo, size_ldo
 from ..sizer.models import MetricDef, SizingResult
 from ..sizer.models import normalized_margins as table_margins
@@ -246,6 +250,56 @@ def _evaluate_ldo(
         measured = simulate_ldo(netlist_text, result, tech, spec)
         return _judge(index, variants, measured, spec, LDO_METRICS, netlist_text,
                       result, ibias_a=result.ibias_a)
+    except Exception as e:  # count, report, and keep the run going
+        return _Outcome(index, variants, "errors",
+                        detail=f"{type(e).__name__}: {e}")
+
+
+def _evaluate_comparator(
+    item: tuple[int, str, dict[str, str], SynthesizedCircuit],
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec,
+) -> _Outcome:
+    """Run one comparator through size → headroom check → simulate → gate.
+
+    The comparator is sized from its synthesized circuit
+    (:func:`~circuitgenome.sizer.comparator.sizer.size_comparator`); one whose
+    input pair leaves the tail switch no headroom is rejected before SPICE.
+    The bench (:func:`~circuitgenome.sizer.comparator.verify.simulate_comparator`)
+    then measures it.  A comparator that decides any of the bench's decisions
+    the wrong way fails, whatever its metrics; otherwise :func:`_judge` judges
+    the measurement.
+
+    :param item: ``(enumeration index, flat netlist text, variant names,
+        synthesized circuit)``.
+    :param topology: the circuit's topology template (unused: the circuit
+        carries it).
+    :param tech: the technology to size and simulate in.
+    :param spec: the target :class:`~circuitgenome.sizer.comparator.models.ComparatorSpec`.
+    :returns: the candidate's outcome.
+    """
+    index, netlist_text, variants, circuit = item
+    try:
+        try:
+            result = size_comparator(circuit, tech, spec)
+        except ValueError as e:
+            return _Outcome(index, variants, "sizing_failed", detail=str(e))
+        if not result.bias_feasible:
+            return _Outcome(index, variants, "bias_infeasible",
+                            detail=next(iter(result.warnings), "bias infeasible"))
+        measured = simulate_comparator(netlist_text, result, tech, spec)
+        wrong = measured.get("wrong_decisions")
+        if wrong:
+            values = {m.key: measured.get(m.key) for m in COMPARATOR_METRICS}
+            return _Outcome(
+                index, variants, "spec_failed", metrics=values,
+                margins=table_margins(measured, spec, COMPARATOR_METRICS),
+                notes=list(measured.get("notes") or []),
+                detail=f"decided {wrong} of {DECISIONS} decisions the wrong way at "
+                       f"±{spec.overdrive_v * 1e3:g} mV")
+        return _judge(index, variants, measured, spec, COMPARATOR_METRICS, netlist_text,
+                      result)
     except Exception as e:  # count, report, and keep the run going
         return _Outcome(index, variants, "errors",
                         detail=f"{type(e).__name__}: {e}")

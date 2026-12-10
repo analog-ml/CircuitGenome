@@ -20,12 +20,23 @@ from circuitgenome.designer.circuit_types import (
     require_opamp_template,
     type_of,
 )
-from circuitgenome.designer.designer import _evaluate_ldo, _select_templates
+from circuitgenome.designer.designer import (
+    _evaluate_comparator,
+    _evaluate_ldo,
+    _select_templates,
+)
 from circuitgenome.sizer import SizingSpec
+from circuitgenome.sizer.comparator import (
+    COMPARATOR_BEST_CRITERIA,
+    COMPARATOR_METRICS,
+    ComparatorSpec,
+)
 from circuitgenome.sizer.ldo import LDO_BEST_CRITERIA, LDO_METRICS, LdoSpec
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
 from circuitgenome.synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type
+from tests.test_comparator_sizer import SPEC as COMPARATOR_SPEC
+from tests.test_comparator_sizer import _circuit as _comparator
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
 
 LDO = "ldo_one_stage_ea"
@@ -37,17 +48,17 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    """All but the comparator, which the synthesizer builds before the
-    designer can design it (#414 ahead of #417)."""
-    assert CIRCUIT_TYPE_FILES.keys() - CIRCUIT_TYPES.keys() == {"comparator"}
-    assert CIRCUIT_TYPES.keys() <= CIRCUIT_TYPE_FILES.keys()
-    ldo = CIRCUIT_TYPES["ldo"]
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    ldo, comparator = CIRCUIT_TYPES["ldo"], CIRCUIT_TYPES["comparator"]
     assert (ldo.spec_class, ldo.metrics, ldo.best_criteria) == \
         (LdoSpec, LDO_METRICS, LDO_BEST_CRITERIA)
+    assert (comparator.spec_class, comparator.metrics, comparator.best_criteria) == \
+        (ComparatorSpec, COMPARATOR_METRICS, COMPARATOR_BEST_CRITERIA)
 
 
 def test_type_of_reads_the_template():
     assert type_of(LDO).name == "ldo"
+    assert type_of("strongarm_comparator_buffered").name == "comparator"
     assert type_of("two_stage_opamp_single_ended").name == "opamp"
     with pytest.raises(ValueError, match="unknown template"):
         type_of("pll_charge_pump")
@@ -84,6 +95,8 @@ def test_the_retarget_loop_and_knob_search_are_op_amp_only(tmp_path, monkeypatch
 def test_netlist_commands_refuse_an_ldo_template():
     with pytest.raises(ValueError, match="needs its recognizer, not yet built"):
         require_opamp_template(LDO)
+    with pytest.raises(ValueError, match="is a 'comparator' template"):
+        require_opamp_template("strongarm_comparator")
     require_opamp_template("one_stage_opamp")
     require_opamp_template("no_such_template")     # left to the caller's lookup
 
@@ -171,3 +184,63 @@ def test_cli_designs_an_ldo(tmp_path, capsys):
           "-o", str(tmp_path / "out"), "--limit", "2"])
     out = capsys.readouterr().out
     assert "circuit type: ldo" in out and LDO in out
+
+
+# --- a comparator candidate ---------------------------------------------------
+
+FULL_STRONGARM = ("strongarm_comparator", "differential_pair_nmos",
+                  "reset_outputs_and_internal_pmos")
+COMPARATOR_YAML = ("vdd: 3.3\nvcm: 1.65\noverdrive_v: 1.0e-3\nf_clk: 1.0e8\n"
+                   "t_rise: 1.0e-10\ncl: 2.0e-14\ndelay_max_s: 1.0e-9\nreset_max_s: 1.0e-9\n")
+
+
+def _comparator_item(variants):
+    circuit = _comparator(*variants)
+    return 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+
+
+def test_a_comparator_without_tail_headroom_is_rejected_before_spice():
+    outcome = _evaluate_comparator(_comparator_item(FULL_STRONGARM), None, _tech(),
+                                   replace(COMPARATOR_SPEC, vcm=0.7))
+    assert outcome.stage == "bias_infeasible" and "tail switch" in outcome.detail
+
+
+def test_an_unreachable_delay_is_a_comparator_sizing_failure():
+    outcome = _evaluate_comparator(_comparator_item(FULL_STRONGARM), None, _tech(),
+                                   replace(COMPARATOR_SPEC, delay_max_s=50e-12))
+    assert outcome.stage == "sizing_failed" and "No tail current" in outcome.detail
+
+
+@ngspice
+def test_a_measured_comparator_is_judged_by_the_comparator_table():
+    accepted = _evaluate_comparator(_comparator_item(FULL_STRONGARM), None, _tech(),
+                                    replace(COMPARATOR_SPEC, delay_max_s=2e-9,
+                                            reset_max_s=2e-9))
+    assert accepted.stage == "accepted", accepted.detail
+    assert set(accepted.metrics) == {m.key for m in COMPARATOR_METRICS}
+    assert accepted.netlist.lstrip().startswith(".subckt")
+
+
+@ngspice
+def test_a_comparator_that_decides_the_wrong_way_fails_whatever_its_metrics():
+    """The two-switch reset remembers its last decision: two of four wrong."""
+    variants = ("strongarm_comparator", "differential_pair_nmos", "reset_outputs_pmos")
+    outcome = _evaluate_comparator(_comparator_item(variants), None, _tech(),
+                                   replace(COMPARATOR_SPEC, delay_max_s=2e-9,
+                                           reset_max_s=4e-9))
+    assert outcome.stage == "spec_failed"
+    assert outcome.detail == "decided 2 of 4 decisions the wrong way at ±1 mV"
+    assert set(outcome.metrics) == {m.key for m in COMPARATOR_METRICS}
+
+
+@ngspice
+def test_cli_designs_comparators(tmp_path, capsys):
+    spec = tmp_path / "comparator.yaml"
+    spec.write_text(COMPARATOR_YAML)
+    main(["design", "--all", "--type", "comparator", "--spec", str(spec),
+          "-o", str(tmp_path / "out"), "--limit", "2"])
+    out = capsys.readouterr().out
+    assert "circuit type: comparator" in out and "strongarm_comparator" in out
+    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    assert data["circuit_type"] == "comparator"
+    assert data["templates"]["strongarm_comparator"]["enumerated"] == 2

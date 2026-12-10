@@ -18,12 +18,12 @@ W/L makes this circuit meet a spec?"*, the Designer answers the end-to-end
 question: *"given a spec, which topologies actually deliver it — and what are the
 best ones?"*
 
-A run designs one **circuit type**: op-amps (the default) or LDOs.  The type
-comes from the templates (``--topology ldo_one_stage_ea``) or is named
-(``--all --type ldo``), and its record
+A run designs one **circuit type**: op-amps (the default), LDOs or
+comparators.  The type comes from the templates (``--topology ldo_one_stage_ea``)
+or is named (``--all --type ldo``), and its record
 (:mod:`~circuitgenome.designer.circuit_types`) supplies the spec class, the
 metric table, the best-point criteria and the per-candidate evaluation
-(`Designing LDOs`_).
+(`Designing LDOs`_, `Designing comparators`_).
 
 Entry points
 ------------
@@ -153,7 +153,8 @@ search fixed; it is 0 unless the run used ``--knob-search-budget``.
 survivor per criterion of the circuit type: for an op-amp highest gain,
 highest GBW, highest phase margin and lowest power; for an LDO lowest
 quiescent current, lowest dropout, highest loop gain and highest phase
-margin; and for both *most robust* — the design whose ``worst_margin`` across
+margin; for a comparator lowest delay and lowest energy; and for every type
+*most robust* — the design whose ``worst_margin`` across
 all constrained specs is largest.  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
 ``metrics``, the normalized ``margins`` per spec, its ``worst_margin``, the
@@ -239,6 +240,38 @@ retarget loop or knob search (``--retarget-rounds`` and
 .. code-block:: bash
 
    circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/
+
+Designing comparators
+---------------------
+
+A comparator run takes a
+:class:`~circuitgenome.sizer.comparator.models.ComparatorSpec` (``--spec``
+YAML with its fields) and evaluates each StrongARM like an LDO, from its
+synthesized circuit, with one more rejection:
+
+.. code-block:: text
+
+   for each comparator template (--all --type comparator):
+     enumerate variants ─► for each circuit:
+        1. size        size_comparator from the synthesized circuit ─► sizing✗   if no tail current meets the delay
+        2. bias check  the input pair leaves the tail switch
+                       headroom at vcm                              ─► bias✗     if not
+        3. simulate    simulate_comparator: four clocked decisions,
+                       delay, energy, reset time                    ─► unverif✗  if a spec is unmeasurable
+        4. decisions   every decision follows the input's sign      ─► spec✗     if any goes the wrong way
+        5. spec gate   every constrained metric meets its target    ─► spec✗     if any target missed
+                                                                     ─► accepted + export sized netlist
+
+A wrong decision fails the comparator whatever its metrics: a comparator
+that is fast but wrong is no comparator.  As for an LDO there is no gain gate,
+no retarget loop or knob search, and the netlist commands refuse its
+templates.  :doc:`../theory/comparator_sizing` explains the sizing and the
+bench.
+
+.. code-block:: bash
+
+   circuitgenome design --all --type comparator --spec comparator_spec.yaml \
+       --output-dir comparators/
 
 Further reading
 ---------------
