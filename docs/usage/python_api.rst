@@ -405,6 +405,33 @@ current it settled on, which a testbench must bias the circuit at.
 :func:`~circuitgenome.sizer.ldo.verify.simulate_ldo` does, and returns the
 measured metrics under the same keys (:doc:`../theory/ldo_sizing`, step 6).
 
+Sizing a comparator
+~~~~~~~~~~~~~~~~~~~
+
+A StrongARM from ``synthesize(circuit_type="comparator")`` is sized from the
+synthesized circuit too, from one tail current
+(:doc:`../theory/comparator_sizing`).
+
+.. code-block:: python
+
+   from circuitgenome.sizer import ComparatorSpec, load_tech, size_comparator
+   from circuitgenome.synthesizer import synthesize
+
+   spec = ComparatorSpec(vdd=3.3, vcm=1.65, overdrive_v=1e-3, f_clk=100e6,
+                         t_rise=100e-12, cl=20e-15, delay_max_s=1e-9, reset_max_s=1e-9)
+   tech = load_tech("gf180mcu")
+   for circuit in synthesize(circuit_type="comparator"):
+       result = size_comparator(circuit, tech, spec)
+       if result.bias_feasible:
+           print(circuit.name, result.metrics["delay_s"], result.metrics["energy_j"])
+
+``result.metrics`` holds the predicted ``delay_s``, ``energy_j`` and
+``reset_s`` (:data:`~circuitgenome.sizer.comparator.models.COMPARATOR_METRICS`).
+The tail switch's ``ids_a`` is the tail current the sizer chose.  A comparator
+whose input pair leaves the tail switch no headroom at ``vcm`` comes back
+``bias_feasible = False``, with the reason in ``result.warnings``; a delay no
+current can reach raises ``ValueError``.
+
 Designer (DES)
 --------------
 

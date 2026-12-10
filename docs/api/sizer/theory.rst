@@ -29,7 +29,8 @@ over the sizer's own design knobs for the misses that loop cannot fix, and
 :doc:`../../theory/single_circuit_mode` the search over the same knobs for
 one circuit's best design.  :doc:`../../theory/ldo_sizing` explains how an
 LDO is sized: its pass device, its divider, its error amplifier (through the
-op-amp sizer) and its loop.  Which path runs for a given technology is decided in
+op-amp sizer) and its loop, and :doc:`../../theory/comparator_sizing` how a
+StrongARM comparator is sized from one tail current.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
 
 .. toctree::
@@ -49,3 +50,4 @@ op-amp sizer) and its loop.  Which path runs for a given technology is decided i
    ../../theory/knob_search
    ../../theory/single_circuit_mode
    ../../theory/ldo_sizing
+   ../../theory/comparator_sizing

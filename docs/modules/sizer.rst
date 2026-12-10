@@ -342,3 +342,4 @@ Further reading
    ../api/sizer/spice
    ../api/sizer/opamp
    ../api/sizer/ldo
+   ../api/sizer/comparator
