@@ -1,8 +1,8 @@
 SPICE API
 =========
 
-SPICE text and the simulator, for any circuit type: the sized netlist and
-the ngspice runner.  The op-amp's testbenches build on them
+SPICE text and the simulator, for any circuit type: the sized netlist, the
+ngspice runner, and the time-domain stimuli and waveform readers.  The op-amp's testbenches build on them
 (:doc:`opamp/verify`).
 
 .. automodule:: circuitgenome.sizer.spice
@@ -28,3 +28,9 @@ Running ngspice
    :members:
    :private-members:
    :undoc-members:
+
+Waveforms
+---------
+
+.. automodule:: circuitgenome.sizer.spice.waveform
+   :members:

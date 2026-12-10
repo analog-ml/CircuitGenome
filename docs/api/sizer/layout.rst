@@ -60,7 +60,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    ├── spice/                       TOOLBOX: SPICE text and the simulator
    │   ├── netlist.py               model cards, the DUT subcircuit, the sizes written in
    │   ├── rig.py                   the supply and bias sources every testbench starts from
-   │   └── ngspice.py               running ngspice under a CPU limit
+   │   ├── ngspice.py               running ngspice under a CPU limit
+   │   └── waveform.py              clock and step sources, crossings and window averages
    │
    ├── ldo/                         LDO: an error amplifier, a pass device and a divider
    │   ├── sizer.py                 size_ldo: the pass device, the error amplifier, the readings
