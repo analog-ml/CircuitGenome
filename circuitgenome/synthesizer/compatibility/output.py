@@ -75,9 +75,10 @@ def is_output_type_compatible(
     match *topology*'s ``output_type``.
 
     ``load`` is the only slot with an ``output_cardinality`` tag; a load with
-    no tag (``None``) is compatible with every topology.
+    no tag (``None``), or a template with no ``load`` slot (a comparator), is
+    compatible with every topology.
     """
-    load = variant_map["load"]
-    if load.output_cardinality is None:
+    load = variant_map.get("load")
+    if load is None or load.output_cardinality is None:
         return True
     return topology.config.get("output_type") == _CARDINALITY_OUTPUT_TYPE[load.output_cardinality]

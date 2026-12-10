@@ -42,6 +42,14 @@ SPICE netlists.
   `fb` drives `in1`, the non-inverting input (the PMOS pass device inverts).
   `loader.CIRCUIT_TYPE_FILES` maps each circuit type to its files;
   `load_circuit_type` / `synthesize(circuit_type=...)` load them.
+- `config/comparator_modules.yaml` / `config/comparator_topologies.yaml` — the
+  comparator circuit type (issue #414): StrongARM latches. Reuses the op-amp's
+  `input_pair` and adds `clocked_tail`, `latch`, `reset`, `output_buffer`
+  (polarity-tagged except the buffer). Templates `strongarm_comparator` and
+  `strongarm_comparator_buffered` (no-buffer is a template, since an empty
+  variant cannot join nets); no `bias_generation`, no `ibias`, and no `load`
+  or `tail_current` slot, so the load/tail filters and the alias pass skip
+  them. NMOS input evaluates while `clk` is high, PMOS input while it is low.
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**
@@ -518,7 +526,8 @@ than variant-level tag. Currently tagged variants:
    variant choice is irrelevant for this `input_pair` (see "Tail-current
    compatibility filter" above).
 10. `prune_tail_current(variant_map["tail_current"], variant_map["input_pair"])`,
-    replacing `variant_map["tail_current"]`.
+    replacing `variant_map["tail_current"]` (only if the topology has a
+    `tail_current` slot).
 11. `construct_bias_generation(topology, variant_map, bias_legs)` →
     `variant_map[bias_gen_slot]` (see "Demand-driven bias construction"
     above; must run after the cmfb/tail_current prunes so placeholders
@@ -530,7 +539,8 @@ than variant-level tag. Currently tagged variants:
 13. `compute_alias_net_rename(variant_map["load"], load_port_net_map,
     topology.external_ports)` → `apply_net_rename(all_devices, rename)` —
     net-merge pass for `load` ports declared `alias_of` another `load` port
-    (see "Net-naming & wiring conventions" above).
+    (see "Net-naming & wiring conventions" above); skipped when the topology
+    has no `load` slot.
 14. Yield `SynthesizedCircuit(name, topology, variant_map, external_ports,
     devices)`, where `external_ports = _external_ports_for(topology,
     variant_map)` — `topology.external_ports` minus `vcm_ref` when the `cmfb`

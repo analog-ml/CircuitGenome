@@ -1,0 +1,73 @@
+# Comparator topology templates.  Same schema as opamp_topologies.yaml.
+#
+# A StrongARM latch: a clocked tail switch, an input pair, a cross-coupled
+# latch stacked on the pair's drains (net_int1/net_int2), and reset switches.
+# While the tail conducts, the pair discharges (NMOS input) or charges (PMOS
+# input) the latch's nodes at a rate set by its input, until the latch
+# regenerates the difference to the rails.
+#
+# Output sign: outp goes high when inp is above inn.  in1 (inp) draws the
+# larger current, so the latch node above it, out1, is the one that loses:
+# out1 is the inverted output.  The unbuffered template takes outn from out1;
+# the buffered one inverts out1 into outp.
+#
+# No bias current, so no ibias port; clk is driven by the testbench.
+
+topologies:
+
+  # ── UNBUFFERED: the latch outputs are the ports ─────────────────────────
+  - name: strongarm_comparator
+    external_ports: [clk, inp, inn, outp, outn, vdd!, gnd!]
+    slots:
+      - {name: clocked_tail, category: clocked_tail}
+      - {name: input_pair,   category: input_pair}
+      - {name: latch,        category: latch}
+      - {name: reset,        category: reset}
+    connections:
+      - {slot: clocked_tail, port: out,  net: net_tail}
+      - {slot: clocked_tail, port: clk,  net: clk}
+      - {slot: input_pair,   port: in1,  net: inp}
+      - {slot: input_pair,   port: in2,  net: inn}
+      - {slot: input_pair,   port: out1, net: net_int1}
+      - {slot: input_pair,   port: out2, net: net_int2}
+      - {slot: input_pair,   port: tail, net: net_tail}
+      - {slot: latch,        port: in1,  net: net_int1}
+      - {slot: latch,        port: in2,  net: net_int2}
+      - {slot: latch,        port: out1, net: outn}
+      - {slot: latch,        port: out2, net: outp}
+      - {slot: reset,        port: out1, net: outn}
+      - {slot: reset,        port: out2, net: outp}
+      - {slot: reset,        port: int1, net: net_int1}
+      - {slot: reset,        port: int2, net: net_int2}
+      - {slot: reset,        port: clk,  net: clk}
+
+  # ── BUFFERED: an inverter pair between the latch and the ports ──────────
+  - name: strongarm_comparator_buffered
+    external_ports: [clk, inp, inn, outp, outn, vdd!, gnd!]
+    slots:
+      - {name: clocked_tail,  category: clocked_tail}
+      - {name: input_pair,    category: input_pair}
+      - {name: latch,         category: latch}
+      - {name: reset,         category: reset}
+      - {name: output_buffer, category: output_buffer}
+    connections:
+      - {slot: clocked_tail,  port: out,  net: net_tail}
+      - {slot: clocked_tail,  port: clk,  net: clk}
+      - {slot: input_pair,    port: in1,  net: inp}
+      - {slot: input_pair,    port: in2,  net: inn}
+      - {slot: input_pair,    port: out1, net: net_int1}
+      - {slot: input_pair,    port: out2, net: net_int2}
+      - {slot: input_pair,    port: tail, net: net_tail}
+      - {slot: latch,         port: in1,  net: net_int1}
+      - {slot: latch,         port: in2,  net: net_int2}
+      - {slot: latch,         port: out1, net: net_latch1}
+      - {slot: latch,         port: out2, net: net_latch2}
+      - {slot: reset,         port: out1, net: net_latch1}
+      - {slot: reset,         port: out2, net: net_latch2}
+      - {slot: reset,         port: int1, net: net_int1}
+      - {slot: reset,         port: int2, net: net_int2}
+      - {slot: reset,         port: clk,  net: clk}
+      - {slot: output_buffer, port: in1,  net: net_latch1}
+      - {slot: output_buffer, port: in2,  net: net_latch2}
+      - {slot: output_buffer, port: out1, net: outp}
+      - {slot: output_buffer, port: out2, net: outn}

@@ -16,7 +16,9 @@ Topology Synthesizer (SYN)
 
 ``circuitgenome synthesize`` generates op-amp circuits from modular building
 blocks and writes them as SPICE netlists.  ``--type ldo`` generates
-low-dropout regulators instead (:ref:`synthesizer-ldo`).
+low-dropout regulators instead (:ref:`synthesizer-ldo`), and
+``--type comparator`` clocked StrongARM comparators
+(:ref:`synthesizer-comparator`).
 
 .. code-block:: bash
 
@@ -89,6 +91,9 @@ Generating circuits
 
    # LDOs: a one-stage error amplifier, a PMOS pass device and a divider
    circuitgenome synthesize --type ldo --output-dir ./ldos/
+
+   # StrongARM comparators, with and without an output buffer
+   circuitgenome synthesize --type comparator --output-dir ./comparators/
 
 Sample output (``--stages 2 --dry-run``)::
 

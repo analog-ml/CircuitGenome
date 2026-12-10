@@ -146,11 +146,13 @@ def load_topologies(path: str | Path | None = None) -> list[TopologyTemplate]:
 
 #: The built-in configuration of each circuit type: its topologies file, and
 #: the modules files whose variants make up its pool, merged in order.  An LDO
-#: takes its error amplifier's blocks from the op-amp's modules and adds its
-#: own categories.
+#: takes its error amplifier's blocks from the op-amp's modules, and a
+#: comparator its input pair, and each adds its own categories.
 CIRCUIT_TYPE_FILES: dict[str, tuple[str, tuple[str, ...]]] = {
     "opamp": ("opamp_topologies.yaml", ("opamp_modules.yaml",)),
     "ldo": ("ldo_topologies.yaml", ("opamp_modules.yaml", "ldo_modules.yaml")),
+    "comparator": ("comparator_topologies.yaml",
+                   ("opamp_modules.yaml", "comparator_modules.yaml")),
 }
 
 

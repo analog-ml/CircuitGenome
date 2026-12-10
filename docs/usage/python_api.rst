@@ -61,6 +61,9 @@ Supported filter keys for ``synthesize(config)``:
    # LDOs instead of op-amps (see the synthesizer page's "LDO circuits")
    ldos = synthesize(circuit_type="ldo")
 
+   # StrongARM comparators (see the synthesizer page's "Comparator circuits")
+   comparators = synthesize(circuit_type="comparator")
+
 Inspecting a circuit
 ~~~~~~~~~~~~~~~~~~~~~
 

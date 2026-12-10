@@ -187,9 +187,10 @@ def build_circuit(
 
     if not is_tail_current_compatible(variant_map):
         return None
-    variant_map["tail_current"] = prune_tail_current(
-        variant_map["tail_current"], variant_map["input_pair"]
-    )
+    if "tail_current" in variant_map:
+        variant_map["tail_current"] = prune_tail_current(
+            variant_map["tail_current"], variant_map["input_pair"]
+        )
 
     # Construct the bias generator from the (now pruned) consumer demands --
     # must come after prune_cmfb/prune_tail_current so emptied placeholder
@@ -210,8 +211,10 @@ def build_circuit(
             load_port_net_map = port_net_map
         all_devices.extend(_resolve_devices(slot.name, variant, port_net_map))
 
-    rename = compute_alias_net_rename(variant_map["load"], load_port_net_map, topology.external_ports)
-    all_devices = apply_net_rename(all_devices, rename)
+    if "load" in variant_map:
+        rename = compute_alias_net_rename(variant_map["load"], load_port_net_map,
+                                          topology.external_ports)
+        all_devices = apply_net_rename(all_devices, rename)
 
     name = _circuit_name(topology, variant_map)
     return SynthesizedCircuit(
