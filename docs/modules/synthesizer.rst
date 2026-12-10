@@ -647,6 +647,60 @@ Every one-stage op-amp makes exactly one LDO, since ``pass_device`` and
 
 .. include:: ../topology_counts_ldo.rst
 
+.. _synthesizer-comparator:
+
+Comparator circuits
+-------------------
+
+The third circuit type is the clocked **comparator**, a StrongARM latch.  It
+decides which of its two inputs is higher, once per clock period: ask for it
+with ``synthesize(circuit_type="comparator")`` or
+``circuitgenome synthesize --type comparator``.
+
+A StrongARM draws no bias current.  It has two phases:
+
+- **Reset.**  The clock turns the tail switch off and the reset switches on,
+  which return the latch's nodes to a rail.
+- **Evaluation.**  The clock turns the tail switch on.  The input pair then
+  drains (NMOS input) or charges (PMOS input) the latch's nodes at a rate set
+  by its input, until the cross-coupled latch amplifies the difference to the
+  rails.
+
+It therefore has no ``bias_generation`` slot and no ``ibias`` port.  An
+NMOS-input StrongARM evaluates while ``clk`` is high; a PMOS-input one is its
+mirror image and evaluates while ``clk`` is low.
+
+**Modules.**  The input pair is the op-amp's ``input_pair``, so its polarity
+tags decide every other slot's variant through the polarity filter.
+``comparator_modules.yaml`` adds four categories, and the loader merges it
+over the op-amp's:
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/comparator_modules.yaml
+   :language: yaml
+   :start-after: modules:
+
+**Templates.**  Both templates have the external ports ``clk``, ``inp``,
+``inn``, ``outp``, ``outn``, ``vdd!`` and ``gnd!``:
+
+- ``strongarm_comparator`` takes its outputs straight from the latch;
+- ``strongarm_comparator_buffered`` adds an inverter pair between the latch
+  and the ports.
+
+"No buffer" is a template rather than a variant, because a variant with no
+devices cannot join two nets.  The clock and the output load are not part
+of the circuit; a testbench adds them.
+
+**Output sign.**  ``outp`` goes high when ``inp`` is above ``inn``.  The input
+device on ``inp`` carries the larger current, so the latch node above it is
+the one that falls.  The unbuffered template takes ``outn`` from that node;
+the buffered one inverts it into ``outp``.
+
+Each template makes eight circuits: two input pairs (plain or degenerated) and
+two resets (outputs only, or outputs and the pair's drains), for each
+polarity:
+
+.. include:: ../topology_counts_comparator.rst
+
 Analysis
 --------
 

@@ -12,7 +12,9 @@ Adding a module variant
 Open ``circuitgenome/synthesizer/config/opamp_modules.yaml`` and append an
 entry under the ``modules`` list.  A variant of an LDO-only category
 (``pass_device``, ``feedback_network``) goes in ``ldo_modules.yaml`` instead
-(:ref:`synthesizer-ldo`).
+(:ref:`synthesizer-ldo`), and one of a comparator-only category
+(``clocked_tail``, ``latch``, ``reset``, ``output_buffer``) in
+``comparator_modules.yaml`` (:ref:`synthesizer-comparator`).
 
 Required fields:
 

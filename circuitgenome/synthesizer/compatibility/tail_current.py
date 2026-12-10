@@ -71,8 +71,10 @@ def is_tail_current_compatible(variant_map: dict[str, ModuleVariant]) -> bool:
     ``tail`` -- ``tail_current.out`` drives nothing, so only
     :data:`CANONICAL_TAIL_CURRENT_VARIANT` is allowed through -- the other 5
     variants would otherwise be enumerated as duplicate no-op circuits.
+    A template with no ``tail_current`` slot (a comparator's tail is a
+    ``clocked_tail``) is unaffected.
     """
-    if _input_pair_uses_tail(variant_map["input_pair"]):
+    if "tail_current" not in variant_map or _input_pair_uses_tail(variant_map["input_pair"]):
         return True
     return variant_map["tail_current"].name == CANONICAL_TAIL_CURRENT_VARIANT
 

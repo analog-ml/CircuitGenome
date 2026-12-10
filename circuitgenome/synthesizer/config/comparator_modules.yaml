@@ -1,0 +1,176 @@
+# Comparator module variant definitions: only the categories a StrongARM
+# latch adds.  Its input pair (input_pair) comes from opamp_modules.yaml; for
+# circuit_type "comparator" the loader merges this file over that one.
+#
+# A StrongARM has no bias current: it either resets (clk off, no current) or
+# decides (clk on, the tail switch conducts until the latch has flipped).  It
+# has no bias_generation slot, so no ibias port.
+#
+# Polarity: an NMOS-input StrongARM evaluates while clk is high (an NMOS tail
+# switch to gnd, PMOS reset switches to vdd); a PMOS-input one is its mirror
+# image and evaluates while clk is low.
+#
+# Canonical port signatures by category:
+#   clocked_tail:  out, clk, (gnd | vdd)
+#                    - out : the input pair's tail node
+#   latch:         in1, in2, out1, out2, vdd, gnd
+#                    - in1/in2   : the input pair's drains, where the latch's
+#                                  stacked devices have their sources
+#                    - out1/out2 : the latch outputs; out1 sits above in1
+#   reset:         out1, out2, int1, int2, clk, (vdd | gnd)
+#                    - out1/out2 : the latch outputs, reset to the rail
+#                    - int1/int2 : the input pair's drains, reset by the
+#                                  four-switch variant only
+#   output_buffer: in1, in2, out1, out2, vdd, gnd
+#                    - out1 = NOT in1, out2 = NOT in2
+
+modules:
+
+  # ── CLOCKED TAIL ────────────────────────────────────────────────────────
+  # The switch that starts a decision: it connects the pair's tail to the
+  # rail while clk turns it on.
+  - name: clocked_tail_nmos
+    category: clocked_tail
+    display_name: "Clocked Tail Switch (NMOS)"
+    polarity: nmos_input
+    ports:
+      - {name: out, role: output}
+      - {name: clk, role: input}
+      - {name: gnd, role: supply}
+    devices:
+      - {ref: m1, type: nmos, d: out, g: clk, s: gnd, b: gnd}
+
+  - name: clocked_tail_pmos
+    category: clocked_tail
+    display_name: "Clocked Tail Switch (PMOS)"
+    polarity: pmos_input
+    ports:
+      - {name: out, role: output}
+      - {name: clk, role: input}
+      - {name: vdd, role: supply}
+    devices:
+      - {ref: m1, type: pmos, d: out, g: clk, s: vdd, b: vdd}
+
+  # ── LATCH ───────────────────────────────────────────────────────────────
+  # Two cross-coupled inverters.  The devices stacked on the input pair (the
+  # NMOS ones for an NMOS pair) have their sources on the pair's drains, so
+  # the pair's current imbalance is what tips the latch.
+  - name: cross_coupled_latch_nmos_input
+    category: latch
+    display_name: "Cross-Coupled Latch (NMOS Input)"
+    polarity: nmos_input
+    ports:
+      - {name: in1,  role: input}
+      - {name: in2,  role: input}
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: out1, g: out2, s: in1, b: gnd}
+      - {ref: mn2, type: nmos, d: out2, g: out1, s: in2, b: gnd}
+      - {ref: mp1, type: pmos, d: out1, g: out2, s: vdd, b: vdd}
+      - {ref: mp2, type: pmos, d: out2, g: out1, s: vdd, b: vdd}
+
+  - name: cross_coupled_latch_pmos_input
+    category: latch
+    display_name: "Cross-Coupled Latch (PMOS Input)"
+    polarity: pmos_input
+    ports:
+      - {name: in1,  role: input}
+      - {name: in2,  role: input}
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: out1, g: out2, s: in1, b: vdd}
+      - {ref: mp2, type: pmos, d: out2, g: out1, s: in2, b: vdd}
+      - {ref: mn1, type: nmos, d: out1, g: out2, s: gnd, b: gnd}
+      - {ref: mn2, type: nmos, d: out2, g: out1, s: gnd, b: gnd}
+
+  # ── RESET ───────────────────────────────────────────────────────────────
+  # Switches that return the latch to its starting point while clk turns the
+  # tail off: to vdd for an NMOS-input StrongARM, to gnd for a PMOS-input
+  # one.  Resetting the pair's drains as well (the full StrongARM) clears
+  # the charge the previous decision left on them.
+  - name: reset_outputs_pmos
+    category: reset
+    display_name: "Output Reset Switches (PMOS)"
+    polarity: nmos_input
+    ports:
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: clk,  role: input}
+      - {name: vdd,  role: supply}
+    devices:
+      - {ref: m1, type: pmos, d: out1, g: clk, s: vdd, b: vdd}
+      - {ref: m2, type: pmos, d: out2, g: clk, s: vdd, b: vdd}
+
+  - name: reset_outputs_and_internal_pmos
+    category: reset
+    display_name: "Output and Internal-Node Reset Switches (PMOS)"
+    polarity: nmos_input
+    ports:
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: int1, role: output}
+      - {name: int2, role: output}
+      - {name: clk,  role: input}
+      - {name: vdd,  role: supply}
+    devices:
+      - {ref: m1, type: pmos, d: out1, g: clk, s: vdd, b: vdd}
+      - {ref: m2, type: pmos, d: out2, g: clk, s: vdd, b: vdd}
+      - {ref: m3, type: pmos, d: int1, g: clk, s: vdd, b: vdd}
+      - {ref: m4, type: pmos, d: int2, g: clk, s: vdd, b: vdd}
+
+  - name: reset_outputs_nmos
+    category: reset
+    display_name: "Output Reset Switches (NMOS)"
+    polarity: pmos_input
+    ports:
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: clk,  role: input}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: m1, type: nmos, d: out1, g: clk, s: gnd, b: gnd}
+      - {ref: m2, type: nmos, d: out2, g: clk, s: gnd, b: gnd}
+
+  - name: reset_outputs_and_internal_nmos
+    category: reset
+    display_name: "Output and Internal-Node Reset Switches (NMOS)"
+    polarity: pmos_input
+    ports:
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: int1, role: output}
+      - {name: int2, role: output}
+      - {name: clk,  role: input}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: m1, type: nmos, d: out1, g: clk, s: gnd, b: gnd}
+      - {ref: m2, type: nmos, d: out2, g: clk, s: gnd, b: gnd}
+      - {ref: m3, type: nmos, d: int1, g: clk, s: gnd, b: gnd}
+      - {ref: m4, type: nmos, d: int2, g: clk, s: gnd, b: gnd}
+
+  # ── OUTPUT BUFFER ───────────────────────────────────────────────────────
+  # Two inverters: they square up the latch outputs and keep the load off
+  # the latch.  A comparator without one is a template of its own
+  # (strongarm_comparator), since a variant with no devices cannot join the
+  # latch outputs to the external ports.
+  - name: inverter_pair
+    category: output_buffer
+    display_name: "Inverter Pair"
+    ports:
+      - {name: in1,  role: input}
+      - {name: in2,  role: input}
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: out1, g: in1, s: vdd, b: vdd}
+      - {ref: mn1, type: nmos, d: out1, g: in1, s: gnd, b: gnd}
+      - {ref: mp2, type: pmos, d: out2, g: in2, s: vdd, b: vdd}
+      - {ref: mn2, type: nmos, d: out2, g: in2, s: gnd, b: gnd}
