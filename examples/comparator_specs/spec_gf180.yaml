@@ -1,0 +1,18 @@
+# StrongARM comparator benchmark on GF180MCU (issue #418): 3.3 V, a 1 mV
+# input at a 1.65 V common mode, a 100 MHz clock.
+#
+# The load is 5 fF per output, about two gates of the logic a comparator
+# drives in a SAR ADC; driving a larger load is the output buffer's job.  The
+# energy bound is 200 fJ per decision because at 3.3 V the swings dominate:
+# the load alone takes cl·vdd² ≈ 54 fJ, and the latch's own nodes swing too.
+# The issue's first numbers (20 fF, 100 fJ) could not both hold: cl·vdd² was
+# already 218 fJ (#415, #418 discussion).
+vdd: 3.3
+vcm: 1.65
+overdrive_v: 1.0e-3
+f_clk: 1.0e+8
+t_rise: 1.0e-10
+cl: 5.0e-15
+delay_max_s: 1.0e-9
+energy_max_j: 2.0e-13
+reset_max_s: 1.0e-9
