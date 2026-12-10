@@ -4,9 +4,12 @@
 predicts its :data:`~.models.VCO_METRICS`: the frequency at both ends of the
 control range and the power (:mod:`~.ring`).  It reads the I–V table for
 every device's current and the gm/Id table for the bias mirror.
+:func:`~.verify.simulate_vco` measures a sized ring in ngspice.
 """
 from .loader import load_vco_spec
 from .models import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from .sizer import size_vco
+from .verify import simulate_vco
 
-__all__ = ["VCO_BEST_CRITERIA", "VCO_METRICS", "VcoSpec", "load_vco_spec", "size_vco"]
+__all__ = ["VCO_BEST_CRITERIA", "VCO_METRICS", "VcoSpec", "load_vco_spec", "simulate_vco",
+           "size_vco"]

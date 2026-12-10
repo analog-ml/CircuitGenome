@@ -100,6 +100,27 @@ threshold, the ring would not oscillate there, and the sizing comes back
 
 ----
 
+Measuring it in ngspice
+-----------------------
+
+:func:`~circuitgenome.sizer.vco.verify.simulate_vco` runs one transient at
+each end of the control range, with ``vctrl`` from an ideal source and ``cl``
+on the output.  The ring is kicked: ring node ``net_n1`` starts at 0 V
+(``.ic``, ``uic``), so it is off balance from the first instant.  A run lasts
+:data:`~circuitgenome.sizer.vco.verify.PREDICTED_CYCLES` periods of the
+predicted frequency and is read over its last two thirds, after start-up.
+
+- **Frequency** is the number of whole periods between the output's first and
+  last rising crossing of ``vdd/2`` in that window, over the time between them.
+- **Power at vctrl_max** is the supply current averaged over those whole
+  periods, times ``vdd``.
+- **Oscillation.**  The output must cross ``vdd/2`` at least
+  :data:`~circuitgenome.sizer.vco.verify.MIN_CYCLES` times and come within 10 %
+  of both rails.  The control voltages where it does not, a stalled ring or a
+  partial swing, are listed in ``not_oscillating``.
+
+----
+
 A worked example
 ----------------
 
@@ -130,7 +151,9 @@ What it does not model yet
   an NMOS-only ring whose inverters were widened to slow it, the strong PMOS
   pull-ups can turn a node back up before the starved pull-down has brought it
   low, and the ring oscillates over part of the supply only.  Then the output
-  inverter may never switch.  The benches (#421) check for a full swing.
+  inverter may never switch.  The bench reports it: the 3-stage NMOS-only ring
+  sized to this page's example does not oscillate rail to rail at either end
+  of the control range.
 - **Phase noise, jitter, ``K_VCO`` linearity and supply sensitivity**
   (#430, #431).
 

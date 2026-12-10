@@ -451,8 +451,8 @@ under one at ``vctrl_min`` (:doc:`../theory/vco_sizing`).
 
 .. code-block:: python
 
-   from circuitgenome.sizer import VcoSpec, load_tech, size_vco
-   from circuitgenome.synthesizer import synthesize
+   from circuitgenome.sizer import VcoSpec, load_tech, ngspice_available, simulate_vco, size_vco
+   from circuitgenome.synthesizer import synthesize, to_flat_spice
 
    spec = VcoSpec(vdd=3.3, vctrl_min=1.0, vctrl_max=3.0, cl=10e-15,
                   f_high_min_hz=300e6, f_low_max_hz=50e6, power_max_w=1e-3)
@@ -460,12 +460,18 @@ under one at ``vctrl_min`` (:doc:`../theory/vco_sizing`).
    for circuit in synthesize(circuit_type="vco"):
        result = size_vco(circuit, tech, spec)
        print(circuit.name, result.metrics["f_low_hz"], result.metrics["f_high_hz"])
+       if result.bias_feasible and ngspice_available():   # measured, keyed the same way
+           measured = simulate_vco(to_flat_spice(circuit), result, tech, spec)
+           print("  measured:", measured["f_high_hz"], measured["not_oscillating"])
 
 ``result.metrics`` holds the predicted ``f_low_hz``, ``f_high_hz`` and
 ``power_w`` (:data:`~circuitgenome.sizer.vco.models.VCO_METRICS`).  A ring
 whose ``vctrl_min`` does not turn its starving devices on comes back
 ``bias_feasible = False``; a ``f_low_max_hz`` no starving length reaches
-raises ``ValueError``.
+raises ``ValueError``.  :func:`~circuitgenome.sizer.vco.verify.simulate_vco`
+returns the measured metrics under the same keys, and ``not_oscillating``: the
+control voltages at which the ring did not oscillate rail to rail
+(:doc:`../theory/vco_sizing`).
 
 Designer (DES)
 --------------
