@@ -28,6 +28,12 @@ The benches:
 * **PSRR.**  The loop closed, 1 V AC on the supply, read at
   :data:`LOOP_GAIN_HZ`.
 * **Quiescent current.**  The supply current at no external load.
+* **Load-transient droop.**  A transient from the operating point at
+  ``iload_min``: the load steps to ``iload_max`` in :data:`LOAD_STEP_EDGE_S`
+  and the bench follows ``vout`` for :data:`LOAD_STEP_WINDOWS` times
+  ``cl·vout/Δiload``, the time the step alone would take to empty the output
+  capacitor.  The droop is how far ``vout`` dips below its level before the
+  step.
 """
 from __future__ import annotations
 
@@ -39,6 +45,7 @@ from ..models import SizingResult, TechParams
 from ..spice.netlist import dut, inject_sizes, parse_subckt
 from ..spice.ngspice import run
 from ..spice.rig import iref_sink, supply_and_bias
+from ..spice.waveform import pulse_source
 from .models import LDO_METRICS, LdoSpec
 
 #: The low frequency the DC-like AC readings (loop gain, PSRR) are taken at,
@@ -48,6 +55,15 @@ LOOP_GAIN_HZ = 1e-3
 #: How far below its value at ``vdd`` the output may fall before the supply
 #: counts as at dropout: 1 %.
 DROPOUT_DROP = 0.01
+
+#: The load step's rise time in s: far shorter than any loop here responds
+#: in, so the step is as good as instant.
+LOAD_STEP_EDGE_S = 100e-9
+
+#: How long the load-step transient follows the step, in units of
+#: ``cl·vout/Δiload``, the time the step alone would take to empty the output
+#: capacitor.
+LOAD_STEP_WINDOWS = 5.0
 
 #: The loop break: an inductor that is closed at DC and open at every
 #: frequency swept, and a capacitor that is open at DC and closed in AC.
@@ -61,7 +77,8 @@ _OPTIONS = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
 
 def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
           spec: LdoSpec, ibias: float, iload: float, control: str,
-          corner: str | None, supply_ac: bool = False) -> str:
+          corner: str | None, supply_ac: bool = False,
+          load_source: str | None = None) -> str:
     """A full deck around the sized LDO.
 
     :param tech: the technology.
@@ -74,11 +91,14 @@ def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
     :param control: the ``.control`` block's commands.
     :param corner: the PDK corner; ``None`` for the nominal one.
     :param supply_ac: ride 1 V AC on the supply.
+    :param load_source: the load's source line, in place of the DC sink at
+        ``iload``; it must be named ``Iload`` and sink from ``vout``.
     :returns: the deck text.
     """
     return (dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
             + supply_and_bias(spec.vdd, ibias, supply_ac, sink=iref_sink(body))
-            + f"Vref vref 0 dc {spec.vref}\nIload vout 0 dc {iload}\n"
+            + f"Vref vref 0 dc {spec.vref}\n"
+            + (load_source or f"Iload vout 0 dc {iload}") + "\n"
             + (f"Cl vout cl_esr {spec.cl}\nResr cl_esr 0 {spec.esr}\n" if spec.esr > 0
                else f"Cl vout 0 {spec.cl}\n")
             + f".nodeset v(vout)={spec.vout} v(xdut.fb)={spec.vref}\n" + _OPTIONS
@@ -188,6 +208,28 @@ def _iq(tech, name, ports, body, spec, ibias, corner) -> float | None:
     return abs(float(table[0, -1]))
 
 
+def _load_step(tech, name, ports, body, spec, ibias, corner) -> float | None:
+    """The droop of ``vout`` when the load steps from ``iload_min`` to
+    ``iload_max``.
+
+    :returns: how far ``vout`` dips below its level before the step, in V
+        (0 when it never does); ``None`` when the run fails.
+    """
+    window = LOAD_STEP_WINDOWS * spec.cl * spec.vout / (spec.iload_max - spec.iload_min)
+    start, step = window / 100.0, window / 4000.0
+    # One long pulse: the load stays at iload_max to the end of the window.
+    load = pulse_source("Iload", "vout", spec.iload_min, spec.iload_max,
+                        4.0 * (start + window), LOAD_STEP_EDGE_S, start)
+    control = f"tran {step:g} {start + window:g} 0 {step:g}\nwrdata __OUT__ v(vout)"
+    table = run(_deck(tech, name, ports, body, spec, ibias, spec.iload_min, control,
+                      corner, load_source=load))
+    if table is None:
+        return None
+    t, vout = table[:, 0], table[:, 1]
+    before = float(np.interp(start, t, vout))
+    return max(before - float(vout[t >= start].min()), 0.0)
+
+
 def simulate_ldo(netlist_text: str, result: SizingResult, tech: TechParams,
                  spec: LdoSpec, corner: str | None = None) -> dict:
     """Measure a sized LDO's metrics in ngspice.
@@ -218,6 +260,7 @@ def simulate_ldo(netlist_text: str, result: SizingResult, tech: TechParams,
         "load_reg_v_per_a": _load_sweep(*args, corner),
         "iq_a": _iq(*args, corner),
         "psrr_db": _psrr(*args, corner),
+        "droop_v": _load_step(*args, corner),
     }
     labels = {m.key: m.label for m in LDO_METRICS}
     measured["notes"] = [f"{labels[k]} not measured" for k, v in measured.items()

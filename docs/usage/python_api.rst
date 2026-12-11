@@ -398,15 +398,15 @@ error amplifier goes to the op-amp sizer
                print("  measured:", measured["loop_gain_db"], measured["dropout_v"])
 
 ``result.metrics`` holds the predicted ``dropout_v``, ``loop_gain_db``,
-``phase_margin_deg``, ``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db``
-and ``iq_a`` (:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing
+``phase_margin_deg``, ``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db``,
+``iq_a`` and ``droop_v`` (:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing
 whose error amplifier cannot swing the pass gate far enough comes back
 ``bias_feasible = False``, with the reason in ``result.warnings``.  With a
 ``phase_margin_min_deg``, the sizer raises the error amplifier's bias current
 until the margin is met (within ``iq_max_a``); ``result.ibias_a`` is the
 current it settled on, which a testbench must bias the circuit at.
 :func:`~circuitgenome.sizer.ldo.verify.simulate_ldo` does, and returns the
-measured metrics under the same keys (:doc:`../theory/ldo_sizing`, step 6).
+measured metrics under the same keys (:doc:`../theory/ldo_sizing`, step 7).
 
 Sizing a comparator
 ~~~~~~~~~~~~~~~~~~~

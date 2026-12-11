@@ -8,7 +8,8 @@
    maps to (:mod:`~.error_amp`), and checked for reaching the pass gate's
    levels;
 3. the predicted metrics: the loop's readings at both loads
-   (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout and the quiescent current;
+   (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout, the quiescent current
+   and the load-transient droop (:mod:`~circuitgenome.sizer.ldo.load_step`);
 4. while the phase margin falls short, a higher bias current for the error
    amplifier (:func:`bias_step`), and steps 2--3 again.
 
@@ -33,6 +34,7 @@ from .error_amp import (
     size_error_amp,
     swing_misses,
 )
+from .load_step import droop
 from .loop import loop_readings, to_db
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import PASS_REF, at_load, pass_current, size_divider, size_pass_device
@@ -190,6 +192,8 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
     margins = [r["phase_margin_deg"] for r in readings.values()]
     heavy = readings[spec.iload_max]
     power = ea_result.metrics.get("power_w")
+    gate_swing = (gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec)
+                  - gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     metrics = {
         "dropout_v": abs(pass_sizing.vds_sat_v),
         "loop_gain_db": to_db(min(gains)) if None not in gains else None,
@@ -199,5 +203,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
         "psrr_db": (-20.0 * math.log10(heavy["line_v_per_v"])
                     if heavy["line_v_per_v"] else None),
         "iq_a": power / spec.vdd + spec.i_bleed if power is not None else None,
+        "droop_v": (droop(spec, gate_swing, heavy["ea_gm"], heavy["gate_ohm"],
+                          heavy["gate_cap_f"]) if heavy["ea_gm"] else None),
     }
     return {k: v for k, v in metrics.items() if v is not None}

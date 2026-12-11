@@ -44,6 +44,9 @@ class LdoSpec:
     :param iq_max_a: Maximum quiescent current in A: what the LDO draws from
         ``vdd`` besides its load.
     :param psrr_min_db: Minimum power-supply rejection at low frequency in dB.
+    :param droop_max_v: Maximum load-transient droop in V: how far ``vout``
+        dips below its level at ``iload_min`` when the load steps to
+        ``iload_max``.
     :raises ValueError: when the operating point cannot be regulated: ``vout``
         not between ``vref`` and ``vdd``, or the load range empty or negative.
     """
@@ -63,6 +66,7 @@ class LdoSpec:
     load_reg_max_v_per_a: float | None = None
     iq_max_a: float | None = None
     psrr_min_db: float | None = None
+    droop_max_v: float | None = None
 
     def __post_init__(self):
         if not self.vref < self.vout < self.vdd:
@@ -86,9 +90,9 @@ class LdoSpec:
         return self.vref / self.vout
 
 
-#: The LDO's metrics, in the order a report lists them.  Dropout, regulation
-#: and quiescent current are ceilings; loop gain, phase margin and PSRR are
-#: floors.
+#: The LDO's metrics, in the order a report lists them.  Dropout, regulation,
+#: quiescent current and droop are ceilings; loop gain, phase margin and PSRR
+#: are floors.
 LDO_METRICS: tuple[MetricDef, ...] = (
     MetricDef("dropout_v", "Dropout", "dropout_max_v", False, "mV", 1e3),
     MetricDef("loop_gain_db", "DC loop gain", "loop_gain_min_db", True, "dB"),
@@ -100,6 +104,8 @@ LDO_METRICS: tuple[MetricDef, ...] = (
     MetricDef("iq_a", "Quiescent current", "iq_max_a", False, "µA", 1e6,
               error_scale="log"),
     MetricDef("psrr_db", "PSRR", "psrr_min_db", True, "dB"),
+    MetricDef("droop_v", "Load-transient droop", "droop_max_v", False, "mV", 1e3,
+              error_scale="log"),
 )
 
 #: The best-point criteria a design run ranks accepted LDOs by: the metric and

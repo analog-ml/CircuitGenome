@@ -21,6 +21,10 @@ load current:
   ``vout`` moves at DC.
 * **Load regulation.**  The loop closed, 1 A drawn out of ``vout``: the volts
   it drops at DC, the output resistance.
+* **The error amplifier's drive of the pass gate.**  The loop opened: the
+  volts the gate moves per volt on the opened input and per ampere drawn out
+  of the gate, at DC, and the capacitance on the gate.  The load-step model
+  reads them (:mod:`~circuitgenome.sizer.ldo.load_step`).
 
 The quiescent levels are pinned at the rails, ``vref`` and ``fb`` (the loop
 holds ``fb`` at ``vref``), ``vout`` and the pass gate.
@@ -46,9 +50,9 @@ from .models import LdoSpec
 #: output and the pass gate.
 VREF, FB, VOUT, GATE = "vref", "fb", "vout", "net_gate"
 
-#: The held nets the readings drive: the error amplifier's opened input and
-#: the test current drawn out of ``vout``.
-_OPENED_INPUT, _TEST_CURRENT = "ea_in", "i_test"
+#: The held nets the readings drive: the error amplifier's opened input, the
+#: test current drawn out of ``vout`` and the one drawn out of the pass gate.
+_OPENED_INPUT, _TEST_CURRENT, _GATE_CURRENT = "ea_in", "i_test", "i_gate"
 
 #: The node between the output capacitor and its series resistance.
 _CL_NODE = "cl_esr"
@@ -115,9 +119,10 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
         :data:`PLACEHOLDER_OHMS`.
     :param spec: the LDO spec, for ``cl`` and ``esr``.
     :param opened: open the loop at the error amplifier's ``fb`` input.
-    :returns: the network; the rails, ``vref`` and the two test nets are held.
+    :returns: the network; the rails, ``vref`` and the three test nets are
+        held.
     """
-    held = set(RAILS) | {VREF, _OPENED_INPUT, _TEST_CURRENT}
+    held = set(RAILS) | {VREF, _OPENED_INPUT, _TEST_CURRENT, _GATE_CURRENT}
     net = Network()
     for name in sorted({n for d in devices for n in d.terminals.values()} - held):
         net.node(name)
@@ -140,6 +145,7 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
     else:
         net.cap(VOUT, None, spec.cl)
     net.vccs(VOUT, _TEST_CURRENT, 1.0)
+    net.vccs(GATE, _GATE_CURRENT, 1.0)
     return net
 
 
@@ -179,18 +185,26 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
     :param gate_v: the pass gate's level at this load in V.
     :returns: ``loop_gain`` (V/V at DC, positive for negative feedback),
         ``phase_margin_deg`` and ``crossover_hz`` (:func:`_phase_margin`),
-        ``line_v_per_v`` (``|Δvout/Δvdd|``) and ``zout_ohm``
-        (``|Δvout/Δiload|``); each ``None`` when its network is singular or
-        it cannot be read.
+        ``line_v_per_v`` (``|Δvout/Δvdd|``), ``zout_ohm``
+        (``|Δvout/Δiload|``), and the error amplifier's drive of the pass
+        gate: ``ea_gm`` (A/V from its opened input to the gate), ``gate_ohm``
+        (the resistance at the gate) and ``gate_cap_f`` (the capacitance on
+        it); each ``None`` when its network is singular or it cannot be read.
     """
     devices = [d for _, d in circuit.devices]
     levels = quiescent_levels(circuit, model, sizing, resistor_ohms, spec, gate_v)
     params = _small_signal(devices, model, sizing, levels)
     out: dict[str, float | None] = dict.fromkeys(
-        ("loop_gain", "phase_margin_deg", "crossover_hz", "line_v_per_v", "zout_ohm"))
+        ("loop_gain", "phase_margin_deg", "crossover_hz", "line_v_per_v", "zout_ohm",
+         "ea_gm", "gate_ohm", "gate_cap_f"))
     try:
         opened = _network(devices, params, resistor_ohms, spec, opened=True)
-        out["loop_gain"] = -float(opened.solve(({_OPENED_INPUT: 1.0},))[opened.named[FB], 0])
+        solved = opened.solve(({_OPENED_INPUT: 1.0}, {_GATE_CURRENT: 1.0}))
+        out["loop_gain"] = -float(solved[opened.named[FB], 0])
+        gate = opened.named[GATE]
+        out["gate_ohm"] = abs(float(solved[gate, 1]))
+        out["ea_gm"] = abs(float(solved[gate, 0])) / out["gate_ohm"]
+        out["gate_cap_f"] = float(opened.matrices()[1][gate, gate])
         if out["loop_gain"] > 0:
             out["phase_margin_deg"], out["crossover_hz"] = _phase_margin(
                 opened, out["loop_gain"])
