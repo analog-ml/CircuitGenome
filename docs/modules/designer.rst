@@ -291,8 +291,11 @@ from its synthesized circuit, with its own must-work check:
         1. size        size_vco from the synthesized circuit       ─► sizing✗   if no starving length keeps f_low under its ceiling
         2. bias check  vctrl_min turns the starving devices on     ─► bias✗     if not
         3. simulate    simulate_vco: a kicked transient at each
-                       end of vctrl, frequency and power           ─► unverif✗  if a spec is unmeasurable
-        4. oscillation the output swings rail to rail at both ends ─► spec✗     if not
+                       end of vctrl, frequency and power; along
+                       vctrl and at other supplies when the spec
+                       bounds the tuning curve                     ─► unverif✗  if a spec is unmeasurable
+        4. oscillation the output swings rail to rail wherever
+                       it was run                                  ─► spec✗     if not
         5. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
                                                                     ─► accepted + export sized netlist
 

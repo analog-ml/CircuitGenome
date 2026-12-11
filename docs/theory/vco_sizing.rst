@@ -4,7 +4,8 @@ Sizing a current-starved ring VCO
 *How does the sizer turn a VCO spec into transistor sizes, and how does it
 predict the oscillation frequency without a simulator?*
 
-This page explains :mod:`circuitgenome.sizer.vco`, planned in issue #420.
+This page explains :mod:`circuitgenome.sizer.vco`, planned in issues #420
+and #431.
 Its entry point, :func:`~circuitgenome.sizer.vco.sizer.size_vco`, sizes a ring
 that ``synthesize(circuit_type="vco")`` built (:ref:`synthesizer-vco`) to a
 :class:`~circuitgenome.sizer.vco.models.VcoSpec`.
@@ -104,6 +105,39 @@ threshold, the ring would not oscillate there, and the sizing comes back
 
 ----
 
+The tuning curve and the supply
+-------------------------------
+
+The two frequencies above are the ends of the **tuning curve**, the frequency
+against ``vctrl``.  A circuit that steers the VCO, a phase-locked loop for
+one, also needs to know the curve's shape, and how much the supply disturbs
+it.  Three metrics say so (:mod:`~circuitgenome.sizer.vco.ring`), each with a
+spec bound:
+
+- **Tuning gain** ``K_VCO``: how many hertz the ring speeds up per volt of
+  ``vctrl``.  The curve is read at
+  :data:`~circuitgenome.sizer.vco.ring.TUNING_POINTS` control voltages, evenly
+  spaced over the range, and ``K_VCO`` is its steepest slope between
+  neighbouring points (``kvco_max_hz_per_v``).
+- **Tuning linearity**: the shallowest of those slopes over the steepest, so
+  1 is a straight line (``kvco_linearity_min``).  A loop designed for one
+  ``K_VCO`` behaves differently wherever the curve bends.
+- **Supply sensitivity**: how far the frequency at ``vctrl_max`` moves per
+  volt of ``vdd``, read 5 % below and above the supply
+  (``supply_pushing_max_hz_per_v``).  Ripple on the supply becomes wobble in
+  the frequency in that proportion.
+
+The sizer predicts all three from the frequency model, read at each of those
+control voltages and supplies with the devices it sized
+(:func:`~circuitgenome.sizer.vco.sizer.size_vco`).  It does not size to
+their bounds; they are judged like the power bound.
+
+The model has a simple reading of the supply.  Every node swings half the
+supply on a current that hardly changes with it, so a period lasts in
+proportion to ``vdd`` and the frequency falls by about ``f/vdd`` per volt.
+
+----
+
 Measuring it in ngspice
 -----------------------
 
@@ -122,6 +156,17 @@ predicted frequency and is read over its last two thirds, after start-up.
   :data:`~circuitgenome.sizer.vco.verify.MIN_CYCLES` times and come within 10 %
   of both rails.  The control voltages where it does not, a stalled ring or a
   partial swing, are listed in ``not_oscillating``.
+
+The tuning gain, the linearity and the supply sensitivity take more runs, so
+the bench makes them only when the spec bounds what they measure:
+
+- **Tuning gain and linearity** add one run at each of the seven control
+  voltages between the ends.  Each run's length follows the frequency
+  predicted there, taken on the straight line between the predicted ends.  A
+  control voltage inside the range at which the ring does not oscillate rail
+  to rail joins ``not_oscillating``.
+- **Supply sensitivity** adds two runs at ``vctrl_max``, with the supply 5 %
+  below and 5 % above ``vdd``.
 
 ----
 
@@ -143,6 +188,14 @@ at 1.0 V:
   length.
 - **Power.**  666 µW at 3.0 V: 361 µW switching the nodes and the load, and
   305 µW in the bias branch, which carries the full starving current.
+- **Tuning curve.**  The curve climbs 233 MHz per volt on average and
+  **244 MHz/V** at its steepest, with a linearity of **0.80**: it is
+  shallowest at the low end, where the starving device is only just on.
+- **Supply.**  ``f/vdd`` is 155 MHz/V; the model, which also sees the
+  starving current rise a little with the supply, predicts **138 MHz/V**.
+
+The 5-stage ring of the same cells gets the same three predictions.  ngspice
+measures it at 165 MHz/V, a linearity of 0.73 and 94 MHz per volt of supply.
 
 ----
 
@@ -161,8 +214,11 @@ What it does not model yet
   of the control range.
 - **The frequency itself**, which it reads high (0.6–0.8 times the measured
   value on GF180).  The design margin covers it for now.
-- **Phase noise, jitter, ``K_VCO`` linearity and supply sensitivity**
-  (#430, #431).
+- **The supply's effect on the inverters.**  The supply sensitivity the
+  model reads is the starving device's alone.  In the circuit the inverter in
+  series conducts harder as the supply rises, which works against it; the
+  prediction-error page reports how far apart they are.
+- **Phase noise and jitter** (#430).
 
 The prediction-error page (#423) will measure how far these models are from
 ngspice across every VCO.

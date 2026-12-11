@@ -6,6 +6,11 @@
 # sizer's 70 % frequency design margin (the model reads the frequency high)
 # makes the rings that meet the frequency draw about 1 mW, and 1 mW left the
 # one that passes 4 % from the bound (#423 discussion).
+#
+# The tuning curve's bounds (#431): covering 50–300 MHz over 2 V takes
+# 125 MHz/V on average, so the steepest slope may be 200 MHz/V and the
+# shallowest half the steepest.  The supply may move the frequency by
+# 120 MHz per volt.
 vdd: 3.3
 vctrl_min: 1.0
 vctrl_max: 3.0
@@ -13,3 +18,6 @@ cl: 1.0e-14
 f_high_min_hz: 3.0e+8
 f_low_max_hz: 5.0e+7
 power_max_w: 1.5e-3
+kvco_max_hz_per_v: 2.0e+8
+kvco_linearity_min: 0.5
+supply_pushing_max_hz_per_v: 1.2e+8
