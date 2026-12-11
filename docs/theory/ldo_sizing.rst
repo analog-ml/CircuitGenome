@@ -4,8 +4,8 @@ Sizing an LDO
 *How does the sizer turn an LDO spec into transistor sizes, and how does it
 predict the regulator's metrics without a simulator?*
 
-This page explains :mod:`circuitgenome.sizer.ldo`, planned in issues #389
-and #395.
+This page explains :mod:`circuitgenome.sizer.ldo`, planned in issues #389,
+#395 and #397.
 Its entry point, :func:`~circuitgenome.sizer.ldo.sizer.size_ldo`, sizes an
 LDO circuit that ``synthesize(circuit_type="ldo")`` built
 (:ref:`synthesizer-ldo`) to an :class:`~circuitgenome.sizer.ldo.models.LdoSpec`.
@@ -265,7 +265,7 @@ testbench must bias the circuit at.  On the benchmark with a 45° floor:
 - a **cascode** error amplifier cannot be compensated this way.  A higher
   current also lowers its gain, and without an ``iq`` budget the loop
   stops at about 2.4 mA with the margin still under 40°.  It needs a buffer
-  in front of the pass gate (#397).
+  in front of the pass gate (:ref:`ldo-buffered-pass-gate`).
 
 A margin still short at the end is a warning, with the current it reached.
 
@@ -438,6 +438,89 @@ The ``Vdsat`` rule is still the right one for *sizing*: it keeps the loop's
 gain at dropout.  As a *prediction*, the dropout should come from how far the
 error amplifier can pull the gate, and from the loop gain that holds the
 output there.  The prediction-error run (#392) will quantify the gap.
+
+----
+
+.. _ldo-buffered-pass-gate:
+
+The buffered pass gate
+----------------------
+
+Step 5 ends on a problem: a cascode error amplifier has a very high output
+resistance, the pass gate is a large capacitor, and together they make a slow
+pole that leaves the loop almost no phase margin.  The
+``ldo_one_stage_ea_buffered`` template (:ref:`synthesizer-ldo`) puts a
+**source follower** between the two.  A follower copies its input to its
+output, one ``Vgs`` away, with no voltage gain but a low output resistance,
+``1/gm``.  In the valve picture the pass gate is a heavy handle and the error
+amplifier a weak hand; the follower is the power assist in between.
+
+**The follower is a PMOS.**  Its input sits one ``|Vgs|`` *below* the pass
+gate.  The other choice, an NMOS follower, would need its input one ``Vgs``
+above the gate, above ``vdd`` when the pass device is off, so the synthesizer
+does not build it.
+
+**The rules** (:mod:`~circuitgenome.sizer.ldo.buffer`):
+
+- the follower runs at
+  :data:`~circuitgenome.sizer.ldo.buffer.BUFFER_CURRENT_RATIO` times the
+  error amplifier's bias current.  More current makes the follower faster,
+  but also larger, and its own gate then loads the amplifier's output;
+- it sits at gm/Id :data:`~circuitgenome.sizer.ldo.buffer.FOLLOWER_GM_ID`
+  and the minimum length;
+- its current source mirrors a new leg of the bias generator, which carries
+  the bias current.  The leg's NMOS copies the generator's reference device;
+  the current source is the leg's PMOS diode scaled by the ratio.
+
+On the benchmark at the 20 µA bias the follower carries 10 µA with a
+``|Vgs|`` of 0.78 V.
+
+**What changes for the error amplifier**
+(:func:`~circuitgenome.sizer.ldo.error_amp.error_amp_spec`):
+
+- it drives the follower's gate, 11 fF, instead of the pass device's
+  0.97 pF;
+- its output must reach 0.37–1.94 V instead of the pass gate's 1.16–2.72 V
+  (:func:`~circuitgenome.sizer.ldo.error_amp.output_range`).
+
+That shift decides which error amplifiers fit.  A PMOS-input amplifier's
+output tops out at about 2.0 V: too low for the pass gate itself, so without
+a buffer every one is rejected, but high enough for the follower's input.  An
+NMOS-input amplifier's output cannot go below 0.49 V, short of the 0.37 V the
+follower needs to turn the pass device fully on at dropout.  So the buffered
+template swaps which half is usable: 18 of its 54 LDOs pass the sizer's
+checks, all PMOS-input (the telescopic loads still fall short at the top).
+
+**What it does to the loop.**  The cascode error amplifier, 20 µA bias:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * -
+     - Unbuffered (NMOS input)
+     - Buffered (PMOS input)
+   * - Predicted phase margin
+     - 7.6°
+     - 45.4°
+   * - ngspice
+     - 6.3°
+     - 38°
+
+Behind the buffer ngspice also measures 107 dB of loop gain and a 0.9 mV
+droop.  The model reads the margin 8° high there, more than the sizer's 5°
+design margin covers.
+
+**Why it stops near 40°.**  The follower removes the pole at the pass gate
+but the error amplifier's output is still a high-resistance node, now with
+the follower's gate and its own devices on it.  A larger follower loads that
+node more and a smaller one is too slow for the gate, so the margin has a
+peak: it is highest at the ratio the sizer uses, and lower at a fifth or
+eight times it.  The bias-current loop of step 5 does not help either: the
+node's resistance and the currents scale together.
+
+The quiescent current counts the buffer: the leg and the follower's branch,
+1.5 times the bias current.
 
 ----
 

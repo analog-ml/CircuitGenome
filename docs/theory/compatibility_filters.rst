@@ -395,6 +395,30 @@ starving device, so nothing reads ``vbp`` and the branch would only burn
 current.  For those rings it is pruned to an empty placeholder
 (:func:`~circuitgenome.synthesizer.compatibility.ring.prune_vctrl_bias`).
 
+.. _compat-pass-gate:
+
+Pass-gate buffer rule
+---------------------
+
+An LDO template may put a source follower between the error amplifier and
+the pass device's gate (:ref:`synthesizer-ldo`).  A follower shifts the level
+by one ``Vgs``: a PMOS follower's input sits one ``|Vgs|`` below its output,
+an NMOS follower's one ``Vgs`` above.
+
+A PMOS pass device is turned down by a gate within about a threshold of
+``vdd``.  An NMOS follower would need its input above ``vdd`` to hold the
+gate there, and no error amplifier's output goes that high.  So a follower
+on the pass gate must be of the pass device's own type
+(:func:`~circuitgenome.synthesizer.compatibility.pass_gate.is_pass_gate_buffer_compatible`).
+The check is structural: it compares the device gated by the follower's
+``in`` port with the one gated by the pass device's ``gate`` port.
+
+.. admonition:: Example
+
+   ``ldo_one_stage_ea_buffered`` offers ``common_drain_pmos`` and
+   ``common_drain_nmos`` for its follower; with the PMOS pass device only the
+   first builds, so the template makes 54 circuits, not 108.
+
 ----
 
 Per-module API reference
@@ -416,3 +440,4 @@ the sections above; these pages are the API surface (import from the
    ../api/compatibility/cmfb
    ../api/compatibility/tail_current
    ../api/compatibility/ring
+   ../api/compatibility/pass_gate

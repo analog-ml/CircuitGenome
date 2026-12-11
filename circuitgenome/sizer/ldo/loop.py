@@ -21,13 +21,16 @@ load current:
   ``vout`` moves at DC.
 * **Load regulation.**  The loop closed, 1 A drawn out of ``vout``: the volts
   it drops at DC, the output resistance.
-* **The error amplifier's drive of the pass gate.**  The loop opened: the
-  volts the gate moves per volt on the opened input and per ampere drawn out
-  of the gate, at DC, and the capacitance on the gate.  The load-step model
-  reads them (:mod:`~circuitgenome.sizer.ldo.load_step`).
+* **The error amplifier's drive of its output node.**  The loop opened: the
+  volts the node moves per volt on the opened input and per ampere drawn out
+  of it, at DC, and the capacitance on it.  The node is the pass gate, or
+  the follower's input behind a pass-gate buffer
+  (:mod:`~circuitgenome.sizer.ldo.buffer`).  The load-step model reads them
+  (:mod:`~circuitgenome.sizer.ldo.load_step`).
 
 The quiescent levels are pinned at the rails, ``vref`` and ``fb`` (the loop
-holds ``fb`` at ``vref``), ``vout`` and the pass gate.
+holds ``fb`` at ``vref``), ``vout``, the pass gate and, behind a buffer, the
+follower's input one ``|Vgs|`` below it.
 """
 from __future__ import annotations
 
@@ -44,6 +47,7 @@ from ..network.frequency_response import gain_sweep, zero_db_crossings
 from ..network.nodal import Network, circuit_poles, has_rhp_pole
 from ..network.node_levels import device_bias, estimate_node_levels
 from ..network.rails import RAILS, rail_level
+from .buffer import EA_OUTPUT, FOLLOWER_REF
 from .models import LdoSpec
 
 #: The LDO template's nets: the reference input, the feedback node, the
@@ -51,8 +55,9 @@ from .models import LdoSpec
 VREF, FB, VOUT, GATE = "vref", "fb", "vout", "net_gate"
 
 #: The held nets the readings drive: the error amplifier's opened input, the
-#: test current drawn out of ``vout`` and the one drawn out of the pass gate.
-_OPENED_INPUT, _TEST_CURRENT, _GATE_CURRENT = "ea_in", "i_test", "i_gate"
+#: test current drawn out of ``vout`` and the one drawn out of the error
+#: amplifier's output node.
+_OPENED_INPUT, _TEST_CURRENT, _EA_OUTPUT_CURRENT = "ea_in", "i_test", "i_ea_out"
 
 #: The node between the output capacitor and its series resistance.
 _CL_NODE = "cl_esr"
@@ -79,6 +84,8 @@ def quiescent_levels(circuit: SynthesizedCircuit, model: GmIdModel,
     devices = [d for _, d in circuit.devices]
     pinned = {net: rail_level(net, spec.vdd, spec.vss) for net in RAILS}
     pinned.update({VREF: spec.vref, FB: spec.vref, VOUT: spec.vout, GATE: gate_v})
+    if FOLLOWER_REF in sizing:
+        pinned[EA_OUTPUT] = gate_v - abs(sizing[FOLLOWER_REF].vgs_v)
     return estimate_node_levels(
         [d for d in devices if d.type in ("nmos", "pmos")],
         [d for d in devices if d.type == "resistor"],
@@ -109,6 +116,17 @@ def _small_signal(devices: list[Device], model: GmIdModel,
     return params
 
 
+def _ea_output(devices: list[Device]) -> str:
+    """The error amplifier's output net: the follower's input behind a
+    pass-gate buffer, the pass gate itself without one.
+
+    :param devices: the LDO's devices.
+    :returns: the net's name.
+    """
+    buffered = any(d.ref == FOLLOWER_REF for d in devices)
+    return EA_OUTPUT if buffered else GATE
+
+
 def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float],
              spec: LdoSpec, opened: bool) -> Network:
     """The LDO's small-signal network.
@@ -122,7 +140,7 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
     :returns: the network; the rails, ``vref`` and the three test nets are
         held.
     """
-    held = set(RAILS) | {VREF, _OPENED_INPUT, _TEST_CURRENT, _GATE_CURRENT}
+    held = set(RAILS) | {VREF, _OPENED_INPUT, _TEST_CURRENT, _EA_OUTPUT_CURRENT}
     net = Network()
     for name in sorted({n for d in devices for n in d.terminals.values()} - held):
         net.node(name)
@@ -145,7 +163,7 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
     else:
         net.cap(VOUT, None, spec.cl)
     net.vccs(VOUT, _TEST_CURRENT, 1.0)
-    net.vccs(GATE, _GATE_CURRENT, 1.0)
+    net.vccs(_ea_output(devices), _EA_OUTPUT_CURRENT, 1.0)
     return net
 
 
@@ -186,25 +204,26 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
     :returns: ``loop_gain`` (V/V at DC, positive for negative feedback),
         ``phase_margin_deg`` and ``crossover_hz`` (:func:`_phase_margin`),
         ``line_v_per_v`` (``|Δvout/Δvdd|``), ``zout_ohm``
-        (``|Δvout/Δiload|``), and the error amplifier's drive of the pass
-        gate: ``ea_gm`` (A/V from its opened input to the gate), ``gate_ohm``
-        (the resistance at the gate) and ``gate_cap_f`` (the capacitance on
-        it); each ``None`` when its network is singular or it cannot be read.
+        (``|Δvout/Δiload|``), and the error amplifier's drive of its output
+        node: ``ea_gm`` (A/V from its opened input to the node),
+        ``ea_out_ohm`` (the resistance at the node) and ``ea_out_cap_f`` (the
+        capacitance on it); each ``None`` when its network is singular or it
+        cannot be read.
     """
     devices = [d for _, d in circuit.devices]
     levels = quiescent_levels(circuit, model, sizing, resistor_ohms, spec, gate_v)
     params = _small_signal(devices, model, sizing, levels)
     out: dict[str, float | None] = dict.fromkeys(
         ("loop_gain", "phase_margin_deg", "crossover_hz", "line_v_per_v", "zout_ohm",
-         "ea_gm", "gate_ohm", "gate_cap_f"))
+         "ea_gm", "ea_out_ohm", "ea_out_cap_f"))
     try:
         opened = _network(devices, params, resistor_ohms, spec, opened=True)
-        solved = opened.solve(({_OPENED_INPUT: 1.0}, {_GATE_CURRENT: 1.0}))
+        solved = opened.solve(({_OPENED_INPUT: 1.0}, {_EA_OUTPUT_CURRENT: 1.0}))
         out["loop_gain"] = -float(solved[opened.named[FB], 0])
-        gate = opened.named[GATE]
-        out["gate_ohm"] = abs(float(solved[gate, 1]))
-        out["ea_gm"] = abs(float(solved[gate, 0])) / out["gate_ohm"]
-        out["gate_cap_f"] = float(opened.matrices()[1][gate, gate])
+        node = opened.named[_ea_output(devices)]
+        out["ea_out_ohm"] = abs(float(solved[node, 1]))
+        out["ea_gm"] = abs(float(solved[node, 0])) / out["ea_out_ohm"]
+        out["ea_out_cap_f"] = float(opened.matrices()[1][node, node])
         if out["loop_gain"] > 0:
             out["phase_margin_deg"], out["crossover_hz"] = _phase_margin(
                 opened, out["loop_gain"])

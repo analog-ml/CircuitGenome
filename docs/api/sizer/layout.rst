@@ -71,6 +71,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loader.py                load_ldo_spec
    │   ├── pass_device.py           the pass device, saturated at dropout, and the divider
    │   ├── error_amp.py             the error amplifier's op-amp spec, sizing and output window
+   │   ├── buffer.py                the follower between the error amplifier and the pass gate
    │   ├── loop.py                  the whole loop's nodal equations: DC readings and phase margin
    │   ├── load_step.py             the predicted droop when the load steps from light to heavy
    │   └── verify.py                simulate_ldo: one ngspice testbench per metric

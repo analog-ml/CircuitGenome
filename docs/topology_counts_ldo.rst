@@ -10,5 +10,7 @@
      - Circuits generated
    * - ``ldo_one_stage_ea``
      - 54
+   * - ``ldo_one_stage_ea_buffered``
+     - 54
    * - **Total**
-     - **54**
+     - **108**
