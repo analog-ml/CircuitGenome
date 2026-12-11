@@ -42,9 +42,13 @@ from ..opamp.gmid.intent import intent_for_tech
 from .models import VCO_METRICS, VcoSpec
 from .ring import RingState, frequency, power
 
-#: The margin the predicted frequency at ``vctrl_max`` is sized above
-#: ``f_high_min_hz`` by.
-F_MARGIN = 0.1
+#: The design margin the predicted frequency at ``vctrl_max`` is sized above
+#: ``f_high_min_hz`` by.  The ring model reads the frequency high: on GF180
+#: rings measure 0.6–0.8 times the prediction (at worst 0.37), from the
+#: inverter in series with the starving device and the starving device's true
+#: drain voltage (#423).  Sizing 70 % above the bound lands the measured
+#: frequency on it; a better model would let the margin shrink.
+F_MARGIN = 0.7
 #: An inverter's on-current over the starving current: enough that the
 #: starving device, not the inverter, limits the current.
 INVERTER_RATIO = 4.0

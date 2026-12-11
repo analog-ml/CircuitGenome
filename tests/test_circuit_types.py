@@ -40,7 +40,7 @@ from tests.test_comparator_sizer import SPEC as COMPARATOR_SPEC
 from tests.test_comparator_sizer import _circuit as _comparator
 from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
-from tests.test_vco_sizer import BOTH, NMOS_ONLY
+from tests.test_vco_sizer import BOTH, BOTH_5, NMOS_ONLY
 from tests.test_vco_sizer import SPEC as VCO_SPEC
 from tests.test_vco_sizer import _vco
 
@@ -280,8 +280,7 @@ def test_an_unreachable_f_low_is_a_vco_sizing_failure():
 
 def test_a_vco_that_meets_its_spec_is_accepted(monkeypatch):
     """The wiring alone: a measurement that meets the spec is accepted and
-    exported (the model reads the frequency high, so few rings meet a target
-    in ngspice yet; #423)."""
+    exported."""
     monkeypatch.setattr(designer_module, "simulate_vco", lambda *a: {
         "f_low_hz": 30e6, "f_high_hz": 320e6, "power_w": 8e-4, "not_oscillating": [],
         "notes": []})
@@ -290,10 +289,16 @@ def test_a_vco_that_meets_its_spec_is_accepted(monkeypatch):
 
 
 @ngspice
-def test_a_ring_below_its_frequency_target_is_judged_by_the_vco_table():
-    outcome = _evaluate_vco(_vco_item(BOTH), None, _tech(), VCO_SPEC)
-    assert outcome.stage == "spec_failed" and "f_high_hz" in outcome.detail
-    assert set(outcome.metrics) == {m.key for m in VCO_METRICS}
+def test_a_measured_vco_is_judged_by_the_vco_table():
+    """The 5-stage ring starved on both rails meets the spec on its
+    measurement, and misses a power bound it exceeds."""
+    accepted = _evaluate_vco(_vco_item(BOTH_5), None, _tech(),
+                             replace(VCO_SPEC, power_max_w=1.5e-3))
+    assert accepted.stage == "accepted", accepted.detail
+    assert set(accepted.metrics) == {m.key for m in VCO_METRICS}
+    missed = _evaluate_vco(_vco_item(BOTH_5), None, _tech(),
+                           replace(VCO_SPEC, power_max_w=5e-4))
+    assert missed.stage == "spec_failed" and "power_w" in missed.detail
 
 
 @ngspice
