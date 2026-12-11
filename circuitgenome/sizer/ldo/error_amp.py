@@ -12,6 +12,10 @@ The op-amp sizer does not check that a one-stage amplifier's output can reach
 the levels the pass gate needs.  :func:`gate_range` gives those levels and
 :func:`output_window` the window the error amplifier's output can reach while
 every device under it stays saturated; :func:`swing_misses` compares them.
+
+Behind a pass-gate buffer (:mod:`~.buffer`) the error amplifier drives the
+follower instead: its output sits the follower's ``|Vgs|`` below the pass
+gate (:func:`output_range`) and is loaded by the follower's gate.
 """
 from __future__ import annotations
 
@@ -90,23 +94,47 @@ def gate_range(model: GmIdModel, pass_sizing: TransistorSizing,
             gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec))
 
 
-def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing,
-                   spec: LdoSpec) -> SizingSpec:
+def output_range(model: GmIdModel, pass_sizing: TransistorSizing, spec: LdoSpec,
+                 follower: TransistorSizing | None = None) -> tuple[float, float]:
+    """The levels the error amplifier's output must reach.
+
+    :param model: the gm/Id model.
+    :param pass_sizing: the pass device's sizing.
+    :param spec: the LDO spec.
+    :param follower: the pass-gate buffer's follower, or ``None`` without a
+        buffer.
+    :returns: ``(low, high)``: :func:`gate_range`, lowered by the follower's
+        ``|Vgs|`` behind a buffer.
+    """
+    shift = abs(follower.vgs_v) if follower is not None else 0.0
+    low, high = gate_range(model, pass_sizing, spec)
+    return low - shift, high - shift
+
+
+def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing, spec: LdoSpec,
+                   follower: TransistorSizing | None = None) -> SizingSpec:
     """The op-amp spec the error amplifier is sized to.
 
     Its inputs sit at ``vref`` and its output at the pass gate's level at
     ``iload_max``.  It drives the pass device's gate capacitance.  Its gain
     must make up the loop gain the pass device and the divider do not give,
     ``T = A_ea·β·A_pass`` at ``iload_max``, the worse load.  Its output must
-    reach the top of :func:`gate_range`, which the op-amp sizer turns into a
+    reach the top of :func:`output_range`, which the op-amp sizer turns into a
     bound on the load devices' ``Vdsat``.
+
+    Behind a pass-gate buffer it drives the follower's gate capacitance
+    instead, and its output sits the follower's ``|Vgs|`` lower.
 
     :param model: the gm/Id model.
     :param pass_sizing: the pass device's sizing at ``iload_max``.
     :param spec: the LDO spec.
+    :param follower: the pass-gate buffer's follower, or ``None`` without a
+        buffer.
     :returns: the op-amp spec.
     """
     w, l, ids = pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a
+    driven = follower if follower is not None else pass_sizing
+    shift = abs(follower.vgs_v) if follower is not None else 0.0
     gain_min_db = None
     if spec.loop_gain_min_db is not None:
         g_out = (model.gds("pmos", w, l, ids, vds=spec.vdd - spec.vout)
@@ -116,11 +144,11 @@ def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing,
             spec.feedback_ratio * pass_gain)
     return SizingSpec(
         vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias,
-        cl=model.cgg("pmos", w, l, ids),
+        cl=model.cgg("pmos", driven.w_um, driven.l_um, driven.ids_a),
         gain_min_db=gain_min_db,
-        output_swing_max_v=gate_range(model, pass_sizing, spec)[1],
+        output_swing_max_v=output_range(model, pass_sizing, spec, follower)[1],
         vcm_v=spec.vref,
-        vout_level_v=spec.vdd - abs(pass_sizing.vgs_v))
+        vout_level_v=spec.vdd - abs(pass_sizing.vgs_v) - shift)
 
 
 def size_error_amp(circuit: SynthesizedCircuit, tech: TechParams,
@@ -162,7 +190,7 @@ def swing_misses(window: tuple[float | None, float | None],
     """Where the error amplifier's output window falls short of the pass gate.
 
     :param window: ``(low, high)`` from :func:`output_window`.
-    :param needed: ``(low, high)`` from :func:`gate_range`.
+    :param needed: ``(low, high)`` from :func:`output_range`.
     :returns: one message per edge the window misses; empty when it covers
         the range.
     """

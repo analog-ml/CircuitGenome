@@ -75,7 +75,8 @@ def test_type_of_reads_the_template():
 
 def test_a_run_designs_one_type():
     ctype, templates = _select_templates(None, "ldo")
-    assert (ctype.name, [t.name for t in templates]) == ("ldo", [LDO])
+    assert (ctype.name, [t.name for t in templates]) == \
+        ("ldo", [LDO, "ldo_one_stage_ea_buffered"])
     ctype, templates = _select_templates(None)
     assert ctype.name == "opamp" and len(templates) == len(load_circuit_type("opamp")[1])
     with pytest.raises(ValueError, match="more than one circuit type"):

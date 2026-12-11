@@ -20,6 +20,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ `size_vco` sizes ring VCOs and predicts their frequency range and power ([#444](https://github.com/analog-ml/CircuitGenome/pull/444)).
 - ✨ LDOs get a load-transient droop: predicted, measured and bounded by `droop_max_v` ([#450](https://github.com/analog-ml/CircuitGenome/pull/450)).
 - ✨ `synthesize --type vco` builds current-starved ring VCOs of three and five stages ([#443](https://github.com/analog-ml/CircuitGenome/pull/443)).
+- ✨ `ldo_one_stage_ea_buffered` puts a source follower in front of the LDO's pass gate ([#451](https://github.com/analog-ml/CircuitGenome/pull/451)).
 - 📝 The prediction-error page gains a comparator section; the benchmark accepts 8 of 16 ([#442](https://github.com/analog-ml/CircuitGenome/pull/442)).
 - ✨ `design --type comparator` designs StrongARMs, rejecting any that decides wrong ([#441](https://github.com/analog-ml/CircuitGenome/pull/441)).
 - ✨ `simulate_comparator` measures StrongARMs in ngspice and counts wrong decisions ([#440](https://github.com/analog-ml/CircuitGenome/pull/440)).

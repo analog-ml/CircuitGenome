@@ -1,10 +1,10 @@
-"""The LDO sizer (issues #389 and #395).
+"""The LDO sizer (issues #389, #395 and #397).
 
 The pass device is sized to stay saturated at dropout, the divider to set
 ``vout``, and the error amplifier by the op-amp sizer, its bias current
 raised until the loop's phase margin is met.  The load-step model predicts
-the droop.  ``tests/test_ldo_verify.py`` checks the predictions against
-ngspice.
+the droop.  A buffered template adds a follower in front of the pass gate.
+``tests/test_ldo_verify.py`` checks the predictions against ngspice.
 """
 from __future__ import annotations
 
@@ -18,10 +18,24 @@ from circuitgenome.sizer import load_tech
 from circuitgenome.sizer.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.ldo import LDO_METRICS, LdoSpec, load_ldo_spec, size_ldo
+from circuitgenome.sizer.ldo.buffer import (
+    BUFFER_CURRENT_RATIO,
+    FOLLOWER_GM_ID,
+    FOLLOWER_REF,
+    LEG_DIODE_REF,
+    LEG_MIRROR_REF,
+    REFERENCE_REF,
+    SOURCE_REF,
+    buffer_current,
+    has_buffer,
+    size_buffer_bias,
+    size_follower,
+)
 from circuitgenome.sizer.ldo.error_amp import (
     error_amp_spec,
     gate_level,
     gate_range,
+    output_range,
     output_window,
     size_error_amp,
 )
@@ -62,9 +76,12 @@ def _model():
 
 
 @cache
-def _circuit(input_pair, load, tail):
-    """The LDO built from an error amplifier's three variants."""
-    return next(c for c in synthesize(circuit_type="ldo")
+def _circuit(input_pair, load, tail, template="ldo_one_stage_ea"):
+    """The LDO built from an error amplifier's three variants.
+
+    :param template: the LDO template, buffered or not.
+    """
+    return next(c for c in synthesize({"topology": template}, circuit_type="ldo")
                 if (c.variant_map["input_pair"].name, c.variant_map["load"].name,
                     c.variant_map["tail_current"].name) == (input_pair, load, tail))
 
@@ -72,6 +89,10 @@ def _circuit(input_pair, load, tail):
 MIRROR_EA = ("differential_pair_nmos", "active_load_pmos", "current_mirror_tail_nmos")
 RESISTOR_EA = ("differential_pair_nmos", "resistor_load_vdd", "current_mirror_tail_nmos")
 PMOS_EA = ("differential_pair_pmos", "active_load_nmos", "current_mirror_tail_pmos")
+#: A PMOS-input folded cascode: high gain, and an output that reaches low.
+PMOS_CASCODE_EA = ("differential_pair_pmos", "folded_cascode_load_pmos_input_single_output",
+                   "current_mirror_tail_pmos")
+BUFFERED = "ldo_one_stage_ea_buffered"
 
 
 # --- the spec ---------------------------------------------------------------
@@ -204,6 +225,124 @@ def test_loop_leaves_a_met_margin_alone():
     assert size_ldo(_circuit(*RESISTOR_EA), _tech(), spec).ibias_a == SPEC.ibias
 
 
+# --- the pass-gate buffer ---------------------------------------------------
+
+#: Numbers docs/theory/ldo_sizing.rst quotes for the buffer: the follower's
+#: gate capacitance in fF, and the predicted phase margin of the cascode
+#: error amplifier without a buffer (NMOS input) and with one (PMOS input).
+DOCS_FOLLOWER_GATE_FF, DOCS_BUFFER_MARGINS = 11, (7.6, 45.4)
+
+
+def test_the_follower_runs_at_a_share_of_the_bias_current():
+    model = _model()
+    follower = size_follower(model, 20e-6)
+    assert (follower.ref, follower.ids_a) == (FOLLOWER_REF, BUFFER_CURRENT_RATIO * 20e-6)
+    assert follower.l_um == model.tech.length.min
+    gm = model.gm("pmos", follower.w_um, follower.l_um, follower.ids_a)
+    assert gm / follower.ids_a == pytest.approx(FOLLOWER_GM_ID, rel=0.02)
+
+
+def test_the_buffers_bias_leg_copies_the_reference_and_scales_the_source():
+    model = _model()
+    reference = replace(size_follower(model, 20e-6), ref=REFERENCE_REF, w_um=3.0)
+    bias = size_buffer_bias(model, reference, 20e-6)
+    assert bias[LEG_MIRROR_REF] == replace(reference, ref=LEG_MIRROR_REF)
+    diode, source = bias[LEG_DIODE_REF], bias[SOURCE_REF]
+    assert (diode.ids_a, source.ids_a) == (20e-6, BUFFER_CURRENT_RATIO * 20e-6)
+    assert source.l_um == diode.l_um
+    assert source.w_um == pytest.approx(BUFFER_CURRENT_RATIO * diode.w_um,
+                                        abs=model.tech.width.step)
+    assert buffer_current(20e-6) == pytest.approx(30e-6)
+
+
+def test_behind_a_buffer_the_error_amp_drives_the_follower_one_vgs_lower():
+    model, p = _model(), size_pass_device(_model(), SPEC)
+    follower = size_follower(model, SPEC.ibias)
+    shift = abs(follower.vgs_v)
+    plain, buffered = error_amp_spec(model, p, SPEC), error_amp_spec(model, p, SPEC, follower)
+    assert buffered.cl == model.cgg("pmos", follower.w_um, follower.l_um, follower.ids_a)
+    assert buffered.cl < plain.cl / 50
+    assert buffered.vout_level == pytest.approx(plain.vout_level - shift)
+    assert buffered.output_swing_max_v == pytest.approx(plain.output_swing_max_v - shift)
+    low, high = gate_range(model, p, SPEC)
+    assert output_range(model, p, SPEC, follower) == pytest.approx((low - shift, high - shift))
+    assert output_range(model, p, SPEC) == (low, high)
+
+
+def test_a_buffered_ldo_sizes_its_follower_and_counts_its_current():
+    plain = size_ldo(_circuit(*PMOS_CASCODE_EA), _tech(), SPEC)
+    circuit = _circuit(*PMOS_CASCODE_EA, BUFFERED)
+    assert has_buffer(circuit) and not has_buffer(_circuit(*PMOS_CASCODE_EA))
+    buffered = size_ldo(circuit, _tech(), SPEC)
+    added = {FOLLOWER_REF, SOURCE_REF, LEG_MIRROR_REF, LEG_DIODE_REF}
+    assert buffered.transistors.keys() - plain.transistors.keys() == added
+    assert buffered.transistors[LEG_MIRROR_REF].w_um == buffered.transistors[REFERENCE_REF].w_um
+    assert {ref for ref, d in circuit.devices if d.type in ("nmos", "pmos")} == \
+        buffered.transistors.keys()
+    assert buffered.metrics["iq_a"] == pytest.approx(
+        plain.metrics["iq_a"] + buffer_current(SPEC.ibias), rel=0.02)
+
+
+def test_the_buffer_lets_a_pmos_input_error_amp_turn_the_pass_device_off():
+    """Its output tops out near vref + |Vgs|, short of the pass gate's off
+    level but not of the follower's input, one |Vgs| lower."""
+    plain = size_ldo(_circuit(*PMOS_CASCODE_EA), _tech(), SPEC)
+    buffered = size_ldo(_circuit(*PMOS_CASCODE_EA, BUFFERED), _tech(), SPEC)
+    assert not plain.bias_feasible and "below the" in plain.warnings[-1]
+    assert buffered.bias_feasible
+
+
+def test_behind_the_buffer_an_nmos_input_error_amp_cannot_go_low_enough():
+    result = size_ldo(_circuit(*MIRROR_EA, BUFFERED), _tech(), SPEC)
+    assert not result.bias_feasible
+    assert "that turns the pass device fully on at dropout" in result.warnings[-1]
+
+
+def test_the_phase_margin_peaks_at_the_buffers_current_ratio(monkeypatch):
+    """A smaller follower is too slow for the pass gate, a larger one loads
+    the error amplifier's output: the predicted margin is highest at the
+    ratio the sizer uses."""
+    from circuitgenome.sizer.ldo import buffer
+
+    def margin(ratio):
+        monkeypatch.setattr(buffer, "BUFFER_CURRENT_RATIO", ratio)
+        return size_ldo(_circuit(*PMOS_CASCODE_EA, BUFFERED), _tech(),
+                        SPEC).metrics["phase_margin_deg"]
+
+    at_rule = margin(BUFFER_CURRENT_RATIO)
+    assert at_rule > margin(BUFFER_CURRENT_RATIO / 5) + 10
+    assert at_rule > margin(BUFFER_CURRENT_RATIO * 8) + 5
+
+
+def test_docs_ldo_sizing_buffer_example():
+    """"The buffered pass gate" in docs/theory/ldo_sizing.rst: the follower on
+    the benchmark, and what it does to the cascode error amplifier's loop."""
+    model, p = _model(), size_pass_device(_model(), SPEC)
+    follower = size_follower(model, SPEC.ibias)
+    assert (round(follower.ids_a * 1e6), round(abs(follower.vgs_v), 2)) == (10, 0.78)
+    assert tuple(round(v, 2) for v in output_range(model, p, SPEC, follower)) == (0.37, 1.94)
+    plain_load = model.cgg("pmos", p.w_um, p.l_um, p.ids_a)
+    assert (round(plain_load * 1e12, 2),
+            round(model.cgg("pmos", follower.w_um, follower.l_um, follower.ids_a) * 1e15)) == \
+        (0.97, DOCS_FOLLOWER_GATE_FF)
+    nmos_cascode = ("differential_pair_nmos", "folded_cascode_load_nmos_input_single_output",
+                    "current_mirror_tail_nmos")
+    margins = (size_ldo(_circuit(*nmos_cascode), _tech(), SPEC).metrics["phase_margin_deg"],
+               size_ldo(_circuit(*PMOS_CASCODE_EA, BUFFERED), _tech(),
+                        SPEC).metrics["phase_margin_deg"])
+    assert tuple(round(m, 1) for m in margins) == DOCS_BUFFER_MARGINS
+    sized = [(c, size_ldo(c, _tech(), SPEC))
+             for c in synthesize({"topology": BUFFERED}, circuit_type="ldo")]
+    feasible = [c.variant_map["input_pair"].polarity for c, r in sized if r.bias_feasible]
+    assert (len(feasible), len(sized), set(feasible)) == (18, 54, {"pmos_input"})
+    # The windows that decide it: this page's step 3 quotes both ends.
+    ea = error_amp_spec(model, p, SPEC)
+    nmos = size_error_amp(_circuit(*MIRROR_EA), _tech(), ea)
+    pmos = size_error_amp(_circuit(*PMOS_EA), _tech(), ea)
+    assert round(output_window(nmos[0], nmos[1].transistors, ea)[0], 2) == 0.49
+    assert round(output_window(pmos[0], pmos[1].transistors, ea)[1], 1) == 2.0
+
+
 # --- the load step ----------------------------------------------------------
 
 def test_droop_is_the_esr_step_plus_the_race_and_the_hold():
@@ -239,7 +378,7 @@ def _gate_drive(variants, spec):
 def test_the_predicted_droop_reads_the_error_amplifiers_drive_of_the_gate():
     result, swing, readings = _gate_drive(MIRROR_EA, SPEC)
     assert result.metrics["droop_v"] == pytest.approx(droop(
-        SPEC, swing, readings["ea_gm"], readings["gate_ohm"], readings["gate_cap_f"]))
+        SPEC, swing, readings["ea_gm"], readings["ea_out_ohm"], readings["ea_out_cap_f"]))
     assert "droop_v" not in result.margins
     bounded = size_ldo(_circuit(*MIRROR_EA), _tech(), replace(SPEC, droop_max_v=0.05))
     assert bounded.margins["droop_v"] == pytest.approx(0.05 - result.metrics["droop_v"])
@@ -254,12 +393,12 @@ def test_docs_ldo_sizing_load_step_example():
     for variants in (MIRROR_EA, RESISTOR_EA):
         result, swing, r = _gate_drive(variants, spec)
         drive = r["ea_gm"] * spec.feedback_ratio
-        t_star = math.sqrt(2 * r["gate_cap_f"] * swing * spec.cl / (drive * delta_i))
+        t_star = math.sqrt(2 * r["ea_out_cap_f"] * swing * spec.cl / (drive * delta_i))
         rows[variants] = (
-            round(swing * 1e3), round(r["gate_cap_f"] * 1e12, 1),
-            round(r["ea_gm"] * 1e6, 1), round(r["ea_gm"] * r["gate_ohm"], 1),
+            round(swing * 1e3), round(r["ea_out_cap_f"] * 1e12, 1),
+            round(r["ea_gm"] * 1e6, 1), round(r["ea_gm"] * r["ea_out_ohm"], 1),
             round(delta_i * t_star / spec.cl * 1e3, 1),
-            float(f"{swing / (drive * r['gate_ohm']) * 1e3:.2g}"),
+            float(f"{swing / (drive * r['ea_out_ohm']) * 1e3:.2g}"),
             float(f"{result.metrics['droop_v'] * 1e3:.3g}"), round(t_star * 1e6, 1))
     assert rows[MIRROR_EA] == (366, 1.0, 96.5, 80.0, 7.5, 6.9, 10.6, 1.5)
     assert rows[RESISTOR_EA][:7] == (366, 1.0, 33.7, 3.1, 12.6, 180.0, 177.0)

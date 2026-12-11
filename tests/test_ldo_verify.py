@@ -23,7 +23,15 @@ from circuitgenome.sizer.ldo.verify import (
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run
 from circuitgenome.synthesizer import to_flat_spice
-from tests.test_ldo_sizer import MIRROR_EA, RESISTOR_EA, SPEC, _circuit, _tech
+from tests.test_ldo_sizer import (
+    BUFFERED,
+    MIRROR_EA,
+    PMOS_CASCODE_EA,
+    RESISTOR_EA,
+    SPEC,
+    _circuit,
+    _tech,
+)
 
 #: The LDO benchmark's operating point with a phase-margin floor, so the
 #: mirror-load error amplifier's bias is raised.
@@ -172,3 +180,26 @@ def test_docs_ldo_sizing_load_step_against_the_bench():
     assert (LOAD_STEP_WINDOWS, LOAD_STEP_EDGE_S) == (5.0, 100e-9)
     assert round(LOAD_STEP_WINDOWS * SPEC.cl * SPEC.vout
                  / (SPEC.iload_max - SPEC.iload_min) * 1e3, 1) == 1.8
+
+
+@ngspice
+def test_docs_ldo_sizing_buffered_cascode_against_the_bench():
+    """"The buffered pass gate" in docs/theory/ldo_sizing.rst: behind the
+    buffer a cascode error amplifier keeps its loop gain and gains 30° of
+    phase margin over the unbuffered cascode's 6°, still short of 45°; the
+    model reads the margin 8° high."""
+    circuit = _circuit(*PMOS_CASCODE_EA, BUFFERED)
+    result = size_ldo(circuit, _tech(), SPEC)
+    measured = simulate_ldo(to_flat_spice(circuit), result, _tech(), SPEC)
+    assert measured["notes"] == []
+    assert (round(measured["loop_gain_db"]), round(measured["phase_margin_deg"]),
+            round(measured["droop_v"] * 1e3, 1)) == (107, 38, 0.9)
+    assert round(result.metrics["phase_margin_deg"] - measured["phase_margin_deg"]) == 8
+    assert result.metrics["loop_gain_db"] == pytest.approx(measured["loop_gain_db"], abs=2.0)
+    assert result.metrics["iq_a"] == pytest.approx(measured["iq_a"], rel=0.05)
+    plain = _circuit("differential_pair_nmos",
+                     "folded_cascode_load_nmos_input_single_output",
+                     "current_mirror_tail_nmos")
+    unbuffered = simulate_ldo(to_flat_spice(plain), size_ldo(plain, _tech(), SPEC),
+                              _tech(), SPEC)
+    assert round(unbuffered["phase_margin_deg"], 1) == 6.3

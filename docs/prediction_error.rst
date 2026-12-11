@@ -107,51 +107,91 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``ef2ead8``, 54 LDOs, 16 simulated).
-These notes are hand-written; re-check them when the snapshot is regenerated.
+From the run recorded below (commit ``25507ee``, 108 LDOs, 34 simulated: 16
+without a pass-gate buffer and 18 with one).  These notes are hand-written;
+re-check them when the snapshot is regenerated.
 
-* **38 of the 54 never reach SPICE**, rejected by the sizer's own checks.
-  The 30 with a PMOS-input error amplifier cannot swing the pass gate high
-  enough to turn the pass device down at light load (their output tops out
-  near ``vref + |Vgs|``), and 8 have a cascode tail with no headroom at the
-  1.2 V reference.
-* **The phase margin is read optimistically where the pass-gate pole sets
-  it.**  On the mirror-load error amplifiers, whose output resistance puts
-  that pole near the loop's crossover, the measured margin is 4.3–4.6° below
-  the prediction, and 5.8–8.4° below with a degenerated input pair.  Where
-  the pole is far from the crossover the error is small: 1–2° on the
-  cascode loads, none on the resistor loads.  The model's ``Cgd`` is
-  ``Cgg − Cgs``, which understates the pass device's Miller capacitance, the
-  side this error leans to.  The sizer sizes to the floor plus a 5° design
-  margin (``PM_MODEL_MARGIN_DEG``), enough for the plain mirror loads (both
+* **74 of the 108 never reach SPICE**, rejected by the sizer's own checks.
+
+  - **Without a buffer, 38 of 54:** the 30 with a PMOS-input error
+    amplifier cannot swing the pass gate high enough to turn the pass device
+    down at light load (their output tops out near ``vref + |Vgs|``), and 8
+    have a cascode tail with no headroom at the 1.2 V reference.
+  - **With a buffer, 36 of 54:** the follower sits the error amplifier's
+    output 0.78 V below the pass gate, which swaps the usable half.  16 with
+    an NMOS-input error amplifier cannot go low enough to turn the pass
+    device fully on at dropout, 12 PMOS-input telescopic ones still fall
+    short at the top, and the same 8 cascode tails have no headroom (their
+    NMOS-input amplifiers could not go low enough either).
+
+* **The buffer lifts the cascode loop's phase margin from 6–10° to 38–40°,
+  short of the 45° floor.**  The six buffered folded cascodes measure
+  102–107 dB of loop gain, about 1 mV of droop and 73–94 dB of PSRR, and
+  miss only the margin and the quiescent current.  Their margin does not
+  move with the error amplifier's bias, so the bias-current loop spends the
+  whole 200 µA budget on it and they measure 202–218 µA.
+* **Finding: the bias loop should stop when a raise does not help.**  It
+  raises the current as long as the margin is short and the budget allows.
+  For a buffered cascode that only costs current; a loop that gave up after a
+  raise that gained nothing would leave it under the quiescent-current bound.
+* **The phase margin is read optimistically where a second pole sets
+  it.**  On the unbuffered mirror-load error amplifiers, whose output
+  resistance puts the pass-gate pole near the loop's crossover, the measured
+  margin is 4.3–4.6° below the prediction, and 5.8–8.4° below with a
+  degenerated input pair.  On the buffered cascodes, where the pole is at the
+  error amplifier's own output, it is 5–8° below.  Where the pole is far
+  from the crossover the error is small: 1–2° on the unbuffered cascode
+  loads, none on the resistor loads.  The model's ``Cgd`` is ``Cgg − Cgs``,
+  which understates the Miller capacitance, the side this error leans to.
+  The sizer sizes to the floor plus a 5° design margin
+  (``PM_MODEL_MARGIN_DEG``), enough for the plain mirror loads (both
   accepted, at 45.4° and 45.7°) but not the degenerated ones (44.3° and
   41.7°).
 * **Finding: the gm/Id table needs a real Cgd.**  Characterising ``Cgd``
   from the PDK's models, next to the table's ``gm/gds`` and ``fT``, would
   close the phase-margin gap above and let the design margin shrink.
+* **A buffered mirror load is stable but lets the supply through.**  The six
+  PMOS-input mirror-load LDOs behind a buffer measure a 90° margin and 54 dB
+  of loop gain, but only 28–31 dB of PSRR and 29–39 mV/V of line regulation.
+  Their error amplifier's output is referred to ground, so the pass gate
+  does not follow the supply as it does behind a PMOS mirror, and the loop
+  has to correct all of it.  Their dropout reading, 0.69–0.94 V, is the same
+  effect: the output is 1 % low long before the pass device runs out of
+  headroom.
 * **The predicted dropout misses in both directions.**  It is the pass
   device's ``Vdsat`` at the design point, 236 mV on every LDO.  An error
-  amplifier whose output swings low (the mirror and telescopic loads) pulls
-  the pass gate far down and holds the output into triode: 63–67 mV
-  measured.  A folded cascode's output cannot go as low: 0.38–0.46 V.  The
-  resistor loads' 29–38 dB of loop gain lets the output drift with the
-  supply, so it is 1 % low at 0.6–1.45 V.  A prediction from the error
-  amplifier's output window and the loop gain would follow the measurement.
-* **The load-transient droop is predicted within 16 %.**  Every simulated
-  LDO measures 0.84–1.11 times its predicted droop, over droops from 6 mV
-  to 0.52 V.  The mirror and cascode loads dip 6–13 mV and recover: the
-  race for the pass gate sets their droop.  The resistor loads, with an
-  error-amplifier gain of 1–3, settle 0.19–0.52 V low and miss the 50 mV
-  bound: holding the gate sets theirs.  The cascode loads read 7–16 % under
-  the prediction, the side a pass gate that starts further off than the
-  gm/Id table's edge would err on.
-* **The droop does not see the phase margin.**  The cascode loads dip least,
-  at 6–10 mV, with a measured margin of 6–10°: they ring after the dip, which
-  a droop bound alone does not catch.  The phase-margin floor rejects them.
-* **Loop gain, regulation, PSRR and quiescent current follow the
-  measurement closely**: loop gain within about 1 dB except on the cascode
+  amplifier whose output swings low (the mirror and telescopic loads, and
+  every buffered cascode at 114 mV) pulls the pass gate far down and holds
+  the output into triode: 63–67 mV measured without a buffer.  An unbuffered
+  folded cascode's output cannot go as low: 0.38–0.46 V.  The resistor
+  loads' 29–38 dB of loop gain lets the output drift with the supply, so it
+  is 1 % low at 0.6–1.45 V.  A prediction from the error amplifier's output
+  window and the loop gain would follow the measurement.
+* **The load-transient droop is predicted within 16 % without a buffer.**
+  Every unbuffered LDO measures 0.84–1.11 times its predicted droop, over
+  droops from 6 mV to 0.52 V.  The mirror and cascode loads dip 6–13 mV and
+  recover: the race for the pass gate sets their droop.  The resistor loads,
+  with an error-amplifier gain of 1–3, settle 0.19–0.52 V low and miss the
+  50 mV bound: holding the gate sets theirs.  The cascode loads read 7–16 %
+  under the prediction, the side a pass gate that starts further off than
+  the gm/Id table's edge would err on.
+* **Behind a buffer the droop model is rougher.**  It takes the follower as
+  instant.  The buffered mirror loads dip 14–16 mV, 1.3–1.4 times the
+  prediction, the follower's own delay.  The buffered cascodes dip about
+  1 mV, half the 1.7–2.0 mV predicted: at that size the capacitor's series
+  resistance, 0.5 mV, is most of it.  The resistor loads stay within 12 %.
+* **The droop does not see the phase margin.**  The unbuffered cascode loads
+  dip little, at 6–10 mV, with a measured margin of 6–10°: they ring after
+  the dip, which a droop bound alone does not catch.  The phase-margin floor
+  rejects them.
+* **Loop gain, regulation and quiescent current follow the measurement
+  closely**: loop gain within about 1 dB except on the unbuffered cascode
   loads, which the model over-predicts by 2–5 dB; PSRR within 1 dB and
-  quiescent current within 1.4 % at the median.
+  quiescent current within 1.4 % at the median.  The buffered cascodes are
+  the exception for PSRR: they measure 6–12 dB under their 86–101 dB
+  prediction.
+* **The benchmark accepts 2 of 108**, both unbuffered mirror loads, in
+  ``design --all --type ldo``.
 
 .. include:: prediction_error/ldo/tables.inc
 

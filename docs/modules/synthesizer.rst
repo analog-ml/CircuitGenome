@@ -642,8 +642,18 @@ drain on the output node (directly, or through a common-gate cascode), so
 reaches the output only through the tail or the current mirror.  The template
 therefore wires ``fb`` to ``in1`` and ``vref`` to ``in2``.
 
-Every one-stage op-amp makes exactly one LDO, since ``pass_device`` and
-``feedback_network`` hold one variant each:
+**Buffered pass gate.**  ``ldo_one_stage_ea_buffered`` is the same LDO with a
+source follower, an ``output_stage`` variant, between the error amplifier's
+output (``net_ampout``) and the pass gate.  The follower's current source is
+biased from rail 6 of the bias generator, which grows a leg for it.  Two
+followers are on offer, but only the PMOS one is kept: an NMOS follower's
+input sits one ``Vgs`` *above* the pass gate, which would be above ``vdd``
+when the PMOS pass device is off (:ref:`compat-pass-gate`).
+:doc:`../theory/ldo_sizing` explains what the buffer is for.
+
+Every one-stage op-amp makes exactly one LDO per template, since
+``pass_device`` and ``feedback_network`` hold one variant each and one
+follower fits:
 
 .. include:: ../topology_counts_ldo.rst
 
