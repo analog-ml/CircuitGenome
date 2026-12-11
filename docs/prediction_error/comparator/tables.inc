@@ -9,11 +9,12 @@ Comparator run
   foundry PDK at its nominal corner)
 * **Spec:** ``examples/comparator_specs/spec_gf180.yaml``, the comparator benchmark (#418): 3.3 V,
   a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay
-  and reset bounds, a 10 mV offset bound (#424), sized by
+  and reset bounds, a 10 mV offset bound (#424), an input
+  common-mode range of 1.35–1.95 V (#427), sized by
   ``size_comparator``
 * **Sample:** every comparator the synthesizer builds, 100
   at most per template (all 16)
-* **Run:** commit ``7d5909f``, ngspice-44.2,
+* **Run:** commit ``f827e10``, ngspice-44.2,
   2026-12-11
 
 Which comparator pairs count
@@ -104,6 +105,20 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -20.2
      - +12.8
      - -22.0
+   * - :ref:`Lowest input common mode <pe-cmp-input_cm_min_v>`
+     - V
+     - 8
+     - +0.113
+     - -0.013
+     - +0.377
+     - +0.450
+   * - :ref:`Highest input common mode <pe-cmp-input_cm_max_v>`
+     - V
+     - 8
+     - +0.000
+     - -0.491
+     - +0.000
+     - -0.844
 
 .. _pe-cmp-delay_s:
 
@@ -256,3 +271,79 @@ Comparator Input-referred offset (1σ) (%)
      - **-20.2**
      - **+12.8**
      - **-22.0**
+
+.. _pe-cmp-input_cm_min_v:
+
+Comparator Lowest input common mode (V)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/comparator/input_cm_min_v.svg
+   :alt: Box plot of the lowest input common mode prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``strongarm_comparator``
+     - 2
+     - +0.358
+     - +0.285
+     - +0.431
+     - +0.450
+   * - ``strongarm_comparator_buffered``
+     - 6
+     - +0.001
+     - -0.022
+     - +0.285
+     - +0.347
+   * - **All templates**
+     - **8**
+     - **+0.113**
+     - **-0.013**
+     - **+0.377**
+     - **+0.450**
+
+.. _pe-cmp-input_cm_max_v:
+
+Comparator Highest input common mode (V)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/comparator/input_cm_max_v.svg
+   :alt: Box plot of the highest input common mode prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``strongarm_comparator``
+     - 2
+     - +0.000
+     - +0.000
+     - +0.000
+     - +0.000
+   * - ``strongarm_comparator_buffered``
+     - 6
+     - -0.115
+     - -0.592
+     - +0.000
+     - -0.844
+   * - **All templates**
+     - **8**
+     - **+0.000**
+     - **-0.491**
+     - **+0.000**
+     - **-0.844**

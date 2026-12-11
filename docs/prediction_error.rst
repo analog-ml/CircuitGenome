@@ -202,15 +202,17 @@ The same comparison for the StrongARM comparators (:doc:`theory/comparator_sizin
 every comparator the synthesizer builds, sized by ``size_comparator`` and
 measured by ``simulate_comparator`` at the comparator benchmark
 (``examples/comparator_specs/spec_gf180.yaml``, #418, with the 10 mV offset
-bound of #424).  Errors are *measured − predicted*, as a percentage of the
-prediction, for all four metrics.  Re-render with
+bound of #424 and the 1.35–1.95 V input common-mode range of #427).  Errors
+are *measured − predicted*: as a percentage of the prediction for the delay,
+energy, reset time and offset, and in volts for the two ends of the input
+common-mode range.  Re-render with
 ``python scripts/gen_prediction_error.py render --type comparator`` and
 re-sample with its ``run --type comparator``.
 
 Key comparator observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``7d5909f``, 16 comparators, 14 counted).
+From the run recorded below (commit ``f827e10``, 16 comparators, 14 counted).
 These notes are hand-written; re-check them when the snapshot is regenerated.
 
 * **Two decide the wrong way.**  The plain and the degenerated NMOS-input
@@ -232,6 +234,22 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   without an offset bound, moved the offset by 0.23 of the shift.  The two that measure
   furthest under, at 0.78 and 0.83 times, are PMOS-input ones whose latch
   counted 0.03–0.07 of a shift against the model's 0.15–0.22.
+* **The common-mode range reaches the far rail, as predicted, and stops
+  short on the tail's side.**  Eight comparators have a measured range.
+  Away from the tail, seven reach the rail the model predicts.  On the
+  tail's side the two plain buffered NMOS-input ones stop at 0.71 V and
+  0.75 V, on the predicted 0.75 V.  The other six stop 0.2–0.45 V sooner
+  than the headroom stack allows: the decision slows as the tail current
+  falls, and passes the 1 ns bound before the tail switch runs out of
+  headroom.
+* **Finding: the delay model needs the input level.**  The predicted delay
+  is the same at every common mode.  A tail current read at the input level,
+  from the I–V table the sizer already has, would give the range a delay
+  edge.
+* **One stops below the far rail.**  The buffered, degenerated NMOS-input
+  StrongARM with the two-switch reset works only up to 2.46 V, where the
+  model sees no limit.
+* **Six have no range**: they miss the delay bound at ``vcm`` itself.
 * **The energy is under-predicted by about half, everywhere.**  Every counted
   comparator draws 1.8–2.1 times the predicted energy.  So uniform a gap points
   at something the model leaves out of every decision rather than a wrong
@@ -253,6 +271,8 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   bound.
 * **The benchmark accepts 3 of 16**, all buffered, in
   ``design --all --type comparator``; without the offset bound it accepted 8.
+  The common-mode bounds reject none: every measured range covers
+  1.35–1.95 V.
 
   - **Unbuffered designs, all rejected:** four PMOS-input ones miss the
     delay and the energy, two NMOS-input full StrongARMs miss the energy

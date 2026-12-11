@@ -6,7 +6,7 @@ it predict how fast the comparator decides, and how far off its decision can
 be, without a simulator?*
 
 This page explains :mod:`circuitgenome.sizer.comparator`, planned in issues
-#415 and #424.  Its entry point,
+#415, #424 and #427.  Its entry point,
 :func:`~circuitgenome.sizer.comparator.sizer.size_comparator`, sizes a
 StrongARM that ``synthesize(circuit_type="comparator")`` built
 (:ref:`synthesizer-comparator`) to a
@@ -193,6 +193,32 @@ bound is paid for in energy.
 
 ----
 
+.. _comparator-input-cm:
+
+The input common-mode range
+---------------------------
+
+The spec gives one input level, ``vcm``, but a comparator is used over a
+range of them.  The **input common-mode range** is the span of input levels
+over which it still works: decides every decision the right way, within
+``delay_max_s``.  The spec bounds its two ends with ``input_cm_min_v`` and
+``input_cm_max_v``.
+
+The prediction reads the headroom stack on the tail's side
+(:func:`~circuitgenome.sizer.comparator.sizer.size_comparator`).  For an
+NMOS-input StrongARM the input sits above ground by the tail switch's
+voltage, the degeneration's drop and the pair's ``Vgs``.  The switch needs
+:data:`~circuitgenome.sizer.comparator.sizer.TAIL_VDS_MIN` across it, so the
+input may fall until that is all the switch has left.  Upwards nothing
+stacks between the input and ``vdd``, so the range reaches the rail.  A
+PMOS-input StrongARM is the mirror image: it reaches ground, and stops below
+``vdd``.
+
+The sizer does not size to these bounds; they are judged like the energy
+bound.
+
+----
+
 Measuring it in ngspice
 -----------------------
 
@@ -229,6 +255,16 @@ where the copy's decision flips: 12 runs narrow it from ±300 mV to about
 0.15 mV.  The metric is the standard deviation of the 32 offsets.  A standard
 deviation estimated from 32 draws is itself uncertain by about 13 %.
 
+**The input common-mode range** is also measured only when the spec bounds
+an end of it.  The bench tries both rails and ``vcm`` first, one copy of the
+comparator per level in one deck, each clocked through the same four
+decisions.  A side that works at its rail reaches the rail.  On the other
+side a bisection between ``vcm`` and the rail finds where the comparator
+stops working, in
+:data:`~circuitgenome.sizer.comparator.verify.INPUT_CM_STEPS` runs; the last
+level found working is reported.  A comparator that does not work at ``vcm``
+itself has no range.
+
 ----
 
 A worked example
@@ -251,6 +287,9 @@ on each output, and 1 ns bounds on the delay and the reset:
   puts ``ΔV₀`` at 9.9 mV, and with ``τ = 65.7 ps`` regeneration takes
   ``t₃ = 336 ps``.  The delay is **1.00 ns**, at the bound.
 - **Energy and reset.**  **481 fJ** per decision; the reset takes **988 ps**.
+- **Input common-mode range.**  With 1.0 V across the tail switch at
+  ``vcm`` and 0.1 V needed, the input may fall 0.9 V, to **0.75 V**; upwards
+  the range reaches 3.3 V.
 - **Offset.**  The input devices match to 5.33 mV, the latch's NMOS to
   13.9 mV and its PMOS to 8.13 mV.  Divided by ``A_v``, the latch adds
   1.63 mV, so the offset is **5.58 mV**, nearly all of it the input pair's.
@@ -285,6 +324,11 @@ What it does not model yet
 - **How the latch's mismatch really divides.**  ``1/A_v`` is a first-order
   figure; the prediction-error page reports how far the whole offset is from
   ngspice.
+- **Where it gets slow.**  The headroom stack says where the comparator
+  stops working at all.  The delay bound bites earlier: as the input nears
+  that level the tail current falls and the decision slows.  The models have
+  no delay that depends on the input level, so the predicted range is too
+  wide on the tail's side; the prediction-error page reports by how much.
 - **The clock's edge**, kickback onto the inputs and noise (#425–#426).
 
 The prediction-error page (#418) will measure how far these models are from

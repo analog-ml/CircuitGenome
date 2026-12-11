@@ -259,8 +259,9 @@ synthesized circuit, with one more rejection:
         2. bias check  the input pair leaves the tail switch
                        headroom at vcm                              ─► bias✗     if not
         3. simulate    simulate_comparator: four clocked decisions,
-                       delay, energy, reset time; the offset over
-                       mismatch draws when the spec bounds it       ─► unverif✗  if a spec is unmeasurable
+                       delay, energy, reset time; the offset and the
+                       input common-mode range when the spec
+                       bounds them                                  ─► unverif✗  if a spec is unmeasurable
         4. decisions   every decision follows the input's sign      ─► spec✗     if any goes the wrong way
         5. spec gate   every constrained metric meets its target    ─► spec✗     if any target missed
                                                                      ─► accepted + export sized netlist

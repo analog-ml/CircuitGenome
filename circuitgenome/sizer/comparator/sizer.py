@@ -336,12 +336,29 @@ class _Sizer:
         """The predicted delay in s at ``i_peak``."""
         return delay(self.size(i_peak)[2], self.spec)
 
+    def input_cm_range(self, i_peak: float) -> tuple[float, float]:
+        """The input common-mode range the headroom stack allows at ``i_peak``.
+
+        The tail switch needs :data:`TAIL_VDS_MIN` across it.  On its side
+        the input may come no closer to the rail than that plus the pair's
+        ``Vgs`` and the degeneration's drop; on the other side nothing stacks
+        between the input and the rail.
+
+        :returns: ``(lowest, highest)`` common mode in V.
+        """
+        slack = self.tail_vds(i_peak) - TAIL_VDS_MIN
+        if self.pair_type == "nmos":
+            return self.spec.vcm - slack, self.spec.vdd
+        return self.spec.vss, self.spec.vcm + slack
+
     def result(self, i_peak: float) -> SizingResult:
         """The sizing at ``i_peak``, with its predicted metrics and margins."""
         transistors, resistors, state = self.size(i_peak)
+        cm_low, cm_high = self.input_cm_range(i_peak)
         metrics = {"delay_s": delay(state, self.spec), "energy_j": energy(state, self.spec),
                    "reset_s": reset_time(state, self.spec),
-                   "offset_sigma_v": offset_sigma(state)}
+                   "offset_sigma_v": offset_sigma(state),
+                   "input_cm_min_v": cm_low, "input_cm_max_v": cm_high}
         margins = {m.key: m.margin(metrics[m.key], self.spec) for m in COMPARATOR_METRICS
                    if getattr(self.spec, m.spec_field) is not None}
         return SizingResult(transistors=transistors, resistors=resistors, capacitors={},

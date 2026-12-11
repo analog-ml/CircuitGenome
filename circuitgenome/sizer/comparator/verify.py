@@ -1,5 +1,6 @@
 """Measure a sized StrongARM in ngspice: one clocked transient for the timing
-and the energy, and a Monte Carlo of clocked transients for the offset.
+and the energy, a Monte Carlo of clocked transients for the offset, and a
+search over the input common mode for the range it works in.
 
 The bench clocks the comparator through :data:`DECISIONS` decisions plus a
 first one it discards, which starts from the operating point rather than from
@@ -32,6 +33,11 @@ The definitions are the sizer's (:mod:`~.timing`):
   of its own.  A bisection on each copy's input finds where its decision
   flips: that input is the copy's offset.  The metric is the standard
   deviation of the offsets over the draws.
+* **Input common-mode range.**  Measured only when the spec bounds an end of
+  it.  The comparator *works* at a common mode when every one of the
+  :data:`DECISIONS` decisions there is right and within ``delay_max_s``.  The
+  bench first tries both rails and ``vcm``; from ``vcm`` towards a rail it
+  does not work at, a bisection finds where it stops.
 """
 from __future__ import annotations
 
@@ -70,6 +76,10 @@ OFFSET_STEPS = 12
 #: which way each comparator decided.
 OFFSET_POINTS_PER_PERIOD = 500
 
+#: Bisection steps towards a rail the comparator does not work at, each
+#: halving the bracket from ``vcm``: 8 leave under 1 % of the supply.
+INPUT_CM_STEPS = 8
+
 _NETMAP = {"clk": "clk", "inp": "inp", "inn": "inn", "outp": "outp", "outn": "outn",
            "vdd!": "vdd", "gnd!": "0"}
 _INTERNAL = ("net_int1", "net_int2")
@@ -87,8 +97,9 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
     :param spec: the comparator spec.
     :param corner: the PDK corner; ``None`` for the technology's nominal one.
     :returns: one entry per :data:`~.models.COMPARATOR_METRICS` key, ``None``
-        for a metric that could not be measured, and for the offset when the
-        spec does not bound it; ``wrong_decisions``, how many of the
+        for a metric that could not be measured, and for the offset and the
+        input common-mode range when the spec does not bound them;
+        ``wrong_decisions``, how many of the
         :data:`DECISIONS` measured decisions did not follow the input
         (``None`` when the run failed); and ``notes`` explaining each
         ``None`` of a metric the bench tried to measure.
@@ -121,16 +132,9 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
     if resets_internal:
         reset_nodes += [(columns[f"v(xdut.{n})"], latch_rail) for n in _INTERNAL]
 
-    delays, resets, wrong = [], [], 0
-    for k in range(1, DECISIONS + 1):
-        edge = START_S + spec.t_rise / 2 + k * period
-        sign = SIGNS[k]
-        evaluating = (t >= edge) & (t < edge + period / 2)
-        split = crossings(t[evaluating], np.abs(diff[evaluating]), spec.vdd / 2, "rising")
-        delays.append(float(split[0] - edge) if split.size else None)
-        end = float(np.interp(edge + period / 2 - spec.t_rise, t, diff))
-        wrong += sign * end <= spec.vdd / 2
-        resets.append(_reset_time(t, reset_nodes, edge + period / 2, edge + period, spec))
+    delays, wrong = _read_decisions(t, diff, spec)
+    resets = [_reset_time(t, reset_nodes, edge + period / 2, edge + period, spec)
+              for edge in _evaluation_edges(spec)]
 
     first = START_S + spec.t_rise / 2 + period
     supply = -window_average(t, columns["i(Vsup)"], first, first + DECISIONS * period)
@@ -139,6 +143,8 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
         "energy_j": supply * spec.vdd * period,
         "reset_s": max(resets) if None not in resets else None,
         "offset_sigma_v": None,
+        "input_cm_min_v": None,
+        "input_cm_max_v": None,
         "wrong_decisions": wrong,
     }
     notes = []
@@ -152,8 +158,164 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
                                          inputs, corner))
         if note:
             notes.append(note)
+    if spec.input_cm_min_v is not None or spec.input_cm_max_v is not None:
+        measured["input_cm_min_v"], measured["input_cm_max_v"], note = _input_cm_range(
+            lambda vcms: _works_at(tech, name, ports, body, spec, nmos_input, vcms, corner),
+            spec)
+        if note:
+            notes.append(note)
     measured["notes"] = notes
     return measured
+
+
+def _evaluation_edges(spec: ComparatorSpec) -> list[float]:
+    """When each measured decision's evaluation edge passes 50 %, in s.
+
+    :param spec: the comparator spec.
+    :returns: one time per :data:`DECISIONS`, the discarded first decision
+        left out.
+    """
+    return [START_S + spec.t_rise / 2 + k / spec.f_clk for k in range(1, DECISIONS + 1)]
+
+
+def _read_decisions(t: np.ndarray, diff: np.ndarray,
+                    spec: ComparatorSpec) -> tuple[list[float | None], int]:
+    """Each measured decision's delay, and how many went the wrong way.
+
+    :param t: the sample times.
+    :param diff: ``outp − outn`` at those times.
+    :param spec: the comparator spec.
+    :returns: ``(delays, wrong)``: per decision the time from its evaluation
+        edge until ``|outp − outn|`` reaches ``vdd/2`` (``None`` when it never
+        does), and the number of decisions whose ``outp − outn`` is not more
+        than ``vdd/2`` the input's way at the end of the evaluation phase.
+    """
+    half_period = spec.half_period
+    delays, wrong = [], 0
+    for sign, edge in zip(SIGNS[1:], _evaluation_edges(spec)):
+        evaluating = (t >= edge) & (t < edge + half_period)
+        split = crossings(t[evaluating], np.abs(diff[evaluating]), spec.vdd / 2, "rising")
+        delays.append(float(split[0] - edge) if split.size else None)
+        end = float(np.interp(edge + half_period - spec.t_rise, t, diff))
+        wrong += sign * end <= spec.vdd / 2
+    return delays, wrong
+
+
+def _input_cm_range(works, spec: ComparatorSpec) -> tuple[float | None, float | None,
+                                                          str | None]:
+    """The input common-mode range the comparator works over.
+
+    Both rails and ``vcm`` are tried first.  A side that works at its rail
+    reaches the rail.  On a side that does not, a bisection between ``vcm``
+    and the rail finds where it stops working; the last common mode found
+    working is reported.
+
+    :param works: called with common modes in V; returns whether the
+        comparator works at each, or ``None`` when the run failed.
+    :param spec: the comparator spec.
+    :returns: ``(lowest, highest, note)``: the range in V, or ``None`` for
+        both with the reason they were not measured.
+    """
+    ends = works(np.array([spec.vss, spec.vcm, spec.vdd]))
+    if ends is not None and not ends[1]:
+        return None, None, ("Input common-mode range not measured: the comparator does "
+                            "not decide right and in time at vcm")
+    # [working, not working] per side still being searched.
+    low, high = [spec.vcm, spec.vss], [spec.vcm, spec.vdd]
+    searched = [] if ends is None else [side for side, at_rail in ((low, ends[0]),
+                                                                   (high, ends[2]))
+                                        if not at_rail]
+    for _ in range(INPUT_CM_STEPS if searched else 0):
+        middles = np.array([sum(side) / 2 for side in searched])
+        found = works(middles)
+        if found is None:
+            ends = None
+            break
+        for side, middle, working in zip(searched, middles, found):
+            side[0 if working else 1] = float(middle)
+    if ends is None:
+        return None, None, ("Input common-mode range not measured: a clocked transient "
+                            "did not finish")
+    return (spec.vss if ends[0] else low[0]), (spec.vdd if ends[2] else high[0]), None
+
+
+def _works_at(tech: TechParams, name: str, ports: list[str], body: list[str],
+              spec: ComparatorSpec, nmos_input: bool, vcms: np.ndarray,
+              corner: str | None) -> np.ndarray | None:
+    """Whether the comparator works at each input common mode: one copy per
+    common mode, clocked through the main bench's decisions.
+
+    :param tech: the technology.
+    :param name: the comparator subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the comparator spec.
+    :param nmos_input: whether it evaluates while ``clk`` is high.
+    :param vcms: each copy's input common mode in V.
+    :param corner: the PDK corner; ``None`` for the nominal one.
+    :returns: per copy, whether every measured decision was right and within
+        ``delay_max_s``; ``None`` when the run did not finish.
+    """
+    copies, probes = _copies(name, ports, spec,
+                             [_input_sources(spec, float(v), str(k))
+                              for k, v in enumerate(vcms)])
+    step = 1.0 / spec.f_clk / POINTS_PER_PERIOD
+    stop = START_S + spec.t_rise + (DECISIONS + 1) / spec.f_clk
+    table = run(dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
+                + _supply_and_clock(spec, nmos_input) + copies + _OPTIONS
+                + f".control\ntran {step:g} {stop:g} 0 {step:g}\n"
+                + f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")
+    if table is None:
+        return None
+    working = []
+    for k in range(len(vcms)):
+        delays, wrong = _read_decisions(table[:, 0], table[:, 2 * k + 1], spec)
+        working.append(not wrong and None not in delays
+                       and max(delays) <= spec.delay_max_s)
+    return np.array(working)
+
+
+def _copies(name: str, ports: list[str], spec: ComparatorSpec,
+            input_sources: list[str]) -> tuple[str, list[str]]:
+    """Several copies of the comparator in one deck, each with its own inputs,
+    loads and outputs; the supply and the clock are shared.
+
+    :param name: the comparator subcircuit's name.
+    :param ports: its ports.
+    :param spec: the comparator spec, for the loads.
+    :param input_sources: per copy ``k``, the lines of the sources driving
+        its ``inp<k>`` and ``inn<k>``.
+    :returns: ``(lines, probes)``: the copies' deck lines, and per copy the
+        vector of its ``outp − outn``.
+    """
+    lines, probes = "", []
+    for k, sources in enumerate(input_sources):
+        nets = {**_NETMAP, **{p: f"{p}{k}" for p in ("inp", "inn", "outp", "outn")}}
+        lines += (sources + f"Cp{k} outp{k} 0 {spec.cl}\nCn{k} outn{k} 0 {spec.cl}\n"
+                  f"Xdut{k} {' '.join(nets[p] for p in ports)} {name}\n")
+        probes.append(f"v(outp{k},outn{k})")
+    return lines, probes
+
+
+def _input_sources(spec: ComparatorSpec, vcm: float, copy: str = "") -> str:
+    """The two input sources of the main bench's pattern, around a common mode.
+
+    :data:`SIGNS` as a pulse: ``+`` for two periods, ``−`` for two, flipping
+    in mid-reset.
+
+    :param spec: the comparator spec.
+    :param vcm: the inputs' common mode in V.
+    :param copy: the copy's suffix on the source and net names.
+    :returns: the lines of the sources driving ``inp<copy>`` and ``inn<copy>``.
+    """
+    period = 1.0 / spec.f_clk
+    flip = START_S + 1.75 * period
+    half = spec.overdrive_v / 2
+    return "".join(
+        f"V{port}{copy} {port}{copy} 0 PULSE({vcm + s * half:.9g} {vcm - s * half:.9g} "
+        f"{flip:g} {spec.t_rise:g} {spec.t_rise:g} {2 * period - spec.t_rise:g} "
+        f"{4 * period:g})\n"
+        for port, s in (("inp", 1), ("inn", -1)))
 
 
 def _offset_sigma(decides_high) -> tuple[float | None, str | None]:
@@ -210,14 +372,9 @@ def _decides_high(tech: TechParams, name: str, ports: list[str], body: list[str]
         when the run did not finish.
     """
     period = 1.0 / spec.f_clk
-    copies, probes = "", []
-    for k, v_in in enumerate(inputs):
-        nets = {**_NETMAP, **{p: f"{p}{k}" for p in ("inp", "inn", "outp", "outn")}}
-        copies += (f"Vinp{k} inp{k} 0 dc {spec.vcm + v_in / 2:.9g}\n"
-                   f"Vinn{k} inn{k} 0 dc {spec.vcm - v_in / 2:.9g}\n"
-                   f"Cp{k} outp{k} 0 {spec.cl}\nCn{k} outn{k} 0 {spec.cl}\n"
-                   f"Xdut{k} {' '.join(nets[p] for p in ports)} {name}\n")
-        probes.append(f"v(outp{k},outn{k})")
+    copies, probes = _copies(name, ports, spec, [
+        f"Vinp{k} inp{k} 0 dc {spec.vcm + v_in / 2:.9g}\n"
+        f"Vinn{k} inn{k} 0 dc {spec.vcm - v_in / 2:.9g}\n" for k, v_in in enumerate(inputs)])
     step = period / OFFSET_POINTS_PER_PERIOD
     read = START_S + spec.t_rise / 2 + 1.5 * period - spec.t_rise
     table = run(dut(tech, name, body, corner, OFFSET_SEED).replace("__PORTS__", " ".join(ports))
@@ -260,18 +417,12 @@ def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
     :returns: the deck text.
     """
     period = 1.0 / spec.f_clk
-    # SIGNS as a pulse: + for two periods, − for two, flipping in mid-reset.
-    flip = START_S + 1.75 * period
-    half = spec.overdrive_v / 2
-    inputs = "".join(
-        f"V{port} {port} 0 PULSE({spec.vcm + s * half:g} {spec.vcm - s * half:g} {flip:g} "
-        f"{spec.t_rise:g} {spec.t_rise:g} {2 * period - spec.t_rise:g} {4 * period:g})\n"
-        for port, s in (("inp", 1), ("inn", -1)))
     step = period / POINTS_PER_PERIOD
     stop = START_S + spec.t_rise + (DECISIONS + 1) * period
     return (dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
             + _supply_and_clock(spec, nmos_input)
-            + inputs + f"Cp outp 0 {spec.cl}\nCn outn 0 {spec.cl}\n"
+            + _input_sources(spec, spec.vcm)
+            + f"Cp outp 0 {spec.cl}\nCn outn 0 {spec.cl}\n"
             + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n" + _OPTIONS
             + f".control\ntran {step:g} {stop:g} 0 {step:g}\n"
             + f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")

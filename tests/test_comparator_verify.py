@@ -20,6 +20,11 @@ from circuitgenome.sizer.comparator import COMPARATOR_METRICS, size_comparator
 from circuitgenome.sizer.comparator import verify
 from circuitgenome.sizer.comparator.verify import (
     DECISIONS,
+    INPUT_CM_STEPS,
+    SIGNS,
+    START_S,
+    _input_cm_range,
+    _works_at,
     OFFSET_BRACKET_V,
     OFFSET_DRAWS,
     OFFSET_SEED,
@@ -142,6 +147,95 @@ def test_each_draw_is_a_mismatched_copy_with_its_own_input(monkeypatch):
     assert f"Xdut2 {' '.join({'vdd!': 'vdd', 'gnd!': '0', 'clk': 'clk'}.get(p, p + '2') for p in ports)}" in deck
 
 
+# --- the input common-mode range's search ----------------------------------------
+
+def test_a_comparator_that_works_at_both_rails_is_not_searched():
+    calls = []
+
+    def works(vcms):
+        calls.append(vcms.tolist())
+        return np.full(len(vcms), True)
+
+    assert _input_cm_range(works, SPEC) == (0.0, SPEC.vdd, None)
+    assert calls == [[0.0, SPEC.vcm, SPEC.vdd]]
+
+
+def test_the_search_finds_where_it_stops_working_towards_each_rail():
+    """Working between 1.0 V and 2.5 V: each end is the last common mode found
+    working, within the last bracket's width of the true edge."""
+    calls = []
+
+    def works(vcms):
+        calls.append(len(vcms))
+        return (vcms >= 1.0) & (vcms <= 2.5)
+
+    low, high, note = _input_cm_range(works, SPEC)
+    resolution = SPEC.vcm / 2 ** INPUT_CM_STEPS
+    assert note is None and calls == [3] + [2] * INPUT_CM_STEPS
+    assert 1.0 <= low < 1.0 + resolution and 2.5 - resolution < high <= 2.5
+
+
+def test_only_the_side_that_fails_at_its_rail_is_searched():
+    calls = []
+
+    def works(vcms):
+        calls.append(len(vcms))
+        return vcms >= 1.0
+
+    low, high, _ = _input_cm_range(works, SPEC)
+    assert high == SPEC.vdd and 1.0 <= low < 1.01 and calls == [3] + [1] * INPUT_CM_STEPS
+
+
+def test_no_range_when_it_does_not_work_at_vcm_or_a_run_fails():
+    assert _input_cm_range(lambda vcms: vcms > 2.0, SPEC) == (
+        None, None,
+        "Input common-mode range not measured: the comparator does not decide right "
+        "and in time at vcm")
+    failed = "Input common-mode range not measured: a clocked transient did not finish"
+    assert _input_cm_range(lambda vcms: None, SPEC) == (None, None, failed)
+    runs = iter([np.array([False, True, True]), None])
+    assert _input_cm_range(lambda vcms: next(runs), SPEC) == (None, None, failed)
+
+
+def _decisions_waveform(t, delays, signs=SIGNS[1:]):
+    """``outp − outn`` of a comparator that decides ``signs`` after ``delays``
+    and resets to zero in between."""
+    diff = np.zeros_like(t)
+    period = 1.0 / SPEC.f_clk
+    for k, (sign, delay) in enumerate(zip(signs, delays), start=1):
+        edge = START_S + SPEC.t_rise / 2 + k * period
+        diff[(t >= edge + delay) & (t < edge + period / 2)] = sign * SPEC.vdd
+    return diff
+
+
+def test_a_copy_works_when_every_decision_is_right_and_in_time(monkeypatch):
+    """Three copies at three common modes: one in time, one whose last decision
+    is late, one that decides one the wrong way."""
+    decks = []
+
+    def fake_run(deck):
+        decks.append(deck)
+        t = np.linspace(0, 52e-9, 52001)                       # 1 ps apart
+        late = [0.5e-9, 0.5e-9, 0.5e-9, 1.2e-9]
+        return np.column_stack([
+            t, _decisions_waveform(t, [0.5e-9] * 4),
+            t, _decisions_waveform(t, late),
+            t, _decisions_waveform(t, [0.5e-9] * 4, signs=(+1, +1, -1, +1))])
+
+    monkeypatch.setattr(verify, "run", fake_run)
+    circuit = _circuit(*FULL["nmos"])
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    body = inject_sizes(body, size_comparator(circuit, _tech(), SPEC))
+    working = _works_at(_tech(), name, ports, body, SPEC, True,
+                        np.array([1.0, 1.65, 2.5]), None)
+    assert working.tolist() == [True, False, False]
+    deck = decks[0]
+    assert "sw_stat_mismatch=1" not in deck and deck.count("\nXdut") == 3
+    # Each copy's inputs carry the bench's pattern around its own common mode.
+    assert "Vinp0 inp0 0 PULSE(1.0005 0.9995 " in deck
+    assert "Vinn2 inn2 0 PULSE(2.4995 2.5005 " in deck
+
+
 def test_docs_comparator_sizing_offset_bench_numbers():
     """``docs/theory/comparator_sizing.rst``: 12 runs narrow ±300 mV to about
     0.15 mV, and 32 draws leave the spread uncertain by about 13 %."""
@@ -163,6 +257,7 @@ def test_a_full_strongarm_is_measured(polarity):
     measured = _measured(FULL[polarity])
     assert measured["wrong_decisions"] == 0 and measured["notes"] == []
     assert measured["offset_sigma_v"] is None      # the spec does not bound it
+    assert measured["input_cm_min_v"] is None and measured["input_cm_max_v"] is None
     half = SPEC.half_period
     assert 0 < measured["delay_s"] < half and 0 < measured["reset_s"] < half
     assert measured["energy_j"] > SPEC.cl * SPEC.vdd ** 2
@@ -206,3 +301,32 @@ def test_the_offset_is_measured_when_the_spec_bounds_it():
     assert measured["notes"] == [] and measured["wrong_decisions"] == 0
     assert measured["offset_sigma_v"] == pytest.approx(result.metrics["offset_sigma_v"],
                                                        rel=0.3)
+
+
+@pytest.mark.spice
+@spice
+def test_the_common_mode_range_is_measured_when_the_spec_bounds_it():
+    """A buffered NMOS-input StrongARM works up to vdd.  Towards ground it
+    stops above the level the headroom stack allows: it gets too slow before
+    the tail switch runs out of headroom."""
+    spec = replace(SPEC, input_cm_min_v=1.5)
+    circuit = _circuit(*BUFFERED)
+    result = size_comparator(circuit, _tech(), spec)
+    measured = simulate_comparator(to_flat_spice(circuit), result, _tech(), spec)
+    assert measured["notes"] == [] and measured["input_cm_max_v"] == SPEC.vdd
+    assert result.metrics["input_cm_min_v"] < measured["input_cm_min_v"] < SPEC.vcm
+
+
+@pytest.mark.spice
+@spice
+def test_no_common_mode_range_for_a_comparator_too_slow_at_vcm():
+    """The unbuffered full StrongARM misses the 1 ns delay at vcm with 20 fF
+    on its outputs, so it has no range to report."""
+    spec = replace(SPEC, input_cm_min_v=1.5)
+    circuit = _circuit(*FULL["nmos"])
+    measured = simulate_comparator(to_flat_spice(circuit),
+                                   size_comparator(circuit, _tech(), spec), _tech(), spec)
+    assert measured["delay_s"] > spec.delay_max_s
+    assert measured["input_cm_min_v"] is None and measured["notes"] == [
+        "Input common-mode range not measured: the comparator does not decide right "
+        "and in time at vcm"]

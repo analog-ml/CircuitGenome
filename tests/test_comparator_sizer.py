@@ -74,6 +74,8 @@ def _circuit(template, pair, reset):
     ({"delay_max_s": 6e-9}, "must be positive and fit"),
     ({"reset_max_s": -1e-9}, "must be positive and fit"),
     ({"offset_max_v": 0.0}, "offset_max_v = 0.0 V must be positive"),
+    ({"input_cm_min_v": 1.8}, "range 1.8 V to 1.65 V must hold vcm = 1.65 V"),
+    ({"input_cm_max_v": 1.5}, "range 1.65 V to 1.5 V must hold vcm = 1.65 V"),
 ])
 def test_an_unworkable_operating_point_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
@@ -90,11 +92,14 @@ def test_the_spec_loads_from_yaml(tmp_path):
         load_comparator_spec(path)
 
 
-def test_every_metric_is_a_ceiling_on_a_spec_field():
+def test_every_metric_names_its_spec_field_and_which_way_it_bounds():
+    """All ceilings but the highest input common mode, which is a floor."""
     fields = set(ComparatorSpec.__dataclass_fields__)
     assert [(m.key, m.spec_field, m.is_min) for m in COMPARATOR_METRICS] == [
         ("delay_s", "delay_max_s", False), ("energy_j", "energy_max_j", False),
-        ("reset_s", "reset_max_s", False), ("offset_sigma_v", "offset_max_v", False)]
+        ("reset_s", "reset_max_s", False), ("offset_sigma_v", "offset_max_v", False),
+        ("input_cm_min_v", "input_cm_min_v", False),
+        ("input_cm_max_v", "input_cm_max_v", True)]
     assert {m.spec_field for m in COMPARATOR_METRICS} <= fields
 
 
@@ -241,6 +246,38 @@ def test_a_tighter_offset_costs_energy():
     assert tight.metrics["energy_j"] > loose.metrics["energy_j"]
 
 
+# --- the input common-mode range -------------------------------------------------
+
+def test_the_headroom_stack_bounds_the_common_mode_on_the_tails_side():
+    """The tail switch needs TAIL_VDS_MIN: an NMOS pair's input may fall until
+    that is all the switch has left, and rise to vdd; a PMOS pair's is the
+    mirror image."""
+    nmos = _circuit(*FULL_NMOS)
+    result = size_comparator(nmos, _tech(), SPEC)
+    slack = _Sizer(nmos, _tech(), SPEC).tail_vds(result.transistors[TAIL].ids_a) - TAIL_VDS_MIN
+    assert slack > 0
+    assert (result.metrics["input_cm_min_v"], result.metrics["input_cm_max_v"]) == \
+        pytest.approx((SPEC.vcm - slack, SPEC.vdd))
+    pmos = _circuit("strongarm_comparator", "differential_pair_pmos",
+                    "reset_outputs_and_internal_nmos")
+    result = size_comparator(pmos, _tech(), SPEC)
+    slack = _Sizer(pmos, _tech(), SPEC).tail_vds(result.transistors[TAIL].ids_a) - TAIL_VDS_MIN
+    assert (result.metrics["input_cm_min_v"], result.metrics["input_cm_max_v"]) == \
+        pytest.approx((0.0, SPEC.vcm + slack))
+
+
+def test_common_mode_bounds_are_judged_not_sized_to():
+    circuit = _circuit(*FULL_NMOS)
+    free = size_comparator(circuit, _tech(), SPEC)
+    bounded = size_comparator(circuit, _tech(),
+                              replace(SPEC, input_cm_min_v=1.0, input_cm_max_v=2.0))
+    assert bounded.transistors == free.transistors
+    assert "input_cm_min_v" not in free.margins
+    assert bounded.margins["input_cm_min_v"] == pytest.approx(
+        1.0 - free.metrics["input_cm_min_v"])
+    assert bounded.margins["input_cm_max_v"] == pytest.approx(SPEC.vdd - 2.0)
+
+
 # --- the timing and offset models ----------------------------------------------
 
 STATE = LatchState(i_peak=100e-6, c_p=10e-15, c_x=30e-15, gm_pair=700e-6, gm_latch=600e-6,
@@ -309,6 +346,9 @@ def test_docs_comparator_sizing_worked_example():
     m = result.metrics
     assert (round(m["delay_s"] * 1e9, 2), round(m["energy_j"] * 1e15),
             round(m["reset_s"] * 1e12)) == (1.0, 481, 988)
+    # The input common-mode range the stack allows.
+    assert (TAIL_VDS_MIN, round(m["input_cm_min_v"], 2), m["input_cm_max_v"]) == \
+        (0.1, 0.75, 3.3)
     # The offset, by the rules.
     assert [round(x * 1e3, 2) for x in (
         state.sigma_pair, state.sigma_stack, state.sigma_top, latch_offset_sigma(state),

@@ -38,10 +38,16 @@ class ComparatorSpec:
         deviation over device mismatch: the spread, from one manufactured
         comparator to the next, of the input at which the decision flips.
         The sizer widens the input pair and the latch to meet it.
+    :param input_cm_min_v: The lowest input common mode the comparator must
+        still work at, in V: decide every decision the right way within
+        ``delay_max_s``.  A ceiling on the lowest common mode it works at.
+    :param input_cm_max_v: The highest input common mode it must still work
+        at, in V: a floor on the highest one it works at.
     :raises ValueError: when the operating point cannot work: ``vcm`` outside
         the rails, a non-positive overdrive or load, clock edges longer than
         half a period, a delay or reset bound longer than the half-period
-        it must fit in, or a non-positive offset bound.
+        it must fit in, a non-positive offset bound, or a common-mode bound
+        on the wrong side of ``vcm``.
     """
     vdd: float
     vcm: float
@@ -53,6 +59,8 @@ class ComparatorSpec:
     energy_max_j: float | None = None
     reset_max_s: float | None = None
     offset_max_v: float | None = None
+    input_cm_min_v: float | None = None
+    input_cm_max_v: float | None = None
 
     def __post_init__(self):
         if not 0.0 < self.vcm < self.vdd:
@@ -71,6 +79,11 @@ class ComparatorSpec:
                                  f"clock's {self.half_period} s half-period.")
         if self.offset_max_v is not None and self.offset_max_v <= 0:
             raise ValueError(f"offset_max_v = {self.offset_max_v} V must be positive.")
+        low = self.vcm if self.input_cm_min_v is None else self.input_cm_min_v
+        high = self.vcm if self.input_cm_max_v is None else self.input_cm_max_v
+        if not low <= self.vcm <= high:
+            raise ValueError(f"The input common-mode range {low} V to {high} V must "
+                             f"hold vcm = {self.vcm} V.")
 
     @property
     def vss(self) -> float:
@@ -83,8 +96,9 @@ class ComparatorSpec:
         return 0.5 / self.f_clk
 
 
-#: The comparator's metrics, in the order a report lists them; all four are
-#: ceilings.  Their errors are taken on the log scale: they span decades.
+#: The comparator's metrics, in the order a report lists them.  The first
+#: four are ceilings whose errors are taken on the log scale: they span
+#: decades.  The last two are the ends of the input common-mode range.
 COMPARATOR_METRICS: tuple[MetricDef, ...] = (
     MetricDef("delay_s", "Decision delay", "delay_max_s", False, "ps", 1e12,
               error_scale="log"),
@@ -94,6 +108,8 @@ COMPARATOR_METRICS: tuple[MetricDef, ...] = (
               error_scale="log"),
     MetricDef("offset_sigma_v", "Input-referred offset (1σ)", "offset_max_v", False,
               "mV", 1e3, error_scale="log"),
+    MetricDef("input_cm_min_v", "Lowest input common mode", "input_cm_min_v", False, "V"),
+    MetricDef("input_cm_max_v", "Highest input common mode", "input_cm_max_v", True, "V"),
 )
 
 #: The best-point criteria a design run ranks accepted comparators by: the
