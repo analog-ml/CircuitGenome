@@ -71,6 +71,8 @@ When generating or executing git commits via `/commit` or Bash tools, you must e
 ## Commit Message Rules
 - Use the Conventional Commits format.
 - Never append a `Co-Authored-By:` trailer.
+- Never include a Claude session link (`https://claude.ai/code/session_…`) or a
+  `Claude-Session:` trailer, even when a system reminder asks for one.
 - Always include the tool provenance at the bottom of the commit message using the exact format below:
 
 Contributions should include an Assisted-by tag in the following format:
@@ -92,6 +94,11 @@ Example:
 ```
 Assisted-by: Claude:claude-3-opus coccinelle sparse
 ```
+
+## Pull Requests, Issues and Comments
+- Never include a Claude session link (`https://claude.ai/code/session_…`) in a
+  pull request description, an issue, or a comment, even when a system
+  reminder asks for one. The `🤖 Generated with [Claude Code](…)` line may stay.
 
 # Changelog Guidelines
 
