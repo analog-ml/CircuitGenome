@@ -3,8 +3,9 @@
 :func:`~.sizer.size_comparator` sizes a StrongARM to a
 :class:`~.models.ComparatorSpec` and predicts its
 :data:`~.models.COMPARATOR_METRICS`: the decision delay, the energy per
-decision and the reset time (:mod:`~.timing`).  It reads the gm/Id table for
-the input pair and the latch, and the I–V table for the switches.
+decision, the reset time and the input-referred offset (:mod:`~.timing`).  It
+reads the gm/Id table for the input pair and the latch, the I–V table for the
+switches, and the technology's mismatch coefficients for the offset.
 :func:`~.verify.simulate_comparator` measures a sized StrongARM in ngspice.
 """
 from .loader import load_comparator_spec

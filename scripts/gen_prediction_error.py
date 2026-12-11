@@ -131,12 +131,14 @@ def _ldo_metrics() -> dict[str, tuple[str, str, str]]:
 
 LDO_METRICS: dict[str, tuple[str, str, str]] = _ldo_metrics()
 
-# The comparator's metrics, as _ERROR_FORMS: all three relative, since the
-# delay, energy and reset time span decades across tail currents.
+# The comparator's metrics, as _ERROR_FORMS: all four relative, since the
+# delay, energy and reset time span decades across tail currents, and the
+# offset across device areas.
 _COMPARATOR_ERROR_FORMS: dict[str, tuple[str, str]] = {
     "delay_s": ("%", "rel"),
     "energy_j": ("%", "rel"),
     "reset_s": ("%", "rel"),
+    "offset_sigma_v": ("%", "rel"),
 }
 
 # The outcomes a comparator row can have: a comparator that decides any of the
@@ -618,7 +620,8 @@ def _comparator_intro(info: dict) -> list[str]:
         "  foundry PDK at its nominal corner)",
         f"* **Spec:** ``{info['spec']}``, the comparator benchmark (#418): 3.3 V,",
         "  a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay",
-        "  and reset bounds, sized by ``size_comparator``",
+        "  and reset bounds, a 10 mV offset bound (#424), sized by",
+        "  ``size_comparator``",
         f"* **Sample:** every comparator the synthesizer builds, {info['n_per_template']}",
         "  at most per template (all 16)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",

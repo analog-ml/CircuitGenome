@@ -1,4 +1,5 @@
-"""How fast a sized StrongARM decides and resets, and what a decision costs.
+"""How fast a sized StrongARM decides and resets, what a decision costs, and
+how far device mismatch moves the input it flips at.
 
 The models follow one decision of an NMOS-input StrongARM (a PMOS-input one is
 its mirror image, with the rails swapped).  ``P``/``Q`` are the input pair's
@@ -20,8 +21,11 @@ splits between the two input devices, ``I/2`` each:
    half the supply on its on-current: ``t₄ = cl·(vdd/2) / I_on``.
 
 The delay is ``t₁ + t₂ + t₃ + t₄`` (Razavi, "The StrongARM Latch", IEEE
-Solid-State Circuits Magazine, 2015).  :doc:`/theory/comparator_sizing`
-explains each step and what the models leave out.
+Solid-State Circuits Magazine, 2015).  The same ``A_v`` sets the offset
+(:func:`offset_sigma`): the input pair's threshold mismatch is at the input
+as it is, and the latch's is divided by ``A_v``.
+:doc:`/theory/comparator_sizing` explains each step and what the models leave
+out.
 """
 from __future__ import annotations
 
@@ -56,6 +60,10 @@ class LatchState:
         or ``None`` without the internal-node reset.
     :param buffer_on_current: the output buffer's on-current in A, the same
         for both edges, or ``None`` without a buffer.
+    :param sigma_pair: the standard deviation of the threshold difference
+        between the two input devices, in V.
+    :param sigma_stack: the same between the latch's two stacked devices.
+    :param sigma_top: the same between the latch's two top devices.
     """
     i_peak: float
     c_p: float
@@ -68,6 +76,19 @@ class LatchState:
     r_reset_x: float
     r_reset_p: float | None
     buffer_on_current: float | None
+    sigma_pair: float
+    sigma_stack: float
+    sigma_top: float
+
+
+def integration_gain(state: LatchState) -> float:
+    """``A_v``: how much the input pair has amplified the input onto
+    ``X − Y`` when regeneration starts, ``(gm₁/(I/2))·Vth,top``.
+
+    :param state: the sized StrongARM.
+    :returns: the gain in V/V.
+    """
+    return state.gm_pair / (state.i_peak / 2.0) * state.vth_top
 
 
 def delay(state: LatchState, spec: ComparatorSpec) -> float:
@@ -80,7 +101,7 @@ def delay(state: LatchState, spec: ComparatorSpec) -> float:
     half = state.i_peak / 2.0
     t1 = state.c_p * state.vth_stack / half if state.resets_internal else 0.0
     t2 = state.c_x * state.vth_top / half
-    dv0 = (state.gm_pair / half) * state.vth_top * spec.overdrive_v
+    dv0 = integration_gain(state) * spec.overdrive_v
     tau = state.c_x / state.gm_latch
     t3 = tau * math.log(max((spec.vdd / 2.0) / dv0, 1.0))
     t4 = (spec.cl * (spec.vdd / 2.0) / state.buffer_on_current
@@ -132,3 +153,29 @@ def reset_time(state: LatchState, spec: ComparatorSpec) -> float:
     internal = (state.r_reset_p * state.c_p * SETTLE_TO_10_PERCENT
                 if state.r_reset_p is not None else 0.0)
     return max(outputs, internal)
+
+
+def latch_offset_sigma(state: LatchState) -> float:
+    """The latch's part of the input-referred offset: its two device pairs'
+    threshold mismatches, divided by the gain in front of them.
+
+    :param state: the sized StrongARM.
+    :returns: the standard deviation in V.
+    """
+    return math.hypot(state.sigma_stack, state.sigma_top) / integration_gain(state)
+
+
+def offset_sigma(state: LatchState) -> float:
+    """The input-referred offset over device mismatch, as one standard
+    deviation.
+
+    The input pair's threshold mismatch shifts the input the decision flips
+    at by the same amount.  The latch's mismatches act on ``X − Y`` once the
+    pair has amplified the input by ``A_v`` (:func:`integration_gain`), so
+    they count ``1/A_v`` as much (:func:`latch_offset_sigma`).  The three are
+    independent, so their variances add.
+
+    :param state: the sized StrongARM.
+    :returns: the standard deviation of the offset in V.
+    """
+    return math.hypot(state.sigma_pair, latch_offset_sigma(state))

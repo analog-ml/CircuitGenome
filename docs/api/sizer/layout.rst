@@ -78,8 +78,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── sizer.py                 size_comparator: the sizing rules and the bisection on I_peak
    │   ├── models.py                ComparatorSpec and the comparator's metric table
    │   ├── loader.py                load_comparator_spec
-   │   ├── timing.py                the delay, energy and reset-time models
-   │   └── verify.py                simulate_comparator: one clocked transient, every metric
+   │   ├── timing.py                the delay, energy, reset-time and offset models
+   │   └── verify.py                simulate_comparator: a clocked transient, and the offset over mismatch draws
    │
    ├── vco/                         VCO: a current-starved ring sized from its starving current
    │   ├── sizer.py                 size_vco: the sizing rules and the starving-length search

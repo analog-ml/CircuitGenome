@@ -34,10 +34,14 @@ class ComparatorSpec:
     :param energy_max_j: Maximum energy drawn from ``vdd`` per decision, in J.
     :param reset_max_s: Maximum reset time in s: from the clock's reset edge at
         50 % until every reset node is within 10 % of the rail it resets to.
+    :param offset_max_v: Maximum input-referred offset in V, as one standard
+        deviation over device mismatch: the spread, from one manufactured
+        comparator to the next, of the input at which the decision flips.
+        The sizer widens the input pair and the latch to meet it.
     :raises ValueError: when the operating point cannot work: ``vcm`` outside
         the rails, a non-positive overdrive or load, clock edges longer than
-        half a period, or a delay or reset bound longer than the half-period
-        it must fit in.
+        half a period, a delay or reset bound longer than the half-period
+        it must fit in, or a non-positive offset bound.
     """
     vdd: float
     vcm: float
@@ -48,6 +52,7 @@ class ComparatorSpec:
     delay_max_s: float
     energy_max_j: float | None = None
     reset_max_s: float | None = None
+    offset_max_v: float | None = None
 
     def __post_init__(self):
         if not 0.0 < self.vcm < self.vdd:
@@ -64,6 +69,8 @@ class ComparatorSpec:
             if bound is not None and not 0.0 < bound <= self.half_period:
                 raise ValueError(f"{name} = {bound} s must be positive and fit in the "
                                  f"clock's {self.half_period} s half-period.")
+        if self.offset_max_v is not None and self.offset_max_v <= 0:
+            raise ValueError(f"offset_max_v = {self.offset_max_v} V must be positive.")
 
     @property
     def vss(self) -> float:
@@ -76,7 +83,7 @@ class ComparatorSpec:
         return 0.5 / self.f_clk
 
 
-#: The comparator's metrics, in the order a report lists them; all three are
+#: The comparator's metrics, in the order a report lists them; all four are
 #: ceilings.  Their errors are taken on the log scale: they span decades.
 COMPARATOR_METRICS: tuple[MetricDef, ...] = (
     MetricDef("delay_s", "Decision delay", "delay_max_s", False, "ps", 1e12,
@@ -85,6 +92,8 @@ COMPARATOR_METRICS: tuple[MetricDef, ...] = (
               error_scale="log"),
     MetricDef("reset_s", "Reset time", "reset_max_s", False, "ps", 1e12,
               error_scale="log"),
+    MetricDef("offset_sigma_v", "Input-referred offset (1σ)", "offset_max_v", False,
+              "mV", 1e3, error_scale="log"),
 )
 
 #: The best-point criteria a design run ranks accepted comparators by: the

@@ -2,10 +2,11 @@ Sizing a StrongARM comparator
 =============================
 
 *How does the sizer turn a comparator spec into transistor sizes, and how does
-it predict how fast the comparator decides without a simulator?*
+it predict how fast the comparator decides, and how far off its decision can
+be, without a simulator?*
 
-This page explains :mod:`circuitgenome.sizer.comparator`, planned in issue
-#415.  Its entry point,
+This page explains :mod:`circuitgenome.sizer.comparator`, planned in issues
+#415 and #424.  Its entry point,
 :func:`~circuitgenome.sizer.comparator.sizer.size_comparator`, sizes a
 StrongARM that ``synthesize(circuit_type="comparator")`` built
 (:ref:`synthesizer-comparator`) to a
@@ -76,7 +77,11 @@ The rules (:mod:`~circuitgenome.sizer.comparator.sizer`):
   switch's own drain adds capacitance to the node it resets, so its width is
   settled by a short fixed point.
 
-Widths are rounded up to the grid, so a switch sized for a bound still meets
+- **Offset bound.**  With ``offset_max_v``, the input pair and the latch are
+  no narrower than their shares of the bound allow, whatever the rules above
+  give them (:ref:`comparator-offset`).
+
+Widths are rounded up to the grid, so a device sized for a bound still meets
 it.
 
 **Rejected before SPICE.**  When the pair's ``Vgs`` leaves the tail switch
@@ -129,6 +134,65 @@ swing 90 % of the supply on the buffer's on-current.
 
 ----
 
+.. _comparator-offset:
+
+How far mismatch moves the decision
+-----------------------------------
+
+A comparator drawn perfectly symmetric flips exactly when ``inp`` passes
+``inn``.  A manufactured one does not: no two transistors come out alike, so
+one side is always a little stronger, and the decision flips at an input a few
+millivolts away from zero.  That input is the comparator's **offset**.  It is
+fixed for one chip and random from chip to chip, so the spec bounds its
+standard deviation, ``offset_max_v``.  In the plumbing picture, the two valves
+are never exactly the same size, so one tank drains faster even when the
+inputs hold both valves equally open.
+
+**How unalike two transistors are** follows Pelgrom's area rule: the
+thresholds of two devices drawn the same differ by a random amount whose
+standard deviation falls with the square root of the gate area,
+``σ(ΔVth) = A_VT / √(W·L)``.  The technology file carries ``A_VT`` for each
+device type, and the small corrections the PDK's own mismatch model applies
+to the drawn width and length
+(:class:`~circuitgenome.sizer.models.MismatchParams`).  On GF180 the length
+correction matters: at the minimum length of 0.28 µm the matching length is
+0.13 µm, so a minimum-length device matches about 1.5 times worse than its
+drawn area suggests.
+
+**Which devices count**
+(:func:`~circuitgenome.sizer.comparator.timing.offset_sigma`):
+
+- **The input pair** counts in full.  A threshold difference between the two
+  input devices is indistinguishable from an input of the same size.
+- **The latch's two pairs**, the stacked devices and the top devices, act
+  later, on ``X − Y``, once the input pair has amplified the input by
+  ``A_v``.  Their mismatch therefore counts ``1/A_v`` as much.
+- **The tail switch, the reset switches and the buffer** do not count: the
+  tail is shared by both sides, the reset switches are off while the
+  comparator decides, and the buffer acts after the decision.
+
+The three mismatches are independent, so their variances add:
+
+.. math::
+
+   \sigma_{os}^2 = \sigma_{pair}^2
+       + \frac{\sigma_{stack}^2 + \sigma_{top}^2}{A_v^2}
+
+**Sizing to a bound.**  The rules size the input pair for speed, which leaves
+it small: on the comparator benchmark the buffered StrongARMs' input devices
+are 0.4–2 µm wide by the rules alone, and their predicted offset is
+15–28 mV.  With
+``offset_max_v`` the sizer gives the input pair three quarters of the bound's
+variance and the latch's two pairs an eighth each
+(:data:`~circuitgenome.sizer.comparator.sizer.LATCH_OFFSET_SHARE`), and makes
+each device at least as wide as its share needs.  The latch's share is small
+because its mismatch is divided by ``A_v``: a small share costs it little
+width.  A wider input pair and latch add capacitance, so the bisection on
+``I_peak`` then settles on a larger current, and the energy rises: an offset
+bound is paid for in energy.
+
+----
+
 Measuring it in ngspice
 -----------------------
 
@@ -155,6 +219,16 @@ and once after one the other way.
   An NMOS-input StrongARM resets its latch to ``vdd`` and a PMOS-input one to
   ground; a buffer inverts the outputs' rail.
 
+**The offset** is measured separately, and only when the spec bounds it,
+because it takes a Monte Carlo.  One deck holds
+:data:`~circuitgenome.sizer.comparator.verify.OFFSET_DRAWS` copies of the
+comparator.  The PDK's mismatch model gives every transistor of every copy its
+own random threshold shift, so each copy is one manufactured comparator.  Each
+copy gets a constant input of its own, and a bisection on that input finds
+where the copy's decision flips: 12 runs narrow it from ±300 mV to about
+0.15 mV.  The metric is the standard deviation of the 32 offsets.  A standard
+deviation estimated from 32 draws is itself uncertain by about 13 %.
+
 ----
 
 A worked example
@@ -177,6 +251,19 @@ on each output, and 1 ns bounds on the delay and the reset:
   puts ``ΔV₀`` at 9.9 mV, and with ``τ = 65.7 ps`` regeneration takes
   ``t₃ = 336 ps``.  The delay is **1.00 ns**, at the bound.
 - **Energy and reset.**  **481 fJ** per decision; the reset takes **988 ps**.
+- **Offset.**  The input devices match to 5.33 mV, the latch's NMOS to
+  13.9 mV and its PMOS to 8.13 mV.  Divided by ``A_v``, the latch adds
+  1.63 mV, so the offset is **5.58 mV**, nearly all of it the input pair's.
+
+The same comparator with ``offset_max_v`` at 3 mV:
+
+- **Shares.**  The input pair may mismatch by 2.60 mV and each of the latch's
+  pairs by 10.5 mV.
+- **Widths.**  The input devices grow to 58.1 µm and the latch's NMOS to
+  3.49 µm; its PMOS is already wide enough at 6.78 µm.
+- **Cost.**  The extra capacitance raises ``I_peak`` to 97.6 µA and the
+  energy to **785 fJ**.  The wider input pair also raises ``A_v`` to 12.9, so
+  the predicted offset is **2.78 mV**, inside the bound.
 
 ----
 
@@ -192,7 +279,13 @@ What it does not model yet
 - **Devices that change regime mid-decision.**  Each device is read at one
   operating point (gm/Id at ``I_peak/2``, or a switch's on-resistance), while
   in the circuit its current and voltages sweep from rail to rail.
-- **The clock's edge**, kickback onto the inputs, offset and noise (#424–#426).
+- **Mismatch other than the threshold's.**  The GF180 library draws only a
+  threshold shift per device, so neither the model nor the bench sees
+  current-factor or capacitance mismatch.
+- **How the latch's mismatch really divides.**  ``1/A_v`` is a first-order
+  figure; the prediction-error page reports how far the whole offset is from
+  ngspice.
+- **The clock's edge**, kickback onto the inputs and noise (#425–#426).
 
 The prediction-error page (#418) will measure how far these models are from
 ngspice across every comparator.

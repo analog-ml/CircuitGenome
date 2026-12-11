@@ -7,6 +7,11 @@
 # the load alone takes cl·vdd² ≈ 54 fJ, and the latch's own nodes swing too.
 # The issue's first numbers (20 fF, 100 fJ) could not both hold: cl·vdd² was
 # already 218 fJ (#415, #418 discussion).
+#
+# The offset bound is 10 mV, one standard deviation over device mismatch
+# (#424): what an uncalibrated StrongARM is commonly held to.  Sized for speed
+# alone, the buffered designs' input pairs are so small that theirs is
+# 15-28 mV.
 vdd: 3.3
 vcm: 1.65
 overdrive_v: 1.0e-3
@@ -16,3 +21,4 @@ cl: 5.0e-15
 delay_max_s: 1.0e-9
 energy_max_j: 2.0e-13
 reset_max_s: 1.0e-9
+offset_max_v: 1.0e-2

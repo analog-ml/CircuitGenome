@@ -14,6 +14,9 @@ The rules, for an NMOS-input StrongARM (a PMOS-input one is the mirror image):
 - the input pair at gm/Id :data:`PAIR_GM_ID` and the latch at
   :data:`LATCH_GM_ID`, with ``I_peak/2`` each; the pair's ``Vgs`` puts the
   tail node at ``vcm − Vgs``;
+- with an offset bound, the input pair and the latch no narrower than the
+  widths whose threshold mismatch fits in their shares of the bound
+  (:data:`LATCH_OFFSET_SHARE`);
 - a degenerated pair's resistors at ``R = DEGENERATION / gm₁``;
 - the tail switch wide enough to pass ``I_peak`` at ``Vgs = vdd`` with the
   tail node's voltage across it (the I–V table);
@@ -37,7 +40,15 @@ from ..devices.iv_table import IvTable
 from ..models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
 from ..opamp.gmid.intent import intent_for_tech
 from .models import COMPARATOR_METRICS, ComparatorSpec
-from .timing import SETTLE_TO_10_PERCENT, LatchState, delay, energy, reset_time
+from .timing import (
+    SETTLE_TO_10_PERCENT,
+    LatchState,
+    delay,
+    energy,
+    integration_gain,
+    offset_sigma,
+    reset_time,
+)
 
 #: The input pair's gm/Id in 1/V: moderate inversion, the op-amp's signal
 #: value, for gain per unit of current (the integration gain ``A_v``).
@@ -54,6 +65,10 @@ BUFFER_SHARE = 0.25
 #: The reset bound used without ``reset_max_s``, as a fraction of the clock's
 #: half-period: the reset always finishes before the next decision.
 RESET_FRACTION = 0.1
+#: The share of an offset bound's variance the latch's two device pairs may
+#: take, half each; the input pair has the rest.  The latch's mismatch counts
+#: ``1/A_v`` as much as the pair's, so a small share costs it little width.
+LATCH_OFFSET_SHARE = 0.25
 #: The least voltage the tail switch must have across it, in V: below it the
 #: switch would have to be impossibly wide to pass the current.
 TAIL_VDS_MIN = 0.1
@@ -76,21 +91,23 @@ def size_comparator(circuit: SynthesizedCircuit, tech: TechParams,
 
     :param circuit: a comparator, as ``synthesize(circuit_type="comparator")``
         builds it.
-    :param tech: the technology; it must have a gm/Id table and an I–V table.
+    :param tech: the technology; it must have a gm/Id table, an I–V table
+        and mismatch coefficients for both device types.
     :param spec: the comparator spec.
     :returns: every device's sizing and the predicted metrics, keyed by
         :data:`~.models.COMPARATOR_METRICS`; the tail switch's ``ids_a`` is
         ``I_peak``.  ``bias_feasible`` is ``False``, with no sizing, when the
         input pair's ``Vgs`` leaves the tail switch under
         :data:`TAIL_VDS_MIN`.
-    :raises UnsupportedTechError: when ``tech`` lacks either table.
+    :raises UnsupportedTechError: when ``tech`` lacks one of the three.
     :raises ValueError: when no ``I_peak`` in :data:`I_PEAK_RANGE` meets
         ``delay_max_s``, or the buffer alone takes the whole reset bound.
     """
-    if not (getattr(tech, "gmid_lut", None) and getattr(tech, "iv_table", None)):
+    if not (getattr(tech, "gmid_lut", None) and getattr(tech, "iv_table", None)
+            and tech.nmos.mismatch and tech.pmos.mismatch):
         raise UnsupportedTechError(
-            f"Comparator sizing needs a gm/Id table and an I–V table; technology "
-            f"'{tech.name}' lacks one.")
+            f"Comparator sizing needs a gm/Id table, an I–V table and mismatch "
+            f"coefficients; technology '{tech.name}' lacks one.")
     sizer = _Sizer(circuit, tech, spec)
     headroom = sizer.tail_vds(I_PEAK_RANGE[0])
     if headroom < TAIL_VDS_MIN:
@@ -153,16 +170,28 @@ class _Sizer:
         self.buffer = sorted(r for r in refs if r.endswith("_output_buffer"))
         self.vth_stack = self.iv.vth(self.pair_type, self.l_um)
         self.vth_top = self.iv.vth(self.top_type, self.l_um)
+        self.mismatch = {"nmos": tech.nmos.mismatch, "pmos": tech.pmos.mismatch}
         self.reset_target = (spec.reset_max_s if spec.reset_max_s is not None
                              else RESET_FRACTION * spec.half_period)
 
-    def _device(self, ref: str, dtype: str, ids: float, gm_id: float) -> TransistorSizing:
-        """A device of the input pair or the latch, at ``gm_id`` with ``ids``."""
+    def _device(self, ref: str, dtype: str, ids: float, gm_id: float,
+                w_min_um: float = 0.0) -> TransistorSizing:
+        """A device of the input pair or the latch, at ``gm_id`` with ``ids``.
+
+        :param w_min_um: the least width it may have, in µm; a device this
+            widens carries ``ids`` at a higher gm/Id than ``gm_id``.
+        """
         geom = self.model.geometry_for(dtype, ids, CURRENT_SOURCE, gm_id=gm_id,
                                        l_um=self.l_um)
-        return self._switch(ref, dtype, geom.w_um, ids,
-                            self.model.vgs(dtype, max(geom.w_um, self.tech.width.min),
+        w_um = max(geom.w_um, w_min_um)
+        return self._switch(ref, dtype, w_um, ids,
+                            self.model.vgs(dtype, max(w_um, self.tech.width.min),
                                            self.l_um, ids))
+
+    def _sigma(self, dtype: str, device: TransistorSizing) -> float:
+        """The standard deviation of the threshold difference between
+        ``device`` and its twin, in V."""
+        return self.mismatch[dtype].sigma_delta_vth(device.w_um, device.l_um)
 
     def _switch(self, ref: str, dtype: str, w_um: float, ids: float,
                 vgs: float | None = None) -> TransistorSizing:
@@ -187,7 +216,9 @@ class _Sizer:
     def tail_vds(self, i_peak: float) -> float:
         """The voltage the tail switch has across it, in V: the input's
         distance from the tail's rail, less the pair's ``Vgs`` and the
-        degeneration's drop."""
+        degeneration's drop.  The ``Vgs`` is the pair's at :data:`PAIR_GM_ID`;
+        a pair widened for the offset has a smaller one, so the switch has no
+        less than this across it."""
         to_rail = self.spec.vcm if self.pair_type == "nmos" else self.spec.vdd - self.spec.vcm
         vgs = self.model.lut.vgs(self.pair_type, PAIR_GM_ID, self.l_um)
         return to_rail - vgs - (i_peak / 2.0) * self._degeneration(i_peak)
@@ -201,12 +232,43 @@ class _Sizer:
                                         0.9 / (BUFFER_SHARE * self.reset_target))
 
     def size(self, i_peak: float):
-        """Every device's sizing at ``i_peak``: see :func:`size_at`."""
+        """Every device's sizing at ``i_peak``: see :func:`size_at`.
+
+        With an offset bound the devices are sized twice: once by the rules,
+        to read the gain ``A_v`` in front of the latch, then with the input
+        pair and the latch no narrower than their shares of the bound allow.
+        The input pair's mismatch may be ``√(1 − LATCH_OFFSET_SHARE)`` of the
+        bound, and each of the latch's two pairs ``A_v·√(LATCH_OFFSET_SHARE/2)``
+        of it.  Widening the input pair only raises ``A_v``, so the second
+        sizing's predicted offset is within the bound.
+        """
+        sizing = self._size(i_peak)
+        bound = self.spec.offset_max_v
+        if bound is None:
+            return sizing
+        pair_sigma = bound * math.sqrt(1.0 - LATCH_OFFSET_SHARE)
+        latch_sigma = bound * integration_gain(sizing[2]) * math.sqrt(LATCH_OFFSET_SHARE / 2.0)
+        pair_rule, top_rule = self.mismatch[self.pair_type], self.mismatch[self.top_type]
+        return self._size(i_peak, (pair_rule.width_for_sigma(pair_sigma, self.l_um),
+                                   pair_rule.width_for_sigma(latch_sigma, self.l_um),
+                                   top_rule.width_for_sigma(latch_sigma, self.l_um)))
+
+    def _size(self, i_peak: float, w_min_um: tuple[float, float, float] = (0.0, 0.0, 0.0)):
+        """Every device's sizing at ``i_peak``, by the fixed rules.
+
+        :param w_min_um: the least widths, in µm, of the input devices, the
+            latch's stacked devices and its top devices.
+        :returns: as :func:`size_at`.
+        """
         spec, model, iv, l_um = self.spec, self.model, self.iv, self.l_um
         half = i_peak / 2.0
-        t = {ref: self._device(ref, self.pair_type, half, PAIR_GM_ID) for ref in PAIR}
-        t.update({ref: self._device(ref, self.pair_type, half, LATCH_GM_ID) for ref in self.stack})
-        t.update({ref: self._device(ref, self.top_type, half, LATCH_GM_ID) for ref in self.top})
+        pair_w_min, stack_w_min, top_w_min = w_min_um
+        t = {ref: self._device(ref, self.pair_type, half, PAIR_GM_ID, pair_w_min)
+             for ref in PAIR}
+        t.update({ref: self._device(ref, self.pair_type, half, LATCH_GM_ID, stack_w_min)
+                  for ref in self.stack})
+        t.update({ref: self._device(ref, self.top_type, half, LATCH_GM_ID, top_w_min)
+                  for ref in self.top})
         t[TAIL] = self._switch(TAIL, self.pair_type,
                                i_peak / iv.id_per_w(self.pair_type, l_um, spec.vdd,
                                                     self.tail_vds(i_peak)), i_peak)
@@ -264,7 +326,10 @@ class _Sizer:
             resets_internal=self.resets_internal,
             r_reset_x=r_w / t[RESET_OUTPUTS[0]].w_um,
             r_reset_p=(r_w / t[RESET_INTERNAL[0]].w_um if self.resets_internal else None),
-            buffer_on_current=i_on)
+            buffer_on_current=i_on,
+            sigma_pair=self._sigma(self.pair_type, pair),
+            sigma_stack=self._sigma(self.pair_type, stack),
+            sigma_top=self._sigma(self.top_type, top))
         return t, resistors, state
 
     def delay(self, i_peak: float) -> float:
@@ -275,7 +340,8 @@ class _Sizer:
         """The sizing at ``i_peak``, with its predicted metrics and margins."""
         transistors, resistors, state = self.size(i_peak)
         metrics = {"delay_s": delay(state, self.spec), "energy_j": energy(state, self.spec),
-                   "reset_s": reset_time(state, self.spec)}
+                   "reset_s": reset_time(state, self.spec),
+                   "offset_sigma_v": offset_sigma(state)}
         margins = {m.key: m.margin(metrics[m.key], self.spec) for m in COMPARATOR_METRICS
                    if getattr(self.spec, m.spec_field) is not None}
         return SizingResult(transistors=transistors, resistors=resistors, capacitors={},
