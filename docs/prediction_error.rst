@@ -149,16 +149,16 @@ Comparators
 The same comparison for the StrongARM comparators (:doc:`theory/comparator_sizing`):
 every comparator the synthesizer builds, sized by ``size_comparator`` and
 measured by ``simulate_comparator`` at the comparator benchmark
-(``examples/comparator_specs/spec_gf180.yaml``, #418).  Errors are
-*measured − predicted*, as a percentage of the prediction, for all three
-metrics.  Re-render with
+(``examples/comparator_specs/spec_gf180.yaml``, #418, with the 10 mV offset
+bound of #424).  Errors are *measured − predicted*, as a percentage of the
+prediction, for all four metrics.  Re-render with
 ``python scripts/gen_prediction_error.py render --type comparator`` and
 re-sample with its ``run --type comparator``.
 
 Key comparator observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``0cd2c57``, 16 comparators, 14 counted).
+From the run recorded below (commit ``7d5909f``, 16 comparators, 14 counted).
 These notes are hand-written; re-check them when the snapshot is regenerated.
 
 * **Two decide the wrong way.**  The plain and the degenerated NMOS-input
@@ -167,28 +167,48 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   pair's drains keep the previous decision's charge, which outweighs the
   input.  They are left out of the error tables, since the models describe a
   correct decision.
+* **The offset is predicted within about 20 %.**  Every counted comparator
+  measures 0.78–1.19 times its predicted offset, with a median 8 % under.
+  The bench's own figure is uncertain by about 13 %, since it is the spread
+  of 32 mismatch draws, so most of that range is the measurement's.
+* **Finding: the latch's share is the rough part.**  The two comparators
+  that measure furthest over, at 1.18 and 1.19 times, are the buffered
+  NMOS-input ones with the four-switch reset, and they miss the 10 mV bound
+  at 10.8 and 11.4 mV.  The model divides the latch's mismatch by the gain
+  in front of it, ``1/A_v ≈ 0.10`` there.  Shifting one stacked latch
+  device's threshold by 10 mV in ngspice, on the plain one of the two sized
+  without an offset bound, moved the offset by 0.23 of the shift.  The two that measure
+  furthest under, at 0.78 and 0.83 times, are PMOS-input ones whose latch
+  counted 0.03–0.07 of a shift against the model's 0.15–0.22.
 * **The energy is under-predicted by about half, everywhere.**  Every counted
-  comparator draws 1.7–2.1 times the predicted energy.  So uniform a gap points
+  comparator draws 1.8–2.1 times the predicted energy.  So uniform a gap points
   at something the model leaves out of every decision rather than a wrong
   capacitance.  The likely candidates are the winning side's swing (the model
   lets it dip by one threshold; both sides fall a long way before
   regeneration sorts them out) and the current that flows straight through
   the latch's inverters, and through the buffer's, while they switch.
 * **The delay is read pessimistically for NMOS inputs.**  NMOS-input designs
-  decide in 0.4–0.8 times the predicted delay.  The PMOS-input unbuffered
-  ones take 1.1–1.5 times it, slow enough to miss the 1 ns bound.
-* **The two-switch reset is 2–3 times slower than predicted.**  Its outputs
-  recharge the unreset internal nodes through the latch's stacked devices on
-  the way up, a load the model does not see.  The other resets land within
-  0.8–2 times their prediction.
-* **The benchmark accepts 8 of 16**, all buffered, in
-  ``design --all --type comparator``:
+  decide in 0.4–0.7 times the predicted delay.  The PMOS-input unbuffered
+  ones take 1.05–1.6 times it, and all four miss the 1 ns bound.
+* **The two-switch reset is slower than predicted.**  Without a buffer it
+  takes 3 times the predicted reset time, and behind one 1.6–1.9 times.  Its
+  outputs recharge the unreset internal nodes through the latch's stacked
+  devices on the way up, a load the model does not see.  The four-switch
+  resets land within 1.1–2 times their prediction.
+* **The offset bound is paid for in energy.**  Meeting 10 mV widens the
+  buffered designs' input devices from 0.4–2 µm to 4.5–6 µm, and their
+  measured energy rises from 124–147 fJ to 183–283 fJ, against a 200 fJ
+  bound.
+* **The benchmark accepts 3 of 16**, all buffered, in
+  ``design --all --type comparator``; without the offset bound it accepted 8.
 
   - **Unbuffered designs, all rejected:** four PMOS-input ones miss the
     delay and the energy, two NMOS-input full StrongARMs miss the energy
     alone, and two decide wrong.
-  - **Best accepted:** the fastest decides in 417 ps, the most frugal draws
-    124 fJ.
+  - **Buffered designs, five rejected:** two miss the energy and the offset,
+    two the delay and the energy, and one the energy alone.
+  - **Best accepted:** the fastest decides in 432 ps, the most frugal draws
+    183 fJ.
 
 .. include:: prediction_error/comparator/tables.inc
 

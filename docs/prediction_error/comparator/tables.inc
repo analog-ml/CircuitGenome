@@ -9,11 +9,12 @@ Comparator run
   foundry PDK at its nominal corner)
 * **Spec:** ``examples/comparator_specs/spec_gf180.yaml``, the comparator benchmark (#418): 3.3 V,
   a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay
-  and reset bounds, sized by ``size_comparator``
+  and reset bounds, a 10 mV offset bound (#424), sized by
+  ``size_comparator``
 * **Sample:** every comparator the synthesizer builds, 100
   at most per template (all 16)
-* **Run:** commit ``0cd2c57``, ngspice-44.2,
-  2026-12-10
+* **Run:** commit ``7d5909f``, ngspice-44.2,
+  2026-12-11
 
 Which comparator pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -78,24 +79,31 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`Decision delay <pe-cmp-delay_s>`
      - %
      - 14
-     - -31.2
-     - -53.7
-     - +33.4
-     - -58.3
+     - -27.4
+     - -48.7
+     - +36.6
+     - +59.7
    * - :ref:`Energy per decision <pe-cmp-energy_j>`
      - %
      - 14
-     - +87.5
-     - +74.2
-     - +102.1
-     - +103.9
+     - +95.1
+     - +85.5
+     - +108.4
+     - +110.4
    * - :ref:`Reset time <pe-cmp-reset_s>`
      - %
      - 14
-     - +31.3
-     - -14.4
-     - +166.2
-     - +209.5
+     - +68.6
+     - +22.0
+     - +169.2
+     - +203.5
+   * - :ref:`Input-referred offset (1σ) <pe-cmp-offset_sigma_v>`
+     - %
+     - 14
+     - -8.5
+     - -20.2
+     - +12.8
+     - -22.0
 
 .. _pe-cmp-delay_s:
 
@@ -118,22 +126,22 @@ Comparator Decision delay (%)
      - Worst
    * - ``strongarm_comparator``
      - 6
-     - +16.5
-     - -32.5
-     - +44.9
-     - +52.7
+     - +20.2
+     - -32.6
+     - +48.4
+     - +59.7
    * - ``strongarm_comparator_buffered``
      - 8
-     - -40.7
-     - -57.3
-     - -29.5
-     - -58.3
+     - -35.0
+     - -54.0
+     - +5.2
+     - -56.8
    * - **All templates**
      - **14**
-     - **-31.2**
-     - **-53.7**
-     - **+33.4**
-     - **-58.3**
+     - **-27.4**
+     - **-48.7**
+     - **+36.6**
+     - **+59.7**
 
 .. _pe-cmp-energy_j:
 
@@ -156,22 +164,22 @@ Comparator Energy per decision (%)
      - Worst
    * - ``strongarm_comparator``
      - 6
-     - +93.3
-     - +86.5
-     - +102.0
-     - +103.9
+     - +91.4
+     - +85.8
+     - +100.6
+     - +105.2
    * - ``strongarm_comparator_buffered``
      - 8
-     - +82.3
-     - +72.5
-     - +96.7
-     - +102.9
+     - +98.7
+     - +88.5
+     - +109.6
+     - +110.4
    * - **All templates**
      - **14**
-     - **+87.5**
-     - **+74.2**
-     - **+102.1**
-     - **+103.9**
+     - **+95.1**
+     - **+85.5**
+     - **+108.4**
+     - **+110.4**
 
 .. _pe-cmp-reset_s:
 
@@ -194,19 +202,57 @@ Comparator Reset time (%)
      - Worst
    * - ``strongarm_comparator``
      - 6
-     - +97.0
-     - +30.8
-     - +202.6
-     - +209.5
+     - +97.4
+     - +38.5
+     - +201.6
+     - +203.5
    * - ``strongarm_comparator_buffered``
      - 8
-     - +14.0
-     - -18.4
-     - +35.2
-     - +35.6
+     - +57.8
+     - +13.6
+     - +82.8
+     - +84.9
    * - **All templates**
      - **14**
-     - **+31.3**
-     - **-14.4**
-     - **+166.2**
-     - **+209.5**
+     - **+68.6**
+     - **+22.0**
+     - **+169.2**
+     - **+203.5**
+
+.. _pe-cmp-offset_sigma_v:
+
+Comparator Input-referred offset (1σ) (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/comparator/offset_sigma_v.svg
+   :alt: Box plot of the input-referred offset (1σ) prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``strongarm_comparator``
+     - 6
+     - -10.1
+     - -19.4
+     - -4.4
+     - -22.0
+   * - ``strongarm_comparator_buffered``
+     - 8
+     - -5.8
+     - -20.2
+     - +18.1
+     - -20.2
+   * - **All templates**
+     - **14**
+     - **-8.5**
+     - **-20.2**
+     - **+12.8**
+     - **-22.0**
