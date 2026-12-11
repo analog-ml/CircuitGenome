@@ -1,9 +1,10 @@
-"""The LDO sizer (issue #389).
+"""The LDO sizer (issues #389 and #395).
 
 The pass device is sized to stay saturated at dropout, the divider to set
 ``vout``, and the error amplifier by the op-amp sizer, its bias current
-raised until the loop's phase margin is met.  ``tests/test_ldo_verify.py``
-checks the predictions against ngspice.
+raised until the loop's phase margin is met.  The load-step model predicts
+the droop.  ``tests/test_ldo_verify.py`` checks the predictions against
+ngspice.
 """
 from __future__ import annotations
 
@@ -19,10 +20,13 @@ from circuitgenome.sizer.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.ldo import LDO_METRICS, LdoSpec, load_ldo_spec, size_ldo
 from circuitgenome.sizer.ldo.error_amp import (
     error_amp_spec,
+    gate_level,
     gate_range,
     output_window,
     size_error_amp,
 )
+from circuitgenome.sizer.ldo.load_step import droop
+from circuitgenome.sizer.ldo.loop import loop_readings
 from circuitgenome.sizer.ldo.sizer import (
     PM_AIM_DEG,
     PM_MAX_STEP,
@@ -32,6 +36,8 @@ from circuitgenome.sizer.ldo.sizer import (
 from circuitgenome.sizer.ldo.pass_device import (
     PASS_REF,
     VDSAT_FRACTION,
+    at_load,
+    pass_current,
     size_divider,
     size_pass_device,
 )
@@ -196,6 +202,68 @@ def test_loop_stops_at_the_budget_and_says_so():
 def test_loop_leaves_a_met_margin_alone():
     spec = replace(SPEC, phase_margin_min_deg=45)
     assert size_ldo(_circuit(*RESISTOR_EA), _tech(), spec).ibias_a == SPEC.ibias
+
+
+# --- the load step ----------------------------------------------------------
+
+def test_droop_is_the_esr_step_plus_the_race_and_the_hold():
+    """A 4.99 mA step into 1 µF behind 0.1 Ω; the gate moves 0.3 V on 1 pF,
+    driven by 100 µS behind the divider's 2/3, with 1 MΩ at the gate."""
+    drive = 100e-6 * 2 / 3
+    race = math.sqrt(2 * 4.99e-3 * 1e-12 * 0.3 / (drive * 1e-6))
+    hold = 0.3 / (drive * 1e6)
+    assert (round(race * 1e3, 2), round(hold * 1e3, 2)) == (6.70, 4.50)
+    assert droop(SPEC, 0.3, 100e-6, 1e6, 1e-12) == pytest.approx(
+        0.499e-3 + math.hypot(race, hold))
+    # Much gain: the race alone.  Little gain: the output just settles lower.
+    assert droop(SPEC, 0.3, 100e-6, 1e9, 1e-12) == pytest.approx(0.499e-3 + race, rel=1e-4)
+    assert droop(SPEC, 0.3, 100e-6, 1e4, 1e-12) == pytest.approx(0.499e-3 + 0.45, rel=1e-3)
+
+
+def _gate_drive(variants, spec):
+    """``(result, gate swing, loop readings at iload_max)`` of an LDO sized to
+    ``spec``."""
+    circuit, model = _circuit(*variants), _model()
+    result = size_ldo(circuit, _tech(), spec)
+    biased = replace(spec, ibias=result.ibias_a)
+    p = result.transistors[PASS_REF]
+    light, heavy = (gate_level(model, p, spec.vdd, i, spec)
+                    for i in (spec.iload_min, spec.iload_max))
+    readings = loop_readings(
+        circuit, model, {**result.transistors,
+                         PASS_REF: at_load(model, p, pass_current(spec, spec.iload_max))},
+        result.resistors, biased, heavy)
+    return result, light - heavy, readings
+
+
+def test_the_predicted_droop_reads_the_error_amplifiers_drive_of_the_gate():
+    result, swing, readings = _gate_drive(MIRROR_EA, SPEC)
+    assert result.metrics["droop_v"] == pytest.approx(droop(
+        SPEC, swing, readings["ea_gm"], readings["gate_ohm"], readings["gate_cap_f"]))
+    assert "droop_v" not in result.margins
+    bounded = size_ldo(_circuit(*MIRROR_EA), _tech(), replace(SPEC, droop_max_v=0.05))
+    assert bounded.margins["droop_v"] == pytest.approx(0.05 - result.metrics["droop_v"])
+
+
+def test_docs_ldo_sizing_load_step_example():
+    """Step 6 of docs/theory/ldo_sizing.rst: the droop's parts on the
+    benchmark, sized to a 45° phase margin."""
+    spec = replace(SPEC, phase_margin_min_deg=45)
+    delta_i = spec.iload_max - spec.iload_min
+    rows = {}
+    for variants in (MIRROR_EA, RESISTOR_EA):
+        result, swing, r = _gate_drive(variants, spec)
+        drive = r["ea_gm"] * spec.feedback_ratio
+        t_star = math.sqrt(2 * r["gate_cap_f"] * swing * spec.cl / (drive * delta_i))
+        rows[variants] = (
+            round(swing * 1e3), round(r["gate_cap_f"] * 1e12, 1),
+            round(r["ea_gm"] * 1e6, 1), round(r["ea_gm"] * r["gate_ohm"], 1),
+            round(delta_i * t_star / spec.cl * 1e3, 1),
+            float(f"{swing / (drive * r['gate_ohm']) * 1e3:.2g}"),
+            float(f"{result.metrics['droop_v'] * 1e3:.3g}"), round(t_star * 1e6, 1))
+    assert rows[MIRROR_EA] == (366, 1.0, 96.5, 80.0, 7.5, 6.9, 10.6, 1.5)
+    assert rows[RESISTOR_EA][:7] == (366, 1.0, 33.7, 3.1, 12.6, 180.0, 177.0)
+    assert round(delta_i * spec.esr * 1e3, 1) == 0.5
 
 
 # --- the theory page's worked example (docs/theory/ldo_sizing.rst) ---------

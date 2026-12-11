@@ -5,6 +5,9 @@
 # LDOs draw 105–170 µA at this 20 µA bias, since the bias generator's branches
 # carry a few times ibias.  200 µA keeps iq a real bound without hiding the
 # other six metrics behind it (#392 discussion).
+#
+# droop_max_v is how far vout may dip when the load steps from iload_min to
+# iload_max (#395): 50 mV is just under 3 % of the 1.8 V output.
 vdd: 3.3
 vref: 1.2
 vout: 1.8
@@ -20,3 +23,4 @@ line_reg_max_v_per_v: 0.01
 load_reg_max_v_per_a: 2
 iq_max_a: 2.0e-4
 psrr_min_db: 40
+droop_max_v: 0.05

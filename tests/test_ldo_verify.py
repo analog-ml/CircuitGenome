@@ -9,11 +9,17 @@ from __future__ import annotations
 from dataclasses import replace
 from functools import cache
 
+import numpy as np
 import pytest
 
 from circuitgenome.sizer.ldo import size_ldo
 from circuitgenome.sizer.ldo import verify
-from circuitgenome.sizer.ldo.verify import DROPOUT_DROP, simulate_ldo
+from circuitgenome.sizer.ldo.verify import (
+    DROPOUT_DROP,
+    LOAD_STEP_EDGE_S,
+    LOAD_STEP_WINDOWS,
+    simulate_ldo,
+)
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run
 from circuitgenome.synthesizer import to_flat_spice
@@ -44,6 +50,38 @@ def test_benches_bias_at_the_current_the_sizer_chose(monkeypatch):
     monkeypatch.setattr(verify, "run", lambda deck: decks.append(deck))
     simulate_ldo(to_flat_spice(_circuit(*MIRROR_EA)), result, _tech(), PM_SPEC)
     assert decks and all(f"ibias dc {result.ibias_a}" in deck for deck in decks)
+
+
+def _load_step_with(monkeypatch, vout_after):
+    """The load-step bench's deck and reading when ngspice returns ``vout``
+    at 1.8 V before the step and ``vout_after`` from the step on."""
+    decks = []
+
+    def fake_run(deck):
+        decks.append(deck)
+        t = np.linspace(0.0, 1.9e-3, 9501)                 # 0.2 µs apart
+        return np.column_stack([t, np.where(t < 18.036e-6, 1.8, vout_after(t))])
+
+    monkeypatch.setattr(verify, "run", fake_run)
+    droop = verify._load_step(_tech(), "ldo", ["vout"], [], SPEC, SPEC.ibias, None)
+    return decks[0], droop
+
+
+def test_the_load_steps_from_the_lightest_to_the_heaviest_and_stays_there(monkeypatch):
+    """The window is five times cl·vout/Δiload = 1.8036 ms, and the step
+    starts a hundredth of it in; the droop is the dip below the level before."""
+    deck, droop = _load_step_with(   # a 12 mV dip, deepest 0.5 ms in
+        monkeypatch, lambda t: 1.8 - 0.012 * np.exp(-((t - 5e-4) / 1e-4) ** 2))
+    window = LOAD_STEP_WINDOWS * SPEC.cl * SPEC.vout / (SPEC.iload_max - SPEC.iload_min)
+    assert window == pytest.approx(1.8036e-3, rel=1e-4)
+    assert f"Iload vout 0 PULSE(1e-05 0.005 {window / 100:g} {LOAD_STEP_EDGE_S:g} " in deck
+    assert "Iload vout 0 dc" not in deck
+    assert f"tran {window / 4000:g} {1.01 * window:g} 0 {window / 4000:g}" in deck
+    assert droop == pytest.approx(0.012, rel=1e-4)
+
+
+def test_an_output_that_never_dips_has_no_droop(monkeypatch):
+    assert _load_step_with(monkeypatch, lambda t: np.full_like(t, 1.801))[1] == 0.0
 
 
 # --- the benches in ngspice --------------------------------------------------
@@ -105,11 +143,12 @@ def test_predictions_match_the_benches(variants):
     for key in ("line_reg_v_per_v", "load_reg_v_per_a"):
         assert predicted[key] == pytest.approx(measured[key], rel=0.3), key
     assert predicted["iq_a"] == pytest.approx(measured["iq_a"], rel=0.05)
+    assert predicted["droop_v"] == pytest.approx(measured["droop_v"], rel=0.25)
 
 
 @ngspice
 def test_docs_ldo_sizing_dropout_against_the_bench():
-    """Step 6 of docs/theory/ldo_sizing.rst: the mirror-load error amplifier
+    """Step 7 of docs/theory/ldo_sizing.rst: the mirror-load error amplifier
     holds the output to 66 mV, below the predicted 236 mV, a 13 Ω switch at
     5 mA; the resistor-load one, at 38 dB of loop gain and 0.017 V/V of line
     regulation, is 1 % low by about 0.6 V."""
@@ -121,3 +160,15 @@ def test_docs_ldo_sizing_dropout_against_the_bench():
     assert round(resistor[2]["line_reg_v_per_v"], 3) == 0.017
     assert round(resistor[1].metrics["loop_gain_db"]) == 39 and \
         round(resistor[2]["loop_gain_db"]) == 38
+
+
+@ngspice
+def test_docs_ldo_sizing_load_step_against_the_bench():
+    """Step 6 of docs/theory/ldo_sizing.rst: ngspice's droop for the
+    mirror-load and the resistor-load error amplifier, and the bench's
+    window."""
+    assert round(_sized(MIRROR_EA)[2]["droop_v"] * 1e3, 1) == 10.2
+    assert round(_sized(RESISTOR_EA)[2]["droop_v"] * 1e3) == 187
+    assert (LOAD_STEP_WINDOWS, LOAD_STEP_EDGE_S) == (5.0, 100e-9)
+    assert round(LOAD_STEP_WINDOWS * SPEC.cl * SPEC.vout
+                 / (SPEC.iload_max - SPEC.iload_min) * 1e3, 1) == 1.8

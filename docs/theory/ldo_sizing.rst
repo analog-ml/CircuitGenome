@@ -4,7 +4,8 @@ Sizing an LDO
 *How does the sizer turn an LDO spec into transistor sizes, and how does it
 predict the regulator's metrics without a simulator?*
 
-This page explains :mod:`circuitgenome.sizer.ldo`, planned in issue #389.
+This page explains :mod:`circuitgenome.sizer.ldo`, planned in issues #389
+and #395.
 Its entry point, :func:`~circuitgenome.sizer.ldo.sizer.size_ldo`, sizes an
 LDO circuit that ``synthesize(circuit_type="ldo")`` built
 (:ref:`synthesizer-ldo`) to an :class:`~circuitgenome.sizer.ldo.models.LdoSpec`.
@@ -180,7 +181,7 @@ sink, so it adds nothing to the small-signal network.  It is solved at
      - The error amplifier's and bias generator's supply current (the op-amp
        sizer's power over ``vdd``) plus the divider's bleed.
 
-Step 6 below compares these with what ngspice measures.
+Step 7 below compares these with what ngspice measures.
 
 ----
 
@@ -244,7 +245,7 @@ error amplifier again, for up to
 
 - the target is the spec's floor plus a **design margin**,
   :data:`~circuitgenome.sizer.ldo.sizer.PM_MODEL_MARGIN_DEG` (5°).  The model
-  reads the loop's margin about 4° above ngspice at heavy load (step 6 and the
+  reads the loop's margin about 4° above ngspice at heavy load (step 7 and the
   :doc:`prediction-error page <../prediction_error>`), so the sizer aims the
   *predicted* margin that much higher and the *measured* one meets the spec;
 - each raise aims :data:`~circuitgenome.sizer.ldo.sizer.PM_AIM_DEG` past the
@@ -270,7 +271,95 @@ A margin still short at the end is a warning, with the current it reached.
 
 ----
 
-Step 6: measuring it in ngspice
+Step 6: the load step
+---------------------
+
+Steps 4 and 5 describe an LDO at rest.  The **load-transient droop** is what
+happens when the load jumps from ``iload_min`` to ``iload_max``: how far
+``vout`` dips below the level it had before the step.  The spec bounds it
+with ``droop_max_v``.
+
+At the instant of the step the pass device is still set for the light load,
+so the output capacitor supplies the difference and ``vout`` starts to fall.
+In the valve picture: someone opens a tap downstream, the valve has not moved
+yet, and the tank's level drops until the valve has opened far enough.
+:func:`~circuitgenome.sizer.ldo.load_step.droop` adds up three parts.
+
+- **The capacitor's series resistance.**  The capacitor's current passes
+  through ``esr``, so ``vout`` drops ``Δi·esr`` at once.
+- **The race for the gate.**  ``vout`` falls at ``Δi/cl``.  The error
+  amplifier turns the error ``β·Δvout`` into a current ``gm_ea·β·Δvout``
+  that discharges the gate's capacitance ``C_g``.  The pass device has taken
+  over once its gate has moved by ``ΔV_g``, the difference between the gate's
+  levels at the two loads (step 3's ``gate_level``).  The gate has moved that
+  far at ``t* = √(2·C_g·ΔV_g·cl / (gm_ea·β·Δi))``, and by then ``vout`` has
+  fallen ``Δi·t*/cl``:
+
+  .. math::
+
+     \Delta v_{race} = \sqrt{\frac{2\,\Delta i\,C_g\,\Delta V_g}
+                                    {g_{m,ea}\,\beta\,c_l}}
+
+- **Holding the gate there.**  After the step the error amplifier must keep
+  the gate ``ΔV_g`` lower for good, and that takes an output error of
+  ``ΔV_g / (A_ea·β)``, with ``A_ea = gm_ea·r_gate`` its DC gain.  An error
+  amplifier with little gain leaves ``vout`` that much lower.
+
+The last two are the two ends of one settling.  Where the error amplifier
+has much gain, the race sets the dip and the output then recovers; where it
+has little, the output just sinks to its new level.  The model combines them
+as a root sum of squares, which keeps whichever dominates:
+
+.. math::
+
+   \Delta v = \Delta i \cdot esr
+       + \sqrt{\Delta v_{race}^2 + \Delta v_{hold}^2}
+
+``gm_ea``, ``r_gate`` and ``C_g`` are read from step 4's network with the
+loop opened (:func:`~circuitgenome.sizer.ldo.loop.loop_readings`): how far the
+gate moves per volt on the opened input and per ampere drawn out of the gate,
+and the capacitance on the gate.
+
+On the benchmark, sized to a 45° phase margin, the gate moves 366 mV between
+the two loads and carries about 1 pF:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 14 12 13 13 13 13
+
+   * - Error amplifier
+     - ``gm_ea``
+     - ``A_ea``
+     - Race
+     - Hold
+     - Predicted
+     - ngspice
+   * - PMOS mirror load
+     - 96.5 µS
+     - 80
+     - 7.5 mV
+     - 6.9 mV
+     - **10.6 mV**
+     - 10.2 mV
+   * - resistor load
+     - 33.7 µS
+     - 3.1
+     - 12.6 mV
+     - 176 mV
+     - **177 mV**
+     - 187 mV
+
+The series resistance adds 0.5 mV to each.  The mirror-load amplifier wins
+the race in 1.5 µs.  The resistor-load amplifier has a gain of only 3, so
+its output simply settles 0.18 V low: the same weakness that gives it
+38 dB of loop gain.
+
+The sizer does not size to ``droop_max_v``; the bound is judged like the
+regulation bounds.
+
+----
+
+Step 7: measuring it in ngspice
 -------------------------------
 
 :func:`~circuitgenome.sizer.ldo.verify.simulate_ldo` measures a sized LDO
@@ -312,6 +401,12 @@ them.
      - The loop closed, 1 V AC on the supply, read at 1 mHz.
    * - Quiescent current
      - The supply current at no external load.
+   * - Load-transient droop
+     - A transient from the operating point at ``iload_min``.  The load steps
+       to ``iload_max`` in 100 ns, and the bench follows ``vout`` for five
+       times ``cl·vout/Δiload``, the time the step alone would take to empty
+       the output capacitor (1.8 ms on the benchmark).  The droop is how far
+       ``vout`` dips below its level before the step.
 
 An earlier check stepped the opened loop's input by ±0.1 mV to read its DC
 gain.  That only works while the output's swing stays small: a cascode error
@@ -324,7 +419,8 @@ holds them, for the resistor-load and the mirror-load error amplifier:
 - the loop gain and PSRR within 2 dB;
 - the phase margin within 5°;
 - line and load regulation within 30 %;
-- the quiescent current within 5 %.
+- the quiescent current within 5 %;
+- the load-transient droop within 25 %.
 
 **Dropout is the exception.**  The predicted dropout is the pass device's
 ``Vdsat`` at the design point, 236 mV on the benchmark.  The benches show
@@ -351,6 +447,11 @@ What it does not model yet
 - **The error amplifier's bias between loads.**  Only the pass device is read
   at each load.  The error amplifier keeps the currents the op-amp sizer gave
   it, and its output sits where the pass gate needs it.
+- **The load step beyond its first dip.**  The droop model is a pair of
+  estimates joined at the ends, not a simulation of the step: it gives no
+  settling time, and it does not see the ringing of a loop with little phase
+  margin.  It reads the pass gate's light-load level at the gm/Id table's
+  edge (step 3), which understates how far the gate has to move.
 - **Cgd.**  ``Cgg − Cgs`` is an estimate.  On the mirror-load error amplifier
   the predicted margin at 5 mA runs about 4° above ngspice's, the side a
   too-small Miller capacitance errs on, and the sizer carries a 5° design

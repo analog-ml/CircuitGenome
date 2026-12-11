@@ -227,7 +227,8 @@ from an op-amp:
         2. bias check  the sizer's own: the error amplifier biases
                        and reaches the pass gate's levels          ─► bias✗     if not
         3. simulate    simulate_ldo: dropout, loop gain, phase
-                       margin, regulation, PSRR, quiescent current ─► unverif✗  if a spec is unmeasurable
+                       margin, regulation, PSRR, quiescent current,
+                       load-transient droop                        ─► unverif✗  if a spec is unmeasurable
         4. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
                                                                     ─► accepted + export sized netlist
 

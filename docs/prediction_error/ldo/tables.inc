@@ -8,12 +8,13 @@ LDO run
 * **Technology:** ``gf180mcu`` (gm/Id sizer, foundry PDK at its
   nominal corner)
 * **Spec:** ``examples/ldo_specs/spec_gf180.yaml``, the LDO benchmark (#392): 3.3 V in,
-  1.8 V out, 10 µA–5 mA, a 45° phase-margin floor, sized by
-  ``size_ldo`` with its bias-current loop and 5° design margin
+  1.8 V out, 10 µA–5 mA, a 45° phase-margin floor, a 50 mV droop
+  bound (#395), sized by ``size_ldo`` with its bias-current loop and
+  5° design margin
 * **Sample:** every LDO the synthesizer builds, 100
   at most per template (all 54 of ``ldo_one_stage_ea``)
-* **Run:** commit ``1d83e2d``, ngspice-44.2,
-  2026-12-09
+* **Run:** commit ``ef2ead8``, ngspice-44.2,
+  2026-12-11
 
 Which LDO pairs count
 ~~~~~~~~~~~~~~~~~~~~~
@@ -112,6 +113,13 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -2.5
      - +0.3
      - +17.2
+   * - :ref:`Load-transient droop <pe-ldo-droop_v>`
+     - %
+     - 16
+     - -6.0
+     - -11.5
+     - +5.1
+     - -16.2
 
 .. _pe-ldo-dropout_v:
 
@@ -336,3 +344,35 @@ LDO PSRR (dB)
      - **-2.5**
      - **+0.3**
      - **+17.2**
+
+.. _pe-ldo-droop_v:
+
+LDO Load-transient droop (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/ldo/droop_v.svg
+   :alt: Box plot of the load-transient droop prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ldo_one_stage_ea``
+     - 16
+     - -6.0
+     - -11.5
+     - +5.1
+     - -16.2
+   * - **All templates**
+     - **16**
+     - **-6.0**
+     - **-11.5**
+     - **+5.1**
+     - **-16.2**

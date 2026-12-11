@@ -97,16 +97,17 @@ LDO regulators
 The same comparison for the LDO circuit type (:doc:`theory/ldo_sizing`):
 every LDO the synthesizer builds, sized by ``size_ldo`` and measured by
 ``simulate_ldo`` at the LDO benchmark (``examples/ldo_specs/spec_gf180.yaml``,
-#392).  Errors are *measured − predicted*, as above: dropout in volts, loop
-gain and PSRR in dB, phase margin in degrees, and line regulation, load
-regulation and quiescent current as a percentage of the prediction.
+#392, with the 50 mV droop bound of #395).  Errors are *measured −
+predicted*, as above: dropout in volts, loop gain and PSRR in dB, phase
+margin in degrees, and line regulation, load regulation, quiescent current
+and load-transient droop as a percentage of the prediction.
 Re-render with ``python scripts/gen_prediction_error.py render --type ldo``
 and re-sample with its ``run --type ldo``.
 
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``1d83e2d``, 54 LDOs, 16 simulated).
+From the run recorded below (commit ``ef2ead8``, 54 LDOs, 16 simulated).
 These notes are hand-written; re-check them when the snapshot is regenerated.
 
 * **38 of the 54 never reach SPICE**, rejected by the sizer's own checks.
@@ -136,6 +137,17 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   resistor loads' 29–38 dB of loop gain lets the output drift with the
   supply, so it is 1 % low at 0.6–1.45 V.  A prediction from the error
   amplifier's output window and the loop gain would follow the measurement.
+* **The load-transient droop is predicted within 16 %.**  Every simulated
+  LDO measures 0.84–1.11 times its predicted droop, over droops from 6 mV
+  to 0.52 V.  The mirror and cascode loads dip 6–13 mV and recover: the
+  race for the pass gate sets their droop.  The resistor loads, with an
+  error-amplifier gain of 1–3, settle 0.19–0.52 V low and miss the 50 mV
+  bound: holding the gate sets theirs.  The cascode loads read 7–16 % under
+  the prediction, the side a pass gate that starts further off than the
+  gm/Id table's edge would err on.
+* **The droop does not see the phase margin.**  The cascode loads dip least,
+  at 6–10 mV, with a measured margin of 6–10°: they ring after the dip, which
+  a droop bound alone does not catch.  The phase-margin floor rejects them.
 * **Loop gain, regulation, PSRR and quiescent current follow the
   measurement closely**: loop gain within about 1 dB except on the cascode
   loads, which the model over-predicts by 2–5 dB; PSRR within 1 dB and
