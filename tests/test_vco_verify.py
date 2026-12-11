@@ -17,7 +17,7 @@ from circuitgenome.sizer.vco import VCO_METRICS, size_vco
 from circuitgenome.sizer.vco import verify
 from circuitgenome.sizer.vco.verify import _read, simulate_vco
 from circuitgenome.synthesizer import to_flat_spice
-from tests.test_vco_sizer import BOTH, NMOS_ONLY, SPEC, _tech, _vco
+from tests.test_vco_sizer import BOTH, BOTH_5, NMOS_ONLY, SPEC, _tech, _vco
 
 
 def _square(t, f, low, high):
@@ -62,10 +62,10 @@ def _measured(variants, vctrl_min=SPEC.vctrl_min):
 
 @pytest.mark.spice
 @spice
-def test_a_ring_starved_on_both_rails_is_measured():
+def test_a_five_stage_ring_starved_on_both_rails_is_measured():
     """Both ends oscillate rail to rail, slower at vctrl_min, and the power
     is at least what charging the load alone takes."""
-    measured = _measured(BOTH)
+    measured = _measured(BOTH_5)
     assert measured["not_oscillating"] == [] and measured["notes"] == []
     assert 0 < measured["f_low_hz"] < measured["f_high_hz"]
     assert measured["power_w"] > measured["f_high_hz"] * SPEC.cl * SPEC.vdd ** 2

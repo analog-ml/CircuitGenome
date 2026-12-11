@@ -191,3 +191,51 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
     124 fJ.
 
 .. include:: prediction_error/comparator/tables.inc
+
+VCOs
+----
+
+The same comparison for the current-starved ring VCOs (:doc:`theory/vco_sizing`):
+every VCO the synthesizer builds, sized by ``size_vco`` and measured by
+``simulate_vco`` at the VCO benchmark (``examples/vco_specs/spec_gf180.yaml``,
+#423).  Errors are *measured − predicted*, as a percentage of the prediction,
+for all three metrics.  Re-render with
+``python scripts/gen_prediction_error.py render --type vco`` and re-sample with
+its ``run --type vco``.
+
+Key VCO observations
+~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``16ead88``, 4 VCOs, 2 counted).  These
+notes are hand-written; re-check them when the snapshot is regenerated.
+
+* **The frequency is read high.**  At ``vctrl_max`` every ring that runs
+  measures 0.66–0.71 times its predicted frequency.  The model takes the
+  starving device's current alone, at half the supply across it; in the
+  circuit the inverter in series likely takes part of the drop, and the
+  starving device spends part of each edge with less than that across it.  The sizer
+  carries a 70 % design margin for it (``F_MARGIN``), so the measured
+  frequency lands on the bound.
+* **Finding: the model needs the series inverter.**  Modelling the inverter
+  and the starving device as one stack, with its own drain voltage, would
+  close most of that gap and let the design margin shrink.
+* **Two rings do not swing rail to rail.**  The 3-stage NMOS-only ring
+  oscillates over part of the supply at both ends, and the 3-stage ring
+  starved on both rails at ``vctrl_min``.  Their inverters were widened to
+  slow them to the target, and the widened pull-ups beat the starved
+  pull-down.  They are left out of the error tables.
+* **The NMOS-only rings' low end is read low.**  The 5-stage NMOS-only ring
+  measures 1.49 times its predicted frequency at ``vctrl_min``.  Its pull-up,
+  the inverter's own PMOS, is not starved; the likely cause is that the
+  model's edge-time sum under-counts how much of the period it shortens at a
+  low starving current.
+* **The power is read low, by about half.**  Rings draw 1.44–1.75 times the
+  predicted power.  The likely cause is current flowing straight through
+  each inverter while it switches slowly; the model counts only the charge
+  on the nodes.
+* **The benchmark accepts 1 of 4** in ``design --all --type vco``: the
+  5-stage ring starved on both rails, at 335 MHz and 0.96 mW.  The 5-stage
+  NMOS-only ring misses the 50 MHz ceiling at ``vctrl_min``, and the two
+  3-stage rings do not swing rail to rail.
+
+.. include:: prediction_error/vco/tables.inc

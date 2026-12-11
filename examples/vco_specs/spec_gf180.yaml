@@ -1,0 +1,15 @@
+# Current-starved ring VCO benchmark on GF180MCU (issue #423): 3.3 V, vctrl
+# from 1.0 V to 3.0 V, 10 fF on the output.
+#
+# The ring must reach 300 MHz at vctrl_max and stay under 50 MHz at
+# vctrl_min, covering everything between.  The power bound is 1.5 mW: the
+# sizer's 70 % frequency design margin (the model reads the frequency high)
+# makes the rings that meet the frequency draw about 1 mW, and 1 mW left the
+# one that passes 4 % from the bound (#423 discussion).
+vdd: 3.3
+vctrl_min: 1.0
+vctrl_max: 3.0
+cl: 1.0e-14
+f_high_min_hz: 3.0e+8
+f_low_max_hz: 5.0e+7
+power_max_w: 1.5e-3

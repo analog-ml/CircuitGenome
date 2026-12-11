@@ -15,13 +15,12 @@ snapshots the result into the docs:
   predicted-vs-measured scatter (plotly.js from its CDN).
 
 Each circuit type the designer designs gets its own sample and section
-(:class:`Profile`): the op-amp's (the default), the LDO's and the
-comparator's.  The LDO's and the comparator's outputs live under
-``docs/prediction_error/ldo/`` and ``docs/prediction_error/comparator/`` and
-render as the page's "LDO regulators" and "Comparators" sections.
-``--type ldo`` or ``--type comparator`` selects one; each set is every circuit
-the synthesizer builds (54 LDOs, 16 comparators) and has no interactive
-explorer.
+(:class:`Profile`): the op-amp's (the default), the LDO's, the comparator's
+and the VCO's.  The other three's outputs live under
+``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
+"Comparators" and "VCOs" sections.  ``--type ldo``, ``--type comparator`` or
+``--type vco`` selects one; each set is every circuit the synthesizer builds
+(54 LDOs, 16 comparators, 4 VCOs) and has no interactive explorer.
 
 Sizing and simulating the sample takes ~1 s of ngspice per circuit -- minutes
 with one process per template on an idle machine, hours on a busy one -- so the
@@ -31,8 +30,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo|comparator] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo|comparator]
+    python scripts/gen_prediction_error.py run [--type ldo|comparator|vco] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|comparator|vco]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -157,6 +156,29 @@ def _comparator_metrics() -> dict[str, tuple[str, str, str]]:
 
 COMPARATOR_METRICS: dict[str, tuple[str, str, str]] = _comparator_metrics()
 
+# The VCO's metrics, as _ERROR_FORMS: frequency and power, relative.
+_VCO_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "f_low_hz": ("%", "rel"),
+    "f_high_hz": ("%", "rel"),
+    "power_w": ("%", "rel"),
+}
+
+# The outcomes a VCO row can have: a ring that does not oscillate rail to rail
+# is measured but its pairs do not count.
+VCO_OUTCOMES = ("simulated", "sizing_failed", "bias_infeasible_sizer",
+                "not_oscillating", "error")
+
+
+def _vco_metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the VCO sizer's
+    own (``circuitgenome.sizer.vco.VCO_METRICS``)."""
+    from circuitgenome.sizer.vco import VCO_METRICS as table
+    labels = {m.key: m.label for m in table}
+    return {key: (labels[key], unit, form) for key, (unit, form) in _VCO_ERROR_FORMS.items()}
+
+
+VCO_METRICS: dict[str, tuple[str, str, str]] = _vco_metrics()
+
 
 def columns(metrics: dict) -> list[str]:
     """The CSV columns of a profile's rows.
@@ -272,6 +294,41 @@ def _evaluate_comparator(template, index, netlist_text, variants, circuit, tech,
                 if wrong:
                     row.update(outcome="wrong_decisions",
                                detail=f"{wrong} of the bench's decisions the wrong way")
+                else:
+                    row.update(outcome="simulated",
+                               detail="; ".join(sim.get("notes") or []))
+    except Exception as e:  # record and keep the run going
+        row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
+    row["seconds"] = round(time.monotonic() - t0, 1)
+    return row
+
+
+def _evaluate_vco(template, index, netlist_text, variants, circuit, tech, spec):
+    """Size one VCO from its synthesized circuit and, when ``vctrl_min`` turns
+    its starving devices on, measure it in ngspice."""
+    from circuitgenome.sizer.vco import simulate_vco, size_vco
+
+    row = {"template": template, "index": index,
+           "variants": ";".join(f"{s}={v}" for s, v in variants.items())}
+    t0 = time.monotonic()
+    try:
+        try:
+            result = size_vco(circuit, tech, spec)
+        except ValueError as e:
+            row.update(outcome="sizing_failed", detail=str(e))
+        else:
+            row.update({f"pred_{k}": result.metrics.get(k) for k in VCO_METRICS})
+            if not result.bias_feasible:
+                row.update(outcome="bias_infeasible_sizer",
+                           detail=next(iter(result.warnings), ""))
+            else:
+                sim = simulate_vco(netlist_text, result, tech, spec)
+                row.update({f"meas_{k}": sim.get(k) for k in VCO_METRICS})
+                stalled = sim.get("not_oscillating")
+                if stalled:
+                    row.update(outcome="not_oscillating",
+                               detail="no rail-to-rail swing at vctrl = "
+                                      + ", ".join(f"{v:g} V" for v in stalled))
                 else:
                     row.update(outcome="simulated",
                                detail="; ".join(sim.get("notes") or []))
@@ -576,6 +633,38 @@ def _comparator_intro(info: dict) -> list[str]:
         "comparator that decides the wrong way is measured but left out: the",
         "models describe a correct decision.  The coverage table counts every",
         "circuit-level exclusion:",
+        "",
+    ]
+
+
+def _vco_intro(info: dict) -> list[str]:
+    """The VCO section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "VCO run",
+        "~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (I–V and gm/Id tables, foundry PDK",
+        "  at its nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the VCO benchmark (#423): 3.3 V, vctrl",
+        "  1.0–3.0 V, 10 fF, at least 300 MHz at 3.0 V and under 50 MHz at 1.0 V,",
+        "  sized by ``size_vco`` with its 70 % frequency design margin",
+        f"* **Sample:** every VCO the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 4)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which VCO pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "A VCO contributes when it sized, ``vctrl_min`` turns its starving",
+        "devices on, ngspice measured the metric (``simulate_vco``), and the",
+        "ring oscillates rail to rail at both ends of the control range.  A",
+        "ring that does not is measured but left out: the models describe a",
+        "full swing.  The coverage table counts every circuit-level exclusion:",
         "",
     ]
 
@@ -885,6 +974,11 @@ def _load_comparator_spec(path):
     return load_comparator_spec(path)
 
 
+def _load_vco_spec(path):
+    from circuitgenome.sizer.vco import load_vco_spec
+    return load_vco_spec(path)
+
+
 OPAMP = Profile(
     name="opamp", metrics=METRICS, spec=SPEC, load_spec=_load_opamp_spec,
     data_dir=DATA_DIR,
@@ -929,8 +1023,22 @@ COMPARATOR = Profile(
     label_prefix="pe-cmp-", summary_title="Comparator summary",
     metric_heading_prefix="Comparator ", explorer=None, flag=" --type comparator")
 
+VCO = Profile(
+    name="vco", metrics=VCO_METRICS, spec="examples/vco_specs/spec_gf180.yaml",
+    load_spec=_load_vco_spec, data_dir=DATA_DIR / "vco",
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate_vco(t, i, text, v, circuit, tech, spec),
+    outcomes=VCO_OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("bias_infeasible_sizer", "Bias-infeasible (sizer)"),
+                      ("error", "Error"), ("not_oscillating", "No full swing"),
+                      ("simulated", "Simulated")),
+    coverage_widths="30 10 10 14 8 10 10", intro=_vco_intro, heading="~",
+    label_prefix="pe-vco-", summary_title="VCO summary",
+    metric_heading_prefix="VCO ", explorer=None, flag=" --type vco")
+
 #: The profiles by circuit type.
-PROFILES: dict[str, Profile] = {p.name: p for p in (OPAMP, LDO, COMPARATOR)}
+PROFILES: dict[str, Profile] = {p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO)}
 
 
 def main(argv: list[str] | None = None) -> None:

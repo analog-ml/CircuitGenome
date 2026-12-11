@@ -1,0 +1,3 @@
+template,index,variants,outcome,detail,open_loop_measurable,seconds,pred_f_low_hz,pred_f_high_hz,pred_power_w,meas_f_low_hz,meas_f_high_hz,meas_power_w
+ring_vco_3,1,stage1=starved_inverter;stage2=starved_inverter;stage3=starved_inverter;bias=vctrl_mirror;buffer=output_inverter,not_oscillating,no rail-to-rail swing at vctrl = 1 V,,0.9,44614616.3671953,510092526.73189265,0.0006658415781415419,,363893108.49846715,0.0009833431895478657
+ring_vco_3,2,stage1=starved_inverter_nmos;stage2=starved_inverter_nmos;stage3=starved_inverter_nmos;bias=vctrl_bias_absent;buffer=output_inverter,not_oscillating,"no rail-to-rail swing at vctrl = 3 V, 1 V",,0.7,45445846.90518095,509979007.8330888,0.0006534506029808859,,,

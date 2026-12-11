@@ -63,7 +63,11 @@ Sizing
 
 The sizer targets the frequency at ``vctrl_max``,
 ``f_high_min_hz·(1 +`` :data:`~circuitgenome.sizer.vco.sizer.F_MARGIN` ``)``,
-and reads the frequency at ``vctrl_min`` from the same devices.  Currents come
+and reads the frequency at ``vctrl_min`` from the same devices.  The margin is
+a design margin of 70 %: the model reads the frequency high, and on GF180
+rings measure 0.6–0.8 times the prediction (the prediction-error page's
+"VCOs" section, #423).  Sizing that far above the bound lands the measured
+frequency on it; a better model would let the margin shrink.  Currents come
 from the I–V table (:mod:`~circuitgenome.sizer.devices.iv_table`), at the
 device's gate voltage with half the supply across it: the gm/Id table stops
 near 1 V of ``Vgs``, and ``vctrl`` reaches 3 V.
@@ -128,15 +132,16 @@ The 3-stage ring starved on both rails, on GF180 at 3.3 V, ``vctrl`` from
 1.0 V to 3.0 V, 10 fF of load, to reach 300 MHz at 3.0 V and stay under 50 MHz
 at 1.0 V:
 
+- **Target.**  300 MHz with the 70 % design margin: 510 MHz.
 - **Current.**  A minimum-width (0.22 µm) starving NMOS at 0.28 µm passes
-  92.5 µA at 3.0 V: more than a minimum-size ring needs for 330 MHz.  So the
+  92.5 µA at 3.0 V: more than a minimum-size ring needs for 510 MHz.  So the
   starving devices stay at 0.22 µm and the inverters are widened to an NMOS
-  of 7.38 µm and a PMOS of 16.27 µm.  Each ring node is then about 28 fF
-  (84.9 fF in all).
-- **Frequencies.**  330 MHz at 3.0 V, on target.  At 1.0 V the same starving
-  device passes 8.1 µA, so 28.9 MHz, under the 50 MHz ceiling at the shortest
+  of 4.76 µm and a PMOS of 10.49 µm.  Each ring node is then about 18 fF
+  (54.9 fF in all).
+- **Frequencies.**  510 MHz at 3.0 V, on target.  At 1.0 V the same starving
+  device passes 8.1 µA, so 44.6 MHz, under the 50 MHz ceiling at the shortest
   length.
-- **Power.**  646 µW at 3.0 V: 341 µW switching the nodes and the load, and
+- **Power.**  666 µW at 3.0 V: 361 µW switching the nodes and the load, and
   305 µW in the bias branch, which carries the full starving current.
 
 ----
@@ -154,6 +159,8 @@ What it does not model yet
   inverter may never switch.  The bench reports it: the 3-stage NMOS-only ring
   sized to this page's example does not oscillate rail to rail at either end
   of the control range.
+- **The frequency itself**, which it reads high (0.6–0.8 times the measured
+  value on GF180).  The design margin covers it for now.
 - **Phase noise, jitter, ``K_VCO`` linearity and supply sensitivity**
   (#430, #431).
 

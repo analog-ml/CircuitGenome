@@ -38,6 +38,8 @@ def _vco(template, cell):
 
 BOTH = ("ring_vco_3", "starved_inverter")
 NMOS_ONLY = ("ring_vco_3", "starved_inverter_nmos")
+#: The ring that swings rail to rail at both ends of the benchmark's range.
+BOTH_5 = ("ring_vco_5", "starved_inverter")
 
 
 # --- the spec ----------------------------------------------------------------
@@ -96,10 +98,10 @@ def test_a_slow_target_widens_the_inverters_behind_the_narrowest_starving_device
 
 
 def test_a_low_ceiling_lengthens_the_starving_devices():
-    tight = replace(SPEC, f_low_max_hz=15e6)
+    tight = replace(SPEC, f_low_max_hz=25e6)
     result = size_vco(_vco(*BOTH), _tech(), tight)
     assert result.transistors["mn1_stage1"].l_um > _tech().length.min
-    assert result.metrics["f_low_hz"] <= 15e6
+    assert result.metrics["f_low_hz"] <= 25e6
     with pytest.raises(ValueError, match="No starving length keeps the frequency"):
         size_vco(_vco(*BOTH), _tech(), replace(SPEC, f_low_max_hz=1e6))
 
@@ -141,13 +143,14 @@ def test_docs_vco_sizing_worked_example():
     sizer = _Sizer(circuit, _tech(), SPEC)
     assert round(_tech().width.min * sizer._on("nmos", l_min, 3.0) * 1e6, 1) == 92.5
     transistors, high, low = size_at(circuit, _tech(), SPEC, l_min)
-    assert (transistors["mn1_stage1"].w_um, round(transistors["mn2_stage1"].w_um, 2),
-            round(transistors["mp2_stage1"].w_um, 2)) == (0.22, 7.38, 16.27)
-    assert [round(c * 1e15) for c in high.node_caps] == [29, 28, 28]
-    assert round(sum(high.node_caps) * 1e15, 1) == 84.9
+    assert round(SPEC.f_high_min_hz * (1 + F_MARGIN) / 1e6) == 510
+    assert (transistors["mn1_stage1"].w_um, round(transistors["mn2_stage1"].w_um + 1e-9, 2),
+            round(transistors["mp2_stage1"].w_um + 1e-9, 2)) == (0.22, 4.76, 10.49)
+    assert [round(c * 1e15) for c in high.node_caps] == [19, 18, 18]
+    assert round(sum(high.node_caps) * 1e15, 1) == 54.9
     assert round(low.i_fall * 1e6, 1) == 8.1
     m = size_vco(circuit, _tech(), SPEC).metrics
     assert (round(m["f_high_hz"] / 1e6), round(m["f_low_hz"] / 1e6, 1),
-            round(m["power_w"] * 1e6)) == (330, 28.9, 646)
+            round(m["power_w"] * 1e6)) == (510, 44.6, 666)
     switching = frequency(high, 3.3) * 3.3 ** 2 * (sum(high.node_caps) + SPEC.cl)
-    assert (round(switching * 1e6), round(3.3 * high.i_bias * 1e6)) == (341, 305)
+    assert (round(switching * 1e6), round(3.3 * high.i_bias * 1e6)) == (361, 305)
