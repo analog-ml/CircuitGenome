@@ -80,7 +80,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── models.py                ComparatorSpec and the comparator's metric table
    │   ├── loader.py                load_comparator_spec
    │   ├── timing.py                the delay, energy, reset-time and offset models
-   │   └── verify.py                simulate_comparator: a clocked transient, and the offset over mismatch draws
+   │   └── verify.py                simulate_comparator: a clocked transient, the offset's draws, the common-mode search
    │
    ├── vco/                         VCO: a current-starved ring sized from its starving current
    │   ├── sizer.py                 size_vco: the sizing rules and the starving-length search

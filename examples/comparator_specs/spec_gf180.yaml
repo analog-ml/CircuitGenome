@@ -12,6 +12,9 @@
 # (#424): what an uncalibrated StrongARM is commonly held to.  Sized for speed
 # alone, the buffered designs' input pairs are so small that theirs is
 # 15-28 mV.
+#
+# The comparator must keep working with its inputs 0.3 V either side of vcm
+# (#427): the range a SAR ADC's input swing would ask of it.
 vdd: 3.3
 vcm: 1.65
 overdrive_v: 1.0e-3
@@ -22,3 +25,5 @@ delay_max_s: 1.0e-9
 energy_max_j: 2.0e-13
 reset_max_s: 1.0e-9
 offset_max_v: 1.0e-2
+input_cm_min_v: 1.35
+input_cm_max_v: 1.95

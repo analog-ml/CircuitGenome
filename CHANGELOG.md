@@ -26,6 +26,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ `size_comparator` sizes StrongARMs and predicts delay, energy and reset time ([#439](https://github.com/analog-ml/CircuitGenome/pull/439)).
 - ✨ GF180 ships an I–V table for switches and devices far above threshold ([#438](https://github.com/analog-ml/CircuitGenome/pull/438)).
 - ✨ `synthesize --type comparator` builds 16 clocked StrongARM comparators ([#437](https://github.com/analog-ml/CircuitGenome/pull/437)).
+- ✨ Comparators report the input common-mode range they work over, with spec bounds ([#452](https://github.com/analog-ml/CircuitGenome/pull/452)).
 - ✨ The SPICE toolbox can write clock pulses and read crossings and averages ([#435](https://github.com/analog-ml/CircuitGenome/pull/435)).
 - 📝 The prediction-error page gains an LDO section; the LDO benchmark accepts 2 of 54 ([#412](https://github.com/analog-ml/CircuitGenome/pull/412)).
 - ✨ `design --all --type ldo` designs LDOs end to end ([#411](https://github.com/analog-ml/CircuitGenome/pull/411)).
