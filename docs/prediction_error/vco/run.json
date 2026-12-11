@@ -3,7 +3,7 @@
   "spec": "examples/vco_specs/spec_gf180.yaml",
   "n_per_template": 100,
   "seed": 0,
-  "commit": "16ead88",
+  "commit": "3c799e7",
   "ngspice": "ngspice-44.2",
   "date": "2026-12-11"
 }

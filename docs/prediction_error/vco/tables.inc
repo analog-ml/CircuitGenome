@@ -9,10 +9,11 @@ VCO run
   at its nominal corner)
 * **Spec:** ``examples/vco_specs/spec_gf180.yaml``, the VCO benchmark (#423): 3.3 V, vctrl
   1.0–3.0 V, 10 fF, at least 300 MHz at 3.0 V and under 50 MHz at 1.0 V,
-  sized by ``size_vco`` with its 70 % frequency design margin
+  with the tuning-curve bounds of #431, sized by ``size_vco`` with its
+  70 % frequency design margin
 * **Sample:** every VCO the synthesizer builds, 100
   at most per template (all 4)
-* **Run:** commit ``16ead88``, ngspice-44.2,
+* **Run:** commit ``3c799e7``, ngspice-44.2,
   2026-12-11
 
 Which VCO pairs count
@@ -95,6 +96,27 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - +47.5
      - +72.3
      - +75.4
+   * - :ref:`Tuning gain K_VCO <pe-vco-kvco_hz_per_v>`
+     - %
+     - 2
+     - -30.7
+     - -32.2
+     - -29.2
+     - -32.5
+   * - :ref:`Tuning linearity <pe-vco-kvco_linearity>`
+     - ratio
+     - 2
+     - -0.1
+     - -0.1
+     - -0.1
+     - -0.1
+   * - :ref:`Supply sensitivity <pe-vco-supply_pushing_hz_per_v>`
+     - %
+     - 2
+     - -60.9
+     - -84.1
+     - -37.8
+     - -89.9
 
 .. _pe-vco-f_low_hz:
 
@@ -209,3 +231,117 @@ VCO Power at vctrl_max (%)
      - **+47.5**
      - **+72.3**
      - **+75.4**
+
+.. _pe-vco-kvco_hz_per_v:
+
+VCO Tuning gain K_VCO (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/vco/kvco_hz_per_v.svg
+   :alt: Box plot of the tuning gain k_vco prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ring_vco_3``
+     - 0
+     - —
+     - —
+     - —
+     - —
+   * - ``ring_vco_5``
+     - 2
+     - -30.7
+     - -32.2
+     - -29.2
+     - -32.5
+   * - **All templates**
+     - **2**
+     - **-30.7**
+     - **-32.2**
+     - **-29.2**
+     - **-32.5**
+
+.. _pe-vco-kvco_linearity:
+
+VCO Tuning linearity (ratio)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/vco/kvco_linearity.svg
+   :alt: Box plot of the tuning linearity prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ring_vco_3``
+     - 0
+     - —
+     - —
+     - —
+     - —
+   * - ``ring_vco_5``
+     - 2
+     - -0.1
+     - -0.1
+     - -0.1
+     - -0.1
+   * - **All templates**
+     - **2**
+     - **-0.1**
+     - **-0.1**
+     - **-0.1**
+     - **-0.1**
+
+.. _pe-vco-supply_pushing_hz_per_v:
+
+VCO Supply sensitivity (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/vco/supply_pushing_hz_per_v.svg
+   :alt: Box plot of the supply sensitivity prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ring_vco_3``
+     - 0
+     - —
+     - —
+     - —
+     - —
+   * - ``ring_vco_5``
+     - 2
+     - -60.9
+     - -84.1
+     - -37.8
+     - -89.9
+   * - **All templates**
+     - **2**
+     - **-60.9**
+     - **-84.1**
+     - **-37.8**
+     - **-89.9**

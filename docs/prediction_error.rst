@@ -290,15 +290,16 @@ VCOs
 The same comparison for the current-starved ring VCOs (:doc:`theory/vco_sizing`):
 every VCO the synthesizer builds, sized by ``size_vco`` and measured by
 ``simulate_vco`` at the VCO benchmark (``examples/vco_specs/spec_gf180.yaml``,
-#423).  Errors are *measured − predicted*, as a percentage of the prediction,
-for all three metrics.  Re-render with
+#423, with the tuning-curve bounds of #431).  Errors are *measured −
+predicted*, as a percentage of the prediction, except the tuning linearity's,
+which is a difference of two ratios.  Re-render with
 ``python scripts/gen_prediction_error.py render --type vco`` and re-sample with
 its ``run --type vco``.
 
 Key VCO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``16ead88``, 4 VCOs, 2 counted).  These
+From the run recorded below (commit ``3c799e7``, 4 VCOs, 2 counted).  These
 notes are hand-written; re-check them when the snapshot is regenerated.
 
 * **The frequency is read high.**  At ``vctrl_max`` every ring that runs
@@ -325,8 +326,26 @@ notes are hand-written; re-check them when the snapshot is regenerated.
   predicted power.  The likely cause is current flowing straight through
   each inverter while it switches slowly; the model counts only the charge
   on the nodes.
+* **The tuning gain is read high by as much as the frequency.**  The two
+  5-stage rings tune 165 and 173 MHz/V at their steepest, 0.67 and 0.71
+  times the predicted 244 and 242 MHz/V: the whole curve is scaled down, as
+  the frequency at ``vctrl_max`` is.
+* **The curve bends more than predicted, and on the NMOS-only ring the other
+  way.**  Both rings measure a linearity of 0.73 against a predicted 0.80 and
+  0.83.  The model has the curve shallowest at the low end, where the
+  starving device is only just on, and the ring starved on both rails
+  follows it.  The NMOS-only ring is steepest there instead, at 173 MHz/V,
+  and flattens to 125 MHz/V at the top.
+* **The supply sensitivity is right in kind on both rails and far off on the
+  NMOS-only ring.**  The ring starved on both rails moves 94 MHz per volt of
+  supply against a predicted 138, again 0.68 times.  The NMOS-only ring
+  moves 13 MHz/V against a predicted 132.  Its pull-up is the inverter's own
+  PMOS; the likely cause is that it conducts harder as the supply rises and
+  cancels most of the slowdown the model predicts from the larger swing.
 * **The benchmark accepts 1 of 4** in ``design --all --type vco``: the
-  5-stage ring starved on both rails, at 335 MHz and 0.96 mW.  The 5-stage
+  5-stage ring starved on both rails, at 335 MHz and 0.96 mW.  It meets the
+  three tuning-curve bounds, at 165 MHz/V, 0.73 and 94 MHz/V against
+  200 MHz/V, 0.5 and 120 MHz/V.  The 5-stage
   NMOS-only ring misses the 50 MHz ceiling at ``vctrl_min``, and the two
   3-stage rings do not swing rail to rail.
 
