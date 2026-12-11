@@ -6,7 +6,8 @@
    (:mod:`~.pass_device`);
 2. the error amplifier, sized by the op-amp sizer to the spec the LDO spec
    maps to (:mod:`~.error_amp`), and checked for reaching the pass gate's
-   levels;
+   levels; on a buffered template, the follower in front of the pass gate
+   and its bias (:mod:`~.buffer`);
 3. the predicted metrics: the loop's readings at both loads
    (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout, the quiescent current
    and the load-transient droop (:mod:`~circuitgenome.sizer.ldo.load_step`);
@@ -26,10 +27,17 @@ from ..devices.gmid_lut import GmIdLut
 from ..devices.gmid_model import GmIdModel
 from ..models import SizingResult, TechParams, UnsupportedTechError
 from ..opamp.gmid.intent import intent_for_tech
+from .buffer import (
+    REFERENCE_REF,
+    buffer_current,
+    has_buffer,
+    size_buffer_bias,
+    size_follower,
+)
 from .error_amp import (
     error_amp_spec,
     gate_level,
-    gate_range,
+    output_range,
     output_window,
     size_error_amp,
     swing_misses,
@@ -149,13 +157,17 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing) -> SizingResult:
     :returns: the sizing, with ``ibias_a = ibias``.
     """
     biased = replace(spec, ibias=ibias)
-    ea_spec = error_amp_spec(model, pass_sizing, biased)
+    follower = size_follower(model, ibias) if has_buffer(circuit) else None
+    ea_spec = error_amp_spec(model, pass_sizing, biased, follower)
     ea, ea_result = size_error_amp(circuit, tech, ea_spec)
     transistors = {**ea_result.transistors, PASS_REF: pass_sizing}
+    if follower is not None and ea_result.transistors:
+        transistors[follower.ref] = follower
+        transistors.update(size_buffer_bias(model, transistors[REFERENCE_REF], ibias))
     resistors = {**ea_result.resistors, **size_divider(spec)}
     warnings = [f"error amplifier: {w}" for w in ea_result.warnings]
     misses = swing_misses(output_window(ea, ea_result.transistors, ea_spec),
-                          gate_range(model, pass_sizing, spec))
+                          output_range(model, pass_sizing, spec, follower))
     warnings += misses
     metrics = _predicted_metrics(circuit, model, transistors, resistors, biased,
                                  ea_result) if ea_result.transistors else {}
@@ -180,6 +192,8 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
     :param spec: the LDO spec.
     :param ea_result: the error amplifier's sizing, read for its power.
     :returns: metric key -> value, for each metric that could be predicted.
+        The quiescent current is the error amplifier's, the divider's bleed
+        and, on a buffered template, the buffer's.
     """
     pass_sizing = transistors[PASS_REF]
     readings = {}
@@ -192,6 +206,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
     margins = [r["phase_margin_deg"] for r in readings.values()]
     heavy = readings[spec.iload_max]
     power = ea_result.metrics.get("power_w")
+    extra = spec.i_bleed + (buffer_current(spec.ibias) if has_buffer(circuit) else 0.0)
     gate_swing = (gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec)
                   - gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     metrics = {
@@ -202,8 +217,8 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
         "load_reg_v_per_a": heavy["zout_ohm"],
         "psrr_db": (-20.0 * math.log10(heavy["line_v_per_v"])
                     if heavy["line_v_per_v"] else None),
-        "iq_a": power / spec.vdd + spec.i_bleed if power is not None else None,
-        "droop_v": (droop(spec, gate_swing, heavy["ea_gm"], heavy["gate_ohm"],
-                          heavy["gate_cap_f"]) if heavy["ea_gm"] else None),
+        "iq_a": power / spec.vdd + extra if power is not None else None,
+        "droop_v": (droop(spec, gate_swing, heavy["ea_gm"], heavy["ea_out_ohm"],
+                          heavy["ea_out_cap_f"]) if heavy["ea_gm"] else None),
     }
     return {k: v for k, v in metrics.items() if v is not None}

@@ -1,10 +1,12 @@
-"""The LDO circuit type in the synthesizer (issue #388).
+"""The LDO circuit type in the synthesizer (issues #388 and #397).
 
 ``synthesize(circuit_type="ldo")`` builds the ``ldo_one_stage_ea`` circuits:
 a one-stage error amplifier copied from ``one_stage_opamp``, a PMOS pass
 device and a resistor divider.  The error amplifier's devices keep the names
 they have in the equivalent op-amp, its feedback is negative, and every
 circuit reaches a DC operating point in ngspice.
+``ldo_one_stage_ea_buffered`` adds a source follower between the error
+amplifier and the pass gate.
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from circuitgenome.sizer.spice.rig import iref_sink, supply_and_bias
 from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run_capture
 from circuitgenome.synthesizer import synthesize, to_flat_spice
+from circuitgenome.synthesizer.compatibility import is_pass_gate_buffer_compatible
 from circuitgenome.synthesizer.loader import (
     load_circuit_type,
     load_modules,
@@ -30,6 +33,7 @@ from circuitgenome.synthesizer.loader import (
 from circuitgenome.synthesizer.synthesizer import build_circuit
 
 LDO = "ldo_one_stage_ea"
+BUFFERED = "ldo_one_stage_ea_buffered"
 
 #: Supply, reference and divider of the hand-sized test LDO: vout = 1.8 V.
 VDD, VREF, R1, R2 = 3.3, 1.2, 100e3, 200e3
@@ -81,7 +85,7 @@ def test_unknown_circuit_type_is_refused():
 
 def test_ldo_modules_add_their_categories_to_the_op_amp_pool():
     modules, topologies = load_circuit_type("ldo")
-    assert [t.name for t in topologies] == [LDO]
+    assert [t.name for t in topologies] == [LDO, BUFFERED]
     assert [v.name for v in modules["pass_device"]] == ["pmos_common_source_pass"]
     assert [v.name for v in modules["feedback_network"]] == ["resistor_divider"]
     assert [v.name for v in modules["input_pair"]] == \
@@ -124,6 +128,67 @@ def test_feedback_reaches_the_non_inverting_input():
             {"d": "vout", "g": "net_gate", "s": "vdd!", "b": "vdd!"}
         assert {devices["r1_feedback_network"].terminals["t1"],
                 devices["r2_feedback_network"].terminals["t1"]} == {"vout", "fb"}
+
+
+# --- the buffered pass gate (#397) -------------------------------------------
+
+@cache
+def _buffered_circuits():
+    """Every circuit of the buffered LDO template, built once."""
+    return tuple(synthesize({"topology": BUFFERED}, circuit_type="ldo"))
+
+
+def test_one_buffered_ldo_per_one_stage_error_amp():
+    """Two followers are on offer, but only the PMOS one can turn the PMOS
+    pass device off, so the template builds one circuit per error amplifier."""
+    circuits = _buffered_circuits()
+    assert len(circuits) == len(_ldo_circuits()) == 54
+    assert {c.variant_map["output_stage"].name for c in circuits} == {"common_drain_pmos"}
+
+
+def test_the_follower_sits_between_the_error_amplifier_and_the_pass_gate():
+    for circuit in _buffered_circuits():
+        devices = dict(circuit.devices)
+        # The error amplifier's output is the follower's gate, not the pass gate.
+        assert devices["m2_input_pair"].terminals["g"] == "vref"
+        assert devices["mp1_output_stage"].terminals == \
+            {"d": "gnd!", "g": "net_ampout", "s": "net_gate", "b": "net_gate"}
+        assert devices["mp2_output_stage"].terminals == \
+            {"d": "net_gate", "g": "net_bias6", "s": "vdd!", "b": "vdd!"}
+        assert devices["mp1_pass_device"].terminals["g"] == "net_gate"
+        # The bias generator grows a leg for the follower's current source.
+        assert devices["mp6_bias_gen"].terminals["g"] == "net_bias6"
+        assert devices["mn6_bias_gen"].terminals == \
+            {"d": "net_bias6", "g": "ibias", "s": "gnd!", "b": "gnd!"}
+
+
+def test_a_buffered_error_amp_is_the_op_amp_plus_the_follower_and_its_leg():
+    """The error amplifier's own devices still carry the op-amp's names."""
+    added = ("_pass_device", "_feedback_network", "_output_stage")
+    for circuit in _buffered_circuits():
+        _, opamp = _error_amp(circuit)
+        own = {ref for ref, _ in circuit.devices
+               if not ref.endswith(added) and ref not in ("mn6_bias_gen", "mp6_bias_gen")}
+        assert own == dict(opamp.devices).keys()
+
+
+def test_a_follower_must_be_of_the_pass_devices_type():
+    """An NMOS follower's input sits a Vgs above the pass gate: above vdd when
+    a PMOS pass device is off.  The rule only reads a follower on a pass gate."""
+    modules, topologies = load_circuit_type("ldo")
+    buffered = next(t for t in topologies if t.name == BUFFERED)
+    variants = {"pass_device": modules["pass_device"][0]}
+    followers = {v.name: v for v in modules["output_stage"]}
+    assert is_pass_gate_buffer_compatible(
+        buffered, {**variants, "output_stage": followers["common_drain_pmos"]})
+    assert not is_pass_gate_buffer_compatible(
+        buffered, {**variants, "output_stage": followers["common_drain_nmos"]})
+    plain = next(t for t in topologies if t.name == LDO)
+    assert is_pass_gate_buffer_compatible(plain, variants)
+    opamp = next(t for t in load_topologies()
+                 if t.name == "two_stage_opamp_buffered_single_ended")
+    assert is_pass_gate_buffer_compatible(
+        opamp, {"output_stage": followers["common_drain_nmos"]})
 
 
 # --- simulation (requires ngspice) -----------------------------------------

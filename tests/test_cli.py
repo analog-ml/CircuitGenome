@@ -37,6 +37,7 @@ def test_synthesize_type_ldo_writes_the_ldo_circuits(capsys, tmp_path):
     assert "Generated 54 circuits" in capsys.readouterr().out
     netlists = sorted((tmp_path / "ldo_one_stage_ea").glob("*_flat.ckt"))
     assert len(netlists) == 54
+    assert len(list((tmp_path / "ldo_one_stage_ea_buffered").glob("*_flat.ckt"))) == 54
     assert ".subckt circuit_0001 ibias vref vout vdd! gnd!" in netlists[0].read_text()
 
 

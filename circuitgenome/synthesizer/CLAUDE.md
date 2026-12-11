@@ -40,6 +40,11 @@ SPICE netlists.
   `ldo_one_stage_ea` template, which copies `one_stage_opamp`'s slots and
   wiring (its `config.error_amp`) so error-amp device names match the op-amp's.
   `fb` drives `in1`, the non-inverting input (the PMOS pass device inverts).
+  `ldo_one_stage_ea_buffered` (issue #397) adds an `output_stage` follower
+  between the error amplifier's output (`net_ampout`) and the pass gate, its
+  bias on rail 6; `compatibility/pass_gate.py`
+  (`is_pass_gate_buffer_compatible`) keeps only a follower of the pass
+  device's type, since the other could never turn the pass device off.
   `loader.CIRCUIT_TYPE_FILES` maps each circuit type to its files;
   `load_circuit_type` / `synthesize(circuit_type=...)` load them.
 - `config/comparator_modules.yaml` / `config/comparator_topologies.yaml` — the

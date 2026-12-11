@@ -6,8 +6,9 @@ Each submodule owns one slot's rule for rejecting variant combinations that
 assemble into a non-functional or duplicate circuit. Two shapes recur:
 
 - **pure filters** (``polarity``, ``output``, ``load_branch``,
-  ``second_stage``, ``compensation``, ``symmetry``) -- an ``is_*_compatible`` predicate that
-  drops a combination before it is ever assembled.
+  ``second_stage``, ``compensation``, ``symmetry``, ``pass_gate``) -- an
+  ``is_*_compatible`` predicate that drops a combination before it is ever
+  assembled.
 - **filter + prune pairs** (``cmfb``, ``tail_current``) -- the filter collapses
   combinatorial duplication down to a single canonical variant, and the paired
   ``prune_*`` then empties that variant's ports/devices so it contributes no
@@ -32,6 +33,7 @@ from .cmfb import (
 from .compensation import is_compensation_compatible, stage_inversions
 from .load_branch import is_load_branch_compatible, untapped_branch_is_dc_defined
 from .output import is_output_type_compatible
+from .pass_gate import is_pass_gate_buffer_compatible
 from .polarity import is_combination_valid
 from .ring import is_ring_uniform, prune_vctrl_bias
 from .symmetry import is_half_symmetric
@@ -57,6 +59,7 @@ __all__ = [
     "is_load_branch_compatible",
     "untapped_branch_is_dc_defined",
     "is_output_type_compatible",
+    "is_pass_gate_buffer_compatible",
     "is_combination_valid",
     "is_half_symmetric",
     "is_ring_uniform",

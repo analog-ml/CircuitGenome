@@ -432,8 +432,9 @@ synthesized circuit too, from one tail current
                measured = simulate_comparator(to_flat_spice(circuit), result, tech, spec)
                print("  measured:", measured["delay_s"], measured["wrong_decisions"])
 
-``result.metrics`` holds the predicted ``delay_s``, ``energy_j``, ``reset_s``
-and ``offset_sigma_v``
+``result.metrics`` holds the predicted ``delay_s``, ``energy_j``, ``reset_s``,
+``offset_sigma_v`` and the two ends of the input common-mode range,
+``input_cm_min_v`` and ``input_cm_max_v``
 (:data:`~circuitgenome.sizer.comparator.models.COMPARATOR_METRICS`).  The
 offset is one standard deviation over device mismatch; give the spec an
 ``offset_max_v`` and the sizer widens the input pair and the latch to meet it.
@@ -446,6 +447,8 @@ measured metrics under the same keys, and ``wrong_decisions``: how many of
 its four decisions did not follow the input (:doc:`../theory/comparator_sizing`).
 It measures the offset only when the spec bounds it, since that takes a Monte
 Carlo over the PDK's mismatch draws; otherwise ``offset_sigma_v`` is ``None``.
+The same holds for the input common-mode range, which takes a search over
+input levels.
 
 Sizing a VCO
 ~~~~~~~~~~~~
