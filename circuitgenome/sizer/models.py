@@ -23,6 +23,46 @@ class UnsupportedTechError(ValueError):
     """
 
 
+@dataclass(frozen=True)
+class MismatchParams:
+    """How well two identical transistors of one polarity match: Pelgrom's
+    area rule for the threshold voltage.
+
+    Two devices drawn the same differ in threshold by a random amount whose
+    standard deviation falls with the square root of the gate area:
+    ``σ(ΔVth) = a_vt / √((W + dw_um)·(L + dl_um))``.
+
+    :param a_vt: Pelgrom's threshold coefficient ``A_VT`` in V·µm.
+    :param dw_um: What the PDK's mismatch model adds to the drawn width, in
+        µm, before taking the area.
+    :param dl_um: What it adds to the drawn length, in µm; negative when the
+        matching length is shorter than the drawn one.
+    """
+    a_vt: float
+    dw_um: float = 0.0
+    dl_um: float = 0.0
+
+    def sigma_delta_vth(self, w_um: float, l_um: float) -> float:
+        """The standard deviation of the threshold difference between two
+        identical devices.
+
+        :param w_um: each device's drawn width in µm.
+        :param l_um: each device's drawn length in µm.
+        :returns: ``σ(ΔVth)`` in V.
+        """
+        return self.a_vt / math.sqrt((w_um + self.dw_um) * (l_um + self.dl_um))
+
+    def width_for_sigma(self, sigma_v: float, l_um: float) -> float:
+        """The drawn width at which two identical devices match to ``sigma_v``:
+        :meth:`sigma_delta_vth` solved for the width.
+
+        :param sigma_v: the target ``σ(ΔVth)`` in V.
+        :param l_um: each device's drawn length in µm.
+        :returns: the width in µm.
+        """
+        return (self.a_vt / sigma_v) ** 2 / (l_um + self.dl_um) - self.dw_um
+
+
 @dataclass
 class MosfetParams:
     """CMOS process parameters for one device polarity.
@@ -54,6 +94,10 @@ class MosfetParams:
         it, for the third stage's output behind an output buffer (issue #266).
         ``None`` when the tech YAML omits it: drain capacitance is then not
         modelled.
+    :param mismatch: How well two of these devices match
+        (:class:`MismatchParams`), read from the PDK's mismatch model. Only
+        the comparator's offset prediction reads it (issue #424). ``None``
+        when the tech YAML omits it.
     """
     vth: float | None = None
     mu_cox: float | None = None
@@ -62,6 +106,7 @@ class MosfetParams:
     phi: float = 0.7
     cox: float | None = None
     cdb: float | None = None
+    mismatch: MismatchParams | None = None
 
 
 @dataclass

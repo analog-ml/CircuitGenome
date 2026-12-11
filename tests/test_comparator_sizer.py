@@ -1,9 +1,10 @@
-"""The comparator sizer (``sizer/comparator/``, issue #415).
+"""The comparator sizer (``sizer/comparator/``, issues #415 and #424).
 
 ``size_comparator`` sizes a StrongARM from one tail current, ``I_peak``,
 bisected for the smallest that meets the delay bound.  Every device follows
 from it by a rule; the timing models predict the delay, the energy per
-decision and the reset time.
+decision and the reset time, and the offset model the spread of the
+input-referred offset over device mismatch.
 """
 from __future__ import annotations
 
@@ -22,13 +23,23 @@ from circuitgenome.sizer.comparator import (
 )
 from circuitgenome.sizer.comparator.sizer import (
     DEGENERATION,
+    LATCH_OFFSET_SHARE,
     PAIR_GM_ID,
     TAIL,
     TAIL_VDS_MIN,
     _Sizer,
     size_at,
 )
-from circuitgenome.sizer.comparator.timing import LatchState, delay, energy, reset_time
+from circuitgenome.sizer.comparator.timing import (
+    LatchState,
+    delay,
+    energy,
+    integration_gain,
+    latch_offset_sigma,
+    offset_sigma,
+    reset_time,
+)
+from circuitgenome.sizer.models import MosfetParams
 from circuitgenome.synthesizer import synthesize
 
 SPEC = ComparatorSpec(vdd=3.3, vcm=1.65, overdrive_v=1e-3, f_clk=100e6, t_rise=100e-12,
@@ -62,6 +73,7 @@ def _circuit(template, pair, reset):
     ({"t_rise": 6e-9}, "do not fit"),
     ({"delay_max_s": 6e-9}, "must be positive and fit"),
     ({"reset_max_s": -1e-9}, "must be positive and fit"),
+    ({"offset_max_v": 0.0}, "offset_max_v = 0.0 V must be positive"),
 ])
 def test_an_unworkable_operating_point_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
@@ -82,7 +94,7 @@ def test_every_metric_is_a_ceiling_on_a_spec_field():
     fields = set(ComparatorSpec.__dataclass_fields__)
     assert [(m.key, m.spec_field, m.is_min) for m in COMPARATOR_METRICS] == [
         ("delay_s", "delay_max_s", False), ("energy_j", "energy_max_j", False),
-        ("reset_s", "reset_max_s", False)]
+        ("reset_s", "reset_max_s", False), ("offset_sigma_v", "offset_max_v", False)]
     assert {m.spec_field for m in COMPARATOR_METRICS} <= fields
 
 
@@ -91,6 +103,12 @@ def test_every_metric_is_a_ceiling_on_a_spec_field():
 def test_it_needs_both_tables():
     with pytest.raises(UnsupportedTechError, match="I–V table"):
         size_comparator(_circuit(*FULL_NMOS), load_tech("sky130"), SPEC)
+
+
+def test_it_needs_mismatch_coefficients():
+    unmatched = replace(_tech(), nmos=MosfetParams())
+    with pytest.raises(UnsupportedTechError, match="mismatch coefficients"):
+        size_comparator(_circuit(*FULL_NMOS), unmatched, SPEC)
 
 
 def test_every_comparator_meets_the_delay_and_reset_bounds():
@@ -169,11 +187,66 @@ def test_the_buffered_template_sizes_its_inverters():
     assert transistors["mp1_output_buffer"].w_um > 2 * transistors["mn1_output_buffer"].w_um
 
 
-# --- the timing models ---------------------------------------------------------
+# --- sizing to an offset bound -------------------------------------------------
+
+OFFSET_SPEC = replace(SPEC, offset_max_v=5e-3)
+
+
+def test_every_comparator_meets_an_offset_bound_and_still_the_delay():
+    for circuit in _comparators():
+        result = size_comparator(circuit, _tech(), OFFSET_SPEC)
+        assert result.metrics["offset_sigma_v"] <= OFFSET_SPEC.offset_max_v, circuit.name
+        assert result.metrics["delay_s"] <= SPEC.delay_max_s, circuit.name
+        assert result.margins["offset_sigma_v"] >= 0
+
+
+def test_an_offset_bound_widens_the_input_pair_and_the_latch_to_their_shares():
+    """The pair may take √(1 − share) of the bound; each latch pair
+    A_v·√(share/2) of it, with A_v read before widening.  A device is as wide
+    as its share needs, rounded up to the grid, unless the rules already make
+    it wider."""
+    circuit = _circuit("strongarm_comparator_buffered", "differential_pair_nmos",
+                       "reset_outputs_and_internal_pmos")
+    tech = _tech()
+    i_peak = size_comparator(circuit, tech, OFFSET_SPEC).transistors[TAIL].ids_a
+    free = size_at(circuit, tech, SPEC, i_peak)
+    bounded = size_at(circuit, tech, OFFSET_SPEC, i_peak)
+    bound, step = OFFSET_SPEC.offset_max_v, tech.width.step
+    latch_sigma = bound * integration_gain(free[2]) * math.sqrt(LATCH_OFFSET_SHARE / 2)
+    for ref, rule, sigma in (
+            ("m1_input_pair", tech.nmos.mismatch, bound * math.sqrt(1 - LATCH_OFFSET_SHARE)),
+            ("mn1_latch", tech.nmos.mismatch, latch_sigma),
+            ("mp1_latch", tech.pmos.mismatch, latch_sigma)):
+        for_share = math.ceil(rule.width_for_sigma(sigma, 0.28) / step) * step
+        assert bounded[0][ref].w_um == pytest.approx(max(free[0][ref].w_um, for_share))
+    assert bounded[0]["m1_input_pair"].w_um > 4 * free[0]["m1_input_pair"].w_um
+    assert bounded[0]["mn1_latch"].w_um > free[0]["mn1_latch"].w_um
+    assert bounded[2].sigma_pair == pytest.approx(
+        tech.nmos.mismatch.sigma_delta_vth(bounded[0]["m1_input_pair"].w_um, 0.28))
+    assert integration_gain(bounded[2]) >= integration_gain(free[2])
+    assert offset_sigma(bounded[2]) <= bound < offset_sigma(free[2])
+
+
+def test_a_bound_the_rules_already_meet_changes_nothing():
+    circuit = _circuit(*FULL_NMOS)
+    by_rule = size_comparator(circuit, _tech(), SPEC)
+    loose = replace(SPEC, offset_max_v=4 * by_rule.metrics["offset_sigma_v"])
+    assert size_comparator(circuit, _tech(), loose).transistors == by_rule.transistors
+
+
+def test_a_tighter_offset_costs_energy():
+    circuit = _circuit(*FULL_NMOS)
+    loose = size_comparator(circuit, _tech(), OFFSET_SPEC)
+    tight = size_comparator(circuit, _tech(), replace(SPEC, offset_max_v=2e-3))
+    assert tight.metrics["energy_j"] > loose.metrics["energy_j"]
+
+
+# --- the timing and offset models ----------------------------------------------
 
 STATE = LatchState(i_peak=100e-6, c_p=10e-15, c_x=30e-15, gm_pair=700e-6, gm_latch=600e-6,
                    vth_stack=0.5, vth_top=0.7, resets_internal=True, r_reset_x=10e3,
-                   r_reset_p=20e3, buffer_on_current=None)
+                   r_reset_p=20e3, buffer_on_current=None, sigma_pair=4e-3,
+                   sigma_stack=12e-3, sigma_top=9e-3)
 
 
 def test_the_delay_is_the_four_steps():
@@ -203,6 +276,13 @@ def test_the_reset_time_is_the_slowest_node():
         10e3 * 30e-15 * math.log(2) + 20e-15 * 0.9 * SPEC.vdd / 200e-6)
 
 
+def test_the_offset_is_the_pair_plus_the_latch_over_the_gain():
+    gain = (700e-6 / 50e-6) * 0.7                       # 9.8
+    assert integration_gain(STATE) == pytest.approx(gain)
+    assert latch_offset_sigma(STATE) == pytest.approx(15e-3 / gain)     # hypot(12, 9) = 15
+    assert offset_sigma(STATE) == pytest.approx(math.hypot(4e-3, 15e-3 / gain))
+
+
 def test_docs_comparator_sizing_worked_example():
     """Every number ``docs/theory/comparator_sizing.rst`` quotes."""
     circuit = _circuit(*FULL_NMOS)
@@ -229,3 +309,35 @@ def test_docs_comparator_sizing_worked_example():
     m = result.metrics
     assert (round(m["delay_s"] * 1e9, 2), round(m["energy_j"] * 1e15),
             round(m["reset_s"] * 1e12)) == (1.0, 481, 988)
+    # The offset, by the rules.
+    assert [round(x * 1e3, 2) for x in (
+        state.sigma_pair, state.sigma_stack, state.sigma_top, latch_offset_sigma(state),
+        m["offset_sigma_v"])] == [5.33, 13.9, 8.13, 1.63, 5.58]
+    # The matching length at minimum length, and what it costs.
+    rule = _tech().nmos.mismatch
+    assert round(sizer.l_um + rule.dl_um, 2) == 0.13
+    assert round(math.sqrt(sizer.l_um / (sizer.l_um + rule.dl_um)), 1) == 1.5
+    # The same comparator to a 3 mV bound.
+    bounded = size_comparator(circuit, _tech(), replace(SPEC, offset_max_v=3e-3))
+    b = bounded.transistors
+    b_state = size_at(circuit, _tech(), replace(SPEC, offset_max_v=3e-3), b[TAIL].ids_a)[2]
+    assert (round(3 * math.sqrt(1 - LATCH_OFFSET_SHARE), 2),
+            round(3 * a_v * math.sqrt(LATCH_OFFSET_SHARE / 2), 1)) == (2.60, 10.5)
+    assert (round(b["m1_input_pair"].w_um, 1), round(b["mn1_latch"].w_um, 2),
+            round(b["mp1_latch"].w_um, 2)) == (58.1, 3.49, 6.78)
+    assert (round(b[TAIL].ids_a * 1e6, 1), round(bounded.metrics["energy_j"] * 1e15),
+            round(integration_gain(b_state), 1),
+            round(bounded.metrics["offset_sigma_v"] * 1e3, 2)) == (97.6, 785, 12.9, 2.78)
+
+
+def test_docs_comparator_sizing_offset_by_the_rules_on_the_benchmark():
+    """``docs/theory/comparator_sizing.rst``: how small the rules leave the
+    buffered StrongARMs' input pairs on the benchmark, and their offset."""
+    spec = replace(load_comparator_spec("examples/comparator_specs/spec_gf180.yaml"),
+                   offset_max_v=None)
+    buffered = [size_comparator(c, _tech(), spec) for c in _comparators()
+                if c.topology == "strongarm_comparator_buffered"]
+    widths = [r.transistors["m1_input_pair"].w_um for r in buffered]
+    offsets = [r.metrics["offset_sigma_v"] * 1e3 for r in buffered]
+    assert (round(min(widths), 1), round(max(widths))) == (0.4, 2)
+    assert (round(min(offsets)), round(max(offsets))) == (15, 28)

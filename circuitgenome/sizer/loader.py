@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from .models import GridSpec, MosfetParams, SpiceLib, TechParams
+from .models import GridSpec, MismatchParams, MosfetParams, SpiceLib, TechParams
 
 _BUILTIN_DIR = Path(__file__).parent / "config"
 
@@ -80,6 +80,8 @@ def load_tech(path: Path | str | None = None) -> TechParams:
             phi=float(d.get("phi", 0.7)),
             cox=float(d["cox"]) if "cox" in d else None,
             cdb=float(d["cdb"]) if "cdb" in d else None,
+            mismatch=(MismatchParams(**{k: float(v) for k, v in d["mismatch"].items()})
+                      if "mismatch" in d else None),
         )
 
     def _grid(d: dict, min_key: str = "min", max_key: str = "max") -> GridSpec:

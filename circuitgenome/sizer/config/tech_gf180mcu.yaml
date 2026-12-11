@@ -37,16 +37,31 @@ iv_table: models/gf180mcu_iv.npz   # large-signal I–V table (switches, strong 
 # a saturated nmos_3p3/pmos_3p3 at |Vdb| = 1.65 V (Vdd/2): it scales with W
 # alone (identical at W = 10/100 µm, L = 0.56/1.12 µm) and moves only ±13 %
 # over |Vdb| = 0.8-2.5 V.  Only the RNMC phase-margin model reads it (#266).
+# mismatch is the corner library's own rule for nmos_3p3/pmos_3p3 (its
+# `fets_mm` section): each device's threshold shifts by a draw of standard
+# deviation 0.7071·par_vth / √((W − par_w)·(L − par_l)), so two devices differ
+# by a_vt / √((W + dw_um)·(L + dl_um)) with a_vt = par_vth, dw_um = −par_w and
+# dl_um = −par_l.  The library draws a current-factor term (par_k) too but
+# never applies it, so there is no A_β.  Only the comparator's offset
+# prediction reads it (#424).
 nmos:
   gamma: 0.3101          # √V   body-effect coefficient γ (issue #106)
   phi: 0.3650            # V    surface potential 2φF
   cox: 4.316e-15         # F/µm² (toxe = 8.0 nm)
   cdb: 4.13e-16          # F/µm  drain junction capacitance per µm of width
+  mismatch:
+    a_vt: 7.148e-3       # V·µm  Pelgrom threshold coefficient (par_vth)
+    dw_um: 0.1           # µm    added to the drawn width (−par_w)
+    dl_um: -0.15         # µm    added to the drawn length (−par_l)
 pmos:
   gamma: 0.5220          # √V   body-effect coefficient γ (issue #106)
   phi: 0.4900            # V    surface potential 2φF
   cox: 4.371e-15         # F/µm² (toxe = 7.9 nm)
   cdb: 3.64e-16          # F/µm  drain junction capacitance per µm of width
+  mismatch:
+    a_vt: 6.66e-3        # V·µm  Pelgrom threshold coefficient (par_vth)
+    dw_um: 0.1           # µm    added to the drawn width (−par_w)
+    dl_um: -0.15         # µm    added to the drawn length (−par_l)
 
 width:
   min: 0.22

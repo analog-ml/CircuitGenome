@@ -4,14 +4,16 @@ The GF180 tech selects devices via a corner ``.lib`` and instantiates PDK
 subcircuits (``nmos_3p3``/``pmos_3p3``), unlike PTM's flat ``.include`` of
 ``.model nmos``/``pmos`` cards.  These tests cover the schema, the ngspice
 deck-generation differences, and that sizing dispatches to the gm/Id path
-(none require ngspice — they exercise the pure machinery).
+(only the mismatch check runs ngspice — the rest exercise the pure machinery).
 """
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
 from circuitgenome.sizer.spice import netlist
+from circuitgenome.sizer.spice.ngspice import ngspice_available, run
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
 from circuitgenome.synthesizer.loader import load_topologies
 
@@ -55,6 +57,41 @@ def test_gf180_emit_model_mismatch_seed():
     assert "design.ngspice" in lines[0] and lines[1].startswith(".lib")
     with pytest.raises(ValueError, match="no mismatch model"):
         netlist._emit_model(load_tech("ptm45"), mismatch_seed=3)
+
+
+def test_gf180_mismatch_coefficients_load():
+    tech = load_tech("gf180mcu")
+    nmos, pmos = tech.nmos.mismatch, tech.pmos.mismatch
+    assert (nmos.a_vt, pmos.a_vt) == (7.148e-3, 6.66e-3)
+    assert (nmos.dw_um, nmos.dl_um) == (pmos.dw_um, pmos.dl_um) == (0.1, -0.15)
+    # A 1 µm × 0.28 µm pair: 7.148 mV·µm over √(1.1 µm × 0.13 µm).
+    assert nmos.sigma_delta_vth(1.0, 0.28) == pytest.approx(18.90e-3, rel=1e-3)
+    assert nmos.width_for_sigma(nmos.sigma_delta_vth(3.0, 0.5), 0.5) == pytest.approx(3.0)
+    assert load_tech("ptm45").nmos.mismatch is None
+
+
+@pytest.mark.spice
+@pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
+@pytest.mark.parametrize("dtype", ["nmos", "pmos"])
+@pytest.mark.parametrize("w_um, l_um", [(1.0, 0.28), (4.0, 1.0)])
+def test_gf180_mismatch_coefficients_match_the_pdk(dtype, w_um, l_um):
+    """The tech file's area rule against the PDK's own draws: 300 diode-connected
+    devices carry the same current, so their gate voltages spread as their
+    thresholds do.  One device's spread is the pair's over √2."""
+    tech = load_tech("gf180mcu")
+    devices = 300
+    deck = "* mismatch check\n" + netlist._emit_model(tech, mismatch_seed=1) + "Vdd vdd 0 3.3\n"
+    for k in range(devices):
+        if dtype == "nmos":
+            deck += f"I{k} vdd g{k} 10u\nX{k} g{k} g{k} 0 0"
+        else:
+            deck += f"I{k} g{k} 0 10u\nX{k} g{k} g{k} vdd vdd"
+        deck += f" {tech.device_map[dtype]} w={w_um}u l={l_um}u\n"
+    probes = " ".join(f"v(g{k})" for k in range(devices))
+    table = run(deck + f".control\nop\nwrdata __OUT__ {probes}\n.endc\n.end\n")
+    spread = np.std(table[0, 1::2], ddof=1)
+    expected = getattr(tech, dtype).mismatch.sigma_delta_vth(w_um, l_um) / np.sqrt(2)
+    assert spread == pytest.approx(expected, rel=0.12)
 
 
 def test_gf180_device_translation_m_to_x():
