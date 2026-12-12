@@ -1,10 +1,10 @@
-"""The VCO's SPICE bench (``sizer/vco/verify.py``, issues #421 and #431).
+"""The VCO's SPICE bench (``sizer/vco/verify.py``, issues #421, #430 and #431).
 
 ``simulate_vco`` runs a kicked transient at each end of the control range,
 reads the frequency and, at ``vctrl_max``, the power, and lists the control
 voltages at which the ring does not oscillate rail to rail.  When the spec
-bounds them it also reads the tuning curve along the range and the frequency
-at two other supplies.
+bounds them it also reads the tuning curve along the range, the frequency
+at two other supplies, and the period jitter under injected device noise.
 """
 from __future__ import annotations
 
@@ -17,9 +17,24 @@ import pytest
 
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.sizer.vco import VCO_METRICS, size_vco
-from circuitgenome.sizer.vco.ring import supply_sensitivity, tuning_gain, tuning_grid
+from circuitgenome.sizer.spice.noise import mosfets
+from circuitgenome.sizer.spice.netlist import parse_subckt
+from circuitgenome.sizer.vco.ring import (
+    phase_noise,
+    supply_sensitivity,
+    tuning_gain,
+    tuning_grid,
+)
 from circuitgenome.sizer.vco import verify
-from circuitgenome.sizer.vco.verify import _read, simulate_vco
+from circuitgenome.sizer.vco.verify import (
+    JITTER_CYCLES,
+    JITTER_RUNS,
+    MEASURED_FRACTION,
+    NOISE_POINTS_PER_PERIOD,
+    _period_scatter,
+    _read,
+    simulate_vco,
+)
 from circuitgenome.synthesizer import to_flat_spice
 from tests.test_vco_sizer import BOTH, BOTH_5, NMOS_ONLY, SPEC, _tech, _vco
 
@@ -139,6 +154,95 @@ def test_a_dead_end_skips_the_sweep(monkeypatch):
     assert measured["kvco_hz_per_v"] is None
 
 
+# --- the period jitter --------------------------------------------------------------
+
+def _jittery(t, period, sigma, rng):
+    """A rail-to-rail square wave whose rising edges are ``period`` apart,
+    each shifted by a Gaussian of standard deviation ``sigma``."""
+    count = int(t[-1] / period) + 2
+    rises = period * np.arange(count) + sigma * rng.standard_normal(count)
+    since = t - rises[np.clip(np.searchsorted(rises, t) - 1, 0, count - 1)]
+    return np.where((since >= 0) & (since < period / 2), 3.3, 0.0)
+
+
+def test_the_period_scatter_is_read_over_the_runs_last_two_thirds():
+    t = np.linspace(0, 300e-9, 600001)
+    rng = np.random.default_rng(0)
+    scatter = _period_scatter(t, _jittery(t, 5e-9, 20e-12, rng), SPEC, 300e-9)
+    # Two independent edge shifts per period: √2 times one edge's.
+    assert scatter == pytest.approx(20e-12 * np.sqrt(2), rel=0.25)
+    assert MEASURED_FRACTION == 2 / 3
+    assert _period_scatter(t, np.full_like(t, 1.0), SPEC, 300e-9) is None
+
+
+def test_the_jitter_is_the_noisy_runs_scatter_less_the_noiseless_runs(monkeypatch):
+    """One noiseless run reads gm and gds; each noisy run has a source across
+    every MOSFET, with noise of its own."""
+    decks = []
+    rng = np.random.default_rng(0)
+
+    def fake_run(deck):
+        decks.append(deck)
+        stop = float(re.search(r"tran \S+ (\S+) ", deck).group(1))
+        probes = re.search(r"wrdata __OUT__ (.*)", deck).group(1).split()
+        t = np.linspace(0, stop, 600001)
+        if "v(out)" != probes[0] or "i(Vsup)" in probes:       # a frequency run
+            out = _square(t, 200e6, 0.0, 3.3)
+            return np.column_stack([t, out, t, np.full_like(t, -1e-4)])
+        out = _jittery(t, 5e-9, 5e-12 if "Inoise_" in deck else 1e-12, rng)
+        return np.column_stack([t, out] + [c for _ in probes[1:]
+                                           for c in (t, np.full_like(t, 1e-4))])
+
+    monkeypatch.setattr(verify, "run", fake_run)
+    spec = replace(SPEC, phase_noise_max_dbc_hz=-90.0)
+    circuit = _vco(*BOTH)
+    result = size_vco(circuit, _tech(), spec)
+    measured = simulate_vco(to_flat_spice(circuit), result, _tech(), spec)
+    assert measured["notes"] == [] and len(decks) == 2 + 1 + JITTER_RUNS
+    quiet, noisy = decks[2], decks[3:]
+    f_pred = result.metrics["f_high_hz"]
+    assert f"tran {1 / (f_pred * 200):g} {JITTER_CYCLES / f_pred:g} " in quiet
+    devices = mosfets(parse_subckt(to_flat_spice(circuit))[2])
+    assert "Inoise_" not in quiet and quiet.count("[gm]") == 2 * len(devices)
+    for deck in noisy:
+        assert deck.count("\nInoise_") == len(devices)
+    # The starving NMOS sits between a net inside the ring and ground.
+    source = re.search(r"Inoise_mn1_stage1 (\S+) (\S+) PWL\((.*)\)", noisy[0])
+    assert source.group(1).startswith("xdut.") and source.group(2) == "0"
+    samples = source.group(3).split()
+    assert float(samples[4]) - float(samples[2]) == pytest.approx(
+        1 / (f_pred * NOISE_POINTS_PER_PERIOD))
+    assert noisy[0] != noisy[1]                                # each run its own noise
+    # √2 per period from the two edges: √(50 − 2) ps.
+    assert measured["period_jitter_s"] == pytest.approx(np.sqrt(48) * 1e-12, rel=0.25)
+    assert measured["phase_noise_dbc_hz"] == pytest.approx(phase_noise(
+        measured["period_jitter_s"], measured["f_high_hz"], 1e6))
+
+
+def test_without_a_noise_bound_the_jitter_is_not_measured(monkeypatch):
+    runs = _fake_runs(monkeypatch)
+    measured = _simulate(SPEC)
+    assert len(runs) == 2
+    assert measured["period_jitter_s"] is None and measured["phase_noise_dbc_hz"] is None
+
+
+def test_a_noisy_run_that_does_not_finish_leaves_the_jitter_unmeasured(monkeypatch):
+    def fake_run(deck):
+        if "Inoise_" in deck:
+            return None
+        stop = float(re.search(r"tran \S+ (\S+) ", deck).group(1))
+        columns = len(re.search(r"wrdata __OUT__ (.*)", deck).group(1).split())
+        t = np.linspace(0, stop, 60001)
+        return np.column_stack([t, _square(t, 200e6, 0.0, 3.3)]
+                               + [c for _ in range(columns - 1)
+                                  for c in (t, np.full_like(t, 1e-4))])
+
+    monkeypatch.setattr(verify, "run", fake_run)
+    measured = _simulate(replace(SPEC, period_jitter_max_s=1e-12))
+    assert measured["period_jitter_s"] is None and measured["phase_noise_dbc_hz"] is None
+    assert measured["notes"] == ["Period jitter not measured: a noisy run did not finish"]
+
+
 spice = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
 
 
@@ -193,3 +297,25 @@ def test_docs_vco_sizing_tuning_curve_against_the_bench():
     p = result.metrics
     assert (round(p["kvco_hz_per_v"] / 1e6), round(p["kvco_linearity"], 2),
             round(p["supply_pushing_hz_per_v"] / 1e6)) == (244, 0.80, 138)
+
+
+@pytest.mark.spice
+@spice
+def test_docs_vco_sizing_jitter_against_the_bench():
+    """docs/theory/vco_sizing.rst: under injected device noise the 5-stage
+    ring starved on both rails shows about 885 fs of period jitter at
+    335 MHz, −105.3 dBc/Hz at 1 MHz; the model predicts 670 fs at 510 MHz,
+    −102.2 dBc/Hz."""
+    spec = replace(SPEC, phase_noise_max_dbc_hz=-100.0)
+    circuit = _vco(*BOTH_5)
+    result = size_vco(circuit, _tech(), spec)
+    measured = simulate_vco(to_flat_spice(circuit), result, _tech(), spec)
+    assert measured["not_oscillating"] == [] and measured["notes"] == []
+    assert round(measured["f_high_hz"] / 1e6) == 335
+    assert measured["period_jitter_s"] == pytest.approx(885e-15, rel=0.05)
+    assert measured["phase_noise_dbc_hz"] == pytest.approx(-105.3, abs=0.5)
+    # As a fraction of the period the model is within about a tenth.
+    relative = measured["period_jitter_s"] * measured["f_high_hz"]
+    predicted = result.metrics["period_jitter_s"] * result.metrics["f_high_hz"]
+    assert (round(relative * 1e4, 1), round(predicted * 1e4, 1)) == (3.0, 3.4)
+    assert round(885 / 670, 2) == 1.32

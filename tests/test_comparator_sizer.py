@@ -32,8 +32,6 @@ from circuitgenome.sizer.comparator.sizer import (
     size_at,
 )
 from circuitgenome.sizer.comparator.timing import (
-    NOISE_GAMMA,
-    THERMAL_ENERGY_J,
     LatchState,
     delay,
     energy,
@@ -45,6 +43,7 @@ from circuitgenome.sizer.comparator.timing import (
     offset_sigma,
     reset_time,
 )
+from circuitgenome.sizer.devices.thermal_noise import NOISE_GAMMA, THERMAL_ENERGY_J
 from circuitgenome.sizer.models import MosfetParams
 from circuitgenome.synthesizer import synthesize
 

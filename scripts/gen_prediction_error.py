@@ -166,9 +166,9 @@ def _comparator_metrics() -> dict[str, tuple[str, str, str]]:
 
 COMPARATOR_METRICS: dict[str, tuple[str, str, str]] = _comparator_metrics()
 
-# The VCO's metrics, as _ERROR_FORMS: frequency, power, tuning gain and supply
-# sensitivity relative; the linearity, a ratio between 0 and 1, as a
-# difference.
+# The VCO's metrics, as _ERROR_FORMS: frequency, power, tuning gain, supply
+# sensitivity and period jitter relative; the linearity, a ratio between 0
+# and 1, and the phase noise, in dB, as differences.
 _VCO_ERROR_FORMS: dict[str, tuple[str, str]] = {
     "f_low_hz": ("%", "rel"),
     "f_high_hz": ("%", "rel"),
@@ -176,6 +176,8 @@ _VCO_ERROR_FORMS: dict[str, tuple[str, str]] = {
     "kvco_hz_per_v": ("%", "rel"),
     "kvco_linearity": ("ratio", "abs"),
     "supply_pushing_hz_per_v": ("%", "rel"),
+    "period_jitter_s": ("%", "rel"),
+    "phase_noise_dbc_hz": ("dB", "abs"),
 }
 
 # The outcomes a VCO row can have: a ring that does not oscillate rail to rail
@@ -671,8 +673,9 @@ def _vco_intro(info: dict) -> list[str]:
         "  at its nominal corner)",
         f"* **Spec:** ``{info['spec']}``, the VCO benchmark (#423): 3.3 V, vctrl",
         "  1.0–3.0 V, 10 fF, at least 300 MHz at 3.0 V and under 50 MHz at 1.0 V,",
-        "  with the tuning-curve bounds of #431, sized by ``size_vco`` with its",
-        "  70 % frequency design margin",
+        "  with the tuning-curve bounds of #431 and a −100 dBc/Hz phase-noise",
+        "  bound at 1 MHz (#430), sized by ``size_vco`` with its 70 % frequency",
+        "  design margin",
         f"* **Sample:** every VCO the synthesizer builds, {info['n_per_template']}",
         "  at most per template (all 4)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",

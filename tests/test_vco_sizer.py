@@ -7,18 +7,23 @@ predicts the tuning gain, its linearity and the supply sensitivity.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from functools import cache
 
 import pytest
 
 from circuitgenome.sizer import UnsupportedTechError, load_tech
+from circuitgenome.sizer.devices.thermal_noise import THERMAL_ENERGY_J
 from circuitgenome.sizer.vco import VCO_METRICS, VcoSpec, load_vco_spec, size_vco
 from circuitgenome.sizer.vco.ring import (
     SUPPLY_STEP,
     TUNING_POINTS,
     RingState,
+    edge_jitter_variance,
     frequency,
+    period_jitter,
+    phase_noise,
     power,
     supply_sensitivity,
     tuning_gain,
@@ -60,6 +65,8 @@ BOTH_5 = ("ring_vco_5", "starved_inverter")
     ({"cl": 0.0}, "positive load"),
     ({"f_low_max_hz": 400e6}, "below f_high_min_hz"),
     ({"kvco_linearity_min": 1.2}, "must be above 0 and at most 1"),
+    ({"period_jitter_max_s": 0.0}, "period_jitter_max_s = 0.0 s must be positive"),
+    ({"phase_noise_offset_hz": 0.0}, "phase_noise_offset_hz = 0.0 Hz must be positive"),
 ])
 def test_an_unworkable_operating_point_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
@@ -82,7 +89,10 @@ def test_the_metrics_bound_the_tuning_range_the_power_and_the_tuning_curve():
         ("power_w", "power_max_w", False),
         ("kvco_hz_per_v", "kvco_max_hz_per_v", False),
         ("kvco_linearity", "kvco_linearity_min", True),
-        ("supply_pushing_hz_per_v", "supply_pushing_max_hz_per_v", False)]
+        ("supply_pushing_hz_per_v", "supply_pushing_max_hz_per_v", False),
+        ("period_jitter_s", "period_jitter_max_s", False),
+        ("phase_noise_dbc_hz", "phase_noise_max_dbc_hz", False)]
+    assert SPEC.phase_noise_offset_hz == 1e6
     assert {m.spec_field for m in VCO_METRICS} <= set(VcoSpec.__dataclass_fields__)
 
 
@@ -144,11 +154,94 @@ def test_a_both_rails_ring_mirrors_its_starving_current():
 
 def test_the_frequency_and_power_models():
     state = RingState(node_caps=(30e-15, 20e-15, 20e-15), i_fall=50e-6, i_rise=100e-6,
-                      i_bias=10e-6)
+                      i_bias=10e-6, noise_g_fall=0.0, noise_g_rise=0.0)
     period = 70e-15 * 1.65 * (1 / 50e-6 + 1 / 100e-6)
     assert frequency(state, 3.3) == pytest.approx(1 / period)
     assert power(state, 3.3, 10e-15) == pytest.approx(
         3.3 ** 2 * 80e-15 / period + 3.3 * 10e-6)
+
+
+# --- the jitter and the phase noise ----------------------------------------------
+
+def test_an_edges_jitter_is_the_nodes_noise_over_its_slope():
+    """``σ_t² = (kT·C/I²)·(1 + (g_n/I)·vdd)``: the rail's kT/C, and the
+    current-setting device's noise integrated over the edge."""
+    cap, current, vdd = 20e-15, 100e-6, 3.3
+    from_rail = THERMAL_ENERGY_J * cap / current ** 2
+    assert edge_jitter_variance(cap, current, 0.0, vdd) == pytest.approx(from_rail)
+    assert round(math.sqrt(from_rail) * 1e15) == 91
+    # A device with g_n = I/vdd doubles it: its noise over the edge equals kT/C.
+    assert edge_jitter_variance(cap, current, current / vdd, vdd) == pytest.approx(2 * from_rail)
+    # Twice the current: half the edge time and twice the slope.
+    assert edge_jitter_variance(cap, 2 * current, 0.0, vdd) == pytest.approx(from_rail / 4)
+
+
+def test_the_period_jitter_adds_every_nodes_two_edges():
+    state = RingState(node_caps=(30e-15, 20e-15), i_fall=50e-6, i_rise=100e-6, i_bias=0.0,
+                      noise_g_fall=40e-6, noise_g_rise=300e-6)
+    expected = sum(edge_jitter_variance(cap, 50e-6, 40e-6, 3.3)
+                   + edge_jitter_variance(cap, 100e-6, 300e-6, 3.3)
+                   for cap in (30e-15, 20e-15))
+    assert period_jitter(state, 3.3) == pytest.approx(math.sqrt(expected))
+
+
+def test_white_period_jitter_reads_as_phase_noise_falling_with_the_offset():
+    """``L = σ_T²·f³/Δf²``: 1 ps at 100 MHz is −120 dBc/Hz at 1 MHz, and
+    20 dB less a decade further out."""
+    assert phase_noise(1e-12, 100e6, 1e6) == pytest.approx(-120.0)
+    assert phase_noise(1e-12, 100e6, 10e6) == pytest.approx(-140.0)
+    assert phase_noise(2e-12, 100e6, 1e6) == pytest.approx(-120.0 + 20 * math.log10(2))
+
+
+@pytest.mark.parametrize("variants", [BOTH, NMOS_ONLY])
+def test_the_jitter_is_predicted_at_vctrl_max_from_the_devices_setting_the_currents(variants):
+    circuit = _vco(*variants)
+    result = size_vco(circuit, _tech(), SPEC)
+    sizer = _Sizer(circuit, _tech(), SPEC)
+    _transistors, high, low = sizer.size_states(result.transistors["mn1_stage1"].l_um)
+    m = result.metrics
+    assert m["period_jitter_s"] == pytest.approx(period_jitter(high, SPEC.vdd))
+    assert m["phase_noise_dbc_hz"] == pytest.approx(
+        phase_noise(m["period_jitter_s"], m["f_high_hz"], SPEC.phase_noise_offset_hz))
+    # A device set by vctrl_min carries less current and is noisier for it.
+    assert low.noise_g_fall < high.noise_g_fall
+    assert period_jitter(low, SPEC.vdd) > period_jitter(high, SPEC.vdd)
+
+
+def test_the_noise_bounds_are_judged_not_sized_to():
+    circuit = _vco(*BOTH)
+    free = size_vco(circuit, _tech(), SPEC)
+    bounded = size_vco(circuit, _tech(), replace(
+        SPEC, period_jitter_max_s=1e-12, phase_noise_max_dbc_hz=-100.0))
+    assert bounded.transistors == free.transistors
+    assert "phase_noise_dbc_hz" not in free.margins
+    assert bounded.margins["phase_noise_dbc_hz"] == pytest.approx(
+        -100.0 - free.metrics["phase_noise_dbc_hz"])
+    assert bounded.margins["period_jitter_s"] == pytest.approx(
+        1e-12 - free.metrics["period_jitter_s"])
+
+
+def test_docs_vco_sizing_jitter_example():
+    """The jitter numbers ``docs/theory/vco_sizing.rst`` quotes for the
+    5-stage ring starved on both rails."""
+    circuit = _vco(*BOTH_5)
+    result = size_vco(circuit, _tech(), SPEC)
+    sizer = _Sizer(circuit, _tech(), SPEC)
+    _t, high, _low = sizer.size_states(result.transistors["mn1_stage1"].l_um)
+    cap = high.node_caps[1]
+    assert (round(cap * 1e15, 1), round(high.i_fall * 1e6, 1), round(high.i_rise * 1e6, 1)) == \
+        (10.9, 92.5, 92.5)
+    assert (round(high.noise_g_fall * 1e6), round(high.noise_g_rise * 1e6)) == (35, 382)
+    assert round(math.sqrt(THERMAL_ENERGY_J * cap) / high.i_fall * 1e15) == 73
+    assert (round(1 + high.noise_g_fall / high.i_fall * SPEC.vdd, 1),
+            round(1 + high.noise_g_rise / high.i_rise * SPEC.vdd, 1)) == (2.2, 14.6)
+    edges = [math.sqrt(edge_jitter_variance(cap, i, g, SPEC.vdd)) * 1e15
+             for i, g in ((high.i_fall, high.noise_g_fall), (high.i_rise, high.noise_g_rise))]
+    assert [round(e) for e in edges] == [109, 278]
+    m = result.metrics
+    assert (round(m["period_jitter_s"] * 1e15), round(m["f_high_hz"] / 1e6),
+            round(m["phase_noise_dbc_hz"], 1)) == (670, 510, -102.2)
+    assert round(m["period_jitter_s"] * m["f_high_hz"] * 1e4, 1) == 3.4      # 3.4e-4 of T
 
 
 # --- the tuning curve and the supply sensitivity --------------------------------

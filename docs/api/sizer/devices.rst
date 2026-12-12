@@ -11,3 +11,4 @@ Devices
    devices/gmid_model
    devices/gmid_lut
    devices/iv_table
+   devices/thermal_noise

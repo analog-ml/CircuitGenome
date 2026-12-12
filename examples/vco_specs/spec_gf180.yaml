@@ -11,6 +11,9 @@
 # 125 MHz/V on average, so the steepest slope may be 200 MHz/V and the
 # shallowest half the steepest.  The supply may move the frequency by
 # 120 MHz per volt.
+#
+# The phase noise bound is -100 dBc/Hz at 1 MHz from the carrier (#430): what
+# a ring VCO of a few hundred MHz in a clock PLL is commonly held to.
 vdd: 3.3
 vctrl_min: 1.0
 vctrl_max: 3.0
@@ -21,3 +24,5 @@ power_max_w: 1.5e-3
 kvco_max_hz_per_v: 2.0e+8
 kvco_linearity_min: 0.5
 supply_pushing_max_hz_per_v: 1.2e+8
+phase_noise_max_dbc_hz: -100.0
+phase_noise_offset_hz: 1.0e+6

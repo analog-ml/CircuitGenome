@@ -34,3 +34,9 @@ Waveforms
 
 .. automodule:: circuitgenome.sizer.spice.waveform
    :members:
+
+Noise sources
+-------------
+
+.. automodule:: circuitgenome.sizer.spice.noise
+   :members:

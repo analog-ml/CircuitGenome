@@ -27,13 +27,35 @@ supply, between a supply :data:`SUPPLY_STEP` below ``vdd`` and one as far
 above (:func:`supply_sensitivity`).  The sizer's predictions and the bench's
 measurements go through the same three functions.
 
+**Jitter.**  Thermal noise makes every edge arrive a little early or late.
+An edge on node ``k`` ends when the node has moved ``vdd/2`` at the slope
+``I/C_k``, so a voltage error ``σ_v`` on the node there is a timing error
+``σ_v·C_k/I``.  Two things put noise on the node (:func:`edge_jitter_variance`):
+the rail it starts from leaves ``kT/C_k``, and the device setting the current
+adds a noise current of density ``4kT·g_n``, integrated for the edge's
+``C_k·(vdd/2)/I``.  Its noise conductance is ``g_n = γ·gm + gds``
+(:func:`~circuitgenome.sizer.devices.thermal_noise.channel_noise_density`).
+Together
+
+    ``σ_t² = (kT·C_k / I²)·(1 + (g_n/I)·vdd)``.
+
+The edges are independent, and one period holds a rising and a falling one
+on every node, so the **period jitter** is the root of their sum
+(:func:`period_jitter`).  White noise on every period makes the phase wander
+as a random walk, which reads as **phase noise** falling 20 dB per decade of
+offset ``Δf`` from the carrier (:func:`phase_noise`):
+
+    ``L(Δf) = σ_T²·f³ / Δf²``.
+
 :doc:`/theory/vco_sizing` explains the models and what they leave out.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ..devices.thermal_noise import THERMAL_ENERGY_J
 from .models import VcoSpec
 
 #: How many control voltages the tuning curve is read at, both ends included.
@@ -53,11 +75,16 @@ class RingState:
     :param i_fall: the pull-down current in A.
     :param i_rise: the pull-up current in A.
     :param i_bias: the bias branch's current in A (0 without one).
+    :param noise_g_fall: the noise conductance ``γ·gm + gds``, in A/V, of the
+        device that sets the pull-down current.
+    :param noise_g_rise: the same for the pull-up current.
     """
     node_caps: tuple[float, ...]
     i_fall: float
     i_rise: float
     i_bias: float
+    noise_g_fall: float
+    noise_g_rise: float
 
 
 def frequency(state: RingState, vdd: float) -> float:
@@ -118,3 +145,44 @@ def supply_sensitivity(f_below: float, f_above: float, vdd: float) -> float:
     :returns: ``|Δf / Δvdd|`` in Hz/V.
     """
     return abs(f_above - f_below) / (2.0 * SUPPLY_STEP * vdd)
+
+
+def edge_jitter_variance(cap: float, current: float, noise_g: float, vdd: float) -> float:
+    """The variance of the instant one edge ends at,
+    ``(kT·C / I²)·(1 + (g_n/I)·vdd)``.
+
+    :param cap: the capacitance on the node in F.
+    :param current: the current that moves it, in A.
+    :param noise_g: the noise conductance ``γ·gm + gds`` of the device
+        setting that current, in A/V.
+    :param vdd: the supply in V; the edge ends after half of it.
+    :returns: the variance in s².
+    """
+    return THERMAL_ENERGY_J * cap / current ** 2 * (1.0 + (noise_g / current) * vdd)
+
+
+def period_jitter(state: RingState, vdd: float) -> float:
+    """The period jitter from thermal noise, as one standard deviation: the
+    root of the sum of :func:`edge_jitter_variance` over every node's falling
+    and rising edge.
+
+    :param state: the sized ring at one control voltage.
+    :param vdd: the supply in V.
+    :returns: the jitter in s.
+    """
+    return math.sqrt(sum(
+        edge_jitter_variance(cap, state.i_fall, state.noise_g_fall, vdd)
+        + edge_jitter_variance(cap, state.i_rise, state.noise_g_rise, vdd)
+        for cap in state.node_caps))
+
+
+def phase_noise(jitter_s: float, frequency_hz: float, offset_hz: float) -> float:
+    """The phase noise a white period jitter makes at an offset from the
+    carrier, ``σ_T²·f³ / Δf²``.
+
+    :param jitter_s: the period jitter in s, one standard deviation.
+    :param frequency_hz: the oscillation frequency in Hz.
+    :param offset_hz: the offset from the carrier in Hz.
+    :returns: the phase noise in dBc/Hz.
+    """
+    return 10.0 * math.log10(jitter_s ** 2 * frequency_hz ** 3 / offset_hz ** 2)
