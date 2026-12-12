@@ -7,7 +7,8 @@
 2. the error amplifier, sized by the op-amp sizer to the spec the LDO spec
    maps to (:mod:`~.error_amp`), and checked for reaching the pass gate's
    levels; on a buffered template, the follower in front of the pass gate
-   and its bias (:mod:`~.buffer`);
+   and its bias (:mod:`~.buffer`); on a two-stage template, the
+   compensation network across the second stage (:mod:`~.compensation`);
 3. the predicted metrics: the loop's readings at both loads
    (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout, the quiescent current
    and the load-transient droop (:mod:`~circuitgenome.sizer.ldo.load_step`);
@@ -24,8 +25,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
+from ..devices.device_model import clamped_gm
 from ..devices.gmid_lut import GmIdLut
 from ..devices.gmid_model import GmIdModel
 from ..models import SizingResult, TechParams, UnsupportedTechError
@@ -39,6 +43,13 @@ from .buffer import (
     size_buffer_bias,
     size_follower,
 )
+from .compensation import (
+    ESR_ZERO_FRACTION,
+    ZERO_RATIO,
+    compensation_refs,
+    second_stage_gm,
+    size_compensation,
+)
 from .error_amp import (
     ErrorAmp,
     error_amp_spec,
@@ -50,7 +61,7 @@ from .error_amp import (
     swing_misses,
 )
 from .load_step import droop
-from .loop import loop_readings, to_db
+from .loop import loop_readings, node_drive, to_db
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import (
     PASS_REF,
@@ -99,12 +110,20 @@ class LdoIntent:
         (:data:`~.buffer.FOLLOWER_GM_ID`).
     :param buffer_current_ratio: the follower's current as a multiple of the
         error amplifier's bias current (:data:`~.buffer.BUFFER_CURRENT_RATIO`).
+    :param compensation_zero_ratio: how far below the light-load crossover a
+        two-stage error amplifier's compensation zero sits
+        (:data:`~.compensation.ZERO_RATIO`).
+    :param compensation_esr_zero_fraction: the heavy-load crossover as a
+        fraction of the output capacitor's ESR zero
+        (:data:`~.compensation.ESR_ZERO_FRACTION`).
     """
     error_amp: GmIdIntent | None = None
     pass_device_l_mult: float = 1.0
     pass_device_vdsat_fraction: float = VDSAT_FRACTION
     buffer_gm_id: float = FOLLOWER_GM_ID
     buffer_current_ratio: float = BUFFER_CURRENT_RATIO
+    compensation_zero_ratio: float = ZERO_RATIO
+    compensation_esr_zero_fraction: float = ESR_ZERO_FRACTION
 
 
 def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
@@ -224,24 +243,65 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
         transistors.update(size_buffer_bias(model, transistors[REFERENCE_REF], ibias,
                                             intent.buffer_current_ratio))
     resistors = {**ea_result.resistors, **size_divider(spec)}
+    capacitors = dict(ea_result.capacitors)
+    if ea_result.transistors:
+        _compensate(circuit, model, transistors, resistors, capacitors, spec, intent)
     warnings = [f"error amplifier: {w}" for w in ea_result.warnings]
     misses = swing_misses(output_window(error_amp.circuit, ea_result.transistors,
                                         ea_spec),
                           output_range(model, pass_sizing, spec, follower))
     warnings += misses
-    metrics = _predicted_metrics(circuit, model, transistors, resistors, biased,
-                                 ea_result, intent) if ea_result.transistors else {}
+    metrics = _predicted_metrics(circuit, model, transistors, resistors, capacitors,
+                                 biased, ea_result, intent) if ea_result.transistors else {}
     margins = {m.key: m.margin(metrics[m.key], spec) for m in LDO_METRICS
                if metrics.get(m.key) is not None
                and getattr(spec, m.spec_field) is not None}
     return SizingResult(
-        transistors=transistors, resistors=resistors, capacitors={},
+        transistors=transistors, resistors=resistors, capacitors=capacitors,
         metrics=metrics, margins=margins, solver_status=ea_result.solver_status,
         bias_feasible=ea_result.bias_feasible and not misses, warnings=warnings,
         ibias_a=ibias)
 
 
-def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result, intent):
+def _compensate(circuit, model, transistors, resistors, capacitors, spec, intent) -> None:
+    """Re-size a two-stage error amplifier's compensation for the LDO's loop
+    (:func:`~.compensation.size_compensation`), in place.
+
+    A network without a series resistor, or an amplifier whose equations
+    cannot be solved, keeps the op-amp sizer's values.
+
+    :param circuit: the LDO circuit.
+    :param model: the gm/Id model.
+    :param transistors: every MOSFET's sizing, the pass device's at
+        ``iload_max``.
+    :param resistors: every sized resistor's value by ref; the compensation
+        resistor's is replaced.
+    :param capacitors: every sized capacitor's value by ref; the compensation
+        capacitor's is replaced.
+    :param spec: the LDO spec.
+    :param intent: the sizer's design choices.
+    """
+    resistor_ref, capacitor_ref = compensation_refs(circuit)
+    if resistor_ref is None or capacitor_ref is None:
+        return
+    pass_sizing = transistors[PASS_REF]
+    light, heavy = (at_load(model, pass_sizing, pass_current(spec, iload))
+                    for iload in (spec.iload_min, spec.iload_max))
+    try:
+        gm1, _, c_mid = node_drive(
+            circuit, model, {**transistors, PASS_REF: heavy}, resistors, spec,
+            gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
+    except np.linalg.LinAlgError:
+        return
+    resistors[resistor_ref], capacitors[capacitor_ref] = size_compensation(
+        spec, gm1, second_stage_gm(circuit, model, transistors), c_mid,
+        model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a),
+        clamped_gm(model, "pmos", light), clamped_gm(model, "pmos", heavy),
+        intent.compensation_zero_ratio, intent.compensation_esr_zero_fraction)
+
+
+def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
+                       ea_result, intent):
     """The predicted metrics of a sized LDO.
 
     :param circuit: the LDO circuit.
@@ -249,6 +309,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result, 
     :param transistors: every MOSFET's sizing, the pass device's at
         ``iload_max``.
     :param resistors: every sized resistor's value by ref.
+    :param capacitors: every sized capacitor's value by ref.
     :param spec: the LDO spec.
     :param ea_result: the error amplifier's sizing, read for its power.
     :param intent: the sizer's design choices, read for the buffer's current.
@@ -262,7 +323,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result, 
         at = at_load(model, pass_sizing, pass_current(spec, iload))
         readings[iload] = loop_readings(
             circuit, model, {**transistors, PASS_REF: at}, resistors, spec,
-            gate_level(model, pass_sizing, spec.vdd, iload, spec))
+            gate_level(model, pass_sizing, spec.vdd, iload, spec), capacitors)
     gains = [r["loop_gain"] for r in readings.values()]
     margins = [r["phase_margin_deg"] for r in readings.values()]
     heavy = readings[spec.iload_max]
@@ -280,7 +341,32 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result, 
         "psrr_db": (-20.0 * math.log10(heavy["line_v_per_v"])
                     if heavy["line_v_per_v"] else None),
         "iq_a": power / spec.vdd + extra if power is not None else None,
-        "droop_v": (droop(spec, gate_swing, heavy["ea_gm"], heavy["ea_out_ohm"],
-                          heavy["ea_out_cap_f"]) if heavy["ea_gm"] else None),
+        "droop_v": (_droop(circuit, spec, gate_swing, heavy, resistors, capacitors)
+                    if heavy["ea_gm"] else None),
     }
     return {k: v for k, v in metrics.items() if v is not None}
+
+
+def _droop(circuit, spec, gate_swing, readings, resistors, capacitors) -> float:
+    """The predicted load-transient droop (:func:`~.load_step.droop`).
+
+    A two-stage error amplifier moves the gate through its compensation
+    network: its first stage's transconductance, its whole DC gain, the
+    compensation capacitor and the resistor in series with it.
+
+    :param circuit: the LDO circuit.
+    :param spec: the LDO spec.
+    :param gate_swing: how far the pass gate moves between the two loads, in V.
+    :param readings: the loop's readings at ``iload_max``
+        (:func:`~.loop.loop_readings`).
+    :param resistors: every sized resistor's value by ref.
+    :param capacitors: every sized capacitor's value by ref.
+    :returns: the droop in V.
+    """
+    resistor_ref, capacitor_ref = compensation_refs(circuit)
+    if capacitor_ref is None:
+        return droop(spec, gate_swing, readings["ea_gm"], readings["ea_out_ohm"],
+                     readings["ea_out_cap_f"])
+    return droop(spec, gate_swing, readings["ea_gm"],
+                 readings["ea_gain"] / readings["ea_gm"], capacitors[capacitor_ref],
+                 resistors.get(resistor_ref, 0.0))

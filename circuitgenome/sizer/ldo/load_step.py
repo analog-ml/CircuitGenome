@@ -27,6 +27,15 @@ follower passes the swing on unchanged, and the model takes it as instant.
 The last two are the two ends of one settling: where the amplifier has much
 gain the race sets the dip, where it has little the dip is the final level.
 They are combined as a root sum of squares, which keeps whichever dominates.
+
+A two-stage error amplifier moves the gate through its compensation network
+(:mod:`~circuitgenome.sizer.ldo.compensation`): the first stage's current
+``gm_ea·β·Δvout`` charges the compensation capacitor, which takes the place
+of ``C_g`` in the race.  A resistor ``R`` in series with that capacitor adds
+a second, immediate path: the same current through ``R`` moves the gate by
+``gm_ea·R·β·Δvout`` at once, so the gate has moved ``ΔV_g`` when ``vout``
+has fallen ``ΔV_g / (gm_ea·R·β)``.  The gate takes whichever path gets it
+there first.
 :doc:`/theory/ldo_sizing` compares the result with ngspice.
 """
 from __future__ import annotations
@@ -37,7 +46,7 @@ from .models import LdoSpec
 
 
 def droop(spec: LdoSpec, gate_swing_v: float, ea_gm: float, ea_out_ohm: float,
-          ea_out_cap_f: float) -> float:
+          ea_out_cap_f: float, series_ohm: float = 0.0) -> float:
     """The predicted dip of ``vout`` below its level at ``iload_min`` when the
     load steps to ``iload_max``.
 
@@ -47,12 +56,19 @@ def droop(spec: LdoSpec, gate_swing_v: float, ea_gm: float, ea_out_ohm: float,
         in V.
     :param ea_gm: the error amplifier's transconductance from its feedback
         input to its output, in A/V.
-    :param ea_out_ohm: the resistance at the error amplifier's output, in Ω.
-    :param ea_out_cap_f: the capacitance on it, in F.
+    :param ea_out_ohm: the resistance at the error amplifier's output, in Ω:
+        ``ea_gm`` times it is the amplifier's DC gain to the pass gate.
+    :param ea_out_cap_f: the capacitance that current has to charge to move
+        the gate, in F: the output node's own, or a two-stage amplifier's
+        compensation capacitor.
+    :param series_ohm: the resistor in series with the compensation
+        capacitor, in Ω; 0 without one.
     :returns: the droop in V.
     """
     delta_i = spec.iload_max - spec.iload_min
     drive = ea_gm * spec.feedback_ratio      # gate current per volt of output error
     race = math.sqrt(2.0 * delta_i * ea_out_cap_f * gate_swing_v / (drive * spec.cl))
+    if series_ohm > 0:
+        race = min(race, gate_swing_v / (drive * series_ohm))
     hold = gate_swing_v / (drive * ea_out_ohm)
     return delta_i * spec.esr + math.hypot(race, hold)

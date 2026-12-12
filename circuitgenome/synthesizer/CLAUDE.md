@@ -45,6 +45,8 @@ SPICE netlists.
   bias on rail 6; `compatibility/pass_gate.py`
   (`is_pass_gate_buffer_compatible`) keeps only a follower of the pass
   device's type, since the other could never turn the pass device off.
+  `ldo_two_stage_ea` (issue #398) copies `two_stage_opamp_single_ended`
+  instead; its second stage inverts once more, so there `fb` drives `in2`.
   `loader.CIRCUIT_TYPE_FILES` maps each circuit type to its files;
   `load_circuit_type` / `synthesize(circuit_type=...)` load them.
 - `config/comparator_modules.yaml` / `config/comparator_topologies.yaml` — the

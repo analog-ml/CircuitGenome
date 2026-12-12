@@ -651,7 +651,15 @@ input sits one ``Vgs`` *above* the pass gate, which would be above ``vdd``
 when the PMOS pass device is off (:ref:`compat-pass-gate`).
 :doc:`../theory/ldo_sizing` explains what the buffer is for.
 
-Every one-stage op-amp makes exactly one LDO per template, since
+**Two-stage error amplifier.**  ``ldo_two_stage_ea`` copies
+``two_stage_opamp_single_ended`` instead: a second gain stage
+(``second_stage``) between the first stage's output, ``net_mid``, and the
+pass gate, with a ``compensation`` network across it.  The second stage
+inverts once more, so the feedback sign flips: ``fb`` drives ``in2`` and
+``vref`` drives ``in1``.  :ref:`ldo-two-stage-error-amp` explains how the
+compensation is sized for the LDO's loop.
+
+Every op-amp of the copied template makes exactly one LDO, since
 ``pass_device`` and ``feedback_network`` hold one variant each and one
 follower fits:
 

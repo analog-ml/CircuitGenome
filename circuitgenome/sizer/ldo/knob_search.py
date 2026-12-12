@@ -14,6 +14,10 @@ rest.  An LDO's knobs (:func:`ldo_knobs`) are:
   may use, which sets its width;
 * ``buffer.gm_id`` and ``buffer.current_ratio``, on a buffered template: the
   pass-gate follower's gm/Id and its share of the bias current;
+* ``compensation.zero_ratio`` and ``compensation.esr_zero_fraction``, on a
+  two-stage template whose compensation has a series resistor: where the
+  compensation's zero and the heavy-load crossover sit
+  (:mod:`~circuitgenome.sizer.ldo.compensation`);
 * ``ibias``: the error amplifier's bias current, where the sizer's
   phase-margin loop starts.
 
@@ -37,6 +41,7 @@ from ..opamp.knob_search import KnobSearchResult, require_scikit_learn, search_k
 from ..opamp.knob_space import Knob, circuit_knobs, decode_knobs, knob_around
 from ..opamp.models import SizingSpec
 from .buffer import has_buffer
+from .compensation import compensation_refs
 from .error_amp import ErrorAmp, recognize_error_amp
 from .models import LDO_METRICS, LdoSpec
 from .sizer import LdoIntent, size_ldo
@@ -55,7 +60,8 @@ def _own_knob_limits(circuit: SynthesizedCircuit,
     ``<block>_<field>``.
 
     :param circuit: the LDO circuit; only a buffered one has the buffer's
-        knobs.
+        knobs, and only one whose compensation network has a resistor and a
+        capacitor the compensation's.
     :param tech: the technology, for its length and gm/Id limits.
     :returns: knob name -> ``(floor, ceiling)``.
     """
@@ -65,6 +71,9 @@ def _own_knob_limits(circuit: SynthesizedCircuit,
         axis = GmIdLut(tech.gmid_lut).gm_id_axis
         limits["buffer.gm_id"] = (float(axis[0]), float(axis[-1]))
         limits["buffer.current_ratio"] = (0.0, math.inf)
+    if None not in compensation_refs(circuit):
+        limits["compensation.zero_ratio"] = (1.0, math.inf)
+        limits["compensation.esr_zero_fraction"] = (0.0, 1.0)
     return limits
 
 
@@ -77,8 +86,8 @@ def ldo_knobs(circuit: SynthesizedCircuit, error_amp: ErrorAmp, tech: TechParams
     :param tech: the technology; it needs a gm/Id table.
     :param spec: the LDO spec, whose ``ibias`` is the bias knob's default.
     :returns: the error amplifier's block knobs, then the LDO's own, then the
-        bias current.  The error amplifier's stage current ratios are no
-        knobs: the LDO sizer leaves them at the op-amp spec's defaults.
+        bias current.  A two-stage error amplifier's stage current ratio is
+        no knob: the LDO sizer leaves it at the op-amp spec's default.
     """
     # Only the block knobs are kept, and they do not read the spec.
     opamp_spec = SizingSpec(vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias, cl=spec.cl)
