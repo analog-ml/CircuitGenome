@@ -659,9 +659,16 @@ inverts once more, so the feedback sign flips: ``fb`` drives ``in2`` and
 ``vref`` drives ``in1``.  :ref:`ldo-two-stage-error-amp` explains how the
 compensation is sized for the LDO's loop.
 
+**Capacitor-less.**  ``ldo_one_stage_ea_capless`` is ``ldo_one_stage_ea``
+with a ``compensation`` network across the pass device, from the pass gate
+to ``vout``, for an output that has only a small on-chip capacitor.  The
+feedback sign is unchanged.  :ref:`ldo-capless` explains how the network is
+sized.
+
 Every op-amp of the copied template makes exactly one LDO, since
 ``pass_device`` and ``feedback_network`` hold one variant each and one
-follower fits:
+follower fits; the capacitor-less template makes three, one per compensation
+network:
 
 .. include:: ../topology_counts_ldo.rst
 

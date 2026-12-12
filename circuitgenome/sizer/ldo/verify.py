@@ -56,8 +56,10 @@ LOOP_GAIN_HZ = 1e-3
 #: counts as at dropout: 1 %.
 DROPOUT_DROP = 0.01
 
-#: The load step's rise time in s: far shorter than any loop here responds
-#: in, so the step is as good as instant.
+#: The load step's rise time in s.  Against a large output capacitor it is
+#: far shorter than any loop here responds in, so the step is as good as
+#: instant.  A capacitor-less LDO's output falls within the edge itself, and
+#: its droop is then somewhat under an instant step's.
 LOAD_STEP_EDGE_S = 100e-9
 
 #: How long the load-step transient follows the step, in units of
@@ -213,7 +215,8 @@ def _load_step(tech, name, ports, body, spec, ibias, corner) -> float | None:
     ``iload_max``.
 
     :returns: how far ``vout`` dips below its level before the step, in V
-        (0 when it never does); ``None`` when the run fails.
+        (0 when it never does); ``None`` when the run fails or stops before
+        the step.
     """
     window = LOAD_STEP_WINDOWS * spec.cl * spec.vout / (spec.iload_max - spec.iload_min)
     start, step = window / 100.0, window / 4000.0
@@ -226,8 +229,10 @@ def _load_step(tech, name, ports, body, spec, ibias, corner) -> float | None:
     if table is None:
         return None
     t, vout = table[:, 0], table[:, 1]
-    before = float(np.interp(start, t, vout))
-    return max(before - float(vout[t >= start].min()), 0.0)
+    after = vout[t >= start]
+    if after.size == 0:
+        return None
+    return max(float(np.interp(start, t, vout)) - float(after.min()), 0.0)
 
 
 def simulate_ldo(netlist_text: str, result: SizingResult, tech: TechParams,

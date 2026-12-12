@@ -20,6 +20,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ `design --retarget-rounds` also re-sizes LDOs that miss the spec in ngspice ([#456](https://github.com/analog-ml/CircuitGenome/pull/456)).
 - ✨ `design --knob-search-budget` also searches the knobs of LDOs that miss the spec ([#458](https://github.com/analog-ml/CircuitGenome/pull/458)).
 - ✨ `ldo_two_stage_ea`: an LDO template with a two-stage error amplifier ([#460](https://github.com/analog-ml/CircuitGenome/pull/460)).
+- ✨ `ldo_one_stage_ea_capless`: an LDO template for an output with no large capacitor ([#463](https://github.com/analog-ml/CircuitGenome/pull/463)).
 - ✨ `size_comparator` predicts offset, sizes to `offset_max_v`; the bench measures it ([#449](https://github.com/analog-ml/CircuitGenome/pull/449)).
 - ✨ `synthesize`, `size_comparator` and `design` gain a double-tail comparator ([#457](https://github.com/analog-ml/CircuitGenome/pull/457)).
 - 📝 The prediction-error page gains a VCO section; the VCO benchmark accepts 1 of 4 ([#447](https://github.com/analog-ml/CircuitGenome/pull/447)).

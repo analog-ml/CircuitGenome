@@ -14,5 +14,7 @@
      - 54
    * - ``ldo_two_stage_ea``
      - 162
+   * - ``ldo_one_stage_ea_capless``
+     - 162
    * - **Total**
-     - **270**
+     - **432**

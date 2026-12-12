@@ -350,6 +350,10 @@ the error amplifier's and the LDO sizer's own
      - 0.25
      - the heavy-load crossover, as a fraction of the output capacitor's ESR
        zero (the same networks)
+   * - ``compensation.pass_crossover_ratio``
+     - 3
+     - how far below its second pole a capacitor-less loop's crossover sits
+       (capacitor-less templates only)
    * - ``ibias``
      - the spec's
      - the error amplifier's bias current, where the sizer's phase-margin

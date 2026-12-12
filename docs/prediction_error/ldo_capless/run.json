@@ -1,0 +1,9 @@
+{
+  "tech": "gf180mcu",
+  "spec": "examples/ldo_specs/spec_gf180_capless.yaml",
+  "n_per_template": 200,
+  "seed": 0,
+  "commit": "a30ce50",
+  "ngspice": "ngspice-44.2",
+  "date": "2026-12-12"
+}
