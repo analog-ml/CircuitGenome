@@ -92,13 +92,14 @@ PM_MIN_GAIN = 0.5
 PM_AIM_DEG = 1.0
 
 #: The design margin the predicted phase margin must clear the spec by, in
-#: degrees.  The model reads the LDO loop's margin about 4° above ngspice at
-#: heavy load (mirror-load error amplifiers on the GF180 benchmark, #392):
-#: its ``Cgd = Cgg − Cgs`` estimate understates the pass device's Miller
-#: capacitance.  The loop therefore sizes to ``phase_margin_min_deg`` plus
-#: this, so the *measured* margin meets the spec; a real ``Cgd`` in the gm/Id
-#: table would let it shrink.
-PM_MODEL_MARGIN_DEG = 5.0
+#: degrees.  With the gate capacitances the table measures by AC (#459) the
+#: model reads the LDO loop's margin within 1.5° of ngspice on most of the
+#: GF180 benchmark, and 3.7° above it on one LDO, which the designer's
+#: retarget loop then brings in.  Before, with the intrinsic gate capacitance
+#: alone, it read 4–8° above and the margin was 5°.  The loop sizes to
+#: ``phase_margin_min_deg`` plus this, so the *measured* margin meets the
+#: spec.
+PM_MODEL_MARGIN_DEG = 2.0
 
 
 @dataclass(frozen=True)
