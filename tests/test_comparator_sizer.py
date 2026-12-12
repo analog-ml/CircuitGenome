@@ -23,6 +23,7 @@ from circuitgenome.sizer.comparator import (
 )
 from circuitgenome.sizer.comparator.sizer import (
     DEGENERATION,
+    I_PEAK_RANGE,
     LATCH_OFFSET_SHARE,
     PAIR_GM_ID,
     TAIL,
@@ -130,6 +131,13 @@ def test_the_bisection_finds_the_smallest_current_fast_enough():
     i_peak = size_comparator(circuit, _tech(), SPEC).transistors[TAIL].ids_a
     assert delay(size_at(circuit, _tech(), SPEC, i_peak)[2], SPEC) <= SPEC.delay_max_s
     assert delay(size_at(circuit, _tech(), SPEC, i_peak * 0.99)[2], SPEC) > SPEC.delay_max_s
+
+
+def test_a_delay_the_smallest_current_meets_gets_the_smallest_current():
+    slow_clock = replace(SPEC, f_clk=100e3, delay_max_s=100e-9, reset_max_s=None)
+    result = size_comparator(_circuit(*FULL_NMOS), _tech(), slow_clock)
+    assert result.transistors[TAIL].ids_a == I_PEAK_RANGE[0]
+    assert result.metrics["delay_s"] <= slow_clock.delay_max_s
 
 
 def test_a_tighter_delay_costs_current_and_energy():
