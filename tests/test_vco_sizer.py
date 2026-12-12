@@ -29,7 +29,13 @@ from circuitgenome.sizer.vco.ring import (
     tuning_gain,
     tuning_grid,
 )
-from circuitgenome.sizer.vco.sizer import F_MARGIN, INVERTER_RATIO, _Sizer, size_at
+from circuitgenome.sizer.vco.sizer import (
+    DIFF_F_MARGIN,
+    F_MARGIN,
+    INVERTER_RATIO,
+    _Sizer,
+    size_at,
+)
 from circuitgenome.synthesizer import synthesize
 
 SPEC = VcoSpec(vdd=3.3, vctrl_min=1.0, vctrl_max=3.0, cl=10e-15, f_high_min_hz=300e6,
@@ -107,7 +113,9 @@ def test_every_vco_reaches_its_target_and_stays_under_its_ceiling():
     for circuit in _vcos():
         result = size_vco(circuit, _tech(), SPEC)
         m = result.metrics
-        assert m["f_high_hz"] == pytest.approx(SPEC.f_high_min_hz * (1 + F_MARGIN), rel=1e-3)
+        # A differential ring's model is closer, so its margin is smaller.
+        margin = DIFF_F_MARGIN if "diff" in circuit.topology else F_MARGIN
+        assert m["f_high_hz"] == pytest.approx(SPEC.f_high_min_hz * (1 + margin), rel=1e-3)
         assert m["f_low_hz"] <= SPEC.f_low_max_hz, circuit.name
         assert set(result.margins) == {"f_low_hz", "f_high_hz", "power_w"}
 

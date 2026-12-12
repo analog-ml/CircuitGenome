@@ -77,3 +77,87 @@ topologies:
       - {slot: bias,   port: vbp,   net: net_vbp}
       - {slot: buffer, port: in,    net: net_n1}
       - {slot: buffer, port: out,   net: out}
+
+  # ── DIFFERENTIAL RINGS (issue #432) ─────────────────────────────────────
+  # Each stage carries the signal on two nets, net_p<k> and net_n<k>, and
+  # does not invert it.  The last stage's outputs are crossed on their way
+  # back to the first, which is the ring's one inversion: so an even number
+  # of stages oscillates too.
+  - name: ring_vco_diff_3
+    config:
+      stages: 3
+      differential: true
+    external_ports: [vctrl, out, vdd!, gnd!]
+    slots:
+      - {name: stage1, category: differential_delay_cell}
+      - {name: stage2, category: differential_delay_cell}
+      - {name: stage3, category: differential_delay_cell}
+      - {name: bias,   category: replica_bias}
+      - {name: buffer, category: differential_output_buffer}
+    connections:
+      - {slot: stage1, port: inp,  net: net_p1}
+      - {slot: stage1, port: inn,  net: net_n1}
+      - {slot: stage1, port: outp, net: net_p2}
+      - {slot: stage1, port: outn, net: net_n2}
+      - {slot: stage1, port: vbn,  net: vctrl}
+      - {slot: stage1, port: vbp,  net: net_vbp}
+      - {slot: stage2, port: inp,  net: net_p2}
+      - {slot: stage2, port: inn,  net: net_n2}
+      - {slot: stage2, port: outp, net: net_p3}
+      - {slot: stage2, port: outn, net: net_n3}
+      - {slot: stage2, port: vbn,  net: vctrl}
+      - {slot: stage2, port: vbp,  net: net_vbp}
+      - {slot: stage3, port: inp,  net: net_p3}
+      - {slot: stage3, port: inn,  net: net_n3}
+      - {slot: stage3, port: outp, net: net_n1}
+      - {slot: stage3, port: outn, net: net_p1}
+      - {slot: stage3, port: vbn,  net: vctrl}
+      - {slot: stage3, port: vbp,  net: net_vbp}
+      - {slot: bias,   port: vctrl, net: vctrl}
+      - {slot: bias,   port: vbp,   net: net_vbp}
+      - {slot: buffer, port: inp,   net: net_p1}
+      - {slot: buffer, port: inn,   net: net_n1}
+      - {slot: buffer, port: out,   net: out}
+
+  - name: ring_vco_diff_4
+    config:
+      stages: 4
+      differential: true
+    external_ports: [vctrl, out, vdd!, gnd!]
+    slots:
+      - {name: stage1, category: differential_delay_cell}
+      - {name: stage2, category: differential_delay_cell}
+      - {name: stage3, category: differential_delay_cell}
+      - {name: stage4, category: differential_delay_cell}
+      - {name: bias,   category: replica_bias}
+      - {name: buffer, category: differential_output_buffer}
+    connections:
+      - {slot: stage1, port: inp,  net: net_p1}
+      - {slot: stage1, port: inn,  net: net_n1}
+      - {slot: stage1, port: outp, net: net_p2}
+      - {slot: stage1, port: outn, net: net_n2}
+      - {slot: stage1, port: vbn,  net: vctrl}
+      - {slot: stage1, port: vbp,  net: net_vbp}
+      - {slot: stage2, port: inp,  net: net_p2}
+      - {slot: stage2, port: inn,  net: net_n2}
+      - {slot: stage2, port: outp, net: net_p3}
+      - {slot: stage2, port: outn, net: net_n3}
+      - {slot: stage2, port: vbn,  net: vctrl}
+      - {slot: stage2, port: vbp,  net: net_vbp}
+      - {slot: stage3, port: inp,  net: net_p3}
+      - {slot: stage3, port: inn,  net: net_n3}
+      - {slot: stage3, port: outp, net: net_p4}
+      - {slot: stage3, port: outn, net: net_n4}
+      - {slot: stage3, port: vbn,  net: vctrl}
+      - {slot: stage3, port: vbp,  net: net_vbp}
+      - {slot: stage4, port: inp,  net: net_p4}
+      - {slot: stage4, port: inn,  net: net_n4}
+      - {slot: stage4, port: outp, net: net_n1}
+      - {slot: stage4, port: outn, net: net_p1}
+      - {slot: stage4, port: vbn,  net: vctrl}
+      - {slot: stage4, port: vbp,  net: net_vbp}
+      - {slot: bias,   port: vctrl, net: vctrl}
+      - {slot: bias,   port: vbp,   net: net_vbp}
+      - {slot: buffer, port: inp,   net: net_p1}
+      - {slot: buffer, port: inn,   net: net_n1}
+      - {slot: buffer, port: out,   net: out}

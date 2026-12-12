@@ -5,7 +5,8 @@ spec bounds what they measure.
 Each run holds ``vctrl`` at one end, loads the output with ``cl``, and starts
 the ring with a kick: ring node ``net_n1`` begins at 0 V (``.ic`` with
 ``uic``), every other node at 0 V too, so the ring is off balance from the
-first instant.  A run lasts :data:`PREDICTED_CYCLES` periods of the predicted
+first instant.  A differential ring's ``net_p1`` begins at the supply, so
+its first stage starts with its two inputs apart.  A run lasts :data:`PREDICTED_CYCLES` periods of the predicted
 frequency and is read over its last :data:`MEASURED_FRACTION`, after start-up.
 
 * **Frequency.**  The output's rising crossings of ``vdd/2`` in the read
@@ -77,6 +78,9 @@ NOISE_SEED = 1
 
 _NETMAP = {"vctrl": "vctrl", "out": "out", "vdd!": "vdd", "gnd!": "0"}
 _KICK = ".ic v(xdut.net_n1)=0\n"
+#: A differential ring's other first node.  Starting it at the supply while
+#: its partner starts at ground puts the ring off balance.
+_KICK_PARTNER = "net_p1"
 
 
 def simulate_vco(netlist_text: str, result: SizingResult, tech: TechParams,
@@ -265,7 +269,9 @@ def _deck(tech: TechParams, name: str, ports: list[str], body: list[str], spec: 
     return (dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
             + f"Vsup vdd 0 dc {vdd or spec.vdd}\nVc vctrl 0 dc {vctrl}\n"
             + f"Cl out 0 {spec.cl}\n"
-            + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n" + _KICK + extra
+            + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n" + _KICK
+            + (f".ic v(xdut.{_KICK_PARTNER})={vdd or spec.vdd}\n"
+               if any(_KICK_PARTNER in line.split() for line in body) else "") + extra
             + f".control\nsave {' '.join(probes)}\ntran {step:g} {stop:g} 0 {step:g} uic\n"
             + f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")
 
