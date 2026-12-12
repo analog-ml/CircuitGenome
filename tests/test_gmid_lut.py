@@ -174,6 +174,47 @@ def test_gmid_gate_capacitance_follows_the_inversion_level():
     assert narrow == pytest.approx(m.cgs("nmos", 1.0, 0.18), rel=0.5)
 
 
+def test_docs_gmid_lut_gate_capacitances():
+    """The GF180 gate capacitances the ``gmid_lut`` module docstring quotes:
+    the AC-measured ones, overlaps included, against ``ft``'s intrinsic one."""
+    import math
+    gf180 = GmIdLut(_LUT_PATH.parent / "gf180mcu_gmid.npz")
+    cgs, cgd = gf180.gate_caps_per_w("nmos", 15.0, 0.28)
+    gm_per_w = 15.0 * gf180.id_per_w("nmos", 15.0, 0.28)
+    intrinsic = gm_per_w / (2 * math.pi * gf180.ft("nmos", 15.0, 0.28))
+    assert (round(cgs * 1e15, 2), round(cgd * 1e15, 2), round(intrinsic * 1e15, 2)) == \
+        (0.89, 0.26, 0.56)
+
+
+@pytest.mark.parametrize("name", ["ptm45", "gf180mcu", "sky130"])
+def test_every_table_carries_the_gate_capacitances(name):
+    table = GmIdLut(_LUT_PATH.parent / f"{name}_gmid.npz")
+    for dtype in ("nmos", "pmos"):
+        cgs, cgd = table.gate_caps_per_w(dtype, 12.0, table.l_axis[0])
+        assert cgs > 0.0 and cgd > 0.0
+
+
+def test_gate_caps_scale_with_width_and_fall_back_without_the_grids(tmp_path):
+    """The model reads the table's grids times the width; a table without
+    them gives the older estimate, ``Cgs`` and ``Cgg − Cgs``."""
+    import numpy as np
+    from circuitgenome.sizer.devices.gmid_model import GmIdModel
+    tech = load_tech("gf180mcu")
+    m = GmIdModel(tech, GmIdLut(tech.gmid_lut), DEFAULT_INTENT.role_policy())
+    one = m.gate_caps("pmos", 10.0, 0.28, 10e-6)
+    ten = m.gate_caps("pmos", 100.0, 0.28, 100e-6)
+    assert ten == pytest.approx(tuple(10 * c for c in one))
+    data = np.load(tech.gmid_lut)
+    old = tmp_path / "old_gmid.npz"
+    np.savez(old, **{k: data[k] for k in data.files if not k.endswith(("cgs_w", "cgd_w"))})
+    old_lut = GmIdLut(old)
+    assert old_lut.gate_caps_per_w("pmos", 12.0, 0.28) is None
+    m_old = GmIdModel(tech, old_lut, DEFAULT_INTENT.role_policy())
+    cgs = m_old.cgs("pmos", 10.0, 0.28)
+    assert m_old.gate_caps("pmos", 10.0, 0.28, 10e-6) == \
+        (cgs, max(m_old.cgg("pmos", 10.0, 0.28, 10e-6) - cgs, 0.0))
+
+
 def test_square_law_gate_capacitance_is_the_cox_estimate():
     m = SquareLawModel(load_tech("generic"))
     assert m.cgg("nmos", 4.0, 0.5, 5e-6) == m.cgs("nmos", 4.0, 0.5)

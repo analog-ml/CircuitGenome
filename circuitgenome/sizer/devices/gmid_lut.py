@@ -68,7 +68,7 @@ issue #459):
     what a volt on the gate draws, less ``cgd_w``
 
 The GF180 NMOS ones, at L = 0.28 µm and gm/Id 15: 0.89 and 0.26 fF/µm, where
-``ft`` alone gives a gate capacitance of 0.57 fF/µm.  A table without them
+``ft`` alone gives a gate capacitance of 0.56 fF/µm.  A table without them
 has none to read (:meth:`GmIdLut.gate_caps_per_w`).
 """
 from __future__ import annotations
