@@ -11,10 +11,10 @@ Comparator run
   a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay
   and reset bounds, a 10 mV offset bound (#424), an input
   common-mode range of 1.35–1.95 V (#427), a 20 fC kickback bound
-  (#426), sized by ``size_comparator``
+  (#426), a 1 mV noise bound (#425), sized by ``size_comparator``
 * **Sample:** every comparator the synthesizer builds, 100
   at most per template (all 24)
-* **Run:** commit ``65a596e``, ngspice-44.2,
+* **Run:** commit ``b50e2ed``, ngspice-44.2,
   2026-12-12
 
 Which comparator pairs count
@@ -140,6 +140,13 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -5.7
      - +23.6
      - +23.7
+   * - :ref:`Input-referred noise (1σ) <pe-cmp-noise_sigma_v>`
+     - %
+     - 22
+     - +19.7
+     - -7.3
+     - +314.0
+     - +393.6
 
 .. _pe-cmp-delay_s:
 
@@ -490,3 +497,53 @@ Comparator Kickback charge (%)
      - **-5.7**
      - **+23.6**
      - **+23.7**
+
+.. _pe-cmp-noise_sigma_v:
+
+Comparator Input-referred noise (1σ) (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/comparator/noise_sigma_v.svg
+   :alt: Box plot of the input-referred noise (1σ) prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``double_tail_comparator``
+     - 4
+     - +174.6
+     - -4.5
+     - +379.4
+     - +393.6
+   * - ``double_tail_comparator_buffered``
+     - 4
+     - +156.6
+     - +1.5
+     - +310.8
+     - +315.6
+   * - ``strongarm_comparator``
+     - 6
+     - +2.8
+     - -36.1
+     - +21.9
+     - -41.8
+   * - ``strongarm_comparator_buffered``
+     - 8
+     - +36.2
+     - +13.7
+     - +53.9
+     - +67.1
+   * - **All templates**
+     - **22**
+     - **+19.7**
+     - **-7.3**
+     - **+314.0**
+     - **+393.6**

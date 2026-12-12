@@ -60,6 +60,7 @@ from .timing import (
     delay,
     energy,
     integration_gain,
+    noise_sigma,
     offset_sigma,
     reset_time,
 )
@@ -404,11 +405,12 @@ class _Sizer:
         """The metrics the timing models predict from a sizing's state.
 
         :param state: what :meth:`size` returned for the timing models.
-        :returns: the delay, energy, reset time and offset, by metric key.
+        :returns: the delay, energy, reset time, offset and noise, by metric
+            key.
         """
         return {"delay_s": delay(state, self.spec), "energy_j": energy(state, self.spec),
                 "reset_s": reset_time(state, self.spec),
-                "offset_sigma_v": offset_sigma(state)}
+                "offset_sigma_v": offset_sigma(state), "noise_sigma_v": noise_sigma(state)}
 
     def delay(self, i_peak: float) -> float:
         """The predicted delay in s at ``i_peak``."""
@@ -576,9 +578,11 @@ class _DoubleTailSizer(_Sizer):
         """The metrics the double-tail models predict from a sizing's state.
 
         :param state: what :meth:`size` returned for the timing models.
-        :returns: the delay, energy, reset time and offset, by metric key.
+        :returns: the delay, energy, reset time, offset and noise, by metric
+            key.
         """
         return {"delay_s": double_tail.delay(state, self.spec),
                 "energy_j": double_tail.energy(state, self.spec),
                 "reset_s": double_tail.reset_time(state, self.spec),
-                "offset_sigma_v": double_tail.offset_sigma(state, self.spec)}
+                "offset_sigma_v": double_tail.offset_sigma(state, self.spec),
+                "noise_sigma_v": double_tail.noise_sigma(state, self.spec)}

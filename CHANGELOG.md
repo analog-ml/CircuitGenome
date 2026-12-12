@@ -14,6 +14,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 ### Added
 
 - ✨ Comparators report the kickback charge on their inputs, with a spec bound ([#455](https://github.com/analog-ml/CircuitGenome/pull/455)).
+- ✨ Comparators report their input-referred noise, with a spec bound `noise_max_v` ([#461](https://github.com/analog-ml/CircuitGenome/pull/461)).
 - ✨ VCOs report tuning gain, linearity and supply sensitivity, each with a spec bound ([#453](https://github.com/analog-ml/CircuitGenome/pull/453)).
 - ✨ `design --retarget-rounds` also re-sizes LDOs that miss the spec in ngspice ([#456](https://github.com/analog-ml/CircuitGenome/pull/456)).
 - ✨ `design --knob-search-budget` also searches the knobs of LDOs that miss the spec ([#458](https://github.com/analog-ml/CircuitGenome/pull/458)).

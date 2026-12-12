@@ -18,6 +18,10 @@
 #
 # The kickback bound is 20 fC per input (#426): a 20 mV step on a 1 pF
 # sampling capacitor.
+#
+# The noise bound is 1 mV, one standard deviation over thermal noise (#425):
+# the input the delay is specified at.  A comparator asked to decide a 1 mV
+# input should not have more noise than that.
 vdd: 3.3
 vcm: 1.65
 overdrive_v: 1.0e-3
@@ -31,3 +35,4 @@ offset_max_v: 1.0e-2
 input_cm_min_v: 1.35
 input_cm_max_v: 1.95
 kickback_max_c: 2.0e-14
+noise_max_v: 1.0e-3

@@ -46,10 +46,14 @@ class ComparatorSpec:
     :param kickback_max_c: Maximum kickback charge in C: the charge either
         input takes from the source driving it over one decision, and gives
         back at the reset.  The sizer predicts it and does not size to it.
+    :param noise_max_v: Maximum input-referred noise in V, as one standard
+        deviation over the devices' thermal noise: the spread, from one
+        decision to the next of the same comparator, of the input at which
+        the decision flips.  The sizer predicts it and does not size to it.
     :raises ValueError: when the operating point cannot work: ``vcm`` outside
         the rails, a non-positive overdrive or load, clock edges longer than
         half a period, a delay or reset bound longer than the half-period
-        it must fit in, a non-positive offset or kickback bound, or a
+        it must fit in, a non-positive offset, kickback or noise bound, or a
         common-mode bound on the wrong side of ``vcm``.
     """
     vdd: float
@@ -65,6 +69,7 @@ class ComparatorSpec:
     input_cm_min_v: float | None = None
     input_cm_max_v: float | None = None
     kickback_max_c: float | None = None
+    noise_max_v: float | None = None
 
     def __post_init__(self):
         if not 0.0 < self.vcm < self.vdd:
@@ -85,6 +90,8 @@ class ComparatorSpec:
             raise ValueError(f"offset_max_v = {self.offset_max_v} V must be positive.")
         if self.kickback_max_c is not None and self.kickback_max_c <= 0:
             raise ValueError(f"kickback_max_c = {self.kickback_max_c} C must be positive.")
+        if self.noise_max_v is not None and self.noise_max_v <= 0:
+            raise ValueError(f"noise_max_v = {self.noise_max_v} V must be positive.")
         low = self.vcm if self.input_cm_min_v is None else self.input_cm_min_v
         high = self.vcm if self.input_cm_max_v is None else self.input_cm_max_v
         if not low <= self.vcm <= high:
@@ -103,9 +110,9 @@ class ComparatorSpec:
 
 
 #: The comparator's metrics, in the order a report lists them.  The first
-#: four and the kickback charge are ceilings whose errors are taken on the log
-#: scale: they span decades.  The two before the kickback charge are the ends
-#: of the input common-mode range.
+#: four, the kickback charge and the noise are ceilings whose errors are taken
+#: on the log scale: they span decades.  The two before the kickback charge
+#: are the ends of the input common-mode range.
 COMPARATOR_METRICS: tuple[MetricDef, ...] = (
     MetricDef("delay_s", "Decision delay", "delay_max_s", False, "ps", 1e12,
               error_scale="log"),
@@ -119,6 +126,8 @@ COMPARATOR_METRICS: tuple[MetricDef, ...] = (
     MetricDef("input_cm_max_v", "Highest input common mode", "input_cm_max_v", True, "V"),
     MetricDef("kickback_c", "Kickback charge", "kickback_max_c", False, "fC", 1e15,
               error_scale="log"),
+    MetricDef("noise_sigma_v", "Input-referred noise (1σ)", "noise_max_v", False,
+              "µV", 1e6, error_scale="log"),
 )
 
 #: The best-point criteria a design run ranks accepted comparators by: the

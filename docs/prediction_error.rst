@@ -260,18 +260,18 @@ The same comparison for the comparators, StrongARM and double-tail (:doc:`theory
 every comparator the synthesizer builds, sized by ``size_comparator`` and
 measured by ``simulate_comparator`` at the comparator benchmark
 (``examples/comparator_specs/spec_gf180.yaml``, #418, with the 10 mV offset
-bound of #424, the 1.35–1.95 V input common-mode range of #427 and the 20 fC
-kickback bound of #426).  Errors
+bound of #424, the 1.35–1.95 V input common-mode range of #427, the 20 fC
+kickback bound of #426 and the 1 mV noise bound of #425).  Errors
 are *measured − predicted*: as a percentage of the prediction for the delay,
-energy, reset time, offset and kickback charge, and in volts for the two ends
-of the input common-mode range.  Re-render with
+energy, reset time, offset, kickback charge and noise, and in volts for the
+two ends of the input common-mode range.  Re-render with
 ``python scripts/gen_prediction_error.py render --type comparator`` and
 re-sample with its ``run --type comparator``.
 
 Key comparator observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``65a596e``, 24 comparators, 22 counted).
+From the run recorded below (commit ``b50e2ed``, 24 comparators, 22 counted).
 These notes are hand-written; re-check them when the snapshot is regenerated.
 Unless it says otherwise, a note is about the 16 StrongARMs, of which 14
 count; the eight double-tail comparators (#428) have their own notes at the
@@ -352,8 +352,27 @@ end.
   worse of the two clock edges.  The height follows how fast each edge moves
   the tail node: the largest, 130–144 mV, are the PMOS-input ones with the
   four-switch reset, at the reset edge.  The models predict the charge only.
-* **The benchmark accepts 3 of the 16 StrongARMs**, all buffered, in
-  ``design --all --type comparator``; without the offset bound it accepted 8.
+* **The noise is read within about 40 % where the model's sequence holds.**
+  The PMOS-input StrongARMs measure 0.58–1.38 times their predicted noise,
+  the NMOS-input ones with the four-switch reset 1.19–1.48 times.  The
+  figure is the spread of 32 noise realisations, itself uncertain by about
+  13 %.
+* **It is read low where an NMOS switch passes more than the rules'
+  current.**  The buffered NMOS-input StrongARMs with the two-switch reset
+  measure 1.34–1.67 times the prediction, and the two unbuffered ones, which
+  also decide wrong, 2.5–3.0 times.  Splitting one buffered one's noise by
+  device in ngspice: its input pair's share matches the model, and the
+  stacked devices and the reset switches each add about as much again,
+  which the model leaves out.
+* **A buffer makes a StrongARM noisier.**  Behind a buffer the latch's nodes
+  carry only the buffer's gates, a few fF, so they hold little signal
+  charge per volt: the buffered StrongARMs measure 0.58–1.45 mV, the counted
+  unbuffered ones 0.22–0.61 mV.
+* **The benchmark accepts 1 of the 16 StrongARMs** in
+  ``design --all --type comparator``: the buffered PMOS-input one with the
+  four-switch reset, at 0.66 mV of noise.  Two more pass every other bound
+  and miss the 1 mV noise bound, at 1.03 and 1.45 mV; without the noise
+  bound it accepted 3, and without the offset bound 8.
   The common-mode bounds reject none: every measured range covers
   1.35–1.95 V.  The kickback bound rejects none on its own: the two that
   exceed 20 fC, at 25–26 fC, also miss the delay and the energy.
@@ -361,10 +380,9 @@ end.
   - **Unbuffered designs, all rejected:** four PMOS-input ones miss the
     delay and the energy, two of them the kickback too; two NMOS-input full
     StrongARMs miss the energy alone, and two decide wrong.
-  - **Buffered designs, five rejected:** two miss the energy and the offset,
-    two the delay and the energy, and one the energy alone.
-  - **Best accepted:** the fastest decides in 432 ps, the most frugal draws
-    183 fJ.
+  - **Buffered designs, seven rejected:** two miss the energy and the
+    offset, one the energy and the noise, two the delay and the energy (one
+    of them the noise too), and two the noise alone.
 
 * **Double-tail: all eight decide right, and the delay is read within
   0.58–1.04 times.**  The PMOS-input ones land on their prediction, at
@@ -422,11 +440,18 @@ end.
   ``vcm`` and have no range.
 * **Double-tail: the kickback charge** is read as the StrongARMs' is, at
   1.11–1.24 times the prediction.
+* **Double-tail: the noise is right for PMOS inputs and far off for NMOS
+  ones.**  The PMOS-input ones measure 0.40–0.51 mV, 0.92–1.14 times the
+  prediction.  The NMOS-input ones measure 1.4–2.4 mV, 4.0–4.9 times: the
+  same gap as their offset's.  Their preamp runs on several times the rules'
+  current, so it holds less signal charge per volt than the model has, and
+  the latch stage's own noise is divided by less gain.
 * **The benchmark accepts none of the eight double-tails.**  All miss the
-  200 fJ energy bound.  The four NMOS-input ones also miss the 10 mV offset;
+  200 fJ energy bound.  The four NMOS-input ones also miss the 10 mV offset
+  and the 1 mV noise;
   the two plain PMOS-input ones the upper end of the common-mode range; the
   two degenerated PMOS-input ones the delay and the offset.  The run as a
-  whole accepts 3 of 24.
+  whole accepts 1 of 24.
 
 .. include:: prediction_error/comparator/tables.inc
 

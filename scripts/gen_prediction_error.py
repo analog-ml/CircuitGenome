@@ -136,7 +136,8 @@ LDO_METRICS: dict[str, tuple[str, str, str]] = _ldo_metrics()
 # The comparator's metrics, as _ERROR_FORMS: the first four relative, since
 # the delay, energy and reset time span decades across tail currents, and the
 # offset across device areas; the ends of the input common-mode range in
-# volts; the kickback charge relative, since it follows the input pair's area.
+# volts; the kickback charge relative, since it follows the input pair's area;
+# the noise relative, since it follows the capacitance it is integrated on.
 _COMPARATOR_ERROR_FORMS: dict[str, tuple[str, str]] = {
     "delay_s": ("%", "rel"),
     "energy_j": ("%", "rel"),
@@ -145,6 +146,7 @@ _COMPARATOR_ERROR_FORMS: dict[str, tuple[str, str]] = {
     "input_cm_min_v": ("V", "abs"),
     "input_cm_max_v": ("V", "abs"),
     "kickback_c": ("%", "rel"),
+    "noise_sigma_v": ("%", "rel"),
 }
 
 # The outcomes a comparator row can have: a comparator that decides any of the
@@ -636,7 +638,7 @@ def _comparator_intro(info: dict) -> list[str]:
         "  a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay",
         "  and reset bounds, a 10 mV offset bound (#424), an input",
         "  common-mode range of 1.35–1.95 V (#427), a 20 fC kickback bound",
-        "  (#426), sized by ``size_comparator``",
+        "  (#426), a 1 mV noise bound (#425), sized by ``size_comparator``",
         f"* **Sample:** every comparator the synthesizer builds, {info['n_per_template']}",
         "  at most per template (all 24)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",

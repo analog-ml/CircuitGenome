@@ -32,11 +32,16 @@ from circuitgenome.sizer.comparator.sizer import (
     size_at,
 )
 from circuitgenome.sizer.comparator.timing import (
+    NOISE_GAMMA,
+    THERMAL_ENERGY_J,
     LatchState,
     delay,
     energy,
     integration_gain,
+    integration_noise_sigma,
+    integration_time,
     latch_offset_sigma,
+    noise_sigma,
     offset_sigma,
     reset_time,
 )
@@ -78,6 +83,7 @@ def _circuit(template, pair, reset):
     ({"input_cm_min_v": 1.8}, "range 1.8 V to 1.65 V must hold vcm = 1.65 V"),
     ({"input_cm_max_v": 1.5}, "range 1.65 V to 1.5 V must hold vcm = 1.65 V"),
     ({"kickback_max_c": 0.0}, "kickback_max_c = 0.0 C must be positive"),
+    ({"noise_max_v": 0.0}, "noise_max_v = 0.0 V must be positive"),
 ])
 def test_an_unworkable_operating_point_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
@@ -102,7 +108,8 @@ def test_every_metric_names_its_spec_field_and_which_way_it_bounds():
         ("reset_s", "reset_max_s", False), ("offset_sigma_v", "offset_max_v", False),
         ("input_cm_min_v", "input_cm_min_v", False),
         ("input_cm_max_v", "input_cm_max_v", True),
-        ("kickback_c", "kickback_max_c", False)]
+        ("kickback_c", "kickback_max_c", False),
+        ("noise_sigma_v", "noise_max_v", False)]
     assert {m.spec_field for m in COMPARATOR_METRICS} <= fields
 
 
@@ -314,6 +321,24 @@ def test_a_kickback_bound_is_judged_not_sized_to():
     assert bounded.margins["kickback_c"] == pytest.approx(20e-15 - free.metrics["kickback_c"])
 
 
+def test_a_noise_bound_is_judged_not_sized_to():
+    circuit = _circuit(*FULL_NMOS)
+    free = size_comparator(circuit, _tech(), SPEC)
+    bounded = size_comparator(circuit, _tech(), replace(SPEC, noise_max_v=2e-3))
+    assert bounded.transistors == free.transistors
+    assert "noise_sigma_v" not in free.margins
+    assert bounded.margins["noise_sigma_v"] == pytest.approx(
+        2e-3 - free.metrics["noise_sigma_v"])
+
+
+def test_an_offset_bound_lowers_the_noise():
+    """Wider devices put more capacitance on the nodes the noise charges."""
+    circuit = _circuit(*FULL_NMOS)
+    loose = size_comparator(circuit, _tech(), SPEC)
+    tight = size_comparator(circuit, _tech(), replace(SPEC, offset_max_v=3e-3))
+    assert tight.metrics["noise_sigma_v"] < loose.metrics["noise_sigma_v"]
+
+
 def test_an_offset_bound_costs_kickback():
     """A wider input pair matches better and has more gate to charge."""
     circuit = _circuit(*FULL_NMOS)
@@ -364,6 +389,39 @@ def test_the_offset_is_the_pair_plus_the_latch_over_the_gain():
     assert offset_sigma(STATE) == pytest.approx(math.hypot(4e-3, 15e-3 / gain))
 
 
+def test_an_integrating_stages_noise_is_its_noise_charge_over_its_signal_charge():
+    """``σ² = 4kT·γ·(Σgm/gm_in)/Q_v + 2kT·C/Q_v²``."""
+    kt, charge_per_volt, cap = THERMAL_ENERGY_J, 200e-15, 20e-15
+    assert (round(kt * 1e21, 2), NOISE_GAMMA) == (4.14, 2 / 3)
+    integrated, sampled = 4 * kt * NOISE_GAMMA / charge_per_volt, 2 * kt * cap / charge_per_volt ** 2
+    alone = integration_noise_sigma(charge_per_volt, cap)
+    assert alone ** 2 == pytest.approx(integrated + sampled)
+    assert round(alone * 1e6) == 244
+    # A second device carrying the current adds its noise; four times the
+    # signal charge per volt halves the integrated part.
+    assert integration_noise_sigma(charge_per_volt, cap, 2.0) ** 2 == \
+        pytest.approx(2 * integrated + sampled)
+    assert integration_noise_sigma(4 * charge_per_volt, 0.0) == \
+        pytest.approx(math.sqrt(integrated) / 2)
+
+
+def test_the_strongarms_noise_integrates_through_both_discharges():
+    """The pair's noise is integrated while P/Q and then X/Y fall; the reset
+    leaves its noise on X/Y."""
+    half = STATE.i_peak / 2
+    time = STATE.c_p * 0.5 / half + STATE.c_x * 0.7 / half          # t₁ + t₂ = 520 ps
+    assert integration_time(STATE) == pytest.approx(time) and round(time * 1e12) == 520
+    assert noise_sigma(STATE) == pytest.approx(
+        integration_noise_sigma(STATE.gm_pair * time, STATE.c_x))
+    assert round(noise_sigma(STATE) * 1e6) == 180
+    # Without the internal-node reset only X/Y's discharge integrates.
+    two_switch = replace(STATE, resets_internal=False, r_reset_p=None)
+    assert integration_time(two_switch) == pytest.approx(STATE.c_x * 0.7 / half)
+    assert noise_sigma(two_switch) > noise_sigma(STATE)
+    # The delay starts with the same two steps.
+    assert delay(STATE, SPEC) > integration_time(STATE)
+
+
 def test_docs_comparator_sizing_worked_example():
     """Every number ``docs/theory/comparator_sizing.rst`` quotes."""
     circuit = _circuit(*FULL_NMOS)
@@ -396,6 +454,15 @@ def test_docs_comparator_sizing_worked_example():
     # The kickback: the input device's gate oxide, charged to vcm.
     c_ox = t["m1_input_pair"].w_um * t["m1_input_pair"].l_um * _tech().nmos.cox
     assert (round(c_ox * 1e15, 1), round(m["kickback_c"] * 1e15, 1)) == (16.6, 27.3)
+    # The noise: the pair's, integrated over t₁ + t₂, and the reset's.
+    time = integration_time(state)
+    charge_per_volt = state.gm_pair * time
+    assert (round(state.gm_pair * 1e6), round(time * 1e12), round(charge_per_volt * 1e15)) == \
+        (510, 664, 339)
+    assert [round(x * 1e6) for x in (
+        math.sqrt(4 * THERMAL_ENERGY_J * NOISE_GAMMA / charge_per_volt),
+        math.sqrt(2 * THERMAL_ENERGY_J * state.c_x) / charge_per_volt,
+        m["noise_sigma_v"])] == [181, 46, 186]
     # The offset, by the rules.
     assert [round(x * 1e3, 2) for x in (
         state.sigma_pair, state.sigma_stack, state.sigma_top, latch_offset_sigma(state),
@@ -416,6 +483,7 @@ def test_docs_comparator_sizing_worked_example():
             round(integration_gain(b_state), 1),
             round(bounded.metrics["offset_sigma_v"] * 1e3, 2)) == (97.6, 785, 12.9, 2.78)
     assert round(bounded.metrics["kickback_c"] * 1e15) == 116
+    assert round(bounded.metrics["noise_sigma_v"] * 1e6) == 130
 
 
 def test_docs_comparator_sizing_offset_by_the_rules_on_the_benchmark():

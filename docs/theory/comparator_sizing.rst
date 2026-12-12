@@ -260,6 +260,52 @@ from the source, where ``V_in`` is the input's distance from the tail's rail:
 ``vcm`` for an NMOS pair and ``vdd − vcm`` for a PMOS pair.
 
 The sizer does not size to the bound; it is judged like the energy bound.
+
+----
+
+.. _comparator-noise:
+
+Noise
+-----
+
+Offset is fixed once a comparator is made.  **Noise** is not: the same
+comparator, given the same input twice, flips at a slightly different input
+each time, because the electrons in its transistors move at random.  The
+metric is the standard deviation of that flip input from one decision to the
+next, and the spec bounds it with ``noise_max_v``.  Unlike an offset, it
+cannot be calibrated out.
+
+In plumbing terms: the decision weighs how much water the two input devices
+let through in a fixed time.  Each also drips at random.  A small input is a
+small difference in flow, and it is lost when the drips amount to as much.
+
+The model counts charge
+(:func:`~circuitgenome.sizer.comparator.timing.noise_sigma`).  While the
+tail current discharges ``P``/``Q`` and then ``X``/``Y``, for
+``t = t₁ + t₂``, an input ``ΔV`` leaves a charge difference ``Q_v·ΔV`` on
+the two sides, with ``Q_v = gm₁·t`` the signal's **charge per volt**.  Noise
+leaves charge on the same nodes:
+
+- **The input pair.**  A transistor's channel carries a noise current of
+  spectral density ``4kT·γ·gm`` (``γ`` is 2/3).  Integrated for ``t``, the
+  two input devices leave a charge variance of ``4kT·γ·gm₁·t``.
+- **The reset.**  A switch that lets go of a capacitor ``C`` leaves ``kT·C``
+  of charge variance on it, whatever its resistance: ``2kT·C_X`` between
+  ``X`` and ``Y``.
+
+Dividing by the signal's charge per volt:
+
+.. math::
+
+   \sigma_n^2 = \frac{4kT\gamma}{Q_v} + \frac{2kT \, C_X}{Q_v^2},
+   \qquad Q_v = g_{m1} \, (t_1 + t_2)
+
+More capacitance on the discharged nodes holds more signal charge per volt,
+so a comparator that is slow or heavily loaded is quieter; this is the
+familiar ``kT/C``.  The latch's stacked devices only pass the pair's current
+on, and their own noise is left out.
+
+The sizer does not size to the bound; it is judged like the energy bound.
 It pulls against the offset bound: a wider input pair matches better and has
 more gate to charge.
 
@@ -351,6 +397,14 @@ cross-coupled pairs a sixteenth.
 **The input common-mode range and the kickback** are predicted as for the
 StrongARM: the preamp is the same pair on the same tail switch.
 
+**Noise.**  Each stage integrates, so each has its own charge per volt
+(:func:`~circuitgenome.sizer.comparator.double_tail.noise_sigma`): a stage
+of gain ``A`` onto nodes of capacitance ``C`` holds ``A·C``.  The preamp
+holds ``A₁·C_P``, and ``C_P`` is small, so it sets nearly all of the noise.
+The latch stage holds ``A₂·C_X``; its input device and the cross-coupled
+device on its tail both carry the integrated current, so both add their
+noise, and the stage's whole share counts ``1/A₁`` as much.
+
 **A worked example.**  The NMOS-input double-tail comparator without a
 buffer, at the operating point of the StrongARM example below (3.3 V, a 1 mV
 input at 1.65 V, 20 fF on each output, 1 ns bounds):
@@ -374,6 +428,9 @@ input at 1.65 V, 20 fF on each output, 1 ns bounds):
 - **Offset.**  The input devices match to 16.82 mV.  Referred to the input,
   the latch stage's input devices add 1.15 mV, its PMOS cross-coupled devices
   0.68 mV and its NMOS ones 0.39 mV, so the offset is **16.87 mV**.
+- **Noise.**  The preamp holds ``A₁·C_P = 21.3 fC/V``: its pair's noise is
+  720 µV and its precharge's 163 µV, together 738 µV.  The latch stage's
+  571 µV counts ``1/A₁`` as much, 39 µV, so the noise is **739 µV**.
 
 ----
 
@@ -422,6 +479,24 @@ where the copy's decision flips: 12 runs narrow it from ±300 mV to about
 0.15 mV.  The metric is the standard deviation of the 32 offsets.  A standard
 deviation estimated from 32 draws is itself uncertain by about 13 %.
 
+**The noise** is measured the same way, and only when the spec bounds it.
+ngspice does not simulate device noise in a transient, so the bench adds it.
+A noiseless run first reads every transistor's ``gm`` and ``gds`` through
+one decision.  Then one deck holds
+:data:`~circuitgenome.sizer.comparator.verify.NOISE_DRAWS` identical copies
+of the comparator, with no mismatch, and across every transistor of every
+copy a current source of white Gaussian noise of density
+``4kT·(γ·gm + gds)``: ``γ·gm`` is the channel's noise while the transistor
+amplifies, and ``gds`` a switch's while it conducts.  Each copy gets its own
+noise, sampled every 5 ps, from 1 ns before the evaluation edge until twice
+``delay_max_s`` after it, and the same in every run.  The offset's bisection
+then finds where each copy's decision flips: 12 runs narrow it from ±20 mV
+to about 10 µV.  The metric is the standard deviation of the 32 flip inputs.
+
+The bench and the model share ``γ`` and the ``4kT·gm`` law, so the
+comparison checks how the model *integrates* the noise through a decision,
+not the law itself.
+
 **The input common-mode range** is also measured only when the spec bounds
 an end of it.  The bench tries both rails and ``vcm`` first, one copy of the
 comparator per level in one deck, each clocked through the same four
@@ -459,6 +534,10 @@ on each output, and 1 ns bounds on the delay and the reset:
   the range reaches 3.3 V.
 - **Kickback.**  An input device's gate oxide is 16.6 fF.  Charged to the
   1.65 V input, it takes **27.3 fC** per decision.
+- **Noise.**  The pair's ``gm`` is 510 µS and the discharge takes
+  ``t₁ + t₂ = 664 ps``, so the signal's charge per volt is 339 fC/V.  The
+  pair's noise is 181 µV and the reset's 46 µV, together **186 µV**.
+  ngspice measures about 127 µV, 0.68 times the prediction.
 - **Offset.**  The input devices match to 5.33 mV, the latch's NMOS to
   13.9 mV and its PMOS to 8.13 mV.  Divided by ``A_v``, the latch adds
   1.63 mV, so the offset is **5.58 mV**, nearly all of it the input pair's.
@@ -472,7 +551,7 @@ The same comparator with ``offset_max_v`` at 3 mV:
 - **Cost.**  The extra capacitance raises ``I_peak`` to 97.6 µA and the
   energy to **785 fJ**.  The wider input pair also raises ``A_v`` to 12.9, so
   the predicted offset is **2.78 mV**, inside the bound.  The kickback
-  grows with the input devices, to 116 fC.
+  grows with the input devices, to 116 fC, and the noise falls to 130 µV.
 
 ----
 
@@ -519,7 +598,16 @@ What it does not model yet
   sampling capacitor steps.  Behind a resistance the disturbance is a pulse
   whose height follows how fast the clock's edges move the tail node, which
   the models do not follow.
-- **The clock's edge** and noise (#425).
+- **The noise of the devices behind the input pair.**  A StrongARM's
+  stacked devices and a double-tail's cross-coupled ones add little where
+  the model's sequence holds, and are left out or counted roughly.  Where a
+  switch passes far more than the rules' current the sequence does not hold:
+  the NMOS-input StrongARMs with the two-switch reset measure up to 3 times
+  the predicted noise and the NMOS-input double-tails 4 to 5 times; the
+  prediction-error page has every comparator.
+- **Noise that is not thermal.**  Neither the model nor the bench has
+  flicker noise, or noise on the supply and the clock.
+- **The clock's edge.**
 
 The prediction-error page (#418) will measure how far these models are from
 ngspice across every comparator.

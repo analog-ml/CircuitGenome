@@ -30,6 +30,11 @@ from circuitgenome.sizer.comparator.sizer import (
     _sizer_for,
     size_at,
 )
+from circuitgenome.sizer.comparator.timing import (
+    NOISE_GAMMA,
+    THERMAL_ENERGY_J,
+    integration_noise_sigma,
+)
 from tests.test_comparator_sizer import SPEC, _circuit, _comparators, _tech
 
 TEMPLATES = ("double_tail_comparator", "double_tail_comparator_buffered")
@@ -181,6 +186,16 @@ def test_the_reset_is_the_slower_of_the_drains_and_the_outputs():
         100e3 * 5e-15 * math.log(10.0))
 
 
+def test_the_noise_adds_the_latch_stages_behind_the_preamps_gain():
+    a1, a2 = double_tail.preamp_gain(STATE, SPEC), double_tail.latch_stage_gain(STATE)
+    preamp = integration_noise_sigma(a1 * STATE.c_p, STATE.c_p)
+    latch_stage = integration_noise_sigma(a2 * STATE.c_x, STATE.c_x, 1.0 + 400 / 500)
+    assert double_tail.noise_sigma(STATE, SPEC) == pytest.approx(
+        math.hypot(preamp, latch_stage / a1))
+    assert (round(preamp * 1e6), round(latch_stage * 1e6),
+            round(double_tail.noise_sigma(STATE, SPEC) * 1e6)) == (275, 556, 275)
+
+
 def test_the_offset_refers_each_pair_through_the_gain_in_front_of_it():
     a1, a2 = preamp_gain(STATE, SPEC), latch_stage_gain(STATE)
     source = 10e-3 * 400e-6 / 500e-6
@@ -229,3 +244,13 @@ def test_docs_comparator_sizing_double_tail_example():
     assert [round(x * 1e3, 2) for x in (
         state.sigma_pair, state.sigma_input / a1, source / a1,
         state.sigma_rail / (a1 * a2), m["offset_sigma_v"])] == [16.82, 1.15, 0.68, 0.39, 16.87]
+    # The noise: the preamp's two parts, and the latch stage's behind A₁.
+    preamp_charge = a1 * state.c_p
+    latch_stage = integration_noise_sigma(a2 * state.c_x, state.c_x,
+                                          1 + state.gm_source / state.gm_input)
+    assert round(preamp_charge * 1e15, 1) == 21.3
+    assert [round(x * 1e6) for x in (
+        math.sqrt(4 * THERMAL_ENERGY_J * NOISE_GAMMA / preamp_charge),
+        math.sqrt(2 * THERMAL_ENERGY_J * state.c_p) / preamp_charge,
+        integration_noise_sigma(preamp_charge, state.c_p), latch_stage, latch_stage / a1,
+        m["noise_sigma_v"])] == [720, 163, 738, 571, 39, 739]
