@@ -492,6 +492,46 @@ def test_the_offset_is_measured_when_the_spec_bounds_it():
 
 @pytest.mark.spice
 @spice
+def test_the_injected_noise_leaves_kt_over_c_on_a_capacitor():
+    """The bench's noise sources, checked on a circuit with a known answer:
+    a resistor's noise across a capacitor settles at a variance of kT/C."""
+    ohms, farads, copies = 100e3, 10e-15, 64            # RC = 1 ns
+    times = np.arange(0.0, 10e-9, 20e-12)
+    rng = np.random.default_rng(0)
+    lines = ""
+    for k in range(copies):
+        points = " ".join(f"{t:.6e} {i:.4e}" for t, i in zip(
+            times, noise_current(times, np.full(len(times), 1 / ohms), rng)))
+        lines += f"R{k} n{k} 0 {ohms}\nC{k} n{k} 0 {farads}\nI{k} 0 n{k} PWL({points})\n"
+    probes = " ".join(f"v(n{k})" for k in range(copies))
+    table = verify.run(f"* kT/C\n{lines}.control\ntran 20p 10n 0 20p\n"
+                       f"wrdata __OUT__ {probes}\n.endc\n.end\n")
+    # Every copy's level over the last five time constants.
+    settled = table[table[:, 0] > 5e-9][:, 1::2]
+    expected = np.sqrt(THERMAL_ENERGY_J / farads)       # 644 µV
+    assert round(expected * 1e6) == 644
+    assert np.std(settled) == pytest.approx(expected, rel=0.1)
+
+
+@pytest.mark.spice
+@spice
+def test_docs_comparator_sizing_noise_example():
+    """``docs/theory/comparator_sizing.rst``: the worked example's noise,
+    186 µV predicted, measures about 127 µV when the spec bounds it."""
+    spec = replace(SPEC, noise_max_v=1e-3)
+    circuit = _circuit(*FULL["nmos"])
+    result = size_comparator(circuit, _tech(), spec)
+    assert round(result.metrics["noise_sigma_v"] * 1e6) == 186
+    measured = simulate_comparator(to_flat_spice(circuit), result, _tech(), spec)
+    assert measured["notes"] == [] and measured["wrong_decisions"] == 0
+    assert measured["noise_sigma_v"] == pytest.approx(127e-6, rel=0.05)
+    assert round(127 / 186, 2) == 0.68
+    # Without the bound the noise is not measured.
+    assert _measured(FULL["nmos"])["noise_sigma_v"] is None
+
+
+@pytest.mark.spice
+@spice
 def test_the_common_mode_range_is_measured_when_the_spec_bounds_it():
     """A buffered NMOS-input StrongARM works up to vdd.  Towards ground it
     stops above the level the headroom stack allows: it gets too slow before

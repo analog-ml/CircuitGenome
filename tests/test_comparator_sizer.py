@@ -454,6 +454,15 @@ def test_docs_comparator_sizing_worked_example():
     # The kickback: the input device's gate oxide, charged to vcm.
     c_ox = t["m1_input_pair"].w_um * t["m1_input_pair"].l_um * _tech().nmos.cox
     assert (round(c_ox * 1e15, 1), round(m["kickback_c"] * 1e15, 1)) == (16.6, 27.3)
+    # The noise: the pair's, integrated over t₁ + t₂, and the reset's.
+    time = integration_time(state)
+    charge_per_volt = state.gm_pair * time
+    assert (round(state.gm_pair * 1e6), round(time * 1e12), round(charge_per_volt * 1e15)) == \
+        (510, 664, 339)
+    assert [round(x * 1e6) for x in (
+        math.sqrt(4 * THERMAL_ENERGY_J * NOISE_GAMMA / charge_per_volt),
+        math.sqrt(2 * THERMAL_ENERGY_J * state.c_x) / charge_per_volt,
+        m["noise_sigma_v"])] == [181, 46, 186]
     # The offset, by the rules.
     assert [round(x * 1e3, 2) for x in (
         state.sigma_pair, state.sigma_stack, state.sigma_top, latch_offset_sigma(state),
@@ -474,6 +483,7 @@ def test_docs_comparator_sizing_worked_example():
             round(integration_gain(b_state), 1),
             round(bounded.metrics["offset_sigma_v"] * 1e3, 2)) == (97.6, 785, 12.9, 2.78)
     assert round(bounded.metrics["kickback_c"] * 1e15) == 116
+    assert round(bounded.metrics["noise_sigma_v"] * 1e6) == 130
 
 
 def test_docs_comparator_sizing_offset_by_the_rules_on_the_benchmark():

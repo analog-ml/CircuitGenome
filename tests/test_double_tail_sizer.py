@@ -30,7 +30,11 @@ from circuitgenome.sizer.comparator.sizer import (
     _sizer_for,
     size_at,
 )
-from circuitgenome.sizer.comparator.timing import integration_noise_sigma
+from circuitgenome.sizer.comparator.timing import (
+    NOISE_GAMMA,
+    THERMAL_ENERGY_J,
+    integration_noise_sigma,
+)
 from tests.test_comparator_sizer import SPEC, _circuit, _comparators, _tech
 
 TEMPLATES = ("double_tail_comparator", "double_tail_comparator_buffered")
@@ -240,3 +244,13 @@ def test_docs_comparator_sizing_double_tail_example():
     assert [round(x * 1e3, 2) for x in (
         state.sigma_pair, state.sigma_input / a1, source / a1,
         state.sigma_rail / (a1 * a2), m["offset_sigma_v"])] == [16.82, 1.15, 0.68, 0.39, 16.87]
+    # The noise: the preamp's two parts, and the latch stage's behind A₁.
+    preamp_charge = a1 * state.c_p
+    latch_stage = integration_noise_sigma(a2 * state.c_x, state.c_x,
+                                          1 + state.gm_source / state.gm_input)
+    assert round(preamp_charge * 1e15, 1) == 21.3
+    assert [round(x * 1e6) for x in (
+        math.sqrt(4 * THERMAL_ENERGY_J * NOISE_GAMMA / preamp_charge),
+        math.sqrt(2 * THERMAL_ENERGY_J * state.c_p) / preamp_charge,
+        integration_noise_sigma(preamp_charge, state.c_p), latch_stage, latch_stage / a1,
+        m["noise_sigma_v"])] == [720, 163, 738, 571, 39, 739]
