@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer.comparator import simulate_comparator, size_comparator
-from circuitgenome.sizer.comparator.decision import STEP_S, Decision
+from circuitgenome.sizer.comparator.decision import GIVE_UP, STEP_S, Decision
 from circuitgenome.sizer.comparator.sizer import PAIR, TAIL, _sizer_for, size_at
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
@@ -41,13 +41,21 @@ def test_the_delay_runs_from_the_clocks_edge_until_the_outputs_split():
 
 
 def test_a_comparator_that_never_decides_has_no_delay():
-    """With the input a threshold below the pair's turn-on, no current flows."""
-    circuit, spec = _circuit(*FULL_NMOS), replace(SPEC, vcm=0.2)
+    """With the input a threshold below the pair's turn-on, no current flows.
+    The decision is given up at twice the delay bound, not followed through
+    the whole evaluation phase of a slow clock."""
+    circuit = _circuit(*FULL_NMOS)
+    spec = replace(SPEC, vcm=0.2, f_clk=1e6)
     sizer = _sizer_for(circuit, _tech(), SPEC)
     transistors, resistors, _ = sizer.size(50e-6)
     decision = Decision(circuit, transistors, resistors, _tech(), spec, sizer.iv,
                         evaluates_high=True)
+    steps = []
+    step = decision._step
+    decision._step = lambda *args: steps.append(args[3]) or step(*args)
     assert decision.delay() == math.inf
+    assert sum(s for s in steps if s == STEP_S) == pytest.approx(GIVE_UP * spec.delay_max_s,
+                                                                 rel=0.01)
 
 
 def test_a_minimum_width_tail_switch_passes_several_times_the_rules_current():

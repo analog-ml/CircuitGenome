@@ -83,6 +83,10 @@ STEP_S = 2e-12
 #: Each step of the reset is this many times the one before, starting at
 #: :data:`STEP_S`: the reset settles, so its late steps can be long.
 RESET_STEP_GROWTH = 1.1
+#: How long a decision is followed before it is given up, as a multiple of
+#: ``delay_max_s``: a comparator that slow misses the bound by any margin,
+#: and at a slow clock the evaluation phase is far longer than that.
+GIVE_UP = 2.0
 
 
 class Decision:
@@ -315,7 +319,8 @@ class Decision:
         :param stop_s: how long to follow the decision for, in s after the
             start of the clock's edge; ``None`` to follow it to the end of
             the evaluation phase, in ever longer steps once the outputs are
-            ``vdd/2`` apart.
+            ``vdd/2`` apart, or to give it up when they are not after
+            :data:`GIVE_UP` times ``delay_max_s``.
         :param moved: how far a unit of each disturbance has moved the nodes
             at the start, to follow them; ``None`` not to.
         :returns: ``(split_s, peak, x, moved)``: when the outputs were
@@ -326,9 +331,10 @@ class Decision:
         spec = self.spec
         peak, elapsed, split_s, step_s = np.zeros(len(self.refs)), 0.0, None, STEP_S
         end_s = stop_s if stop_s is not None else spec.half_period
+        give_up_s = min(end_s, GIVE_UP * spec.delay_max_s)
         outp, outn = self._outputs
         driven = self._driven(0.0, input_v)
-        while elapsed < end_s:
+        while elapsed < (end_s if split_s is not None or stop_s is not None else give_up_s):
             before = abs(x[outp] - x[outn])
             driven_from = driven
             driven = self._driven(min((elapsed + step_s) / spec.t_rise, 1.0), input_v)
@@ -353,7 +359,7 @@ class Decision:
             after the start of the clock's edge (``None`` if never);
             ``peak``, the most each transistor carried, in A by ref; and
             ``decided``, the nodes' voltages at the end of the evaluation
-            phase.  :meth:`offset_weights` keeps its result here too.
+            phase, or where the decision was given up.  :meth:`offset_weights` keeps its result here too.
         """
         if self._nominal is None:
             spec = self.spec
@@ -368,8 +374,9 @@ class Decision:
         """The decision delay at the spec's overdrive.
 
         :returns: the delay in s, from the clock's edge at 50 % until the
-            outputs are ``vdd/2`` apart; ``math.inf`` when they are not by
-            the end of the evaluation phase.
+            outputs are ``vdd/2`` apart; ``math.inf`` when they are not after
+            :data:`GIVE_UP` times ``delay_max_s``, or by the end of the
+            evaluation phase.
         """
         split_s = self._decide()["split_s"]
         return math.inf if split_s is None else split_s - self.spec.t_rise / 2.0
