@@ -1,10 +1,11 @@
 """The comparator's SPICE bench (``sizer/comparator/verify.py``, issues #416,
-#424 and #426).
+#424, #426 and #428).
 
 ``simulate_comparator`` clocks a sized StrongARM through the input signs
 ``+ + − −`` (after a discarded first decision) and measures the decision
 delay, the energy per decision, the reset time, the kickback charge and how
-many decisions went the wrong way.  When the spec bounds the offset, it also measures the offset's
+many decisions went the wrong way.  A double-tail comparator is clocked on
+``clk`` and its inverse ``clkb``.  When the spec bounds the offset, it also measures the offset's
 spread over mismatch draws, by a bisection on each draw's input.
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ from circuitgenome.sizer.comparator.verify import (
     _decides_high,
     _offset_sigma,
     _reset_time,
+    _supply_and_clock,
     simulate_comparator,
 )
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
@@ -47,6 +49,12 @@ FULL = {"nmos": ("strongarm_comparator", "differential_pair_nmos",
 BUFFERED = ("strongarm_comparator_buffered", "differential_pair_nmos", "reset_outputs_pmos")
 #: The NMOS-input StrongARM whose reset leaves the input pair's drains alone.
 TWO_SWITCH = ("strongarm_comparator", "differential_pair_nmos", "reset_outputs_pmos")
+DOUBLE_TAIL = {"nmos": ("double_tail_comparator", "differential_pair_nmos",
+                        "reset_outputs_pmos"),
+               "pmos": ("double_tail_comparator", "differential_pair_pmos",
+                        "reset_outputs_nmos"),
+               "buffered": ("double_tail_comparator_buffered", "differential_pair_nmos",
+                            "reset_outputs_pmos")}
 
 
 @cache
@@ -88,6 +96,20 @@ def test_a_failed_run_measures_nothing(monkeypatch):
     assert all(measured[m.key] is None for m in COMPARATOR_METRICS)
     assert measured["wrong_decisions"] is None
     assert measured["notes"] == ["the clocked transient did not finish"]
+
+
+# --- the clocks ------------------------------------------------------------------
+
+def test_a_double_tail_gets_the_inverted_clock_too():
+    """clkb is clk with its two levels swapped, on the same edges; a
+    comparator without the port gets no such source."""
+    strongarm = _supply_and_clock(SPEC, True, ["clk", "inp", "inn", "outp", "outn"])
+    double_tail = _supply_and_clock(SPEC, True, ["clk", "clkb", "inp", "inn", "outp", "outn"])
+    assert "clkb" not in strongarm and double_tail.startswith(strongarm)
+    clk, clkb = double_tail.splitlines()[1:]
+    assert clk.startswith("Vclk clk 0 PULSE(0 3.3 ") and clkb.startswith(
+        "Vclkb clkb 0 PULSE(3.3 0 ")
+    assert clk.split("PULSE(0 3.3 ")[1] == clkb.split("PULSE(3.3 0 ")[1]
 
 
 # --- the kickback charge ---------------------------------------------------------
@@ -292,6 +314,35 @@ def test_the_kickback_charge_is_about_the_gate_oxides(polarity):
     overlap, and a tail node that floats past the input's level after a reset."""
     predicted = size_comparator(_circuit(*FULL[polarity]), _tech(), SPEC).metrics["kickback_c"]
     assert 0.9 < _measured(FULL[polarity])["kickback_c"] / predicted < 1.5
+
+
+@pytest.mark.spice
+@spice
+@pytest.mark.parametrize("kind", ["nmos", "pmos", "buffered"])
+def test_a_double_tail_is_measured(kind):
+    """Every decision right and every metric read.  Its latch outputs rest at
+    the rail opposite the one its drains are precharged to, a buffer inverting
+    that again; the bench reads each as reset."""
+    measured = _measured(DOUBLE_TAIL[kind])
+    assert measured["wrong_decisions"] == 0 and measured["notes"] == []
+    half = SPEC.half_period
+    assert 0 < measured["delay_s"] < half and 0 < measured["reset_s"] < half
+    assert measured["energy_j"] > SPEC.cl * SPEC.vdd ** 2
+    predicted = size_comparator(_circuit(*DOUBLE_TAIL[kind]), _tech(), SPEC).metrics
+    assert 0.5 < measured["delay_s"] / predicted["delay_s"] < 1.5
+    assert 0.9 < measured["kickback_c"] / predicted["kickback_c"] < 1.6
+
+
+@pytest.mark.spice
+@spice
+def test_a_double_tails_offset_is_measured_over_mismatch_draws():
+    """The PMOS-input one's offset spreads about as predicted."""
+    spec = replace(SPEC, offset_max_v=10e-3)
+    circuit = _circuit(*DOUBLE_TAIL["pmos"])
+    result = size_comparator(circuit, _tech(), spec)
+    measured = simulate_comparator(to_flat_spice(circuit), result, _tech(), spec)
+    assert measured["notes"] == []
+    assert 0.7 < measured["offset_sigma_v"] / result.metrics["offset_sigma_v"] < 1.5
 
 
 @pytest.mark.spice

@@ -20,7 +20,7 @@ and the VCO's.  The other three's outputs live under
 ``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
 "Comparators" and "VCOs" sections.  ``--type ldo``, ``--type comparator`` or
 ``--type vco`` selects one; each set is every circuit the synthesizer builds
-(54 LDOs, 16 comparators, 4 VCOs) and has no interactive explorer.
+(108 LDOs, 24 comparators, 4 VCOs) and has no interactive explorer.
 
 Sizing and simulating the sample takes ~1 s of ngspice per circuit -- minutes
 with one process per template on an idle machine, hours on a busy one -- so the
@@ -637,7 +637,7 @@ def _comparator_intro(info: dict) -> list[str]:
         "  common-mode range of 1.35–1.95 V (#427), a 20 fC kickback bound",
         "  (#426), sized by ``size_comparator``",
         f"* **Sample:** every comparator the synthesizer builds, {info['n_per_template']}",
-        "  at most per template (all 16)",
+        "  at most per template (all 24)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
         "",

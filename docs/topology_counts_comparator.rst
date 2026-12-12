@@ -12,5 +12,9 @@
      - 8
    * - ``strongarm_comparator_buffered``
      - 8
+   * - ``double_tail_comparator``
+     - 4
+   * - ``double_tail_comparator_buffered``
+     - 4
    * - **Total**
-     - **16**
+     - **24**

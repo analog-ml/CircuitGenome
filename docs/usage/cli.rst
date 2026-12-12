@@ -17,7 +17,7 @@ Topology Synthesizer (SYN)
 ``circuitgenome synthesize`` generates op-amp circuits from modular building
 blocks and writes them as SPICE netlists.  ``--type ldo`` generates
 low-dropout regulators instead (:ref:`synthesizer-ldo`), and
-``--type comparator`` clocked StrongARM comparators
+``--type comparator`` clocked StrongARM and double-tail comparators
 (:ref:`synthesizer-comparator`), and ``--type vco`` current-starved ring
 VCOs (:ref:`synthesizer-vco`).
 

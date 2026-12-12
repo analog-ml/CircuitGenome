@@ -1,5 +1,8 @@
 # Comparator topology templates.  Same schema as opamp_topologies.yaml.
 #
+# The first two are StrongARM latches; the double-tail comparator's two
+# templates are described where they start.
+#
 # A StrongARM latch: a clocked tail switch, an input pair, a cross-coupled
 # latch stacked on the pair's drains (net_int1/net_int2), and reset switches.
 # While the tail conducts, the pair discharges (NMOS input) or charges (PMOS
@@ -71,3 +74,66 @@ topologies:
       - {slot: output_buffer, port: in2,  net: net_latch2}
       - {slot: output_buffer, port: out1, net: outp}
       - {slot: output_buffer, port: out2, net: outn}
+
+  # ── DOUBLE TAIL: a preamp stage and a latch stage, each with its own tail ─
+  # The first stage is the input pair with its clocked tail; the reset
+  # switches precharge the pair's drains (net_int1/net_int2), and only the
+  # two-switch reset variants fit: nothing else here needs resetting.  The
+  # second stage is a latch_stage, whose tail switch runs on clkb, the
+  # inverted clock.
+  #
+  # Output sign: in1 (inp) draws the larger current, so net_int1 falls first,
+  # the latch stage's in1 device lets go of out1 first, and out1 wins: out1 is
+  # the true output.  The buffered template inverts out1 into outn.
+  - name: double_tail_comparator
+    external_ports: [clk, clkb, inp, inn, outp, outn, vdd!, gnd!]
+    slots:
+      - {name: clocked_tail, category: clocked_tail}
+      - {name: input_pair,   category: input_pair}
+      - {name: reset,        category: reset}
+      - {name: latch_stage,  category: latch_stage}
+    connections:
+      - {slot: clocked_tail, port: out,  net: net_tail}
+      - {slot: clocked_tail, port: clk,  net: clk}
+      - {slot: input_pair,   port: in1,  net: inp}
+      - {slot: input_pair,   port: in2,  net: inn}
+      - {slot: input_pair,   port: out1, net: net_int1}
+      - {slot: input_pair,   port: out2, net: net_int2}
+      - {slot: input_pair,   port: tail, net: net_tail}
+      - {slot: reset,        port: out1, net: net_int1}
+      - {slot: reset,        port: out2, net: net_int2}
+      - {slot: reset,        port: clk,  net: clk}
+      - {slot: latch_stage,  port: in1,  net: net_int1}
+      - {slot: latch_stage,  port: in2,  net: net_int2}
+      - {slot: latch_stage,  port: out1, net: outp}
+      - {slot: latch_stage,  port: out2, net: outn}
+      - {slot: latch_stage,  port: clkb, net: clkb}
+
+  - name: double_tail_comparator_buffered
+    external_ports: [clk, clkb, inp, inn, outp, outn, vdd!, gnd!]
+    slots:
+      - {name: clocked_tail,  category: clocked_tail}
+      - {name: input_pair,    category: input_pair}
+      - {name: reset,         category: reset}
+      - {name: latch_stage,   category: latch_stage}
+      - {name: output_buffer, category: output_buffer}
+    connections:
+      - {slot: clocked_tail,  port: out,  net: net_tail}
+      - {slot: clocked_tail,  port: clk,  net: clk}
+      - {slot: input_pair,    port: in1,  net: inp}
+      - {slot: input_pair,    port: in2,  net: inn}
+      - {slot: input_pair,    port: out1, net: net_int1}
+      - {slot: input_pair,    port: out2, net: net_int2}
+      - {slot: input_pair,    port: tail, net: net_tail}
+      - {slot: reset,         port: out1, net: net_int1}
+      - {slot: reset,         port: out2, net: net_int2}
+      - {slot: reset,         port: clk,  net: clk}
+      - {slot: latch_stage,   port: in1,  net: net_int1}
+      - {slot: latch_stage,   port: in2,  net: net_int2}
+      - {slot: latch_stage,   port: out1, net: net_latch1}
+      - {slot: latch_stage,   port: out2, net: net_latch2}
+      - {slot: latch_stage,   port: clkb, net: clkb}
+      - {slot: output_buffer, port: in1,  net: net_latch1}
+      - {slot: output_buffer, port: in2,  net: net_latch2}
+      - {slot: output_buffer, port: out1, net: outn}
+      - {slot: output_buffer, port: out2, net: outp}
