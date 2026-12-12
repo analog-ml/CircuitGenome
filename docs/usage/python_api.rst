@@ -472,14 +472,18 @@ under one at ``vctrl_min`` (:doc:`../theory/vco_sizing`).
            measured = simulate_vco(to_flat_spice(circuit), result, tech, spec)
            print("  measured:", measured["f_high_hz"], measured["not_oscillating"])
 
-``result.metrics`` holds the predicted ``f_low_hz``, ``f_high_hz`` and
-``power_w`` (:data:`~circuitgenome.sizer.vco.models.VCO_METRICS`).  A ring
+``result.metrics`` holds the predicted ``f_low_hz``, ``f_high_hz``,
+``power_w``, and the tuning curve's ``kvco_hz_per_v``, ``kvco_linearity`` and
+``supply_pushing_hz_per_v``
+(:data:`~circuitgenome.sizer.vco.models.VCO_METRICS`).  A ring
 whose ``vctrl_min`` does not turn its starving devices on comes back
 ``bias_feasible = False``; a ``f_low_max_hz`` no starving length reaches
 raises ``ValueError``.  :func:`~circuitgenome.sizer.vco.verify.simulate_vco`
 returns the measured metrics under the same keys, and ``not_oscillating``: the
 control voltages at which the ring did not oscillate rail to rail
-(:doc:`../theory/vco_sizing`).
+(:doc:`../theory/vco_sizing`).  It measures the tuning gain, the linearity
+and the supply sensitivity only when the spec bounds them, since they take
+more runs.
 
 Designer (DES)
 --------------

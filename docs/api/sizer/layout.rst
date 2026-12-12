@@ -87,8 +87,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── sizer.py                 size_vco: the sizing rules and the starving-length search
    │   ├── models.py                VcoSpec and the VCO's metric table
    │   ├── loader.py                load_vco_spec
-   │   ├── ring.py                  the frequency and power models
-   │   └── verify.py                simulate_vco: a kicked transient at each end of vctrl
+   │   ├── ring.py                  the frequency and power models, and the tuning curve's metrics
+   │   └── verify.py                simulate_vco: kicked transients at the ends of vctrl, along it, and at other supplies
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology

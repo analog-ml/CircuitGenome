@@ -40,7 +40,15 @@ from ..devices.iv_table import IvTable
 from ..models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
 from ..opamp.gmid.intent import intent_for_tech
 from .models import VCO_METRICS, VcoSpec
-from .ring import RingState, frequency, power
+from .ring import (
+    SUPPLY_STEP,
+    RingState,
+    frequency,
+    power,
+    supply_sensitivity,
+    tuning_gain,
+    tuning_grid,
+)
 
 #: The design margin the predicted frequency at ``vctrl_max`` is sized above
 #: ``f_high_min_hz`` by.  The ring model reads the frequency high: on GF180
@@ -72,7 +80,9 @@ def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> Si
     :param tech: the technology; it must have a gm/Id table and an I–V table.
     :param spec: the VCO spec.
     :returns: every device's sizing and the predicted metrics, keyed by
-        :data:`~.models.VCO_METRICS`.  ``bias_feasible`` is ``False``, with
+        :data:`~.models.VCO_METRICS`; the tuning gain, the linearity and the
+        supply sensitivity are predicted but not sized to.  ``bias_feasible``
+        is ``False``, with
         no sizing, when ``vctrl_min`` does not turn the starving device on at
         the shortest length.
     :raises UnsupportedTechError: when ``tech`` lacks either table.
@@ -98,7 +108,8 @@ def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> Si
             break
         transistors, f_low, f_high, p = sizer.size(l_um)
         if spec.f_low_max_hz is None or f_low <= spec.f_low_max_hz:
-            metrics = {"f_low_hz": f_low, "f_high_hz": f_high, "power_w": p}
+            metrics = {"f_low_hz": f_low, "f_high_hz": f_high, "power_w": p,
+                       **sizer.tuning(l_um)}
             margins = {m.key: m.margin(metrics[m.key], spec) for m in VCO_METRICS
                        if getattr(spec, m.spec_field) is not None}
             return SizingResult(transistors=transistors, resistors={}, capacitors={},
@@ -164,9 +175,58 @@ class _Sizer:
                                 ids_a=ids, vgs_v=vgs if dtype == "nmos" else -vgs,
                                 vds_sat_v=0.0, fingers=math.ceil(w_um / width.max - 1e-9))
 
-    def _on(self, dtype: str, l_um: float, vgs: float) -> float:
-        """Current per µm of a device at ``vgs`` with half the supply across it."""
-        return self.iv.id_per_w(dtype, l_um, vgs, self.spec.vdd / 2)
+    def _on(self, dtype: str, l_um: float, vgs: float, vdd: float | None = None) -> float:
+        """Current per µm of a device at ``vgs`` with half the supply across it.
+
+        :param vdd: the supply in V; the spec's when ``None``.
+        """
+        return self.iv.id_per_w(dtype, l_um, vgs, (vdd or self.spec.vdd) / 2)
+
+    def _state(self, transistors: dict[str, TransistorSizing], caps: tuple[float, ...],
+               vctrl: float, vdd: float) -> RingState:
+        """What the frequency and power models read of the sized ring at a
+        control voltage and a supply.
+
+        :param transistors: the ring's sizing.
+        :param caps: its node capacitances.
+        :param vctrl: the control voltage in V.
+        :param vdd: the supply in V.
+        :returns: the ring's state there.
+        """
+        starving = transistors["mn1_stage1"]
+        i_fall = starving.w_um * self._on("nmos", starving.l_um, vctrl, vdd)
+        i_rise = (i_fall if self.starved_both
+                  else transistors["mp2_stage1"].w_um * self._on("pmos", self.l_min, vdd, vdd))
+        return RingState(node_caps=caps, i_fall=i_fall, i_rise=i_rise,
+                         i_bias=i_fall if self.starved_both else 0.0)
+
+    def tuning(self, l_um: float) -> dict[str, float]:
+        """The predicted tuning gain, linearity and supply sensitivity at a
+        starving length.
+
+        The frequency model is read along the tuning grid
+        (:func:`~.ring.tuning_grid`) at the spec's supply, and at
+        ``vctrl_max`` with the supply :data:`~.ring.SUPPLY_STEP` either side
+        of it.
+
+        :param l_um: the starving devices' length in µm.
+        :returns: ``kvco_hz_per_v``, ``kvco_linearity`` and
+            ``supply_pushing_hz_per_v``.
+        """
+        spec = self.spec
+        transistors, high, _ = self.size_states(l_um)
+        caps = high.node_caps
+
+        def f(vctrl: float, vdd: float) -> float:
+            return frequency(self._state(transistors, caps, vctrl, vdd), vdd)
+
+        grid = tuning_grid(spec)
+        kvco, linearity = tuning_gain(grid, [f(v, spec.vdd) for v in grid])
+        pushing = supply_sensitivity(f(spec.vctrl_max, spec.vdd * (1.0 - SUPPLY_STEP)),
+                                     f(spec.vctrl_max, spec.vdd * (1.0 + SUPPLY_STEP)),
+                                     spec.vdd)
+        return {"kvco_hz_per_v": kvco, "kvco_linearity": linearity,
+                "supply_pushing_hz_per_v": pushing}
 
     def _ring(self, l_um: float):
         """The starving current, the device widths and the node capacitances
@@ -257,11 +317,5 @@ class _Sizer:
         for d, ref in (("nmos", "mn1_buffer"), ("pmos", "mp1_buffer")):
             t[ref] = self._device(ref, d, w_buffer[d], l_min, i_buffer, vdd)
 
-        states = []
-        for vctrl in (spec.vctrl_max, spec.vctrl_min):
-            i_fall = t["mn1_stage1"].w_um * self._on("nmos", l_um, vctrl)
-            i_rise = (i_fall if self.starved_both
-                      else t["mp2_stage1"].w_um * self._on("pmos", l_min, vdd))
-            states.append(RingState(node_caps=caps, i_fall=i_fall, i_rise=i_rise,
-                                    i_bias=i_fall if self.starved_both else 0.0))
-        return t, states[0], states[1]
+        return (t, self._state(t, caps, spec.vctrl_max, vdd),
+                self._state(t, caps, spec.vctrl_min, vdd))
