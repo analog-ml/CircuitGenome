@@ -9,13 +9,14 @@ LDO run
   nominal corner)
 * **Spec:** ``examples/ldo_specs/spec_gf180.yaml``, the LDO benchmark (#392): 3.3 V in,
   1.8 V out, 10 µA–5 mA, a 45° phase-margin floor, a 50 mV droop
-  bound (#395), sized by ``size_ldo`` with its bias-current loop and
-  5° design margin
-* **Sample:** every LDO the synthesizer builds, 100
-  at most per template (all 54 of ``ldo_one_stage_ea`` and all 54 of
-  ``ldo_one_stage_ea_buffered``)
-* **Run:** commit ``25507ee``, ngspice-44.2,
-  2026-12-11
+  bound (#395), sized by ``size_ldo`` with its bias-current loop,
+  its 5° design margin and, for a two-stage error amplifier, its
+  compensation rule (#398)
+* **Sample:** every LDO the synthesizer builds, 200
+  at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of
+  ``ldo_one_stage_ea_buffered`` and all 162 of ``ldo_two_stage_ea``)
+* **Run:** commit ``30a423b``, ngspice-44.2,
+  2026-12-12
 
 Which LDO pairs count
 ~~~~~~~~~~~~~~~~~~~~~
@@ -47,12 +48,18 @@ own).  The coverage table counts every circuit-level exclusion:
      - 36
      - 0
      - 18
+   * - ``ldo_two_stage_ea``
+     - 162
+     - 0
+     - 24
+     - 0
+     - 138
    * - **All templates**
-     - **108**
+     - **270**
      - **0**
-     - **74**
+     - **98**
      - **0**
-     - **34**
+     - **172**
 
 LDO summary
 ~~~~~~~~~~~
@@ -73,60 +80,60 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Dropout <pe-ldo-dropout_v>`
      - V
-     - 34
-     - +0.151
-     - -0.172
-     - +1.228
-     - +1.274
+     - 170
+     - -0.198
+     - -0.199
+     - +0.868
+     - +1.490
    * - :ref:`DC loop gain <pe-ldo-loop_gain_db>`
      - dB
-     - 34
-     - -0.4
+     - 172
+     - -1.6
      - -3.3
-     - +0.0
+     - -0.4
      - -5.1
    * - :ref:`Phase margin <pe-ldo-phase_margin_deg>`
      - °
-     - 34
-     - -1.2
-     - -7.6
-     - +0.0
+     - 172
+     - -0.9
+     - -2.1
+     - +0.3
      - -8.4
    * - :ref:`Line regulation <pe-ldo-line_reg_v_per_v>`
      - %
-     - 34
-     - +10.3
-     - +2.5
-     - +114.7
-     - +310.0
+     - 172
+     - +28.8
+     - -26.2
+     - +2429.4
+     - +2934234.0
    * - :ref:`Load regulation <pe-ldo-load_reg_v_per_a>`
      - %
-     - 34
-     - +5.3
-     - -5.6
-     - +11.9
-     - +32.6
+     - 172
+     - +8.1
+     - -1.0
+     - +33.0
+     - +1009258.2
    * - :ref:`Quiescent current <pe-ldo-iq_a>`
      - %
-     - 34
-     - +1.4
-     - -0.9
-     - +3.8
+     - 172
+     - +2.1
+     - +0.5
+     - +3.2
      - +24.1
    * - :ref:`PSRR <pe-ldo-psrr_db>`
      - dB
-     - 34
-     - -0.8
-     - -6.5
-     - -0.2
-     - +17.2
+     - 172
+     - -2.1
+     - -23.2
+     - +2.7
+     - -47.7
    * - :ref:`Load-transient droop <pe-ldo-droop_v>`
      - %
-     - 34
-     - -3.4
-     - -48.2
-     - +32.0
-     - -49.0
+     - 172
+     - -4.0
+     - -26.1
+     - +33.3
+     - +74.5
 
 .. _pe-ldo-dropout_v:
 
@@ -159,12 +166,18 @@ LDO Dropout (V)
      - -0.123
      - +1.252
      - +1.274
+   * - ``ldo_two_stage_ea``
+     - 136
+     - -0.198
+     - -0.199
+     - +0.766
+     - +1.490
    * - **All templates**
-     - **34**
-     - **+0.151**
-     - **-0.172**
-     - **+1.228**
-     - **+1.274**
+     - **170**
+     - **-0.198**
+     - **-0.199**
+     - **+0.868**
+     - **+1.490**
 
 .. _pe-ldo-loop_gain_db:
 
@@ -197,11 +210,17 @@ LDO DC loop gain (dB)
      - -1.0
      - -0.1
      - -1.3
+   * - ``ldo_two_stage_ea``
+     - 138
+     - -1.6
+     - -3.3
+     - -0.7
+     - -3.8
    * - **All templates**
-     - **34**
-     - **-0.4**
+     - **172**
+     - **-1.6**
      - **-3.3**
-     - **+0.0**
+     - **-0.4**
      - **-5.1**
 
 .. _pe-ldo-phase_margin_deg:
@@ -235,11 +254,17 @@ LDO Phase margin (°)
      - -7.7
      - +0.0
      - -7.8
+   * - ``ldo_two_stage_ea``
+     - 138
+     - -0.9
+     - -2.1
+     - +0.4
+     - -2.9
    * - **All templates**
-     - **34**
-     - **-1.2**
-     - **-7.6**
-     - **+0.0**
+     - **172**
+     - **-0.9**
+     - **-2.1**
+     - **+0.3**
      - **-8.4**
 
 .. _pe-ldo-line_reg_v_per_v:
@@ -273,12 +298,18 @@ LDO Line regulation (%)
      - +3.8
      - +167.3
      - +310.0
+   * - ``ldo_two_stage_ea``
+     - 138
+     - +55.4
+     - -29.9
+     - +2857.6
+     - +2934234.0
    * - **All templates**
-     - **34**
-     - **+10.3**
-     - **+2.5**
-     - **+114.7**
-     - **+310.0**
+     - **172**
+     - **+28.8**
+     - **-26.2**
+     - **+2429.4**
+     - **+2934234.0**
 
 .. _pe-ldo-load_reg_v_per_a:
 
@@ -311,12 +342,18 @@ LDO Load regulation (%)
      - -6.8
      - +6.4
      - -9.3
+   * - ``ldo_two_stage_ea``
+     - 138
+     - +10.8
+     - -0.8
+     - +34.1
+     - +1009258.2
    * - **All templates**
-     - **34**
-     - **+5.3**
-     - **-5.6**
-     - **+11.9**
-     - **+32.6**
+     - **172**
+     - **+8.1**
+     - **-1.0**
+     - **+33.0**
+     - **+1009258.2**
 
 .. _pe-ldo-iq_a:
 
@@ -349,11 +386,17 @@ LDO Quiescent current (%)
      - +0.1
      - +3.7
      - +4.1
+   * - ``ldo_two_stage_ea``
+     - 138
+     - +2.2
+     - +0.8
+     - +2.9
+     - +3.9
    * - **All templates**
-     - **34**
-     - **+1.4**
-     - **-0.9**
-     - **+3.8**
+     - **172**
+     - **+2.1**
+     - **+0.5**
+     - **+3.2**
      - **+24.1**
 
 .. _pe-ldo-psrr_db:
@@ -387,12 +430,18 @@ LDO PSRR (dB)
      - -8.1
      - -0.3
      - -12.1
+   * - ``ldo_two_stage_ea``
+     - 138
+     - -3.7
+     - -23.2
+     - +3.1
+     - -47.7
    * - **All templates**
-     - **34**
-     - **-0.8**
-     - **-6.5**
-     - **-0.2**
-     - **+17.2**
+     - **172**
+     - **-2.1**
+     - **-23.2**
+     - **+2.7**
+     - **-47.7**
 
 .. _pe-ldo-droop_v:
 
@@ -425,9 +474,15 @@ LDO Load-transient droop (%)
      - -48.7
      - +37.9
      - -49.0
+   * - ``ldo_two_stage_ea``
+     - 138
+     - -4.2
+     - -25.2
+     - +33.5
+     - +74.5
    * - **All templates**
-     - **34**
-     - **-3.4**
-     - **-48.2**
-     - **+32.0**
-     - **-49.0**
+     - **172**
+     - **-4.0**
+     - **-26.1**
+     - **+33.3**
+     - **+74.5**

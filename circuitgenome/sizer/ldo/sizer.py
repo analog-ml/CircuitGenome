@@ -8,7 +8,8 @@
    maps to (:mod:`~.error_amp`), and checked for reaching the pass gate's
    levels; on a buffered template, the follower in front of the pass gate
    and its bias (:mod:`~.buffer`); on a two-stage template, the
-   compensation network across the second stage (:mod:`~.compensation`);
+   compensation network across the second stage
+   (:mod:`~circuitgenome.sizer.ldo.compensation`);
 3. the predicted metrics: the loop's readings at both loads
    (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout, the quiescent current
    and the load-transient droop (:mod:`~circuitgenome.sizer.ldo.load_step`);

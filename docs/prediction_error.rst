@@ -107,11 +107,14 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``25507ee``, 108 LDOs, 34 simulated: 16
-without a pass-gate buffer and 18 with one).  These notes are hand-written;
-re-check them when the snapshot is regenerated.
+From the run recorded below (commit ``30a423b``, 270 LDOs, 172 simulated: 16
+with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
+and 138 with a two-stage error amplifier).  These notes are hand-written;
+re-check them when the snapshot is regenerated.  The first group is about the
+two one-stage templates, the second about the two-stage one (#398).
 
-* **74 of the 108 never reach SPICE**, rejected by the sizer's own checks.
+* **74 of the 108 one-stage LDOs never reach SPICE**, rejected by the sizer's
+  own checks.
 
   - **Without a buffer, 38 of 54:** the 30 with a PMOS-input error
     amplifier cannot swing the pass gate high enough to turn the pass device
@@ -190,8 +193,8 @@ re-check them when the snapshot is regenerated.
   quiescent current within 1.4 % at the median.  The buffered cascodes are
   the exception for PSRR: they measure 6–12 dB under their 86–101 dB
   prediction.
-* **The benchmark accepts 2 of 108**, both unbuffered mirror loads, in
-  ``design --all --type ldo``.
+* **The benchmark accepts 2 of the 108 one-stage LDOs**, both unbuffered
+  mirror loads, in ``design --all --type ldo``.
 * **With** ``--retarget-rounds 3`` **it accepts 4.**  The two degenerated
   mirror loads, at 44.3° and 41.7°, clear the 45° floor after one and two
   rounds of a raised phase-margin target (#401), at 45.2° and 46.2°.  The
@@ -210,6 +213,43 @@ re-check them when the snapshot is regenerated.
   margin of −0.6 or lower, against −0.25 to go on.  They are the 10 resistor
   loads (loop gain), the 6 buffered mirror loads (PSRR and line regulation)
   and the 8 unbuffered cascode loads, whose margin is 6–10°.
+
+The two-stage error amplifier (``ldo_two_stage_ea``):
+
+* **A second stage gets 138 of the 162 to SPICE.**  Its common-source output
+  swings nearly rail to rail, so no LDO is turned away for an error amplifier
+  that cannot reach the pass gate.  The 24 the sizer still rejects have a
+  cascode tail with no headroom at the 1.2 V reference.
+* **The compensation rule holds the margin near 71°, and the model follows
+  it.**  The 92 LDOs whose compensation has a series resistor measure
+  69–74°, between 2.9° under and 0.6° over the prediction (1.3° under at the
+  median).  Their loop gain, 68–147 dB, reads 1.7 dB under at the median and
+  at most 3.9 dB under.
+* **A plain Miller capacitor leaves almost no margin.**  The 46 with no
+  resistor have no zero to place and measure 1–34°, 1.8° at the median.  The
+  model reads their margin within 2.4° as well, so the sizer knows: it
+  warns, and the 45° floor rejects all but the knob search's one find.
+* **The droop is predicted within 9 % where the resistor sets it.**  With a
+  series resistor the gate moves at once, and the dip is the gate's swing
+  over the amplifier's flat gain: 0.91–1.07 times the prediction on 72 of
+  the 92, at 5.5–6.4 mV.  The other 20 have a resistor-load first stage and
+  dip 7.8–11.7 mV, 1.25–1.75 times the prediction.  Without the resistor
+  the first stage has to charge the capacitor, and the model reads that
+  race 0.69–1.11 times (0.76 at the median).
+* **PSRR is read high on telescopic first stages.**  They measure 7–48 dB
+  under their prediction.  The mirror, resistor and folded-cascode first
+  stages are between 15 dB under and 8 dB over.
+* **A PMOS-input error amplifier runs out of headroom before the pass
+  device.**  Its pair needs the supply well above the 1.2 V reference, so as
+  the supply falls the amplifier stops first: these LDOs read a dropout of
+  0.68–1.73 V and miss the 0.3 V bound.  The NMOS-input ones hold the output
+  into the pass device's triode region and read 0.04 V.
+* **The benchmark accepts 47 of the 162**, every one with a series resistor,
+  and **68 with** ``--retarget-rounds 3 --knob-search-budget 10``.  The knob
+  search finds all 21 on its first pick; 20 of them missed only the
+  quiescent-current bound.  The retarget loop finds none: a two-stage LDO
+  that misses does not miss a target the sizer steers on by a small gap.
+* **All three templates together: 49 of 270, and 77 with both searches.**
 
 .. include:: prediction_error/ldo/tables.inc
 

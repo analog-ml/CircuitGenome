@@ -12,5 +12,7 @@
      - 54
    * - ``ldo_one_stage_ea_buffered``
      - 54
+   * - ``ldo_two_stage_ea``
+     - 162
    * - **Total**
-     - **108**
+     - **270**
