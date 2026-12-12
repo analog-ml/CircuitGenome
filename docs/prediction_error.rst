@@ -107,11 +107,15 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``30a423b``, 270 LDOs, 172 simulated: 16
+From the run recorded below (commit ``a30ce50``, 432 LDOs, 172 simulated: 16
 with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
 and 138 with a two-stage error amplifier).  These notes are hand-written;
 re-check them when the snapshot is regenerated.  The first group is about the
-two one-stage templates, the second about the two-stage one (#398).
+two one-stage templates, the second about the two-stage one (#398).  The 162
+capacitor-less LDOs (#396) never reach SPICE at this benchmark: its 1 µF
+output capacitor is no small one, and the sizer turns every one of them away
+for needing hundreds of nF across the pass device.  They have a benchmark of
+their own, below.
 
 * **74 of the 108 one-stage LDOs never reach SPICE**, rejected by the sizer's
   own checks.
@@ -249,9 +253,62 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   search finds all 21 on its first pick; 20 of them missed only the
   quiescent-current bound.  The retarget loop finds none: a two-stage LDO
   that misses does not miss a target the sizer steers on by a small gap.
-* **All three templates together: 49 of 270, and 77 with both searches.**
+* **All four templates together: 49 of 432, and 77 with both searches.**
 
 .. include:: prediction_error/ldo/tables.inc
+
+Capacitor-less LDOs
+-------------------
+
+The same LDOs again, sized and measured at the capacitor-less benchmark
+(``examples/ldo_specs/spec_gf180_capless.yaml``, #396): the LDO benchmark
+with 100 pF and no series resistance on the output, and a 0.45 V droop
+bound.  Errors are taken as in the LDO section.  Re-render with
+``python scripts/gen_prediction_error.py render --type ldo-capless`` and
+re-sample with its ``run --type ldo-capless``.
+
+Key capacitor-less LDO observations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``1ad47d9``, 432 LDOs, 219 simulated: 48
+capacitor-less, 137 with a two-stage error amplifier, 16 one-stage without a
+pass-gate buffer and 18 with one).  These notes are hand-written; re-check
+them when the snapshot is regenerated.
+
+* **114 of the 162 capacitor-less LDOs never reach SPICE**, for the plain
+  one-stage LDO's reasons: 90 have a PMOS-input error amplifier that cannot
+  swing the pass gate high enough, and 24 a cascode tail with no headroom.
+* **The compensation rule holds the margin at 69–84°, and the model reads it
+  within 3.5°.**  The 48 measure between 0.3° and 3.5° over their
+  prediction, 1.8° at the median.  Their loop gain, 29–97 dB, reads 1.5 dB
+  under at the median and at most 5.3 dB under.
+* **The droop is the pass gate's swing, as predicted.**  They dip
+  322–416 mV, 0.86–1.01 times the prediction (0.91 at the median).  The
+  prediction is an instant step's; the bench's load takes 100 ns to step,
+  and on 100 pF the output is already falling while it does.
+* **The benchmark accepts 24 of the 162**, in
+  ``design --all --type ldo --spec examples/ldo_specs/spec_gf180_capless.yaml``:
+  the NMOS-input error amplifiers with a mirror or a wide-swing telescopic
+  load, with each of the three compensation networks.  They measure
+  62–95 dB of loop gain, a 70–76° margin and a 322–354 mV droop.  Of the
+  other 24 that reach SPICE, the 12 resistor loads miss the loop gain and
+  what follows from it, and the 12 folded cascodes miss only the dropout, at
+  0.38–0.45 V.
+* **No other template is stable or quick enough on 100 pF.**  None of the
+  other 270 LDOs is accepted.
+
+  - **One-stage, no buffer:** the 16 that reach SPICE measure a margin
+    between 0° and 65°, and 15 miss the 45° floor.
+  - **One-stage, buffered:** the loop is unstable on every one of the 18; 8
+    cannot be measured at all.
+  - **Two-stage:** the compensation rule still holds the margin on 87 of
+    the 91 networks with a resistor, at 55–67°, but every one of the 137
+    misses the droop.
+    They dip 0.7 V or more, 1.2–6.7 times the prediction: the model has the
+    resistor move the gate at once, and on 100 pF the output has fallen
+    before the second stage can.
+
+.. include:: prediction_error/ldo_capless/tables.inc
 
 Comparators
 -----------

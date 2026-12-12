@@ -47,6 +47,8 @@ SPICE netlists.
   device's type, since the other could never turn the pass device off.
   `ldo_two_stage_ea` (issue #398) copies `two_stage_opamp_single_ended`
   instead; its second stage inverts once more, so there `fb` drives `in2`.
+  `ldo_one_stage_ea_capless` (issue #396) is `ldo_one_stage_ea` with a
+  `compensation` slot from the pass gate to `vout`.
   `loader.CIRCUIT_TYPE_FILES` maps each circuit type to its files;
   `load_circuit_type` / `synthesize(circuit_type=...)` load them.
 - `config/comparator_modules.yaml` / `config/comparator_topologies.yaml` — the

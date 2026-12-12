@@ -14,8 +14,9 @@ LDO run
   compensation rule (#398)
 * **Sample:** every LDO the synthesizer builds, 200
   at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of
-  ``ldo_one_stage_ea_buffered`` and all 162 of ``ldo_two_stage_ea``)
-* **Run:** commit ``30a423b``, ngspice-44.2,
+  ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and
+  all 162 of ``ldo_one_stage_ea_capless``)
+* **Run:** commit ``a30ce50``, ngspice-44.2,
   2026-12-12
 
 Which LDO pairs count
@@ -48,6 +49,12 @@ own).  The coverage table counts every circuit-level exclusion:
      - 36
      - 0
      - 18
+   * - ``ldo_one_stage_ea_capless``
+     - 162
+     - 0
+     - 162
+     - 0
+     - 0
    * - ``ldo_two_stage_ea``
      - 162
      - 0
@@ -55,9 +62,9 @@ own).  The coverage table counts every circuit-level exclusion:
      - 0
      - 138
    * - **All templates**
-     - **270**
+     - **432**
      - **0**
-     - **98**
+     - **260**
      - **0**
      - **172**
 
@@ -166,6 +173,12 @@ LDO Dropout (V)
      - -0.123
      - +1.252
      - +1.274
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 136
      - -0.198
@@ -210,6 +223,12 @@ LDO DC loop gain (dB)
      - -1.0
      - -0.1
      - -1.3
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 138
      - -1.6
@@ -254,6 +273,12 @@ LDO Phase margin (°)
      - -7.7
      - +0.0
      - -7.8
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 138
      - -0.9
@@ -298,6 +323,12 @@ LDO Line regulation (%)
      - +3.8
      - +167.3
      - +310.0
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 138
      - +55.4
@@ -342,6 +373,12 @@ LDO Load regulation (%)
      - -6.8
      - +6.4
      - -9.3
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 138
      - +10.8
@@ -386,6 +423,12 @@ LDO Quiescent current (%)
      - +0.1
      - +3.7
      - +4.1
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 138
      - +2.2
@@ -430,6 +473,12 @@ LDO PSRR (dB)
      - -8.1
      - -0.3
      - -12.1
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 138
      - -3.7
@@ -474,6 +523,12 @@ LDO Load-transient droop (%)
      - -48.7
      - +37.9
      - -49.0
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
    * - ``ldo_two_stage_ea``
      - 138
      - -4.2

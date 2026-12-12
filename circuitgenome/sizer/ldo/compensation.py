@@ -1,5 +1,9 @@
-"""A two-stage error amplifier's compensation, sized for the LDO's loop
-(``ldo_two_stage_ea``, issue #398).
+"""An LDO's compensation network, sized for its loop: across a two-stage
+error amplifier's second stage (``ldo_two_stage_ea``, issue #398), or across
+the pass device of a capacitor-less LDO (``ldo_one_stage_ea_capless``, issue
+#396).
+
+**Across the second stage.**
 
 A second gain stage gives the loop far more gain, and a pole of its own.  The
 loop already has a slow pole at the output capacitor, so a plain Miller
@@ -30,7 +34,24 @@ places it from both ends:
   its integration by the time the loop crosses.
 
 A plain Miller capacitor, with no resistor, keeps the value the op-amp sizer
-gave it.  :doc:`/theory/ldo_sizing` works an example.
+gave it.
+
+**Across the pass device.**  With only a small on-chip capacitor on the
+output, the output pole is fast and moves with the load, so it cannot be the
+dominant one.  A capacitor ``C`` from the pass gate to ``vout`` makes the
+pass device a Miller integrator: the error amplifier's current
+``gm_ea·β·Δvout`` charges ``C``, and the loop crosses 0 dB at
+``gm_ea·β / (2π·C)`` whatever the load.  The pole left over is the pass
+device driving the output through that capacitor,
+
+    ``f₂ = gm_pass·C / (2π·(C_gate·cl + C·(C_gate + cl)))``,
+
+lowest at ``iload_min``.  :func:`size_pass_compensation` takes the ``C`` that
+puts the crossover :data:`PASS_CROSSOVER_RATIO` times below it there.  A
+resistor in series, where the network has one, is ``1/gm_pass`` at
+``iload_min``: it cancels the zero the capacitor's feed-forward makes.
+
+:doc:`/theory/ldo_sizing` works an example of each.
 """
 from __future__ import annotations
 
@@ -41,7 +62,7 @@ from circuitgenome.synthesizer.models import SynthesizedCircuit
 from ..devices.device_model import clamped_gm
 from ..devices.gmid_model import GmIdModel
 from ..models import TransistorSizing
-from .loop import FIRST_STAGE_OUTPUT
+from .loop import FIRST_STAGE_OUTPUT, VOUT
 from .models import LdoSpec
 
 #: The slot a two-stage error amplifier's compensation network fills.
@@ -61,6 +82,15 @@ ESR_ZERO_FRACTION = 0.25
 
 #: How far below the second stage's bandwidth the heavy-load crossover stays.
 STAGE_BANDWIDTH_RATIO = 5.0
+
+#: How far below a capacitor-less loop's second pole, at ``iload_min``, its
+#: crossover sits: at a ratio of 3 that pole costs ``atan(1/3)``, 18°, of
+#: phase.
+PASS_CROSSOVER_RATIO = 3.0
+#: The largest compensation capacitor that counts as integrated, in F.  A
+#: loop that needs more across its pass device has too large an output
+#: capacitor to be compensated there.
+MAX_ON_CHIP_F = 200e-12
 
 
 def compensation_refs(circuit: SynthesizedCircuit) -> tuple[str | None, str | None]:
@@ -126,3 +156,40 @@ def size_compensation(spec: LdoSpec, gm1: float, gm2: float, c_mid: float, c_gat
     resistor = gain / gm1
     zero = gain * light / zero_ratio
     return resistor, 1.0 / (2.0 * math.pi * zero * resistor)
+
+
+def compensates_pass_device(circuit: SynthesizedCircuit) -> bool:
+    """Whether the LDO's compensation network sits across its pass device,
+    from the pass gate to ``vout``: a capacitor-less LDO.
+
+    :param circuit: the LDO circuit.
+    :returns: ``True`` when a compensation device has a terminal on ``vout``.
+    """
+    return any(VOUT in d.terminals.values() for ref, d in circuit.devices
+               if ref.endswith(f"_{COMPENSATION_SLOT}"))
+
+
+def size_pass_compensation(spec: LdoSpec, gm_ea: float, c_gate: float,
+                           gm_pass_light: float,
+                           crossover_ratio: float = PASS_CROSSOVER_RATIO) -> tuple[float, float]:
+    """The series resistor and the capacitor of the compensation across a
+    capacitor-less LDO's pass device.
+
+    The capacitor solves ``gm_ea·β/C = gm_pass·C / (ratio·(C_gate·cl +
+    C·(C_gate + cl)))``: the crossover ``ratio`` times below the second pole
+    at ``iload_min``.
+
+    :param spec: the LDO spec: ``cl`` and the divider's ratio.
+    :param gm_ea: the error amplifier's transconductance, from the feedback
+        input to the pass gate, in A/V.
+    :param c_gate: the capacitance on the pass gate in F.
+    :param gm_pass_light: the pass device's transconductance at
+        ``iload_min`` in A/V.
+    :param crossover_ratio: how far below the second pole the crossover sits.
+    :returns: ``(R in Ω, C in F)``.
+    """
+    drive = crossover_ratio * gm_ea * spec.feedback_ratio
+    linear, constant = drive * (c_gate + spec.cl), drive * c_gate * spec.cl
+    capacitor = (linear + math.sqrt(linear ** 2 + 4.0 * gm_pass_light * constant)) \
+        / (2.0 * gm_pass_light)
+    return 1.0 / gm_pass_light, capacitor

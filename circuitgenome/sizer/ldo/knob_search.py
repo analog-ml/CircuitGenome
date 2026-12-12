@@ -18,6 +18,8 @@ rest.  An LDO's knobs (:func:`ldo_knobs`) are:
   two-stage template whose compensation has a series resistor: where the
   compensation's zero and the heavy-load crossover sit
   (:mod:`~circuitgenome.sizer.ldo.compensation`);
+* ``compensation.pass_crossover_ratio``, on a capacitor-less template: how
+  far below its second pole the loop's crossover sits;
 * ``ibias``: the error amplifier's bias current, where the sizer's
   phase-margin loop starts.
 
@@ -41,7 +43,7 @@ from ..opamp.knob_search import KnobSearchResult, require_scikit_learn, search_k
 from ..opamp.knob_space import Knob, circuit_knobs, decode_knobs, knob_around
 from ..opamp.models import SizingSpec
 from .buffer import has_buffer
-from .compensation import compensation_refs
+from .compensation import compensates_pass_device, compensation_refs
 from .error_amp import ErrorAmp, recognize_error_amp
 from .models import LDO_METRICS, LdoSpec
 from .sizer import LdoIntent, size_ldo
@@ -60,8 +62,9 @@ def _own_knob_limits(circuit: SynthesizedCircuit,
     ``<block>_<field>``.
 
     :param circuit: the LDO circuit; only a buffered one has the buffer's
-        knobs, and only one whose compensation network has a resistor and a
-        capacitor the compensation's.
+        knobs, only a two-stage one whose compensation network has a resistor
+        and a capacitor that network's two, and only a capacitor-less one the
+        pass device's compensation's.
     :param tech: the technology, for its length and gm/Id limits.
     :returns: knob name -> ``(floor, ceiling)``.
     """
@@ -71,7 +74,9 @@ def _own_knob_limits(circuit: SynthesizedCircuit,
         axis = GmIdLut(tech.gmid_lut).gm_id_axis
         limits["buffer.gm_id"] = (float(axis[0]), float(axis[-1]))
         limits["buffer.current_ratio"] = (0.0, math.inf)
-    if None not in compensation_refs(circuit):
+    if compensates_pass_device(circuit):
+        limits["compensation.pass_crossover_ratio"] = (1.0, math.inf)
+    elif None not in compensation_refs(circuit):
         limits["compensation.zero_ratio"] = (1.0, math.inf)
         limits["compensation.esr_zero_fraction"] = (0.0, 1.0)
     return limits

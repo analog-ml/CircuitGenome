@@ -1,0 +1,28 @@
+# Capacitor-less LDO benchmark on GF180MCU (issue #396): the LDO benchmark
+# (spec_gf180.yaml) with only an on-chip capacitor on the output.
+#
+# cl is 100 pF with no series resistance: what the load's own wiring and
+# decoupling add up to on a chip, a ten-thousandth of the 1 µF the other
+# benchmark's LDOs lean on.
+#
+# droop_max_v is 0.45 V, a quarter of the 1.8 V output.  When the load steps
+# from iload_min to iload_max nothing holds the output up while the pass
+# gate travels the 0.37 V between its two levels, and the output has to fall
+# about as far to move it there (docs/theory/ldo_sizing.rst).  The other
+# bounds are the LDO benchmark's.
+vdd: 3.3
+vref: 1.2
+vout: 1.8
+iload_min: 1.0e-5
+iload_max: 5.0e-3
+cl: 1.0e-10
+esr: 0.0
+ibias: 2.0e-5
+dropout_max_v: 0.3
+phase_margin_min_deg: 45
+loop_gain_min_db: 40
+line_reg_max_v_per_v: 0.01
+load_reg_max_v_per_a: 2
+iq_max_a: 2.0e-4
+psrr_min_db: 40
+droop_max_v: 0.45

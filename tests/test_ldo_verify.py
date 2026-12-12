@@ -92,6 +92,15 @@ def test_an_output_that_never_dips_has_no_droop(monkeypatch):
     assert _load_step_with(monkeypatch, lambda t: np.full_like(t, 1.801))[1] == 0.0
 
 
+def test_a_run_that_stops_before_the_step_has_no_droop_reading(monkeypatch):
+    """ngspice can give up early and still write what it had: a table that
+    ends before the load steps says nothing about the droop."""
+    early = np.linspace(0.0, 10e-6, 51)                 # the step starts at 18 µs
+    monkeypatch.setattr(verify, "run", lambda deck: np.column_stack(
+        [early, np.full_like(early, 1.8)]))
+    assert verify._load_step(_tech(), "ldo", ["vout"], [], SPEC, SPEC.ibias, None) is None
+
+
 # --- the benches in ngspice --------------------------------------------------
 
 def ngspice(test):

@@ -36,6 +36,13 @@ a second, immediate path: the same current through ``R`` moves the gate by
 ``gm_ea·R·β·Δvout`` at once, so the gate has moved ``ΔV_g`` when ``vout``
 has fallen ``ΔV_g / (gm_ea·R·β)``.  The gate takes whichever path gets it
 there first.
+
+A capacitor-less LDO has no large capacitor to supply the step, so ``vout``
+falls far faster than any error amplifier answers.  What moves the gate is
+the capacitor ``C`` across the pass device: it couples the output's fall
+onto the gate, less the share the gate's own capacitance ``C_g`` takes.  The
+gate has moved ``ΔV_g`` when ``vout`` has fallen ``ΔV_g·(1 + C_g/C)``
+(:func:`coupled_droop`); the error amplifier then brings ``vout`` back.
 :doc:`/theory/ldo_sizing` compares the result with ngspice.
 """
 from __future__ import annotations
@@ -72,3 +79,19 @@ def droop(spec: LdoSpec, gate_swing_v: float, ea_gm: float, ea_out_ohm: float,
         race = min(race, gate_swing_v / (drive * series_ohm))
     hold = gate_swing_v / (drive * ea_out_ohm)
     return delta_i * spec.esr + math.hypot(race, hold)
+
+
+def coupled_droop(spec: LdoSpec, gate_swing_v: float, c_gate: float, c_comp: float) -> float:
+    """The predicted dip of a capacitor-less LDO: how far ``vout`` falls
+    before the capacitor across the pass device has pulled the gate to its
+    level at ``iload_max``.
+
+    :param spec: the LDO spec: the load range and ``esr``.
+    :param gate_swing_v: how far the pass gate moves between the two loads,
+        in V.
+    :param c_gate: the pass gate's own capacitance in F.
+    :param c_comp: the capacitor across the pass device, in F.
+    :returns: the droop in V.
+    """
+    return ((spec.iload_max - spec.iload_min) * spec.esr
+            + gate_swing_v * (1.0 + c_gate / c_comp))

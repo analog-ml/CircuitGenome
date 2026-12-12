@@ -46,10 +46,14 @@ from .buffer import (
 )
 from .compensation import (
     ESR_ZERO_FRACTION,
+    MAX_ON_CHIP_F,
+    PASS_CROSSOVER_RATIO,
     ZERO_RATIO,
+    compensates_pass_device,
     compensation_refs,
     second_stage_gm,
     size_compensation,
+    size_pass_compensation,
 )
 from .error_amp import (
     ErrorAmp,
@@ -61,7 +65,7 @@ from .error_amp import (
     size_error_amp,
     swing_misses,
 )
-from .load_step import droop
+from .load_step import coupled_droop, droop
 from .loop import loop_readings, node_drive, to_db
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import (
@@ -117,6 +121,9 @@ class LdoIntent:
     :param compensation_esr_zero_fraction: the heavy-load crossover as a
         fraction of the output capacitor's ESR zero
         (:data:`~.compensation.ESR_ZERO_FRACTION`).
+    :param compensation_pass_crossover_ratio: how far below its second pole a
+        capacitor-less loop's crossover sits
+        (:data:`~.compensation.PASS_CROSSOVER_RATIO`).
     """
     error_amp: GmIdIntent | None = None
     pass_device_l_mult: float = 1.0
@@ -125,6 +132,7 @@ class LdoIntent:
     buffer_current_ratio: float = BUFFER_CURRENT_RATIO
     compensation_zero_ratio: float = ZERO_RATIO
     compensation_esr_zero_fraction: float = ESR_ZERO_FRACTION
+    compensation_pass_crossover_ratio: float = PASS_CROSSOVER_RATIO
 
 
 def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
@@ -251,6 +259,7 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
     misses = swing_misses(output_window(error_amp.circuit, ea_result.transistors,
                                         ea_spec),
                           output_range(model, pass_sizing, spec, follower))
+    misses += _compensation_misses(circuit, capacitors, spec)
     warnings += misses
     metrics = _predicted_metrics(circuit, model, transistors, resistors, capacitors,
                                  biased, ea_result, intent) if ea_result.transistors else {}
@@ -265,11 +274,13 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
 
 
 def _compensate(circuit, model, transistors, resistors, capacitors, spec, intent) -> None:
-    """Re-size a two-stage error amplifier's compensation for the LDO's loop
-    (:func:`~.compensation.size_compensation`), in place.
+    """Size the compensation network for the LDO's loop, in place: a
+    two-stage error amplifier's (:func:`~.compensation.size_compensation`),
+    or the one across a capacitor-less LDO's pass device
+    (:func:`~.compensation.size_pass_compensation`).
 
-    A network without a series resistor, or an amplifier whose equations
-    cannot be solved, keeps the op-amp sizer's values.
+    A two-stage error amplifier's network without a series resistor, or an
+    amplifier whose equations cannot be solved, keeps the values it has.
 
     :param circuit: the LDO circuit.
     :param model: the gm/Id model.
@@ -283,22 +294,51 @@ def _compensate(circuit, model, transistors, resistors, capacitors, spec, intent
     :param intent: the sizer's design choices.
     """
     resistor_ref, capacitor_ref = compensation_refs(circuit)
-    if resistor_ref is None or capacitor_ref is None:
+    across_pass = compensates_pass_device(circuit)
+    if capacitor_ref is None or (resistor_ref is None and not across_pass):
         return
     pass_sizing = transistors[PASS_REF]
     light, heavy = (at_load(model, pass_sizing, pass_current(spec, iload))
                     for iload in (spec.iload_min, spec.iload_max))
     try:
-        gm1, _, c_mid = node_drive(
+        gm, _, c_node = node_drive(
             circuit, model, {**transistors, PASS_REF: heavy}, resistors, spec,
             gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     except np.linalg.LinAlgError:
         return
-    resistors[resistor_ref], capacitors[capacitor_ref] = size_compensation(
-        spec, gm1, second_stage_gm(circuit, model, transistors), c_mid,
-        model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a),
-        clamped_gm(model, "pmos", light), clamped_gm(model, "pmos", heavy),
-        intent.compensation_zero_ratio, intent.compensation_esr_zero_fraction)
+    c_gate = model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a)
+    if across_pass:
+        resistor, capacitor = size_pass_compensation(
+            spec, gm, c_gate, clamped_gm(model, "pmos", light),
+            intent.compensation_pass_crossover_ratio)
+    else:
+        resistor, capacitor = size_compensation(
+            spec, gm, second_stage_gm(circuit, model, transistors), c_node, c_gate,
+            clamped_gm(model, "pmos", light), clamped_gm(model, "pmos", heavy),
+            intent.compensation_zero_ratio, intent.compensation_esr_zero_fraction)
+    capacitors[capacitor_ref] = capacitor
+    if resistor_ref is not None:
+        resistors[resistor_ref] = resistor
+
+
+def _compensation_misses(circuit, capacitors, spec) -> list[str]:
+    """Why a capacitor-less LDO's compensation cannot be built: it needs more
+    capacitance across the pass device than counts as integrated
+    (:data:`~.compensation.MAX_ON_CHIP_F`).
+
+    :param circuit: the LDO circuit.
+    :param capacitors: every sized capacitor's value by ref.
+    :param spec: the LDO spec.
+    :returns: the reason, or nothing for any other LDO.
+    """
+    capacitor = capacitors.get(compensation_refs(circuit)[1])
+    if not compensates_pass_device(circuit) or capacitor is None \
+            or capacitor <= MAX_ON_CHIP_F:
+        return []
+    return [f"the {spec.cl * 1e9:g} nF output capacitor is too large for a "
+            f"capacitor-less loop: it needs {capacitor * 1e9:.3g} nF across the pass "
+            f"device, more than the {MAX_ON_CHIP_F * 1e12:.0f} pF that counts as "
+            f"integrated"]
 
 
 def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
@@ -342,18 +382,22 @@ def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
         "psrr_db": (-20.0 * math.log10(heavy["line_v_per_v"])
                     if heavy["line_v_per_v"] else None),
         "iq_a": power / spec.vdd + extra if power is not None else None,
-        "droop_v": (_droop(circuit, spec, gate_swing, heavy, resistors, capacitors)
+        "droop_v": (_droop(circuit, spec, gate_swing, heavy, resistors, capacitors,
+                           model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um,
+                                     pass_sizing.ids_a))
                     if heavy["ea_gm"] else None),
     }
     return {k: v for k, v in metrics.items() if v is not None}
 
 
-def _droop(circuit, spec, gate_swing, readings, resistors, capacitors) -> float:
+def _droop(circuit, spec, gate_swing, readings, resistors, capacitors, c_gate) -> float:
     """The predicted load-transient droop (:func:`~.load_step.droop`).
 
     A two-stage error amplifier moves the gate through its compensation
     network: its first stage's transconductance, its whole DC gain, the
-    compensation capacitor and the resistor in series with it.
+    compensation capacitor and the resistor in series with it.  In a
+    capacitor-less LDO the output's own fall moves the gate, through the
+    capacitor across the pass device (:func:`~.load_step.coupled_droop`).
 
     :param circuit: the LDO circuit.
     :param spec: the LDO spec.
@@ -362,9 +406,12 @@ def _droop(circuit, spec, gate_swing, readings, resistors, capacitors) -> float:
         (:func:`~.loop.loop_readings`).
     :param resistors: every sized resistor's value by ref.
     :param capacitors: every sized capacitor's value by ref.
+    :param c_gate: the pass gate's capacitance in F.
     :returns: the droop in V.
     """
     resistor_ref, capacitor_ref = compensation_refs(circuit)
+    if compensates_pass_device(circuit):
+        return coupled_droop(spec, gate_swing, c_gate, capacitors[capacitor_ref])
     if capacitor_ref is None:
         return droop(spec, gate_swing, readings["ea_gm"], readings["ea_out_ohm"],
                      readings["ea_out_cap_f"])

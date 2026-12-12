@@ -451,6 +451,10 @@ so ngspice must be on ``PATH``.
    circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/ \
        --retarget-rounds 3 --knob-search-budget 10
 
+   # Capacitor-less LDOs: the same run, to a spec with only 100 pF on the output
+   circuitgenome design --all --type ldo \
+       --spec examples/ldo_specs/spec_gf180_capless.yaml --output-dir capless_ldos/
+
    # StrongARM and double-tail comparators, to a comparator spec
    circuitgenome design --all --type comparator --spec comparator_spec.yaml \
        --output-dir comparators/

@@ -5,7 +5,7 @@ Sizing an LDO
 predict the regulator's metrics without a simulator?*
 
 This page explains :mod:`circuitgenome.sizer.ldo`, planned in issues #389,
-#395, #397 and #398.
+#395, #396, #397 and #398.
 Its entry point, :func:`~circuitgenome.sizer.ldo.sizer.size_ldo`, sizes an
 LDO circuit that ``synthesize(circuit_type="ldo")`` built
 (:ref:`synthesizer-ldo`) to an :class:`~circuitgenome.sizer.ldo.models.LdoSpec`.
@@ -27,6 +27,9 @@ blocks:
   with the reference ``vref`` and drives the pass gate.  The steps below
   describe a one-stage one; :ref:`ldo-two-stage-error-amp` says what a second
   stage changes.
+
+The steps also assume a large capacitor on the output, as the LDO benchmark
+has (1 µF).  :ref:`ldo-capless` says what changes without one.
 
 If ``vout`` sags, the divider's tap falls below ``vref``.  The error
 amplifier then pulls the pass gate down, which opens the valve, and ``vout``
@@ -646,6 +649,92 @@ has to sit under a light-load crossover of a few kHz.  A larger ``K`` shrinks
 it with the square, and
 :class:`~circuitgenome.sizer.ldo.sizer.LdoIntent` holds both placements, so
 the knob search can trade them (:ref:`knob-search-ldo`).
+
+----
+
+.. _ldo-capless:
+
+The capacitor-less LDO
+----------------------
+
+Every LDO above leans on a large output capacitor, 1 µF on the benchmark: a
+part outside the chip.  ``ldo_one_stage_ea_capless`` is for an output that
+has only what the chip itself offers, 100 pF or so.
+
+**Why the plain LDO fails there.**  With 1 µF the output is the slow node,
+and the loop is stable because everything else is faster.  With 100 pF the
+output is fast, and worse, its speed follows the load: the pass device's
+``gm`` changes a hundredfold between ``iload_min`` and ``iload_max``.  The
+pass gate, driven from the error amplifier's high resistance, is then about
+as slow as the output, and two poles close together leave no margin: the
+plain mirror-load LDO measures under 15° on 100 pF.
+
+In plumbing terms the 1 µF was a large tank after the valve, which kept the
+pressure steady whatever the valve did.  Take the tank away and the pressure
+follows the valve at once, so the valve itself has to be made to move
+smoothly.
+
+**The rule.**  A capacitor ``C`` from the pass gate to ``vout`` does that
+(:func:`~circuitgenome.sizer.ldo.compensation.size_pass_compensation`).  It
+makes the pass device a Miller integrator: the error amplifier's current
+``gm_ea·β·Δvout`` charges ``C``, and the loop crosses 0 dB at
+
+.. math::
+
+   f_c = \frac{g_{m,ea} \, \beta}{2\pi \, C}
+
+whatever the load.  The pole left over is the pass device driving the output
+through that capacitor,
+
+.. math::
+
+   f_2 = \frac{g_{m,pass} \, C}{2\pi \, (C_{gate} \, c_l + C \, (C_{gate} + c_l))}
+
+and it is lowest at ``iload_min``.  The sizer takes the ``C`` that puts the
+crossover :data:`~circuitgenome.sizer.ldo.compensation.PASS_CROSSOVER_RATIO`
+(three) times below it there, where that pole costs ``atan(1/3)``, 18° of
+phase.  A resistor in series, where the network has one, is ``1/gm_pass`` at
+``iload_min``; it cancels the zero the capacitor's feed-forward makes.
+
+**When the output capacitor is not small.**  The rule works for any ``cl``,
+but the capacitor it asks for grows with it.  Past
+:data:`~circuitgenome.sizer.ldo.compensation.MAX_ON_CHIP_F` (200 pF) it no
+longer counts as integrated, and the sizer turns the circuit away: at the
+LDO benchmark's 1 µF this template would need hundreds of nF.
+
+**The load step.**  This is the hard part of a capacitor-less LDO.  When the
+load steps from ``iload_min`` to ``iload_max`` there is no large capacitor
+to supply the difference, so ``vout`` falls within nanoseconds, far faster
+than any error amplifier answers.  What saves it is the same capacitor: it
+couples the output's fall onto the pass gate, less the share the gate's own
+capacitance takes.  The output keeps falling until the gate has travelled
+the whole way between its two levels
+(:func:`~circuitgenome.sizer.ldo.load_step.coupled_droop`):
+
+.. math::
+
+   \Delta v_{out} = \Delta V_{gate} \left(1 + \frac{C_{gate}}{C}\right)
+
+So the droop is about the gate's swing, a few hundred mV, whatever the
+compensation.  The error amplifier then brings ``vout`` back.
+
+**On the benchmark** (``examples/ldo_specs/spec_gf180_capless.yaml``: the LDO
+benchmark with 100 pF, no series resistance and a 0.45 V droop bound), for
+an NMOS pair into a PMOS mirror with a resistor in the network:
+
+- **The loop.**  The error amplifier's ``gm`` is 59.9 µS, the pass gate
+  holds 0.97 pF, and the pass device's ``gm`` is 0.356 mS at ``iload_min``
+  and 37.5 mS at ``iload_max``.  The rule gives ``C = 34.9 pF``, and the
+  resistor is ``1/0.356 mS = 2812 Ω``.
+- **Poles.**  The crossover is at 182 kHz.  The second pole is at 546 kHz
+  at ``iload_min``, three times above it, and at 57.6 MHz at ``iload_max``.
+- **Margin.**  73.4° predicted at ``iload_min`` and 96.0° at ``iload_max``,
+  with 64.9 dB of loop gain.  ngspice measures 74.9° and 64.1 dB.
+- **Droop.**  The gate travels 0.366 V; the gate's own capacitance adds
+  10 mV, so 376 mV predicted.  ngspice measures 322 mV, 0.86 times: the
+  bench's load takes 100 ns to step, and on 100 pF the output is already
+  falling, and the gate with it, while the load is still rising.  The
+  prediction is the instant step's, the worst case.
 
 ----
 
