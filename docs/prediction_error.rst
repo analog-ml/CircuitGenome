@@ -499,64 +499,62 @@ its ``run --type vco``.
 Key VCO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``598f0da``, 6 VCOs, 4 counted).  Unless
+From the run recorded below (commit ``93e099b``, 6 VCOs, 3 counted).  Unless
 it says otherwise, a note is about the four current-starved rings; the two
 differential rings (#432) have their own notes at the end.  These
 notes are hand-written; re-check them when the snapshot is regenerated.
+This is the first run with a current-starved ring's frequency and power read
+from the sized ring followed step by step (#459,
+:doc:`theory/vco_sizing`), instead of from the closed form the sizing rules
+work from.
 
-* **The frequency is read high.**  At ``vctrl_max`` every ring that runs
-  measures 0.66–0.71 times its predicted frequency.  The model takes the
-  starving device's current alone, at half the supply across it; in the
-  circuit the inverter in series likely takes part of the drop, and the
-  starving device spends part of each edge with less than that across it.  The sizer
-  carries a 70 % design margin for it (``F_MARGIN``), so the measured
-  frequency lands on the bound.
-* **Finding: the model needs the series inverter.**  Modelling the inverter
-  and the starving device as one stack, with its own drain voltage, would
-  close most of that gap and let the design margin shrink.
-* **Two rings do not swing rail to rail.**  The 3-stage NMOS-only ring
-  oscillates over part of the supply at both ends, and the 3-stage ring
-  starved on both rails at ``vctrl_min``.  Their inverters were widened to
-  slow them to the target, and the widened pull-ups beat the starved
-  pull-down.  They are left out of the error tables.
-* **The NMOS-only rings' low end is read low.**  The 5-stage NMOS-only ring
-  measures 1.49 times its predicted frequency at ``vctrl_min``.  Its pull-up,
-  the inverter's own PMOS, is not starved; the likely cause is that the
-  model's edge-time sum under-counts how much of the period it shortens at a
-  low starving current.
-* **The power is read low, by about half.**  Rings draw 1.44–1.75 times the
-  predicted power.  The likely cause is current flowing straight through
-  each inverter while it switches slowly; the model counts only the charge
-  on the nodes.
-* **The tuning gain is read high by as much as the frequency.**  The two
-  5-stage rings tune 165 and 173 MHz/V at their steepest, 0.67 and 0.71
-  times the predicted 244 and 242 MHz/V: the whole curve is scaled down, as
-  the frequency at ``vctrl_max`` is.
-* **The curve bends more than predicted, and on the NMOS-only ring the other
-  way.**  Both rings measure a linearity of 0.73 against a predicted 0.80 and
-  0.83.  The model has the curve shallowest at the low end, where the
-  starving device is only just on, and the ring starved on both rails
-  follows it.  The NMOS-only ring is steepest there instead, at 173 MHz/V,
-  and flattens to 125 MHz/V at the top.
-* **The supply sensitivity is right in kind on both rails and far off on the
-  NMOS-only ring.**  The ring starved on both rails moves 94 MHz per volt of
-  supply against a predicted 138, again 0.68 times.  The NMOS-only ring
-  moves 13 MHz/V against a predicted 132.  Its pull-up is the inverter's own
-  PMOS; the likely cause is that it conducts harder as the supply rises and
-  cancels most of the slowdown the model predicts from the larger swing.
-* **The period jitter is read low in seconds, and about right as a share of
-  the period.**  Under the bench's injected device noise the two 5-stage
-  rings show 885 fs and 567 fs of period jitter against a predicted 670 fs
-  and 339 fs, 1.32 and 1.67 times.  The model's periods are too short by
-  about as much, because it reads the frequency high.  As a share of the
-  period the jitter measures 3.0 and 2.0 parts in ten thousand against a
-  predicted 3.4 and 1.7: 0.87 and 1.17 times.
-* **The phase noise is read within about 3 dB.**  It follows from the
-  jitter's square and the frequency's cube, so the two errors pull against
-  each other: −105.3 and −108.4 dBc/Hz at 1 MHz against a predicted −102.2
-  and −108.2.
+* **The frequency at** ``vctrl_max`` **is read within 3 % on a ring starved
+  on both rails.**  The 3-stage and the 5-stage one measure 353 and 350 MHz
+  against a predicted 359, 0.98 and 0.97 times.  The closed form read them
+  at 0.66–0.71 times: it has a stage switch on one constant current, where
+  both of its branches conduct while its input is between the rails.
+* **The design margin fell from 70 % to 20 %.**  The sizer aims the followed
+  frequency 20 % above the bound (``F_MARGIN``).  The NMOS-only ring is the
+  one that needs it: it measures 308 MHz against a predicted 358, 0.86
+  times.
+* **One ring no longer sizes.**  The 3-stage NMOS-only ring does not swing
+  rail to rail at any starving length when followed, so the sizer turns it
+  away.  In the previous run it was sized and then did not oscillate in
+  ngspice.
+* **Two rings still do not swing rail to rail at** ``vctrl_min``.  The
+  3-stage ring starved on both rails and the 5-stage NMOS-only ring stop
+  short of a rail at 1 V in ngspice, where the followed ring lets them
+  through.  The followed ring reads the swing up to 0.4 V off, so it only
+  rules out a ring that stays far from a rail.  They are left out of the
+  error tables.
+* **The low end is read 12 % low.**  The 5-stage ring starved on both rails
+  measures 32.5 MHz at ``vctrl_min`` against a predicted 28.9.  The sizer
+  now lengthens the NMOS-only ring's starving devices to bring its low end
+  under the 50 MHz ceiling, which the closed form read 1.49 times low; at
+  that length the ring stops short of a rail there.
+* **The power is read a fifth low.**  Rings draw 1.21–1.29 times the
+  predicted power; the closed form read them 1.44–1.75 times low.  The
+  followed ring counts the current that flows straight through a stage while
+  both its branches conduct.  What is left is likely the capacitance between
+  a gate and a drain, which it leaves out.
+* **The tuning curve is read within 5 %.**  The 5-stage ring starved on both
+  rails tunes 172 MHz/V at its steepest, 0.96 times the predicted 180, with
+  a linearity of 0.73 against 0.71.
+* **The supply sensitivity is read within 5 % on both rails, and the
+  NMOS-only ring's is now right in kind.**  The two rings starved on both
+  rails move 96 and 137 MHz per volt of supply against a predicted 101 and
+  134.  The NMOS-only ring moves 10 MHz/V against a predicted 1.5: its
+  pull-up, the inverter's own PMOS, conducts harder as the supply rises and
+  makes up nearly all of the slowdown, which the followed ring sees and the
+  closed form, at 132 MHz/V, did not.
+* **The period jitter is read within 7 % on the ring that counts.**  Under
+  the bench's injected device noise the 5-stage ring starved on both rails
+  shows 903 fs of period jitter against a predicted 971 fs, and
+  −104.6 dBc/Hz at 1 MHz against −103.6.  The jitter is the closed form's
+  share of its own period, at the followed period.  The other two rings
+  that reach ``vctrl_max`` show 1.17 and 1.37 times their prediction.
 * **Starving on both rails costs phase noise.**  The ring starved on both
-  rails is about 3 dB noisier than the NMOS-only one.  Its rising edges are
+  rails is about 5 dB noisier than the NMOS-only one.  Its rising edges are
   set by PMOS starving devices that mirror the current at a gm/Id of 6, a
   far noisier way to set a current than the NMOS-only ring's fully-on
   inverter PMOS.
@@ -564,10 +562,10 @@ notes are hand-written; re-check them when the snapshot is regenerated.
   4-stage differential ring measure 370 and 317 MHz at ``vctrl_max`` against
   a predicted 360, 1.03 and 0.88 times, and 48 and 43 MHz at ``vctrl_min``
   against 41.  A stage that switches like a resistor charging a capacitor
-  is a closer picture than the starved inverter's, so the sizer carries a
-  20 % design margin for these rings instead of 70 %.
+  is a close enough picture to size from as it is, with a 20 % design
+  margin.
 * **Differential: the supply moves the frequency a third as much.**  They
-  measure 30.5 and 26.5 MHz per volt of supply, against 94 MHz/V for the
+  measure 30.5 and 26.5 MHz per volt of supply, against 96 MHz/V for the
   5-stage ring starved on both rails.  The model predicts 10 MHz/V: it lets
   the supply in only through the tail device.
 * **Differential: the tuning curve is straighter.**  They measure a
@@ -578,7 +576,7 @@ notes are hand-written; re-check them when the snapshot is regenerated.
   1.29 and 1.59 mW, against 0.96 mW for the starved ring.
 * **Differential: more jitter.**  They show 4.45 and 2.65 ps of period
   jitter, −90.0 and −96.5 dBc/Hz at 1 MHz, against the starved rings'
-  0.57–0.89 ps.  The stages' input devices are wide and amplify while a
+  0.63–1.10 ps.  The stages' input devices are wide and amplify while a
   stage switches, and the output buffer adds its own.  The model reads the
   4-stage ring's within 3 % and the 3-stage ring's 1.7 times low: at
   370 MHz its outputs are closer to sine waves than the model has, and the
@@ -587,11 +585,11 @@ notes are hand-written; re-check them when the snapshot is regenerated.
   the 1.5 mW power bound and the −100 dBc/Hz phase-noise bound; they meet
   every other one.
 * **The benchmark accepts 1 of 6** in ``design --all --type vco``: the
-  5-stage ring starved on both rails, at 335 MHz and 0.96 mW.  It meets the
-  three tuning-curve bounds, at 165 MHz/V, 0.73 and 94 MHz/V against
+  5-stage ring starved on both rails, at 350 MHz and 0.96 mW.  It meets the
+  three tuning-curve bounds, at 172 MHz/V, 0.73 and 96 MHz/V against
   200 MHz/V, 0.5 and 120 MHz/V, and the −100 dBc/Hz phase-noise bound, at
-  −105.3.  The 5-stage
-  NMOS-only ring misses the 50 MHz ceiling at ``vctrl_min``, and the two
-  3-stage rings do not swing rail to rail.
+  −104.6.  The 5-stage NMOS-only ring and the 3-stage ring starved on both
+  rails do not swing rail to rail at ``vctrl_min``, and the 3-stage
+  NMOS-only ring does not size.
 
 .. include:: prediction_error/vco/tables.inc

@@ -59,7 +59,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── nodal.py                 a circuit as node equations, and its poles
    │   ├── frequency_response.py    a loop's gain sweep, 0 dB crossings and phase margins
    │   ├── node_levels.py           the DC level of each net
-   │   └── rout.py                  cascode-aware output resistance
+   │   ├── rout.py                  cascode-aware output resistance
+   │   └── transient.py             a sized circuit's nodes followed in time, from the I–V table
    ├── spice/                       TOOLBOX: SPICE text and the simulator
    │   ├── netlist.py               model cards, the DUT subcircuit, the sizes written in
    │   ├── rig.py                   the supply and bias sources every testbench starts from
@@ -83,7 +84,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │
    ├── comparator/                  COMPARATOR: a clocked comparator sized from one tail current
    │   ├── sizer.py                 size_comparator: the sizing rules and the search on I_peak
-   │   ├── decision.py              one decision followed through the clock edge: the delay and the offset
+   │   ├── decision.py              one decision followed step by step: the delay and the offset
    │   ├── models.py                ComparatorSpec and the comparator's metric table
    │   ├── loader.py                load_comparator_spec
    │   ├── timing.py                the energy, reset-time and noise models
@@ -94,7 +95,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── sizer.py                 size_vco: the sizing rules and the starving-length search
    │   ├── models.py                VcoSpec and the VCO's metric table
    │   ├── loader.py                load_vco_spec
-   │   ├── ring.py                  the frequency and power models, and the tuning curve's metrics
+   │   ├── ring.py                  the closed-form frequency and power, the tuning curve's metrics, the jitter
+   │   ├── oscillation.py           the sized ring followed step by step: its frequency, power and swing
    │   ├── differential.py          the same models for a differential ring of symmetric-load stages
    │   └── verify.py                simulate_vco: kicked transients at the ends of vctrl, along it, and at other supplies
    │

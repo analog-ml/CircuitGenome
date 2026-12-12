@@ -1,9 +1,11 @@
-"""The VCO sizer (``sizer/vco/``, issues #420 and #431).
+"""The VCO sizer (``sizer/vco/``, issues #420, #431 and #459).
 
 ``size_vco`` sizes a current-starved ring to reach a frequency at
 ``vctrl_max``, reads the frequency at ``vctrl_min`` from the same devices, and
 lengthens the starving devices until that stays under its ceiling.  It also
-predicts the tuning gain, its linearity and the supply sensitivity.
+predicts the tuning gain, its linearity and the supply sensitivity.  The
+frequencies and the power are read from the sized ring followed step by step
+(``tests/test_vco_oscillation.py``); the closed form sizes the devices.
 """
 from __future__ import annotations
 
@@ -32,6 +34,7 @@ from circuitgenome.sizer.vco.ring import (
 from circuitgenome.sizer.vco.sizer import (
     DIFF_F_MARGIN,
     F_MARGIN,
+    F_TOLERANCE,
     INVERTER_RATIO,
     _Sizer,
     size_at,
@@ -58,9 +61,10 @@ def _vco(template, cell):
 
 
 BOTH = ("ring_vco_3", "starved_inverter")
+#: The ring that does not swing rail to rail at any starving length.
 NMOS_ONLY = ("ring_vco_3", "starved_inverter_nmos")
-#: The ring that swings rail to rail at both ends of the benchmark's range.
 BOTH_5 = ("ring_vco_5", "starved_inverter")
+NMOS_ONLY_5 = ("ring_vco_5", "starved_inverter_nmos")
 
 
 # --- the spec ----------------------------------------------------------------
@@ -110,24 +114,47 @@ def test_it_needs_both_tables():
 
 
 def test_every_vco_reaches_its_target_and_stays_under_its_ceiling():
+    """Every ring but the 3-stage NMOS-only one, which does not swing rail to
+    rail.  A current-starved ring's target is met by the followed ring, to
+    F_TOLERANCE; a differential ring's by its closed form."""
     for circuit in _vcos():
+        if (circuit.topology, circuit.variant_map["stage1"].name) == NMOS_ONLY:
+            continue
         result = size_vco(circuit, _tech(), SPEC)
         m = result.metrics
-        # A differential ring's model is closer, so its margin is smaller.
-        margin = DIFF_F_MARGIN if "diff" in circuit.topology else F_MARGIN
-        assert m["f_high_hz"] == pytest.approx(SPEC.f_high_min_hz * (1 + margin), rel=1e-3)
+        differential = "diff" in circuit.topology
+        target = SPEC.f_high_min_hz * (1 + (DIFF_F_MARGIN if differential else F_MARGIN))
+        assert m["f_high_hz"] == pytest.approx(target, rel=1e-3 if differential else F_TOLERANCE)
         assert m["f_low_hz"] <= SPEC.f_low_max_hz, circuit.name
         assert set(result.margins) == {"f_low_hz", "f_high_hz", "power_w"}
 
 
+@pytest.mark.slow
+def test_a_ring_that_swings_rail_to_rail_at_no_length_does_not_size():
+    """On the 3-stage NMOS-only ring the widened pull-ups beat the starved
+    pull-down, and the output never comes near ground (#459)."""
+    with pytest.raises(ValueError, match="At no starving length does the ring swing rail"):
+        size_vco(_vco(*NMOS_ONLY), _tech(), SPEC)
+
+
+def test_the_rules_target_is_corrected_until_the_followed_ring_lands():
+    """The closed form reads the sized ring well above what the followed ring
+    does, so the rules end up aiming it that much higher."""
+    _transistors, high, _low = size_at(_vco(*BOTH), _tech(), SPEC, _tech().length.min)
+    goal = SPEC.f_high_min_hz * (1 + F_MARGIN)
+    assert high.followed.frequency_hz == pytest.approx(goal, rel=F_TOLERANCE)
+    assert 1.3 * goal < frequency(high, SPEC.vdd) < 1.5 * goal
+
+
 def test_a_slow_target_widens_the_inverters_behind_the_narrowest_starving_device():
-    """At 330 MHz a minimum-width starving device passes more current than
+    """At 360 MHz a minimum-width starving device passes more current than
     minimum-size inverters need; a fast target sizes the starving device up."""
     slow = size_vco(_vco(*BOTH), _tech(), SPEC).transistors
     assert slow["mn1_stage1"].w_um == _tech().width.min
-    fast = size_vco(_vco(*BOTH), _tech(), replace(SPEC, f_high_min_hz=3e9,
+    fast = size_vco(_vco(*BOTH), _tech(), replace(SPEC, f_high_min_hz=2e9,
                                                   f_low_max_hz=None)).transistors
     assert fast["mn1_stage1"].w_um > _tech().width.min
+    assert fast["mn2_stage1"].w_um < slow["mn2_stage1"].w_um
 
 
 def test_a_low_ceiling_lengthens_the_starving_devices():
@@ -201,14 +228,18 @@ def test_white_period_jitter_reads_as_phase_noise_falling_with_the_offset():
     assert phase_noise(2e-12, 100e6, 1e6) == pytest.approx(-120.0 + 20 * math.log10(2))
 
 
-@pytest.mark.parametrize("variants", [BOTH, NMOS_ONLY])
+@pytest.mark.parametrize("variants", [BOTH, NMOS_ONLY_5])
 def test_the_jitter_is_predicted_at_vctrl_max_from_the_devices_setting_the_currents(variants):
+    """The closed form's jitter, as a share of the closed form's own period,
+    of the followed ring's period."""
     circuit = _vco(*variants)
     result = size_vco(circuit, _tech(), SPEC)
     sizer = _Sizer(circuit, _tech(), SPEC)
     _transistors, high, low = sizer.size_states(result.transistors["mn1_stage1"].l_um)
     m = result.metrics
-    assert m["period_jitter_s"] == pytest.approx(period_jitter(high, SPEC.vdd))
+    share = period_jitter(high, SPEC.vdd) * frequency(high, SPEC.vdd)
+    assert m["period_jitter_s"] == pytest.approx(share / m["f_high_hz"])
+    assert m["period_jitter_s"] > period_jitter(high, SPEC.vdd)     # the ring runs slower
     assert m["phase_noise_dbc_hz"] == pytest.approx(
         phase_noise(m["period_jitter_s"], m["f_high_hz"], SPEC.phase_noise_offset_hz))
     # A device set by vctrl_min carries less current and is noisier for it.
@@ -239,21 +270,23 @@ def test_docs_vco_sizing_jitter_example():
     _t, high, _low = sizer.size_states(result.transistors["mn1_stage1"].l_um)
     cap = high.node_caps[1]
     assert (round(cap * 1e15, 1), round(high.i_fall * 1e6, 1), round(high.i_rise * 1e6, 1)) == \
-        (18.2, 92.5, 92.5)
+        (18.7, 92.5, 92.5)
     assert (round(high.noise_g_fall * 1e6), round(high.noise_g_rise * 1e6)) == (35, 382)
-    assert round(math.sqrt(THERMAL_ENERGY_J * cap) / high.i_fall * 1e15) == 94
+    assert round(math.sqrt(THERMAL_ENERGY_J * cap) / high.i_fall * 1e15) == 95
     assert (round(1 + high.noise_g_fall / high.i_fall * SPEC.vdd, 1),
             round(1 + high.noise_g_rise / high.i_rise * SPEC.vdd, 1)) == (2.2, 14.6)
     edges = [math.sqrt(edge_jitter_variance(cap, i, g, SPEC.vdd)) * 1e15
              for i, g in ((high.i_fall, high.noise_g_fall), (high.i_rise, high.noise_g_rise))]
-    assert [round(e) for e in edges] == [140, 359]
+    assert [round(e) for e in edges] == [142, 364]
+    # The closed form's jitter, and its share of the closed form's period.
+    closed = period_jitter(high, SPEC.vdd)
+    assert (round(closed * 1e15), round(closed * frequency(high, SPEC.vdd) * 1e4, 1)) == (679, 3.4)
     m = result.metrics
     assert (round(m["period_jitter_s"] * 1e15), round(m["f_high_hz"] / 1e6),
-            round(m["phase_noise_dbc_hz"], 1)) == (670, 510, -102.2)
-    assert round(m["period_jitter_s"] * m["f_high_hz"] * 1e4, 1) == 3.4      # of the period
+            round(m["phase_noise_dbc_hz"], 1)) == (940, 359, -103.9)
     five = size_vco(_vco(*BOTH_5), _tech(), SPEC).metrics
     assert (round(five["period_jitter_s"] * 1e15), round(five["phase_noise_dbc_hz"], 1)) == \
-        (670, -102.2)
+        (971, -103.6)
 
 
 # --- the tuning curve and the supply sensitivity --------------------------------
@@ -279,15 +312,15 @@ def test_the_supply_sensitivity_is_the_frequencys_move_per_volt():
     assert supply_sensitivity(98e6, 101e6, 3.3) == pytest.approx(3e6 / 0.33)
 
 
-@pytest.mark.parametrize("variants", [BOTH, NMOS_ONLY])
-def test_the_predictions_read_the_frequency_model_along_the_grid(variants):
+@pytest.mark.parametrize("variants", [BOTH, NMOS_ONLY_5])
+def test_the_predictions_read_the_followed_ring_along_the_grid(variants):
     circuit = _vco(*variants)
     result = size_vco(circuit, _tech(), SPEC)
     sizer = _Sizer(circuit, _tech(), SPEC)
     transistors, high, low = sizer.size_states(result.transistors["mn1_stage1"].l_um)
 
     def f(vctrl, vdd=SPEC.vdd):
-        return frequency(sizer._state(transistors, high.node_caps, vctrl, vdd), vdd)
+        return sizer._state(transistors, high.node_caps, vctrl, vdd).followed.frequency_hz
 
     # The grid's ends are the two frequencies the sizer already reports.
     assert (f(SPEC.vctrl_min), f(SPEC.vctrl_max)) == pytest.approx(
@@ -321,9 +354,14 @@ def test_docs_vco_sizing_tuning_example():
     """The tuning-curve numbers ``docs/theory/vco_sizing.rst`` quotes."""
     m = size_vco(_vco(*BOTH), _tech(), SPEC).metrics
     assert (round(m["kvco_hz_per_v"] / 1e6), round(m["kvco_linearity"], 2),
-            round(m["supply_pushing_hz_per_v"] / 1e6)) == (244, 0.80, 138)
-    assert round((m["f_high_hz"] - m["f_low_hz"]) / 2.0 / 1e6) == 233   # the average slope
-    assert round(m["f_high_hz"] / SPEC.vdd / 1e6) == 155               # f/vdd
+            round(m["supply_pushing_hz_per_v"] / 1e6)) == (185, 0.64, 134)
+    assert round((m["f_high_hz"] - m["f_low_hz"]) / 2.0 / 1e6) == 166   # the average slope
+    assert round(m["f_high_hz"] / SPEC.vdd / 1e6) == 109               # f/vdd
+    five = size_vco(_vco(*BOTH_5), _tech(), SPEC).metrics
+    assert (round(five["f_high_hz"] / 1e6), round(five["f_low_hz"] / 1e6, 1),
+            round(five["power_w"] * 1e6), round(five["kvco_hz_per_v"] / 1e6),
+            round(five["kvco_linearity"], 2), round(five["supply_pushing_hz_per_v"] / 1e6)) == \
+        (359, 28.9, 754, 180, 0.71, 101)
 
 
 def test_docs_vco_sizing_worked_example():
@@ -333,14 +371,21 @@ def test_docs_vco_sizing_worked_example():
     sizer = _Sizer(circuit, _tech(), SPEC)
     assert round(_tech().width.min * sizer._on("nmos", l_min, 3.0) * 1e6, 1) == 92.5
     transistors, high, low = size_at(circuit, _tech(), SPEC, l_min)
-    assert round(SPEC.f_high_min_hz * (1 + F_MARGIN) / 1e6) == 510
-    assert (transistors["mn1_stage1"].w_um, round(transistors["mn2_stage1"].w_um + 1e-9, 2),
-            round(transistors["mp2_stage1"].w_um + 1e-9, 2)) == (0.22, 4.76, 10.49)
-    assert [round(c * 1e15) for c in high.node_caps] == [19, 18, 18]
-    assert round(sum(high.node_caps) * 1e15, 1) == 54.9
+    assert round(SPEC.f_high_min_hz * (1 + F_MARGIN) / 1e6) == 360
+    assert (transistors["mn1_stage1"].w_um, round(transistors["mn2_stage1"].w_um, 3),
+            round(transistors["mp2_stage1"].w_um, 3)) == (0.22, 4.885, 10.775)
+    assert [round(c * 1e15) for c in high.node_caps] == [19, 19, 19]
+    assert round(sum(high.node_caps) * 1e15, 1) == 56.4
     assert round(low.i_fall * 1e6, 1) == 8.1
+    # What the closed form reads of this ring, and what the followed ring does.
+    assert (round(frequency(high, 3.3) / 1e6), round(frequency(low, 3.3) / 1e6, 1)) == (497, 43.4)
+    assert round(high.followed.frequency_hz / frequency(high, 3.3), 2) == 0.72
     m = size_vco(circuit, _tech(), SPEC).metrics
     assert (round(m["f_high_hz"] / 1e6), round(m["f_low_hz"] / 1e6, 1),
-            round(m["power_w"] * 1e6)) == (510, 44.6, 666)
-    switching = frequency(high, 3.3) * 3.3 ** 2 * (sum(high.node_caps) + SPEC.cl)
-    assert (round(switching * 1e6), round(3.3 * high.i_bias * 1e6)) == (361, 305)
+            round(m["power_w"] * 1e6)) == (359, 27.1, 764)
+    # The power's parts: the bias branch, the nodes and the load charged once
+    # a period, and what flows straight through the stages.
+    bias = 3.3 * high.i_bias
+    charging = m["f_high_hz"] * 3.3 ** 2 * (sum(high.node_caps) + SPEC.cl)
+    assert (round(bias * 1e6), round(charging * 1e6, -1),
+            round((m["power_w"] - bias - charging) * 1e6, -2)) == (305, 260, 200)
