@@ -5,11 +5,14 @@ and predicts its :data:`~.models.LDO_METRICS`.  The error amplifier is sized
 by the op-amp sizer (:mod:`~.error_amp`); the pass device and divider here
 (:mod:`~.pass_device`); and the whole loop is read from its nodal equations
 (:mod:`~.loop`).  :func:`~.verify.simulate_ldo` measures a sized LDO in
-ngspice.
+ngspice, and :func:`~.retarget.retarget_ldo` re-sizes one whose measurement
+missed the spec.
 """
 from .loader import load_ldo_spec
 from .models import LDO_BEST_CRITERIA, LDO_METRICS, LdoSpec
+from .retarget import retarget_ldo
 from .sizer import size_ldo
 from .verify import simulate_ldo
 
-__all__ = ["LDO_BEST_CRITERIA", "LDO_METRICS", "LdoSpec", "load_ldo_spec", "simulate_ldo", "size_ldo"]
+__all__ = ["LDO_BEST_CRITERIA", "LDO_METRICS", "LdoSpec", "load_ldo_spec", "retarget_ldo",
+           "simulate_ldo", "size_ldo"]

@@ -74,7 +74,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── buffer.py                the follower between the error amplifier and the pass gate
    │   ├── loop.py                  the whole loop's nodal equations: DC readings and phase margin
    │   ├── load_step.py             the predicted droop when the load steps from light to heavy
-   │   └── verify.py                simulate_ldo: one ngspice testbench per metric
+   │   ├── verify.py                simulate_ldo: one ngspice testbench per metric
+   │   └── retarget.py              retarget_ldo: the retarget loop with the LDO's sizer and benches
    │
    ├── comparator/                  COMPARATOR: a StrongARM latch sized from one tail current
    │   ├── sizer.py                 size_comparator: the sizing rules and the bisection on I_peak
@@ -369,8 +370,10 @@ Ten rules follow from it.
 6. **The retarget loop sits on top.**
    :mod:`~circuitgenome.sizer.opamp.retarget` imports the dispatcher,
    ``verify/`` and the models, and nothing in the sizer imports it but the
-   front door.  It sizes and measures through the same calls a caller
-   would, so it knows neither pipeline.
+   front door and the LDO sizer.  It sizes and measures through the same
+   calls a caller would, so it knows neither pipeline.  The loop itself
+   (:func:`~circuitgenome.sizer.opamp.retarget.retarget`) is handed how to
+   size, check and measure a circuit, so it knows no circuit type either.
 7. **The knob space reads the gm/Id pipeline's design intent.**
    :mod:`~circuitgenome.sizer.opamp.knob_space` imports the gm/Id
    pipeline's intent and structural view, the stage slot names from
@@ -399,8 +402,10 @@ Ten rules follow from it.
     through ``spice/``), the dispatcher
     (its error amplifier is an op-amp, sized by
     :func:`~circuitgenome.sizer.opamp.sizer.size_circuit`), the op-amp's
-    models and the gm/Id pipeline's design intent, and nothing in the sizer
-    imports it but the front door.  It sizes the error amplifier through
+    models, the gm/Id pipeline's design intent and the retarget loop
+    (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo` runs it with the
+    LDO's sizer and benches), and nothing in the sizer imports it but the
+    front door.  It sizes the error amplifier through
     the same call a caller would, so it knows neither pipeline.
 
 The fifth rule is why

@@ -100,7 +100,8 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         dest="retarget_rounds", metavar="N",
                         help="Re-size a simulated circuit that missed only "
                              "metrics the sizer steers on at corrected "
-                             "targets, up to N times (default: 0, off)")
+                             "targets, up to N times; op-amps and LDOs "
+                             "(default: 0, off)")
     design.add_argument("--knob-search-budget", type=int, default=0,
                         dest="knob_search_budget", metavar="N",
                         help="Search the sizer's design knobs of a simulated "

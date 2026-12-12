@@ -247,7 +247,9 @@ error amplifier again, for up to
   :data:`~circuitgenome.sizer.ldo.sizer.PM_MODEL_MARGIN_DEG` (5°).  The model
   reads the loop's margin about 4° above ngspice at heavy load (step 7 and the
   :doc:`prediction-error page <../prediction_error>`), so the sizer aims the
-  *predicted* margin that much higher and the *measured* one meets the spec;
+  *predicted* margin that much higher and the *measured* one meets the spec.
+  Where the model reads more than 5° high, the designer's retarget loop can
+  raise the floor by the measured shortfall (:ref:`retarget-loop-ldo`);
 - each raise aims :data:`~circuitgenome.sizer.ldo.sizer.PM_AIM_DEG` past the
   target, because the two-pole estimate undershoots;
 - each round raises at most

@@ -96,10 +96,14 @@ def test_a_run_takes_only_its_types_spec(tmp_path):
         opamp.spec_for(path)
 
 
-def test_the_retarget_loop_and_knob_search_are_op_amp_only(tmp_path, monkeypatch):
+def test_the_knob_search_is_op_amp_only_and_the_retarget_loop_also_sizes_ldos(
+        tmp_path, monkeypatch):
     monkeypatch.setattr(designer_module, "ngspice_available", lambda: True)
-    with pytest.raises(ValueError, match="op-amps only"):
-        design(SPEC, tmp_path, templates=[LDO], retarget_rounds=2)
+    with pytest.raises(ValueError, match="the knob search sizes op-amps only"):
+        design(SPEC, tmp_path, templates=[LDO], knob_search_budget=10)
+    with pytest.raises(ValueError, match="the retarget loop sizes op-amps and LDOs only"):
+        design(COMPARATOR_SPEC, tmp_path, templates=["strongarm_comparator"],
+               retarget_rounds=2)
 
 
 def test_netlist_commands_refuse_an_ldo_template():
