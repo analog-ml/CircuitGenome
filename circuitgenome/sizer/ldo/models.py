@@ -92,17 +92,21 @@ class LdoSpec:
 
 #: The LDO's metrics, in the order a report lists them.  Dropout, regulation,
 #: quiescent current and droop are ceilings; loop gain, phase margin and PSRR
-#: are floors.
+#: are floors.  The sizer steers on the dropout, the loop gain, the phase
+#: margin and the quiescent current, so those four have a retarget scale.
 LDO_METRICS: tuple[MetricDef, ...] = (
-    MetricDef("dropout_v", "Dropout", "dropout_max_v", False, "mV", 1e3),
-    MetricDef("loop_gain_db", "DC loop gain", "loop_gain_min_db", True, "dB"),
-    MetricDef("phase_margin_deg", "Phase margin", "phase_margin_min_deg", True, "°"),
+    MetricDef("dropout_v", "Dropout", "dropout_max_v", False, "mV", 1e3,
+              retarget_scale="additive"),
+    MetricDef("loop_gain_db", "DC loop gain", "loop_gain_min_db", True, "dB",
+              retarget_scale="additive"),
+    MetricDef("phase_margin_deg", "Phase margin", "phase_margin_min_deg", True, "°",
+              retarget_scale="additive"),
     MetricDef("line_reg_v_per_v", "Line regulation", "line_reg_max_v_per_v", False,
               "mV/V", 1e3, error_scale="log"),
     MetricDef("load_reg_v_per_a", "Load regulation", "load_reg_max_v_per_a", False,
               "mV/mA", error_scale="log"),
     MetricDef("iq_a", "Quiescent current", "iq_max_a", False, "µA", 1e6,
-              error_scale="log"),
+              retarget_scale="ratio", error_scale="log"),
     MetricDef("psrr_db", "PSRR", "psrr_min_db", True, "dB"),
     MetricDef("droop_v", "Load-transient droop", "droop_max_v", False, "mV", 1e3,
               error_scale="log"),

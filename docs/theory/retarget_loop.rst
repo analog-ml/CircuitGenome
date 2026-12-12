@@ -11,6 +11,10 @@ sized circuit, moves the targets it missed by the shortfall, sizes it again
 and measures again.  The designer runs it when ``design`` is called with
 ``retarget_rounds`` above 0 (``--retarget-rounds`` on the command line).
 
+The page describes the loop on an op-amp.  The same loop runs on an LDO
+(:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`, issue #401);
+:ref:`retarget-loop-ldo` says what differs.
+
 ----
 
 What it is for
@@ -232,6 +236,88 @@ and the trace is there so a window can be set from data.
 
 ----
 
+.. _retarget-loop-ldo:
+
+On an LDO
+---------
+
+The loop itself knows no circuit type
+(:func:`~circuitgenome.sizer.opamp.retarget.retarget`).  It is handed a metric
+table, a sizer, a bias check and a bench set.
+:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo` hands it the LDO's:
+:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`,
+:func:`~circuitgenome.sizer.ldo.sizer.size_ldo` and
+:func:`~circuitgenome.sizer.ldo.verify.simulate_ldo`.  Three things differ
+from the op-amp.
+
+**The targets it may move** are the four the LDO sizer reads:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 14 60
+
+   * - Target
+     - Scale
+     - What the sizer does with it
+   * - ``phase_margin_min_deg``
+     - additive
+     - raises the error amplifier's bias current until the predicted margin
+       reaches it
+   * - ``loop_gain_min_db``
+     - additive
+     - sets the gain the error amplifier is sized to
+   * - ``dropout_max_v``
+     - additive
+     - sets the pass device's ``Vdsat``, so its width
+   * - ``iq_max_a``
+     - ratio
+     - caps the bias current the phase margin may take
+
+A miss of the line or load regulation, the PSRR or the load-transient droop
+skips the loop: the sizer reads none of those bounds.
+
+**The bias gate is the sizer's own verdict.**  An LDO has no SPICE bias
+gate.  A re-sized LDO is measured when the sizer found that its error
+amplifier biases and reaches the pass gate's levels.
+
+**The bias current moves.**  On an op-amp the loop never changes ``ibias``.
+On an LDO the error amplifier's bias current is the sizer's own choice, made
+from the phase-margin target, so a raised target raises it.
+
+A worked example, from the LDO benchmark
+(``examples/ldo_specs/spec_gf180.yaml``): the unbuffered LDO whose error
+amplifier has a degenerated NMOS pair, a mirror load and a resistor tail.
+The sizer predicts 50° at a 31.1 µA bias, and ngspice measures 41.7° against
+the 45° floor.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 12 30 30 28
+
+   * - Round
+     - Phase-margin target
+     - Measured
+     - Outcome
+   * - 0
+     - 45.0°
+     - 41.7°
+     - missed
+   * - 1
+     - 45 + (45.9 − 41.7) = 49.2°
+     - 44.9°
+     - missed, closer
+   * - 2
+     - 49.2 + (45.9 − 44.9) = 50.2°
+     - 46.2°
+     - met
+
+The wanted value is 45.9°, the floor plus the 2 % guard band.  Round 2's
+sizing runs the error amplifier at 39.7 µA.
+``tests/test_ldo_retarget.py::test_docs_retarget_loop_ldo_example`` runs this
+example in ngspice.
+
+----
+
 What it cannot fix
 ------------------
 
@@ -242,6 +328,9 @@ What it cannot fix
   passed the bias gate, and a round that fails it ends the loop.
 * **The bias current**: ``ibias`` is the current the circuit is given at its
   bias pin, a contract with whatever drives it, so the loop never changes it.
+* **An LDO whose phase margin does not follow its bias current**: the LDO
+  sizer's one lever on the margin is the error amplifier's bias, so a raised
+  target changes nothing where the margin is set elsewhere.
 
 For those, the designer can run the :doc:`knob search <knob_search>`
 (#373): a search over the sizer's own knobs (block lengths, gm/Id values and
@@ -261,4 +350,5 @@ loop
 and each accepted design records how many rounds it took
 (:attr:`DesignSolution.retarget_rounds <circuitgenome.designer.models.DesignSolution>`).
 :doc:`../modules/designer` shows where the loop sits in the designer's flow,
-and :doc:`../api/sizer/opamp/retarget` has the full API.
+and :doc:`../api/sizer/opamp/retarget` has the full API.  An LDO run takes
+the same option; a comparator or VCO run refuses it.

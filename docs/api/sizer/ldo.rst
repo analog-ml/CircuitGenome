@@ -62,3 +62,9 @@ Benches
 
 .. automodule:: circuitgenome.sizer.ldo.verify
    :members:
+
+Retarget loop
+-------------
+
+.. automodule:: circuitgenome.sizer.ldo.retarget
+   :members:

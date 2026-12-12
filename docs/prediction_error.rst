@@ -192,6 +192,11 @@ re-check them when the snapshot is regenerated.
   prediction.
 * **The benchmark accepts 2 of 108**, both unbuffered mirror loads, in
   ``design --all --type ldo``.
+* **With** ``--retarget-rounds 3`` **it accepts 4.**  The two degenerated
+  mirror loads, at 44.3° and 41.7°, clear the 45° floor after one and two
+  rounds of a raised phase-margin target (#401), at 45.2° and 46.2°.  The
+  loop also runs on the 14 cascode loads that miss the margin and fixes
+  none: their margin does not follow the bias current.
 
 .. include:: prediction_error/ldo/tables.inc
 

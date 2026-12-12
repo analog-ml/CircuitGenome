@@ -15,6 +15,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 - ✨ Comparators report the kickback charge on their inputs, with a spec bound ([#455](https://github.com/analog-ml/CircuitGenome/pull/455)).
 - ✨ VCOs report tuning gain, linearity and supply sensitivity, each with a spec bound ([#453](https://github.com/analog-ml/CircuitGenome/pull/453)).
+- ✨ `design --retarget-rounds` also re-sizes LDOs that miss the spec in ngspice ([#456](https://github.com/analog-ml/CircuitGenome/pull/456)).
 - ✨ `size_comparator` predicts offset, sizes to `offset_max_v`; the bench measures it ([#449](https://github.com/analog-ml/CircuitGenome/pull/449)).
 - ✨ `synthesize`, `size_comparator` and `design` gain a double-tail comparator ([#457](https://github.com/analog-ml/CircuitGenome/pull/457)).
 - 📝 The prediction-error page gains a VCO section; the VCO benchmark accepts 1 of 4 ([#447](https://github.com/analog-ml/CircuitGenome/pull/447)).

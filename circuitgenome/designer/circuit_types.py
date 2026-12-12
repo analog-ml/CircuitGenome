@@ -9,9 +9,9 @@ as the synthesizer's :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES
 and :func:`type_of` finds a template's type.
 
 The record holds only what every type needs; it was drawn from the op-amp
-and the LDO, and the comparator and the VCO fit it unchanged.  The op-amp's retarget loop and
-knob search stay outside it, as options :func:`~.designer.design` takes for
-op-amps alone.  Docs: ``docs/adr/0003-circuit-types-are-records-drawn-from-two-cases.md``.
+and the LDO, and the comparator and the VCO fit it unchanged.  The retarget loop and the
+op-amp's knob search stay outside it, as options :func:`~.designer.design`
+takes: the loop for op-amps and LDOs, the search for op-amps alone.  Docs: ``docs/adr/0003-circuit-types-are-records-drawn-from-two-cases.md``.
 """
 from __future__ import annotations
 
