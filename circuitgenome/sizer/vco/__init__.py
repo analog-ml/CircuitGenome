@@ -2,9 +2,10 @@
 
 :func:`~.sizer.size_vco` sizes a ring to a :class:`~.models.VcoSpec` and
 predicts its :data:`~.models.VCO_METRICS`: the frequency at both ends of the
-control range, the power, and the tuning curve's gain, linearity and supply
-sensitivity (:mod:`~.ring`).  It reads the I–V table for
-every device's current and the gm/Id table for the bias mirror.
+control range, the power, the tuning curve's gain, linearity and supply
+sensitivity, and the period jitter and phase noise (:mod:`~.ring`).  It reads
+the I–V table for every device's current and the gm/Id table for the bias
+mirror.
 :func:`~.verify.simulate_vco` measures a sized ring in ngspice.
 """
 from .loader import load_vco_spec

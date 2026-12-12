@@ -9,12 +9,13 @@ VCO run
   at its nominal corner)
 * **Spec:** ``examples/vco_specs/spec_gf180.yaml``, the VCO benchmark (#423): 3.3 V, vctrl
   1.0–3.0 V, 10 fF, at least 300 MHz at 3.0 V and under 50 MHz at 1.0 V,
-  with the tuning-curve bounds of #431, sized by ``size_vco`` with its
-  70 % frequency design margin
+  with the tuning-curve bounds of #431 and a −100 dBc/Hz phase-noise
+  bound at 1 MHz (#430), sized by ``size_vco`` with its 70 % frequency
+  design margin
 * **Sample:** every VCO the synthesizer builds, 100
   at most per template (all 4)
-* **Run:** commit ``3c799e7``, ngspice-44.2,
-  2026-12-11
+* **Run:** commit ``66e0a3e``, ngspice-44.2,
+  2026-12-12
 
 Which VCO pairs count
 ~~~~~~~~~~~~~~~~~~~~~
@@ -117,6 +118,20 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -84.1
      - -37.8
      - -89.9
+   * - :ref:`Period jitter (1σ) <pe-vco-period_jitter_s>`
+     - %
+     - 2
+     - +49.6
+     - +35.6
+     - +63.7
+     - +67.2
+   * - :ref:`Phase noise <pe-vco-phase_noise_dbc_hz>`
+     - dB
+     - 2
+     - -1.6
+     - -2.8
+     - -0.5
+     - -3.1
 
 .. _pe-vco-f_low_hz:
 
@@ -345,3 +360,79 @@ VCO Supply sensitivity (%)
      - **-84.1**
      - **-37.8**
      - **-89.9**
+
+.. _pe-vco-period_jitter_s:
+
+VCO Period jitter (1σ) (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/vco/period_jitter_s.svg
+   :alt: Box plot of the period jitter (1σ) prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ring_vco_3``
+     - 0
+     - —
+     - —
+     - —
+     - —
+   * - ``ring_vco_5``
+     - 2
+     - +49.6
+     - +35.6
+     - +63.7
+     - +67.2
+   * - **All templates**
+     - **2**
+     - **+49.6**
+     - **+35.6**
+     - **+63.7**
+     - **+67.2**
+
+.. _pe-vco-phase_noise_dbc_hz:
+
+VCO Phase noise (dB)
+~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/vco/phase_noise_dbc_hz.svg
+   :alt: Box plot of the phase noise prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ring_vco_3``
+     - 0
+     - —
+     - —
+     - —
+     - —
+   * - ``ring_vco_5``
+     - 2
+     - -1.6
+     - -2.8
+     - -0.5
+     - -3.1
+   * - **All templates**
+     - **2**
+     - **-1.6**
+     - **-2.8**
+     - **-0.5**
+     - **-3.1**

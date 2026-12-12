@@ -306,8 +306,9 @@ from its synthesized circuit, with its own must-work check:
         2. bias check  vctrl_min turns the starving devices on     ─► bias✗     if not
         3. simulate    simulate_vco: a kicked transient at each
                        end of vctrl, frequency and power; along
-                       vctrl and at other supplies when the spec
-                       bounds the tuning curve                     ─► unverif✗  if a spec is unmeasurable
+                       vctrl, at other supplies and under device
+                       noise when the spec bounds the tuning
+                       curve or the jitter                         ─► unverif✗  if a spec is unmeasurable
         4. oscillation the output swings rail to rail wherever
                        it was run                                  ─► spec✗     if not
         5. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed

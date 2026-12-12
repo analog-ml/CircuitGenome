@@ -223,25 +223,29 @@ def test_the_noise_bounds_are_judged_not_sized_to():
 
 def test_docs_vco_sizing_jitter_example():
     """The jitter numbers ``docs/theory/vco_sizing.rst`` quotes for the
-    5-stage ring starved on both rails."""
-    circuit = _vco(*BOTH_5)
+    3-stage ring starved on both rails, and the 5-stage ring's being the
+    same."""
+    circuit = _vco(*BOTH)
     result = size_vco(circuit, _tech(), SPEC)
     sizer = _Sizer(circuit, _tech(), SPEC)
     _t, high, _low = sizer.size_states(result.transistors["mn1_stage1"].l_um)
     cap = high.node_caps[1]
     assert (round(cap * 1e15, 1), round(high.i_fall * 1e6, 1), round(high.i_rise * 1e6, 1)) == \
-        (10.9, 92.5, 92.5)
+        (18.2, 92.5, 92.5)
     assert (round(high.noise_g_fall * 1e6), round(high.noise_g_rise * 1e6)) == (35, 382)
-    assert round(math.sqrt(THERMAL_ENERGY_J * cap) / high.i_fall * 1e15) == 73
+    assert round(math.sqrt(THERMAL_ENERGY_J * cap) / high.i_fall * 1e15) == 94
     assert (round(1 + high.noise_g_fall / high.i_fall * SPEC.vdd, 1),
             round(1 + high.noise_g_rise / high.i_rise * SPEC.vdd, 1)) == (2.2, 14.6)
     edges = [math.sqrt(edge_jitter_variance(cap, i, g, SPEC.vdd)) * 1e15
              for i, g in ((high.i_fall, high.noise_g_fall), (high.i_rise, high.noise_g_rise))]
-    assert [round(e) for e in edges] == [109, 278]
+    assert [round(e) for e in edges] == [140, 359]
     m = result.metrics
     assert (round(m["period_jitter_s"] * 1e15), round(m["f_high_hz"] / 1e6),
             round(m["phase_noise_dbc_hz"], 1)) == (670, 510, -102.2)
-    assert round(m["period_jitter_s"] * m["f_high_hz"] * 1e4, 1) == 3.4      # 3.4e-4 of T
+    assert round(m["period_jitter_s"] * m["f_high_hz"] * 1e4, 1) == 3.4      # of the period
+    five = size_vco(_vco(*BOTH_5), _tech(), SPEC).metrics
+    assert (round(five["period_jitter_s"] * 1e15), round(five["phase_noise_dbc_hz"], 1)) == \
+        (670, -102.2)
 
 
 # --- the tuning curve and the supply sensitivity --------------------------------

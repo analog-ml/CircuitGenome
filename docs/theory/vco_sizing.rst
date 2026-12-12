@@ -138,6 +138,59 @@ proportion to ``vdd`` and the frequency falls by about ``f/vdd`` per volt.
 
 ----
 
+.. _vco-jitter:
+
+Jitter and phase noise
+----------------------
+
+A clock should tick evenly.  A ring's ticks are not quite even: the electrons
+in its transistors move at random, so every edge arrives a little early or
+late.  **Period jitter** is how far one period's length wanders from the
+next, as a standard deviation (``period_jitter_max_s``).  **Phase noise** is
+the same wander seen on a spectrum analyser: the power beside the carrier,
+in dBc/Hz at an offset from it (``phase_noise_max_dbc_hz`` at
+``phase_noise_offset_hz``).  Both are read at ``vctrl_max``.
+
+Think of filling a bucket from a tap and shouting when the water reaches a
+line.  The tap sputters, so the level at any instant is a little off, and
+the shout comes a little early or late.  A fuller flow reaches the line on a
+steeper climb, so the same sputter costs less time.
+
+The model follows one edge (:func:`~circuitgenome.sizer.vco.ring.edge_jitter_variance`).
+A node of capacitance ``C`` moves at the slope ``I/C``, so a voltage error
+``σ_v`` on it when it crosses ``vdd/2`` is a timing error ``σ_v·C/I``.  Two
+things put noise on the node:
+
+- **The rail it starts from** leaves ``kT/C`` of voltage variance on it.
+- **The device that sets the current** adds a noise current of density
+  ``4kT·g_n``, with ``g_n = γ·gm + gds`` its noise conductance, integrated
+  for the edge's ``C·(vdd/2)/I``.
+
+Together:
+
+.. math::
+
+   \sigma_t^2 = \frac{kT \, C}{I^2}
+       \left(1 + \frac{g_n}{I} \, v_{dd}\right)
+
+The second term is why a device biased for a lot of ``gm`` per ampere is a
+noisy way to set a current.  The edges are independent, and a period holds
+a rising and a falling one on every node, so the period jitter is the root
+of their sum (:func:`~circuitgenome.sizer.vco.ring.period_jitter`).
+
+White noise on every period makes the phase wander as a random walk, which
+reads as phase noise falling 20 dB per decade of offset ``Δf``
+(:func:`~circuitgenome.sizer.vco.ring.phase_noise`):
+
+.. math::
+
+   L(\Delta f) = \frac{\sigma_T^2 \, f^3}{\Delta f^2}
+
+The sizer does not size to either bound; they are judged like the power
+bound.
+
+----
+
 Measuring it in ngspice
 -----------------------
 
@@ -167,6 +220,19 @@ the bench makes them only when the spec bounds what they measure:
   to rail joins ``not_oscillating``.
 - **Supply sensitivity** adds two runs at ``vctrl_max``, with the supply 5 %
   below and 5 % above ``vdd``.
+- **Period jitter and phase noise** add four runs at ``vctrl_max``.  ngspice
+  does not simulate device noise in a transient, so the bench adds it.  A
+  noiseless run of :data:`~circuitgenome.sizer.vco.verify.JITTER_CYCLES`
+  predicted periods reads every transistor's ``gm`` and ``gds`` at each
+  instant.  Three more runs from the same start each have, across every
+  transistor, a current source of white Gaussian noise of density
+  ``4kT·(γ·gm + gds)``, a different realisation in each run.  The jitter is
+  the standard deviation of the periods in the three read windows, about a
+  hundred periods, less the small scatter the noiseless run's periods show,
+  which is the solver's own.  The phase noise follows from that jitter and
+  the measured frequency.  The bench and the model share ``γ`` and the
+  ``4kT·g`` law, so the comparison checks how the model turns a device's
+  noise into an edge's timing, not the law itself.
 
 ----
 
@@ -193,9 +259,21 @@ at 1.0 V:
   shallowest at the low end, where the starving device is only just on.
 - **Supply.**  ``f/vdd`` is 155 MHz/V; the model, which also sees the
   starving current rise a little with the supply, predicts **138 MHz/V**.
+- **Jitter.**  On an 18.2 fF node at 92.5 µA the rail's ``kT/C`` alone is
+  94 fs.  The starving NMOS, at 3.0 V on its gate, has a noise conductance of
+  35 µS, which multiplies the variance by 2.2: a falling edge jitters by
+  140 fs.  The PMOS starving device mirrors the same current at a gm/Id of
+  6, a noise conductance of 382 µS and a factor of 14.6: a rising edge
+  jitters by 359 fs.  Three nodes' six edges add to **670 fs**, 3.4 parts in
+  ten thousand of the period, and to **−102.2 dBc/Hz** at 1 MHz.
 
 The 5-stage ring of the same cells gets the same three predictions.  ngspice
 measures it at 165 MHz/V, a linearity of 0.73 and 94 MHz per volt of supply.
+Its predicted jitter and phase noise are the 3-stage ring's too, since its
+five nodes hold the same capacitance between them.  Under the bench's
+injected noise it shows about 885 fs of period jitter, 1.32 times the
+prediction, at its measured 335 MHz: 3.0 parts in ten thousand of its
+period, against the predicted 3.4.  Its phase noise is −105.3 dBc/Hz.
 
 ----
 
@@ -218,7 +296,17 @@ What it does not model yet
   model reads is the starving device's alone.  In the circuit the inverter in
   series conducts harder as the supply rises, which works against it; the
   prediction-error page reports how far apart they are.
-- **Phase noise and jitter** (#430).
+- **The jitter in seconds**, which follows the frequency.  The model reads
+  the frequency high, so the period, and with it the jitter in seconds, low.
+  As a fraction of the period it is much closer; the prediction-error page
+  reports both.
+- **Noise the stages share.**  On a ring starved on both rails, the bias
+  branch's noise reaches every PMOS starving device at once, so those edges
+  do not jitter independently.  The model has none of the bias branch's
+  noise.
+- **Noise that is not thermal.**  Neither the model nor the bench has
+  flicker noise, which sets the phase noise close to the carrier, or noise
+  on the supply and the control voltage.
 
 The prediction-error page (#423) will measure how far these models are from
 ngspice across every VCO.
