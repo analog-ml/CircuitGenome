@@ -107,7 +107,7 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``a30ce50``, 432 LDOs, 172 simulated: 16
+From the run recorded below (commit ``2bbe740``, 432 LDOs, 172 simulated: 16
 with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
 and 138 with a two-stage error amplifier).  These notes are hand-written;
 re-check them when the snapshot is regenerated.  The first group is about the
@@ -131,16 +131,19 @@ their own, below.
     short at the top, and the same 8 cascode tails have no headroom (their
     NMOS-input amplifiers could not go low enough either).
 
-* **The buffer lifts the cascode loop's phase margin from 6–10° to 38–40°,
+* **The buffer lifts the cascode loop's phase margin from 5–6° to 38–40°,
   short of the 45° floor.**  The six buffered folded cascodes measure
-  102–107 dB of loop gain, about 1 mV of droop and 73–94 dB of PSRR, and
-  miss only the margin and the quiescent current.  Their margin does not
-  move with the error amplifier's bias, so the bias-current loop spends the
-  whole 200 µA budget on it and they measure 202–218 µA.
-* **Finding: the bias loop should stop when a raise does not help.**  It
-  raises the current as long as the margin is short and the budget allows.
-  For a buffered cascode that only costs current; a loop that gave up after a
-  raise that gained nothing would leave it under the quiescent-current bound.
+  102–107 dB of loop gain, about 1 mV of droop and 73–94 dB of PSRR.  Four
+  of them miss only the margin, at 177–198 µA of quiescent current.  The two
+  with a cascode tail carry 215 µA at the spec's own bias, and measure
+  218 µA against the 200 µA bound.
+* **The bias loop no longer spends current on a margin that does not
+  follow it** (#459).  A buffered cascode's margin does not move with the
+  error amplifier's bias, and the loop used to raise the bias until the
+  200 µA budget was spent: those four measured 202–203 µA.  It now drops a raise
+  that gains under half of what its two-pole estimate promised.  The
+  unbuffered cascode loads stay at the spec's bias too, at 87–168 µA where
+  they measured 196–204 µA; their margin is 5–6° either way.
 * **The phase margin is read optimistically where a second pole sets
   it.**  On the unbuffered mirror-load error amplifiers, whose output
   resistance puts the pass-gate pole near the loop's crossover, the measured
@@ -174,12 +177,12 @@ their own, below.
   loads' 29–38 dB of loop gain lets the output drift with the supply, so it
   is 1 % low at 0.6–1.45 V.  A prediction from the error amplifier's output
   window and the loop gain would follow the measurement.
-* **The load-transient droop is predicted within 16 % without a buffer.**
-  Every unbuffered LDO measures 0.84–1.11 times its predicted droop, over
+* **The load-transient droop is predicted within 12 % without a buffer.**
+  Every unbuffered LDO measures 0.88–1.11 times its predicted droop, over
   droops from 6 mV to 0.52 V.  The mirror and cascode loads dip 6–13 mV and
   recover: the race for the pass gate sets their droop.  The resistor loads,
   with an error-amplifier gain of 1–3, settle 0.19–0.52 V low and miss the
-  50 mV bound: holding the gate sets theirs.  The cascode loads read 7–16 %
+  50 mV bound: holding the gate sets theirs.  The cascode loads read 5–12 %
   under the prediction, the side a pass gate that starts further off than
   the gm/Id table's edge would err on.
 * **Behind a buffer the droop model is rougher.**  It takes the follower as
@@ -188,7 +191,7 @@ their own, below.
   1 mV, half the 1.7–2.0 mV predicted: at that size the capacitor's series
   resistance, 0.5 mV, is most of it.  The resistor loads stay within 12 %.
 * **The droop does not see the phase margin.**  The unbuffered cascode loads
-  dip little, at 6–10 mV, with a measured margin of 6–10°: they ring after
+  dip little, at 9–12 mV, with a measured margin of 5–6°: they ring after
   the dip, which a droop bound alone does not catch.  The phase-margin floor
   rejects them.
 * **Loop gain, regulation and quiescent current follow the measurement
@@ -206,17 +209,18 @@ their own, below.
   none: their margin does not follow the bias current.
 * **With** ``--knob-search-budget 10`` **as well it accepts 9.**  The knob
   search (#401) fixes five of the six buffered folded cascodes, four at its
-  first pick and one at its second.  They go from 38–40° and 202–218 µA to
+  first pick and one at its second.  They go from 38–40° and 177–218 µA to
   46–58° and 131–167 µA.  Every accepted pick puts the PMOS mirror at the
   error amplifier's output at nearly the shortest channel, which moves the
   pole at that node up; the loop gain falls from 102–107 dB to 86–96 dB,
   still far above the 40 dB floor.  The sixth, with a degenerated pair and a
-  cascode tail, is still at 39.5° and 209 µA after its 9 bench sets.
+  cascode tail, still misses the margin and the current after its 9 bench
+  sets.
 * **The other 24 misses are out of the knobs' reach.**  The search gives up
   on each before any bench set: the best forecast in its pool is a worst
   margin of −0.6 or lower, against −0.25 to go on.  They are the 10 resistor
   loads (loop gain), the 6 buffered mirror loads (PSRR and line regulation)
-  and the 8 unbuffered cascode loads, whose margin is 6–10°.
+  and the 8 unbuffered cascode loads, whose margin is 5–6°.
 
 The two-stage error amplifier (``ldo_two_stage_ea``):
 
@@ -270,8 +274,8 @@ re-sample with its ``run --type ldo-capless``.
 Key capacitor-less LDO observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``1ad47d9``, 432 LDOs, 219 simulated: 48
-capacitor-less, 137 with a two-stage error amplifier, 16 one-stage without a
+From the run recorded below (commit ``2bbe740``, 432 LDOs, 220 simulated: 48
+capacitor-less, 138 with a two-stage error amplifier, 16 one-stage without a
 pass-gate buffer and 18 with one).  These notes are hand-written; re-check
 them when the snapshot is regenerated.
 
@@ -298,11 +302,14 @@ them when the snapshot is regenerated.
   other 270 LDOs is accepted.
 
   - **One-stage, no buffer:** the 16 that reach SPICE measure a margin
-    between 0° and 65°, and 15 miss the 45° floor.
-  - **One-stage, buffered:** the loop is unstable on every one of the 18; 8
-    cannot be measured at all.
-  - **Two-stage:** the compensation rule still holds the margin on 87 of
-    the 91 networks with a resistor, at 55–67°, but every one of the 137
+    between 2° and 65°, and 13 miss the 45° floor.  On this small capacitor
+    a higher bias current costs a mirror-load loop margin, and the bias loop
+    used to raise it all the same: three of them measured 33–42° at
+    178–203 µA, and now measure 41–51° at 31–107 µA (#459).
+  - **One-stage, buffered:** no loop is stable enough: 13 of the 18 measure
+    a negative margin, one 9.5°, and 4 cannot be measured at all.
+  - **Two-stage:** the compensation rule still holds the margin on 88 of
+    the 92 networks with a resistor, at 55–67°, but every one of the 138
     misses the droop.
     They dip 0.7 V or more, 1.2–6.7 times the prediction: the model has the
     resistor move the gate at once, and on 100 pF the output has fallen

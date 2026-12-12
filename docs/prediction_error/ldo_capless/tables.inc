@@ -12,7 +12,7 @@ Capacitor-less LDO run
   the output, and a 0.45 V droop bound
 * **Sample:** every LDO the synthesizer builds, 200
   at most per template (all 432)
-* **Run:** commit ``1ad47d9``, ngspice-44.2,
+* **Run:** commit ``2bbe740``, ngspice-44.2,
   2026-12-12
 
 Which capacitor-less LDO pairs count
@@ -54,14 +54,14 @@ table counts every circuit-level exclusion:
      - 162
      - 0
      - 24
-     - 1
-     - 137
+     - 0
+     - 138
    * - **All templates**
      - **432**
      - **0**
      - **212**
-     - **1**
-     - **219**
+     - **0**
+     - **220**
 
 Capacitor-less LDO summary
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -82,58 +82,58 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Dropout <pe-ldo-capless-dropout_v>`
      - V
-     - 205
+     - 210
      - -0.172
      - -0.199
-     - +0.720
+     - +0.861
      - +1.490
    * - :ref:`DC loop gain <pe-ldo-capless-loop_gain_db>`
      - dB
-     - 211
+     - 216
      - -1.6
      - -3.7
      - -0.3
      - -241.8
    * - :ref:`Phase margin <pe-ldo-capless-phase_margin_deg>`
      - °
-     - 207
+     - 212
      - -2.3
-     - -4.7
-     - +2.0
+     - -4.6
+     - +2.3
      - -9.7
    * - :ref:`Line regulation <pe-ldo-capless-line_reg_v_per_v>`
      - %
-     - 211
-     - +23.1
-     - -9.0
+     - 216
+     - +21.3
+     - -15.9
      - +2429.4
      - +67027919995.4
    * - :ref:`Load regulation <pe-ldo-capless-load_reg_v_per_a>`
      - %
-     - 211
+     - 216
      - +9.2
-     - -1.0
+     - -0.9
      - +32.6
      - +880871.5
    * - :ref:`Quiescent current <pe-ldo-capless-iq_a>`
      - %
-     - 211
+     - 216
      - +2.0
      - +0.2
-     - +2.9
-     - +26.1
+     - +3.1
+     - +24.1
    * - :ref:`PSRR <pe-ldo-capless-psrr_db>`
      - dB
-     - 211
-     - -1.6
+     - 216
+     - -1.5
      - -22.9
-     - +0.8
+     - +1.6
      - -127.4
    * - :ref:`Load-transient droop <pe-ldo-capless-droop_v>`
      - %
-     - 211
-     - +204.4
-     - -13.5
+     - 215
+     - +184.9
+     - -13.7
      - +502.9
      - +573.3
 
@@ -158,16 +158,16 @@ Capacitor-less LDO Dropout (V)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -0.011
-     - -0.173
-     - +0.638
+     - -0.010
+     - -0.172
+     - +0.694
      - +1.209
    * - ``ldo_one_stage_ea_buffered``
-     - 10
+     - 14
      - -0.122
-     - -0.122
-     - +1.237
+     - -0.124
      - +1.253
+     - +1.274
    * - ``ldo_one_stage_ea_capless``
      - 48
      - -0.010
@@ -175,16 +175,16 @@ Capacitor-less LDO Dropout (V)
      - +0.720
      - +1.209
    * - ``ldo_two_stage_ea``
-     - 131
+     - 132
      - -0.198
      - -0.199
-     - +0.860
+     - +0.841
      - +1.490
    * - **All templates**
-     - **205**
+     - **210**
      - **-0.172**
      - **-0.199**
-     - **+0.720**
+     - **+0.861**
      - **+1.490**
 
 .. _pe-ldo-capless-loop_gain_db:
@@ -208,15 +208,15 @@ Capacitor-less LDO DC loop gain (dB)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -1.3
-     - -4.4
-     - +0.1
-     - -5.1
+     - -1.5
+     - -4.7
+     - -0.1
+     - -5.3
    * - ``ldo_one_stage_ea_buffered``
-     - 10
-     - -0.2
-     - -0.5
-     - +0.2
+     - 14
+     - -0.3
+     - -1.2
+     - +0.1
      - -1.3
    * - ``ldo_one_stage_ea_capless``
      - 48
@@ -225,13 +225,13 @@ Capacitor-less LDO DC loop gain (dB)
      - +0.1
      - -5.3
    * - ``ldo_two_stage_ea``
-     - 137
+     - 138
      - -1.6
      - -3.3
-     - -0.7
+     - -0.8
      - -241.8
    * - **All templates**
-     - **211**
+     - **216**
      - **-1.6**
      - **-3.7**
      - **-0.3**
@@ -258,16 +258,16 @@ Capacitor-less LDO Phase margin (°)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - +1.6
-     - +0.0
-     - +2.4
+     - +2.5
+     - +2.1
+     - +4.2
      - +7.8
    * - ``ldo_one_stage_ea_buffered``
-     - 10
+     - 14
      - -1.3
-     - -2.9
-     - -0.9
-     - -6.4
+     - -3.1
+     - -1.0
+     - -3.2
    * - ``ldo_one_stage_ea_capless``
      - 48
      - +1.8
@@ -275,16 +275,16 @@ Capacitor-less LDO Phase margin (°)
      - +2.7
      - +3.5
    * - ``ldo_two_stage_ea``
-     - 133
+     - 134
      - -3.5
      - -5.0
      - -1.9
      - -9.7
    * - **All templates**
-     - **207**
+     - **212**
      - **-2.3**
-     - **-4.7**
-     - **+2.0**
+     - **-4.6**
+     - **+2.3**
      - **-9.7**
 
 .. _pe-ldo-capless-line_reg_v_per_v:
@@ -308,16 +308,16 @@ Capacitor-less LDO Line regulation (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - +5.4
-     - -5.4
-     - +33.5
-     - -86.7
+     - +11.3
+     - +2.1
+     - +39.1
+     - -78.2
    * - ``ldo_one_stage_ea_buffered``
-     - 10
-     - +113.6
-     - +2.2
-     - +287.6
-     - +310.0
+     - 14
+     - +9.6
+     - +3.3
+     - +239.3
+     - +317.2
    * - ``ldo_one_stage_ea_capless``
      - 48
      - +11.3
@@ -325,15 +325,15 @@ Capacitor-less LDO Line regulation (%)
      - +41.5
      - -78.2
    * - ``ldo_two_stage_ea``
-     - 137
-     - +62.1
-     - -29.3
-     - +5480.9
+     - 138
+     - +60.8
+     - -29.9
+     - +5075.1
      - +67027919995.4
    * - **All templates**
-     - **211**
-     - **+23.1**
-     - **-9.0**
+     - **216**
+     - **+21.3**
+     - **-15.9**
      - **+2429.4**
      - **+67027919995.4**
 
@@ -358,16 +358,16 @@ Capacitor-less LDO Load regulation (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - +4.5
-     - -5.1
-     - +20.7
+     - +9.2
+     - +0.6
+     - +25.7
      - +32.6
    * - ``ldo_one_stage_ea_buffered``
-     - 10
-     - -1.1
+     - 14
+     - +4.3
+     - -7.9
+     - +6.1
      - -9.1
-     - +4.0
-     - -9.3
    * - ``ldo_one_stage_ea_capless``
      - 48
      - +9.2
@@ -375,15 +375,15 @@ Capacitor-less LDO Load regulation (%)
      - +28.8
      - +32.6
    * - ``ldo_two_stage_ea``
-     - 137
-     - +10.4
-     - -0.0
+     - 138
+     - +10.8
+     - +0.1
      - +35.3
      - +880871.5
    * - **All templates**
-     - **211**
+     - **216**
      - **+9.2**
-     - **-1.0**
+     - **-0.9**
      - **+32.6**
      - **+880871.5**
 
@@ -408,16 +408,16 @@ Capacitor-less LDO Quiescent current (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - +1.2
-     - -1.0
-     - +7.1
-     - +26.1
-   * - ``ldo_one_stage_ea_buffered``
-     - 10
      - +1.4
-     - +1.0
-     - +3.1
-     - +3.1
+     - -0.9
+     - +7.0
+     - +24.1
+   * - ``ldo_one_stage_ea_buffered``
+     - 14
+     - +1.4
+     - +0.7
+     - +3.8
+     - +4.1
    * - ``ldo_one_stage_ea_capless``
      - 48
      - +1.4
@@ -425,17 +425,17 @@ Capacitor-less LDO Quiescent current (%)
      - +11.9
      - +24.1
    * - ``ldo_two_stage_ea``
-     - 137
+     - 138
      - +2.2
      - +0.8
      - +2.9
      - +3.9
    * - **All templates**
-     - **211**
+     - **216**
      - **+2.0**
      - **+0.2**
-     - **+2.9**
-     - **+26.1**
+     - **+3.1**
+     - **+24.1**
 
 .. _pe-ldo-capless-psrr_db:
 
@@ -458,16 +458,16 @@ Capacitor-less LDO PSRR (dB)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -0.4
-     - -2.5
-     - +0.7
-     - +17.2
+     - -0.9
+     - -2.7
+     - -0.1
+     - +12.9
    * - ``ldo_one_stage_ea_buffered``
-     - 10
-     - -6.5
-     - -11.6
-     - -0.2
-     - -12.1
+     - 14
+     - -0.8
+     - -10.2
+     - -0.3
+     - -12.3
    * - ``ldo_one_stage_ea_capless``
      - 48
      - -0.9
@@ -475,16 +475,16 @@ Capacitor-less LDO PSRR (dB)
      - -0.0
      - +12.9
    * - ``ldo_two_stage_ea``
-     - 137
-     - -4.2
+     - 138
+     - -4.1
      - -31.2
-     - +3.0
+     - +3.1
      - -127.4
    * - **All templates**
-     - **211**
-     - **-1.6**
+     - **216**
+     - **-1.5**
      - **-22.9**
-     - **+0.8**
+     - **+1.6**
      - **-127.4**
 
 .. _pe-ldo-capless-droop_v:
@@ -508,16 +508,16 @@ Capacitor-less LDO Load-transient droop (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -54.8
-     - -60.4
-     - -15.8
-     - +71.2
+     - -52.4
+     - -55.7
+     - -45.3
+     - -57.3
    * - ``ldo_one_stage_ea_buffered``
-     - 10
-     - +298.5
-     - +51.8
-     - +313.4
-     - +315.9
+     - 14
+     - +48.0
+     - +9.3
+     - +315.5
+     - +317.4
    * - ``ldo_one_stage_ea_capless``
      - 48
      - -9.4
@@ -531,8 +531,8 @@ Capacitor-less LDO Load-transient droop (%)
      - +514.5
      - +573.3
    * - **All templates**
-     - **211**
-     - **+204.4**
-     - **-13.5**
+     - **215**
+     - **+184.9**
+     - **-13.7**
      - **+502.9**
      - **+573.3**
