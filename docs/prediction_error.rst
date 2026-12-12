@@ -328,187 +328,158 @@ re-sample with its ``run --type comparator``.
 Key comparator observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``b50e2ed``, 24 comparators, 22 counted).
+From the run recorded below (commit ``424cf28``, 24 comparators, 17 counted).
 These notes are hand-written; re-check them when the snapshot is regenerated.
-Unless it says otherwise, a note is about the 16 StrongARMs, of which 14
-count; the eight double-tail comparators (#428) have their own notes at the
-end.
+This is the first run with the delay and the offset read from the sized
+comparator's decision (#459): the sizer follows one decision through the
+clock's edge with the currents the devices really pass, instead of working
+both out from the current the rules size for
+(:ref:`comparator-decision`).  Unless it says otherwise, a note is about the
+16 StrongARMs, of which 11 count; the eight double-tail comparators (#428)
+have their own notes at the end.
 
-* **Two decide the wrong way.**  The plain and the degenerated NMOS-input
-  StrongARMs with the two-switch reset get two of the bench's four decisions
-  wrong at 1 mV: the two that follow a decision the same way.  Their input
-  pair's drains keep the previous decision's charge, which outweighs the
-  input.  They are left out of the error tables, since the models describe a
-  correct decision.
-* **The offset is predicted within about 20 %.**  Every counted comparator
-  measures 0.78–1.19 times its predicted offset, with a median 8 % under.
+* **Five do not size, and two decide the wrong way.**  The sizer now knows
+  which comparators cannot meet the 1 ns delay with its margin and the 10 mV
+  offset together, and refuses them: the two PMOS-input StrongARMs with the
+  four-switch reset and no buffer, the buffered degenerated PMOS-input one
+  with that reset, and the two buffered PMOS-input double-tails.  The two
+  PMOS-input StrongARMs with the two-switch reset and no buffer size, but
+  only with input devices 71 and 104 µm wide, and those get two of the
+  bench's four decisions wrong: their reset takes 2.8 and 4.1 ns, not the
+  1 ns the reset rule sized for.  They are left out of the error tables,
+  since the models describe a correct decision.
+* **The offset is predicted within 15 %.**  Every counted comparator
+  measures 0.85–1.06 times its predicted offset, with a median 6 % under.
   The bench's own figure is uncertain by about 13 %, since it is the spread
-  of 32 mismatch draws, so most of that range is the measurement's.
-* **Finding: the latch's share is the rough part.**  The two comparators
-  that measure furthest over, at 1.18 and 1.19 times, are the buffered
-  NMOS-input ones with the four-switch reset, and they miss the 10 mV bound
-  at 10.8 and 11.4 mV.  The model divides the latch's mismatch by the gain
-  in front of it, ``1/A_v ≈ 0.10`` there.  Shifting one stacked latch
-  device's threshold by 10 mV in ngspice, on the plain one of the two sized
-  without an offset bound, moved the offset by 0.23 of the shift.  The two that measure
-  furthest under, at 0.78 and 0.83 times, are PMOS-input ones whose latch
-  counted 0.03–0.07 of a shift against the model's 0.15–0.22.
-* **The common-mode range reaches the far rail, as predicted, and stops
-  short on the tail's side.**  Eight comparators have a measured range.
-  Away from the tail, seven reach the rail the model predicts.  On the
-  tail's side the two plain buffered NMOS-input ones stop at 0.71 V and
-  0.75 V, on the predicted 0.75 V.  The other six stop 0.2–0.45 V sooner
-  than the headroom stack allows: the decision slows as the tail current
-  falls, and passes the 1 ns bound before the tail switch runs out of
-  headroom.
-* **Finding: the delay model needs the input level.**  The predicted delay
-  is the same at every common mode.  A tail current read at the input level,
-  from the I–V table the sizer already has, would give the range a delay
-  edge.
-* **One stops below the far rail.**  The buffered, degenerated NMOS-input
-  StrongARM with the two-switch reset works only up to 2.46 V, where the
-  model sees no limit.
-* **Six have no range**: they miss the delay bound at ``vcm`` itself.
+  of 32 mismatch draws.  The sizer aims at 9 mV, the bound less its margin,
+  and every counted comparator measures 6.9–9.5 mV, inside the 10 mV bound.
+  In the previous run two buffered StrongARMs missed it, at 10.8 and
+  11.4 mV.
+* **The two-switch reset hides the stacked devices' mismatch.**  The
+  buffered StrongARMs with the two-switch reset are predicted at 8.1–8.4 mV
+  and measure 6.9–7.9 mV, nearly all of it the input pair's 7.8 mV.  Their
+  input pair's drains are recharged through the latch's stacked devices,
+  each until its own device turns off, so a stacked device's threshold error
+  is already in its node when the next decision starts.
+* **The delay is read 7–27 % short.**  Every counted StrongARM takes
+  1.07–1.27 times its predicted delay, with a median of 1.14.  The previous
+  model read NMOS-input ones at 0.4–0.7 times and PMOS-input ones at up to
+  1.6 times.  The decision model leaves out the capacitance between a gate
+  and its drain; the sizer carries a 20 % delay margin for it.
+* **Finding: the delay needs the gate-drain capacitance.**  A gate-drain
+  capacitance in the technology's tables (#459, item 4) would let the
+  decision model carry it, and the delay margin shrink.
+* **The common-mode range stops short on the tail's side, and two stop
+  short of the far rail.**  Away from the tail, nine of eleven reach the
+  rail the model predicts.  The two unbuffered NMOS-input ones with the
+  two-switch reset work only up to 1.72 and 1.79 V, short of the 1.95 V the
+  benchmark asks for.  On the tail's side the buffered NMOS-input ones stop
+  at 0.71–0.88 V, around the predicted 0.75–0.79 V; the unbuffered ones
+  stop at 0.99–1.08 V, 0.2–0.3 V sooner than the headroom stack allows.
+  The PMOS-input ones stop at 2.14–2.26 V against a predicted 2.37–2.40 V.
+* **Finding: the range needs the decision.**  The predicted range reads only
+  the headroom stack.  Following a decision at each input level, as the
+  delay now is at ``vcm``, would give the range its delay edge.
 * **The energy is under-predicted by about half, everywhere.**  Every counted
-  comparator draws 1.8–2.1 times the predicted energy.  So uniform a gap points
-  at something the model leaves out of every decision rather than a wrong
-  capacitance.  The likely candidates are the winning side's swing (the model
-  lets it dip by one threshold; both sides fall a long way before
-  regeneration sorts them out) and the current that flows straight through
-  the latch's inverters, and through the buffer's, while they switch.
-* **The delay is read pessimistically for NMOS inputs.**  NMOS-input designs
-  decide in 0.4–0.7 times the predicted delay.  The PMOS-input unbuffered
-  ones take 1.05–1.6 times it, and all four miss the 1 ns bound.
-* **The two-switch reset is slower than predicted.**  Without a buffer it
-  takes 3 times the predicted reset time, and behind one 1.6–1.9 times.  Its
-  outputs recharge the unreset internal nodes through the latch's stacked
-  devices on the way up, a load the model does not see.  The four-switch
-  resets land within 1.1–2 times their prediction.
-* **The offset bound is paid for in energy.**  Meeting 10 mV widens the
-  buffered designs' input devices from 0.4–2 µm to 4.5–6 µm, and their
-  measured energy rises from 124–147 fJ to 183–283 fJ, against a 200 fJ
-  bound.
+  comparator draws 1.90–2.26 times the predicted energy.  So uniform a gap
+  points at something the closed form leaves out of every decision rather
+  than a wrong capacitance.  The likely candidates are the winning side's
+  swing (the model lets it dip by one threshold; both sides fall a long way
+  before regeneration sorts them out) and the current that flows straight
+  through the latch's inverters, and through the buffer's, while they
+  switch.
+* **Finding: the energy could be read from the decision too.**  The decision
+  model already follows every node through a decision and the reset after
+  it.  Adding up what the supply delivers along the way would replace the
+  closed form.
+* **The two-switch reset is slower than predicted.**  It takes 1.5–2.8 times
+  the predicted reset time: its outputs recharge the unreset internal nodes
+  through the latch's stacked devices on the way up, a load the reset rule
+  does not see.  The four-switch resets land within 1.2–1.5 times their
+  prediction.
 * **The kickback charge is read about a tenth low.**  Every counted
-  comparator takes 0.92–1.24 times its predicted charge, 8–26 fC, with a
-  median 10 % over.  The prediction is the gate oxide charged to the input's
+  comparator takes 0.97–1.24 times its predicted charge, 11–16 fC, with a
+  median 9 % over.  The prediction is the gate oxide charged to the input's
   level.  The NMOS-input ones with the four-switch reset are furthest over,
-  at 1.23–1.24 times.
-* **What the oxide term leaves out.**  One 5.1 µm NMOS input device, taken in
-  ngspice from its reset state to its decided state, draws the 12.7 fC the
-  comparator's input does.  Of that, 10.4 fC is the oxide term (10.3 fC
-  predicted), 1.2 fC the drain's swing across the gate-drain overlap, and
-  1.0 fC a tail node that floats to 2.0 V after the reset, above the 1.65 V
-  input.
+  at 1.24 times: the drain's swing reaches the gate through the gate-drain
+  overlap, and after a reset the tail node floats past the input's level.
 * **Finding: the PDK's NMOS takes more charge per micron above 10 µm.**  Its
   model card changes there: a 13.7 µm device draws 2.85 fC/µm against
   2.47 fC/µm at 5.1 µm, all of the difference in the drain's overlap.  None
-  of the benchmark's NMOS input devices is that wide; one that is would
-  measure about 1.4 times the prediction.
+  of the counted comparators' NMOS input devices is that wide.
 * **Behind a resistance the kick's height does not follow the charge.**  With
-  1 kΩ in series with each input, the input nodes move 37–144 mV at the
-  worse of the two clock edges.  The height follows how fast each edge moves
-  the tail node: the largest, 130–144 mV, are the PMOS-input ones with the
-  four-switch reset, at the reset edge.  The models predict the charge only.
-* **The noise is read within about 40 % where the model's sequence holds.**
-  The PMOS-input StrongARMs measure 0.58–1.38 times their predicted noise,
-  the NMOS-input ones with the four-switch reset 1.19–1.48 times.  The
-  figure is the spread of 32 noise realisations, itself uncertain by about
-  13 %.
-* **It is read low where an NMOS switch passes more than the rules'
-  current.**  The buffered NMOS-input StrongARMs with the two-switch reset
-  measure 1.34–1.67 times the prediction, and the two unbuffered ones, which
-  also decide wrong, 2.5–3.0 times.  Splitting one buffered one's noise by
-  device in ngspice: its input pair's share matches the model, and the
-  stacked devices and the reset switches each add about as much again,
-  which the model leaves out.
+  1 kΩ in series with each input, the input nodes move by a height that
+  follows how fast each clock edge moves the tail node (37–144 mV in the
+  run before this one).  The models predict the charge only.
+* **The noise is read within about 25 % where the reset is complete.**  The
+  nine StrongARMs with a buffer or the four-switch reset measure 0.75–1.14
+  times their predicted noise.  The closed form now reads the input pair's
+  ``gm`` at the current the tail switch really passes; with the rules'
+  current it read the NMOS-input ones up to 1.7 times low.
+* **It is read low on the unbuffered two-switch reset.**  The two unbuffered
+  NMOS-input StrongARMs with that reset measure 1.69 and 1.77 times the
+  prediction.  The stacked devices and the reset switches each add noise the
+  closed form leaves out.
 * **A buffer makes a StrongARM noisier.**  Behind a buffer the latch's nodes
   carry only the buffer's gates, a few fF, so they hold little signal
-  charge per volt: the buffered StrongARMs measure 0.58–1.45 mV, the counted
-  unbuffered ones 0.22–0.61 mV.
-* **The benchmark accepts 1 of the 16 StrongARMs** in
-  ``design --all --type comparator``: the buffered PMOS-input one with the
-  four-switch reset, at 0.66 mV of noise.  Two more pass every other bound
-  and miss the 1 mV noise bound, at 1.03 and 1.45 mV; without the noise
-  bound it accepted 3, and without the offset bound 8.
-  The common-mode bounds reject none: every measured range covers
-  1.35–1.95 V.  The kickback bound rejects none on its own: the two that
-  exceed 20 fC, at 25–26 fC, also miss the delay and the energy.
+  charge per volt: the buffered StrongARMs measure 0.64–1.73 mV, the
+  unbuffered ones 0.43–1.17 mV.
+* **The benchmark accepts 1 of the 16 StrongARMs**: the buffered PMOS-input
+  one with the four-switch reset, at 186 fJ, 9.3 mV of offset and 0.68 mV of
+  noise.  It is the one the previous run accepted.  The delay, the reset,
+  the offset and the kickback bounds now reject none of the eleven that
+  count.
 
-  - **Unbuffered designs, all rejected:** four PMOS-input ones miss the
-    delay and the energy, two of them the kickback too; two NMOS-input full
-    StrongARMs miss the energy alone, and two decide wrong.
-  - **Buffered designs, seven rejected:** two miss the energy and the
-    offset, one the energy and the noise, two the delay and the energy (one
-    of them the noise too), and two the noise alone.
+  - **Unbuffered designs, all rejected:** the four NMOS-input ones miss the
+    200 fJ energy bound at 248–271 fJ; the two with the two-switch reset
+    also miss the upper end of the common-mode range, and one of them the
+    noise.  Two decide wrong and two do not size.
+  - **Buffered designs, six rejected and one not sized:** the four with the
+    two-switch reset miss the 1 mV noise bound at 1.47–1.73 mV, two of them
+    the energy too, at 206–208 fJ; the two NMOS-input ones with the
+    four-switch reset miss the energy alone, at 242 and 252 fJ.
 
-* **Double-tail: all eight decide right, and the delay is read within
-  0.58–1.04 times.**  The PMOS-input ones land on their prediction, at
-  1.00–1.04 times; the NMOS-input ones are faster than predicted, at
-  0.58–0.84 times.
+* **Finding: the energy and the noise now decide the benchmark.**  Both are
+  judged, not sized to.  The energy is read at half its value, so the sizer
+  cannot tell that 248–271 fJ designs miss a 200 fJ bound.  A sizer that
+  held the latch's nodes to the noise bound would widen the four two-switch
+  buffered designs' latches.
+* **Double-tail: all six that size decide right, and the delay is read
+  23–35 % short.**  They take 1.23–1.35 times the predicted delay.  The two
+  unbuffered PMOS-input ones, predicted at 0.79 ns, take 1.04 and 1.05 ns
+  and miss the 1 ns bound: the 20 % margin does not cover them.
+* **Double-tail: the offset is right for both polarities.**  The six measure
+  8.8–9.5 mV against a predicted 9.0 mV, 0.98–1.06 times.  In the previous
+  run the NMOS-input ones measured 20.7–43.4 mV against a predicted
+  8.7–8.9 mV, 2.4–4.9 times: the model let the latch stage's input devices
+  steer the outputs for the whole of their rise.
+* **Double-tail: what the offset costs.**  The decision model gives the
+  cross-coupled devices on the latch stage's tail a weight of 0.5–0.6 on an
+  NMOS-input one: they feed the outputs all the while those rise.  To hold
+  10 mV the search grows the latch stage until those devices are 4.4–7.7 µm
+  wide, where the previous sizing left them at 1.7 µm.  The energy rises
+  with them, to 576–865 fJ.
 * **Double-tail: the energy is under-predicted as the StrongARMs' is.**
-  They draw 1.55–2.36 times the prediction, 293–680 fJ.
-* **Double-tail: the reset is read short.**  It takes 1.15–3.2 times the
-  prediction, though every one resets in 237–553 ps, inside the 1 ns bound.
+  They draw 1.65–1.87 times the prediction, 576–1167 fJ.
+* **Double-tail: the reset is read short.**  It takes 2.2–2.9 times the
+  prediction, though every one resets in 355–627 ps, inside the 1 ns bound.
   The precharge switches also bring back the tail node and the input pair's
   channels, which the model's drain capacitance leaves out.
-* **Double-tail: the offset is right for PMOS inputs and far off for NMOS
-  inputs.**  The PMOS-input ones measure 8.8–11.4 mV, 1.01–1.28 times the
-  prediction.  The NMOS-input ones measure 20.7–43.4 mV against a predicted
-  8.7–8.9 mV, 2.4–4.9 times.
-* **Finding: an NMOS-input double-tail's offset is set by its latch stage's
-  PMOS cross-coupled devices.**  Shifting one device's threshold by 20 mV in
-  ngspice, on the plain unbuffered comparator of each polarity, moved the
-  offset by these fractions of the shift:
-
-  .. list-table::
-     :header-rows: 1
-     :widths: 52 24 24
-
-     * - Device shifted
-       - NMOS input
-       - PMOS input
-     * - A latch-stage input device
-       - 0.22
-       - 0.11
-     * - A cross-coupled device on the latch stage's tail
-       - 1.77
-       - 0.26
-     * - A cross-coupled device on the outputs' reset rail
-       - 0.11
-       - 0.004
-
-  The model has all three at a few hundredths or less.  On the NMOS-input
-  one, the tail-side pair's own 13.8 mV of mismatch, times 1.77, is 24 mV.
-* **Finding: the model needs the currents the switches really pass.**  Both
-  tail switches are at or near the minimum width, where an NMOS switch passes
-  several times the rules' current and a PMOS one less so.  On an NMOS-input
-  double-tail the preamp is therefore fast and the latch stage slow: the
-  input pair's drains cross the band in which the latch stage's input devices
-  let go long before the outputs have risen, so those devices steer the
-  outputs only briefly, and the cross-coupled devices feeding the outputs
-  act all the while.  On a PMOS-input one the strengths are the other way
-  round, and the model's sequence holds.
 * **Double-tail: the common-mode range.**  The NMOS-input ones work lower
-  than predicted, down to 0.71–0.88 V against 0.96–1.05 V, and the two
-  unbuffered ones stop at 2.75–2.87 V, short of ``vdd``.  The two plain
-  PMOS-input ones work only up to 1.65–1.66 V, ``vcm`` itself, against a
-  predicted 2.19 V: their delay is at the bound there, so any slower
-  decision misses it.  The two degenerated PMOS-input ones measure 1.03 ns at
-  ``vcm`` and have no range.
+  than predicted, down to 0.86–0.92 V against 0.96–1.05 V, and three of the
+  four stop at 3.15–3.29 V, short of ``vdd``.  The two PMOS-input ones miss
+  the delay at ``vcm`` itself and have no range.
 * **Double-tail: the kickback charge** is read as the StrongARMs' is, at
-  1.11–1.24 times the prediction.
-* **Double-tail: the noise is right for PMOS inputs and far off for NMOS
-  ones.**  The PMOS-input ones measure 0.40–0.51 mV, 0.92–1.14 times the
-  prediction.  The NMOS-input ones measure 1.4–2.4 mV, 4.0–4.9 times: the
-  same gap as their offset's.  Their preamp runs on several times the rules'
-  current, so it holds less signal charge per volt than the model has, and
-  the latch stage's own noise is divided by less gain.
-* **The benchmark accepts none of the eight double-tails.**  All miss the
-  200 fJ energy bound.  The four NMOS-input ones also miss the 10 mV offset
-  and the 1 mV noise;
-  the two plain PMOS-input ones the upper end of the common-mode range; the
-  two degenerated PMOS-input ones the delay and the offset.  The run as a
-  whole accepts 1 of 24.
+  1.12–1.25 times the prediction.
+* **Double-tail: the noise is read within a factor of 1.7.**  The six
+  measure 0.35–0.60 mV, 0.90–1.64 times the prediction, and all are inside
+  the 1 mV bound.  In the previous run the NMOS-input ones measured
+  1.4–2.4 mV, 4.0–4.9 times the prediction: their latch stage was small
+  against a preamp that ran on several times the rules' current.
+* **The benchmark accepts none of the eight double-tails.**  All six that
+  size miss the 200 fJ energy bound; the two unbuffered PMOS-input ones
+  miss the delay and have no common-mode range.  The run as a whole accepts
+  1 of 24.
 
 .. include:: prediction_error/comparator/tables.inc
 

@@ -545,7 +545,7 @@ def test_docs_comparator_sizing_noise_example():
     measured = simulate_comparator(to_flat_spice(circuit), result, _tech(), spec)
     assert measured["notes"] == [] and measured["wrong_decisions"] == 0
     assert measured["noise_sigma_v"] == pytest.approx(326e-6, rel=0.05)
-    assert round(326 / 334, 2) == 0.97
+    assert round(326 / 334, 2) == 0.98
     assert measured["delay_s"] == pytest.approx(1.57e-9, rel=0.02)
     # Without the bound the noise is not measured.
     assert _measured(FULL["nmos"])["noise_sigma_v"] is None

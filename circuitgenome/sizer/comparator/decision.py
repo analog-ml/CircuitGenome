@@ -1,12 +1,13 @@
 """One decision of a sized comparator, followed through the clock edge.
 
-The sizing rules (:mod:`.sizer`) size every device for a current.  The sized
-comparator does not have to carry that current.  A tail switch the rules want
-narrower than the technology's minimum width is built at the minimum width,
-and then passes several times the current it was sized for.  What it really
-passes also changes through the decision: the clock takes time to rise, the
-tail node has to be pulled to its rail first, and the current falls again as
-the input pair's drains run out of voltage.
+The sizing rules (:mod:`~circuitgenome.sizer.comparator.sizer`) size every
+device for a current.  The sized comparator does not have to carry that
+current.  A tail switch the rules want narrower than the technology's minimum
+width is built at the minimum width, and then passes several times the
+current it was sized for.  What it really passes also changes through the
+decision: the clock takes time to rise, the tail node has to be pulled to its
+rail first, and the current falls again as the input pair's drains run out of
+voltage.
 
 So the decision delay and the offset are not worked out from one current.
 :class:`Decision` follows the decision itself.  It holds the voltage of every

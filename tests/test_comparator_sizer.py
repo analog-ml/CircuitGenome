@@ -124,6 +124,7 @@ def test_it_needs_mismatch_coefficients():
         size_comparator(_circuit(*FULL_NMOS), unmatched, SPEC)
 
 
+@pytest.mark.slow
 def test_every_comparator_meets_the_delay_and_reset_bounds():
     """The delay with DELAY_MARGIN to spare: the decision model reads it short."""
     for circuit in _comparators():
@@ -243,6 +244,7 @@ def test_the_buffered_template_sizes_its_inverters():
 OFFSET_SPEC = replace(SPEC, offset_max_v=5e-3)
 
 
+@pytest.mark.slow
 def test_a_comparator_sized_to_an_offset_bound_meets_it_and_still_the_delay():
     """The search looks for a sizing that meets both, each with its margin.
     Where none does, the sizing fails and says which bounds were in the way."""
@@ -510,6 +512,7 @@ def test_docs_comparator_sizing_worked_example():
     assert round(bounded.metrics["noise_sigma_v"] * 1e6) == 164
 
 
+@pytest.mark.slow
 def test_docs_comparator_sizing_benchmark_numbers():
     """``docs/theory/comparator_sizing.rst``: how small the rules leave the
     buffered StrongARMs' input pairs on the benchmark, and their offset; what
@@ -539,4 +542,4 @@ def test_docs_comparator_sizing_benchmark_numbers():
             assert transistors[TAIL].w_um == tech.width.min
             passes.append(state.i_peak * 1e6)
     assert 85 < min(passes) and max(passes) < 100          # "about 90 µA"
-    assert round(max(latch_weights), 2) == 0.17
+    assert round(max(latch_weights), 2) == 0.16

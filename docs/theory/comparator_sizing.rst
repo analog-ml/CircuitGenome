@@ -246,7 +246,7 @@ threshold.
 - **The input pair** has a weight of 1.
 - **The latch's devices** act later, once the input pair has already put an
   amplified copy of the input on the outputs, so their weights are below 1:
-  at most 0.17 on the comparator benchmark's StrongARMs.
+  at most 0.16 on the comparator benchmark's StrongARMs.
 - **The tail switch** has a weight of 0: both sides share it.  The reset
   switches and the buffer come out near 0.
 
@@ -640,7 +640,7 @@ on each output, a 2 ns bound on the delay and a 1 ns bound on the reset:
 - **Noise.**  With 45 µA per side, ``t₁ = 20 ps`` and ``t₂ = 345 ps``, so
   the signal's charge per volt is 113 fC/V.  The pair's noise is 312 µV and
   the reset's 119 µV, together **334 µV**.  ngspice measures about 326 µV,
-  0.97 times the prediction.
+  0.98 times the prediction.
 - **Offset.**  The input devices match to 11.18 mV.  The latch's NMOS match
   to 27.2 mV and have a weight of 0.13, so they add 3.54 mV; its PMOS match
   to 16.7 mV, with a weight of 0.08, and add 1.29 mV.  The offset is

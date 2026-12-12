@@ -53,6 +53,18 @@ def test_reads_clamp_to_the_table():
     assert IV.id_per_w("nmos", 0.1, 5.0, 5.0) == IV.id_per_w("nmos", 0.28, 3.3, 3.3)
 
 
+def test_the_whole_grid_at_one_length_reads_like_the_single_points():
+    """``log_id_per_w`` is the table at a length, in ln(A/µm), for a caller
+    that reads many bias points of one device."""
+    import numpy as np
+    for dtype in ("nmos", "pmos"):
+        grid = IV.log_id_per_w(dtype, 0.45)                 # between two table lengths
+        assert grid.shape == (IV.vgs_axis.size, IV.vds_axis.size)
+        for jg, jd in ((20, 40), (66, 1), (10, 66)):
+            assert np.exp(grid[jg, jd]) == pytest.approx(
+                IV.id_per_w(dtype, 0.45, IV.vgs_axis[jg], IV.vds_axis[jd]))
+
+
 #: Off-grid bias points, (|Vgs|, |Vds|) in V: near threshold, a switch's
 #: small Vds, fully on, and far above threshold.
 OFF_GRID = [(0.83, 1.23), (1.37, 0.17), (3.12, 0.08), (2.21, 2.96)]
