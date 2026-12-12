@@ -122,10 +122,11 @@ def size_comparator(circuit: SynthesizedCircuit, tech: TechParams,
         raise ValueError(
             f"No tail current up to {high * 1e3:g} mA meets the {spec.delay_max_s * 1e12:.0f} ps "
             f"delay: the fastest is {sizer.delay(high) * 1e12:.0f} ps.")
-    if sizer.delay(low) > spec.delay_max_s:
-        while high / low > 1.001:
-            mid = math.sqrt(low * high)
-            low, high = (low, mid) if sizer.delay(mid) <= spec.delay_max_s else (mid, high)
+    if sizer.delay(low) <= spec.delay_max_s:
+        return sizer.result(low)
+    while high / low > 1.001:
+        mid = math.sqrt(low * high)
+        low, high = (low, mid) if sizer.delay(mid) <= spec.delay_max_s else (mid, high)
     return sizer.result(high)
 
 
