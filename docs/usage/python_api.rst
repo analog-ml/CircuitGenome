@@ -433,8 +433,9 @@ synthesized circuit too, from one tail current
                print("  measured:", measured["delay_s"], measured["wrong_decisions"])
 
 ``result.metrics`` holds the predicted ``delay_s``, ``energy_j``, ``reset_s``,
-``offset_sigma_v`` and the two ends of the input common-mode range,
-``input_cm_min_v`` and ``input_cm_max_v``
+``offset_sigma_v``, the two ends of the input common-mode range,
+``input_cm_min_v`` and ``input_cm_max_v``, and the kickback charge
+``kickback_c``
 (:data:`~circuitgenome.sizer.comparator.models.COMPARATOR_METRICS`).  The
 offset is one standard deviation over device mismatch; give the spec an
 ``offset_max_v`` and the sizer widens the input pair and the latch to meet it.

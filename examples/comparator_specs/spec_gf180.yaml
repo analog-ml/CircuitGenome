@@ -15,6 +15,9 @@
 #
 # The comparator must keep working with its inputs 0.3 V either side of vcm
 # (#427): the range a SAR ADC's input swing would ask of it.
+#
+# The kickback bound is 20 fC per input (#426): a 20 mV step on a 1 pF
+# sampling capacitor.
 vdd: 3.3
 vcm: 1.65
 overdrive_v: 1.0e-3
@@ -27,3 +30,4 @@ reset_max_s: 1.0e-9
 offset_max_v: 1.0e-2
 input_cm_min_v: 1.35
 input_cm_max_v: 1.95
+kickback_max_c: 2.0e-14

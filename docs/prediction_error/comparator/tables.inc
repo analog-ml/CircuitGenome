@@ -10,12 +10,12 @@ Comparator run
 * **Spec:** ``examples/comparator_specs/spec_gf180.yaml``, the comparator benchmark (#418): 3.3 V,
   a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay
   and reset bounds, a 10 mV offset bound (#424), an input
-  common-mode range of 1.35–1.95 V (#427), sized by
-  ``size_comparator``
+  common-mode range of 1.35–1.95 V (#427), a 20 fC kickback bound
+  (#426), sized by ``size_comparator``
 * **Sample:** every comparator the synthesizer builds, 100
   at most per template (all 16)
-* **Run:** commit ``f827e10``, ngspice-44.2,
-  2026-12-11
+* **Run:** commit ``f057dee``, ngspice-44.2,
+  2026-12-12
 
 Which comparator pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -119,6 +119,13 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -0.491
      - +0.000
      - -0.844
+   * - :ref:`Kickback charge <pe-cmp-kickback_c>`
+     - %
+     - 14
+     - +9.6
+     - -7.1
+     - +23.4
+     - +23.6
 
 .. _pe-cmp-delay_s:
 
@@ -347,3 +354,41 @@ Comparator Highest input common mode (V)
      - **-0.491**
      - **+0.000**
      - **-0.844**
+
+.. _pe-cmp-kickback_c:
+
+Comparator Kickback charge (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/comparator/kickback_c.svg
+   :alt: Box plot of the kickback charge prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``strongarm_comparator``
+     - 6
+     - +10.8
+     - -6.7
+     - +23.6
+     - +23.6
+   * - ``strongarm_comparator_buffered``
+     - 8
+     - +9.0
+     - -6.0
+     - +22.8
+     - +22.8
+   * - **All templates**
+     - **14**
+     - **+9.6**
+     - **-7.1**
+     - **+23.4**
+     - **+23.6**

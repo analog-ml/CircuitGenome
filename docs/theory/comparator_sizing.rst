@@ -6,7 +6,7 @@ it predict how fast the comparator decides, and how far off its decision can
 be, without a simulator?*
 
 This page explains :mod:`circuitgenome.sizer.comparator`, planned in issues
-#415, #424 and #427.  Its entry point,
+#415, #424, #426 and #427.  Its entry point,
 :func:`~circuitgenome.sizer.comparator.sizer.size_comparator`, sizes a
 StrongARM that ``synthesize(circuit_type="comparator")`` built
 (:ref:`synthesizer-comparator`) to a
@@ -219,6 +219,51 @@ bound.
 
 ----
 
+.. _comparator-kickback:
+
+Kickback
+--------
+
+A comparator disturbs the source that drives it.  Each input device's gate is
+one plate of a capacitor whose other plate is the device's channel, and every
+decision moves the channel.  The charge the gate takes from the source to
+follow it is the **kickback charge**; the reset hands it back.  The spec
+bounds it with ``kickback_max_c``.
+
+In plumbing terms: the gate is a small side tank on the input pipe.  Every
+decision fills it from the pipe, and every reset empties it back.
+
+What the charge does depends on the source.  A sampling capacitor ``C_s``
+holding the input steps by ``Q / C_s`` at every decision.  A source with a
+resistance sees a short pulse instead, which has passed once the source has
+supplied the charge.
+
+The prediction compares the two states the input device rests in
+(:func:`~circuitgenome.sizer.comparator.sizer.size_comparator`), here for an
+NMOS-input StrongARM:
+
+- **After a reset** the tail switch is off, the device's drain is at ``vdd``
+  and its source floats up to about the input's level.  The device is off:
+  it has no channel, and its gate holds almost no charge.
+- **After a decision** its drain and its source are both at ground.  Its
+  channel is fully formed, and the whole gate oxide, ``W·L·Cox``, is charged
+  to the input's level.
+
+So each decision takes
+
+.. math::
+
+   Q_{kick} = W \cdot L \cdot C_{ox} \cdot V_{in}
+
+from the source, where ``V_in`` is the input's distance from the tail's rail:
+``vcm`` for an NMOS pair and ``vdd − vcm`` for a PMOS pair.
+
+The sizer does not size to the bound; it is judged like the energy bound.
+It pulls against the offset bound: a wider input pair matches better and has
+more gate to charge.
+
+----
+
 Measuring it in ngspice
 -----------------------
 
@@ -244,6 +289,10 @@ and once after one the other way.
   are the two outputs and, on the four-switch reset, the input pair's drains.
   An NMOS-input StrongARM resets its latch to ``vdd`` and a PMOS-input one to
   ground; a buffer inverts the outputs' rail.
+- **Kickback charge** is an input source's current, summed over an evaluation
+  phase: from the start of the clock's evaluation edge to the start of its
+  reset edge.  The larger of the two inputs' is reported, at the worst of the
+  four decisions.
 
 **The offset** is measured separately, and only when the spec bounds it,
 because it takes a Monte Carlo.  One deck holds
@@ -290,6 +339,8 @@ on each output, and 1 ns bounds on the delay and the reset:
 - **Input common-mode range.**  With 1.0 V across the tail switch at
   ``vcm`` and 0.1 V needed, the input may fall 0.9 V, to **0.75 V**; upwards
   the range reaches 3.3 V.
+- **Kickback.**  An input device's gate oxide is 16.6 fF.  Charged to the
+  1.65 V input, it takes **27.3 fC** per decision.
 - **Offset.**  The input devices match to 5.33 mV, the latch's NMOS to
   13.9 mV and its PMOS to 8.13 mV.  Divided by ``A_v``, the latch adds
   1.63 mV, so the offset is **5.58 mV**, nearly all of it the input pair's.
@@ -302,7 +353,8 @@ The same comparator with ``offset_max_v`` at 3 mV:
   3.49 µm; its PMOS is already wide enough at 6.78 µm.
 - **Cost.**  The extra capacitance raises ``I_peak`` to 97.6 µA and the
   energy to **785 fJ**.  The wider input pair also raises ``A_v`` to 12.9, so
-  the predicted offset is **2.78 mV**, inside the bound.
+  the predicted offset is **2.78 mV**, inside the bound.  The kickback
+  grows with the input devices, to 116 fC.
 
 ----
 
@@ -329,7 +381,15 @@ What it does not model yet
   that level the tail current falls and the decision slows.  The models have
   no delay that depends on the input level, so the predicted range is too
   wide on the tail's side; the prediction-error page reports by how much.
-- **The clock's edge**, kickback onto the inputs and noise (#425–#426).
+- **The rest of the kickback charge.**  The drain's swing also reaches the
+  gate, through the gate-drain overlap, and after a reset the tail node
+  floats somewhat past the input's level.  Both add charge the oxide term
+  leaves out.
+- **The kickback's height behind a resistance.**  The charge says how far a
+  sampling capacitor steps.  Behind a resistance the disturbance is a pulse
+  whose height follows how fast the clock's edges move the tail node, which
+  the models do not follow.
+- **The clock's edge** and noise (#425).
 
 The prediction-error page (#418) will measure how far these models are from
 ngspice across every comparator.

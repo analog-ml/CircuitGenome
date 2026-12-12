@@ -202,17 +202,18 @@ The same comparison for the StrongARM comparators (:doc:`theory/comparator_sizin
 every comparator the synthesizer builds, sized by ``size_comparator`` and
 measured by ``simulate_comparator`` at the comparator benchmark
 (``examples/comparator_specs/spec_gf180.yaml``, #418, with the 10 mV offset
-bound of #424 and the 1.35–1.95 V input common-mode range of #427).  Errors
+bound of #424, the 1.35–1.95 V input common-mode range of #427 and the 20 fC
+kickback bound of #426).  Errors
 are *measured − predicted*: as a percentage of the prediction for the delay,
-energy, reset time and offset, and in volts for the two ends of the input
-common-mode range.  Re-render with
+energy, reset time, offset and kickback charge, and in volts for the two ends
+of the input common-mode range.  Re-render with
 ``python scripts/gen_prediction_error.py render --type comparator`` and
 re-sample with its ``run --type comparator``.
 
 Key comparator observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``f827e10``, 16 comparators, 14 counted).
+From the run recorded below (commit ``f057dee``, 16 comparators, 14 counted).
 These notes are hand-written; re-check them when the snapshot is regenerated.
 
 * **Two decide the wrong way.**  The plain and the degenerated NMOS-input
@@ -269,14 +270,36 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   buffered designs' input devices from 0.4–2 µm to 4.5–6 µm, and their
   measured energy rises from 124–147 fJ to 183–283 fJ, against a 200 fJ
   bound.
+* **The kickback charge is read about a tenth low.**  Every counted
+  comparator takes 0.92–1.24 times its predicted charge, 8–26 fC, with a
+  median 10 % over.  The prediction is the gate oxide charged to the input's
+  level.  The NMOS-input ones with the four-switch reset are furthest over,
+  at 1.23–1.24 times.
+* **What the oxide term leaves out.**  One 5.1 µm NMOS input device, taken in
+  ngspice from its reset state to its decided state, draws the 12.7 fC the
+  comparator's input does.  Of that, 10.4 fC is the oxide term (10.3 fC
+  predicted), 1.2 fC the drain's swing across the gate-drain overlap, and
+  1.0 fC a tail node that floats to 2.0 V after the reset, above the 1.65 V
+  input.
+* **Finding: the PDK's NMOS takes more charge per micron above 10 µm.**  Its
+  model card changes there: a 13.7 µm device draws 2.85 fC/µm against
+  2.47 fC/µm at 5.1 µm, all of the difference in the drain's overlap.  None
+  of the benchmark's NMOS input devices is that wide; one that is would
+  measure about 1.4 times the prediction.
+* **Behind a resistance the kick's height does not follow the charge.**  With
+  1 kΩ in series with each input, the input nodes move 37–144 mV at the
+  worse of the two clock edges.  The height follows how fast each edge moves
+  the tail node: the largest, 130–144 mV, are the PMOS-input ones with the
+  four-switch reset, at the reset edge.  The models predict the charge only.
 * **The benchmark accepts 3 of 16**, all buffered, in
   ``design --all --type comparator``; without the offset bound it accepted 8.
   The common-mode bounds reject none: every measured range covers
-  1.35–1.95 V.
+  1.35–1.95 V.  The kickback bound rejects none on its own: the two that
+  exceed 20 fC, at 25–26 fC, also miss the delay and the energy.
 
   - **Unbuffered designs, all rejected:** four PMOS-input ones miss the
-    delay and the energy, two NMOS-input full StrongARMs miss the energy
-    alone, and two decide wrong.
+    delay and the energy, two of them the kickback too; two NMOS-input full
+    StrongARMs miss the energy alone, and two decide wrong.
   - **Buffered designs, five rejected:** two miss the energy and the offset,
     two the delay and the energy, and one the energy alone.
   - **Best accepted:** the fastest decides in 432 ps, the most frugal draws

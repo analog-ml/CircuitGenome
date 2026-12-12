@@ -1,6 +1,6 @@
-"""Measure a sized StrongARM in ngspice: one clocked transient for the timing
-and the energy, a Monte Carlo of clocked transients for the offset, and a
-search over the input common mode for the range it works in.
+"""Measure a sized StrongARM in ngspice: one clocked transient for the timing,
+the energy and the kickback, a Monte Carlo of clocked transients for the
+offset, and a search over the input common mode for the range it works in.
 
 The bench clocks the comparator through :data:`DECISIONS` decisions plus a
 first one it discards, which starts from the operating point rather than from
@@ -38,6 +38,10 @@ The definitions are the sizer's (:mod:`~.timing`):
   :data:`DECISIONS` decisions there is right and within ``delay_max_s``.  The
   bench first tries both rails and ``vcm``; from ``vcm`` towards a rail it
   does not work at, a bisection finds where it stops.
+* **Kickback charge.**  The charge an input takes from its source over one
+  evaluation phase: that source's current, summed from the start of the
+  clock's evaluation edge to the start of its reset edge.  The larger of the
+  two inputs', at the worst of the measured decisions.
 """
 from __future__ import annotations
 
@@ -112,7 +116,7 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
                      for line in body)
     buffered = any(line.split()[0].endswith("_output_buffer") for line in body)
     resets_internal = any(line.split()[0] == "m3_reset" for line in body)
-    probes = ["v(outp)", "v(outn)", "i(Vsup)"]
+    probes = ["v(outp)", "v(outn)", "i(Vsup)", "i(Vinp)", "i(Vinn)"]
     if resets_internal:
         probes += [f"v(xdut.{n})" for n in _INTERNAL]
     table = run(_deck(tech, name, ports, body, spec, nmos_input, probes, corner))
@@ -145,6 +149,7 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
         "offset_sigma_v": None,
         "input_cm_min_v": None,
         "input_cm_max_v": None,
+        "kickback_c": _kickback_charge(t, [columns["i(Vinp)"], columns["i(Vinn)"]], spec),
         "wrong_decisions": wrong,
     }
     notes = []
@@ -199,6 +204,23 @@ def _read_decisions(t: np.ndarray, diff: np.ndarray,
         end = float(np.interp(edge + half_period - spec.t_rise, t, diff))
         wrong += sign * end <= spec.vdd / 2
     return delays, wrong
+
+
+def _kickback_charge(t: np.ndarray, currents: list[np.ndarray],
+                     spec: ComparatorSpec) -> float:
+    """The most charge an input takes from its source over one evaluation phase.
+
+    :param t: the sample times.
+    :param currents: each input source's current at those times, in A.
+    :param spec: the comparator spec.
+    :returns: the charge in C, as a magnitude: the largest, over the inputs
+        and the measured decisions, of an input's current summed from the
+        start of the evaluation edge to the start of the reset edge.
+    """
+    half_period = spec.half_period
+    starts = [edge - spec.t_rise / 2 for edge in _evaluation_edges(spec)]
+    return max(abs(window_average(t, current, start, start + half_period)) * half_period
+               for current in currents for start in starts)
 
 
 def _input_cm_range(works, spec: ComparatorSpec) -> tuple[float | None, float | None,
