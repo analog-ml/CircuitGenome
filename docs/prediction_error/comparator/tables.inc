@@ -14,7 +14,7 @@ Comparator run
   (#426), a 1 mV noise bound (#425), sized by ``size_comparator``
 * **Sample:** every comparator the synthesizer builds, 100
   at most per template (all 24)
-* **Run:** commit ``b50e2ed``, ngspice-44.2,
+* **Run:** commit ``424cf28``, ngspice-44.2,
   2026-12-12
 
 Which comparator pairs count
@@ -47,32 +47,32 @@ circuit-level exclusion:
      - 4
    * - ``double_tail_comparator_buffered``
      - 4
-     - 0
-     - 0
-     - 0
-     - 0
-     - 4
-   * - ``strongarm_comparator``
-     - 8
+     - 2
      - 0
      - 0
      - 0
      - 2
-     - 6
+   * - ``strongarm_comparator``
+     - 8
+     - 2
+     - 0
+     - 0
+     - 2
+     - 4
    * - ``strongarm_comparator_buffered``
      - 8
+     - 1
      - 0
      - 0
      - 0
-     - 0
-     - 8
+     - 7
    * - **All templates**
      - **24**
-     - **0**
+     - **5**
      - **0**
      - **0**
      - **2**
-     - **22**
+     - **17**
 
 Comparator summary
 ~~~~~~~~~~~~~~~~~~
@@ -93,60 +93,60 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Decision delay <pe-cmp-delay_s>`
      - %
-     - 22
-     - -18.2
-     - -41.3
-     - +32.8
-     - +59.7
+     - 17
+     - +19.5
+     - +9.9
+     - +32.4
+     - +35.0
    * - :ref:`Energy per decision <pe-cmp-energy_j>`
      - %
-     - 22
-     - +95.1
-     - +61.1
-     - +115.4
-     - +135.8
+     - 17
+     - +103.8
+     - +69.1
+     - +120.6
+     - +125.8
    * - :ref:`Reset time <pe-cmp-reset_s>`
      - %
-     - 22
-     - +83.4
-     - +15.3
-     - +203.1
-     - +223.2
+     - 17
+     - +103.7
+     - +30.2
+     - +181.1
+     - +186.4
    * - :ref:`Input-referred offset (1σ) <pe-cmp-offset_sigma_v>`
      - %
-     - 22
-     - -1.2
-     - -19.9
-     - +248.1
-     - +392.2
+     - 17
+     - -0.6
+     - -11.3
+     - +6.0
+     - -15.0
    * - :ref:`Lowest input common mode <pe-cmp-input_cm_min_v>`
      - V
-     - 14
-     - +0.001
-     - -0.234
-     - +0.330
-     - +0.450
+     - 15
+     - +0.000
+     - -0.120
+     - +0.264
+     - +0.289
    * - :ref:`Highest input common mode <pe-cmp-input_cm_max_v>`
      - V
-     - 14
-     - -0.115
-     - -0.551
+     - 15
+     - -0.013
+     - -1.014
      - +0.000
-     - -0.844
+     - -1.579
    * - :ref:`Kickback charge <pe-cmp-kickback_c>`
      - %
-     - 22
-     - +10.8
-     - -5.7
-     - +23.6
-     - +23.7
+     - 17
+     - +12.8
+     - +4.3
+     - +24.8
+     - +24.8
    * - :ref:`Input-referred noise (1σ) <pe-cmp-noise_sigma_v>`
      - %
-     - 22
-     - +19.7
-     - -7.3
-     - +314.0
-     - +393.6
+     - 17
+     - +1.6
+     - -17.7
+     - +66.0
+     - +77.0
 
 .. _pe-cmp-delay_s:
 
@@ -169,34 +169,34 @@ Comparator Decision delay (%)
      - Worst
    * - ``double_tail_comparator``
      - 4
-     - -8.1
-     - -18.9
-     - +2.4
-     - -20.1
+     - +32.6
+     - +28.1
+     - +34.6
+     - +35.0
    * - ``double_tail_comparator_buffered``
-     - 4
-     - -18.3
-     - -39.9
-     - +2.3
-     - -41.6
+     - 2
+     - +23.0
+     - +22.7
+     - +23.3
+     - +23.4
    * - ``strongarm_comparator``
-     - 6
-     - +20.2
-     - -32.6
-     - +48.4
-     - +59.7
+     - 4
+     - +14.5
+     - +7.9
+     - +25.1
+     - +27.2
    * - ``strongarm_comparator_buffered``
-     - 8
-     - -35.0
-     - -54.0
-     - +5.2
-     - -56.8
+     - 7
+     - +13.7
+     - +11.3
+     - +17.8
+     - +19.5
    * - **All templates**
-     - **22**
-     - **-18.2**
-     - **-41.3**
-     - **+32.8**
-     - **+59.7**
+     - **17**
+     - **+19.5**
+     - **+9.9**
+     - **+32.4**
+     - **+35.0**
 
 .. _pe-cmp-energy_j:
 
@@ -219,34 +219,34 @@ Comparator Energy per decision (%)
      - Worst
    * - ``double_tail_comparator``
      - 4
-     - +87.7
-     - +57.0
-     - +115.2
-     - +115.5
+     - +81.9
+     - +68.9
+     - +86.1
+     - +86.7
    * - ``double_tail_comparator_buffered``
-     - 4
-     - +97.6
-     - +58.6
-     - +135.0
-     - +135.8
+     - 2
+     - +69.0
+     - +68.5
+     - +69.4
+     - +69.5
    * - ``strongarm_comparator``
-     - 6
-     - +91.4
-     - +85.8
-     - +100.6
-     - +105.2
+     - 4
+     - +114.7
+     - +106.7
+     - +124.3
+     - +125.8
    * - ``strongarm_comparator_buffered``
-     - 8
-     - +98.7
-     - +88.5
-     - +109.6
-     - +110.4
+     - 7
+     - +103.9
+     - +97.1
+     - +119.6
+     - +120.6
    * - **All templates**
-     - **22**
-     - **+95.1**
-     - **+61.1**
-     - **+115.4**
-     - **+135.8**
+     - **17**
+     - **+103.8**
+     - **+69.1**
+     - **+120.6**
+     - **+125.8**
 
 .. _pe-cmp-reset_s:
 
@@ -269,34 +269,34 @@ Comparator Reset time (%)
      - Worst
    * - ``double_tail_comparator``
      - 4
-     - +196.8
-     - +175.1
-     - +220.7
-     - +223.2
+     - +176.1
+     - +167.4
+     - +184.8
+     - +186.4
    * - ``double_tail_comparator_buffered``
-     - 4
-     - +59.5
-     - +15.4
-     - +103.3
-     - +103.4
+     - 2
+     - +123.2
+     - +122.6
+     - +123.7
+     - +123.9
    * - ``strongarm_comparator``
-     - 6
-     - +97.4
-     - +38.5
-     - +201.6
-     - +203.5
+     - 4
+     - +113.1
+     - +47.1
+     - +180.3
+     - +181.1
    * - ``strongarm_comparator_buffered``
-     - 8
-     - +57.8
-     - +13.6
-     - +82.8
-     - +84.9
+     - 7
+     - +45.7
+     - +23.8
+     - +101.8
+     - +103.7
    * - **All templates**
-     - **22**
-     - **+83.4**
-     - **+15.3**
-     - **+203.1**
-     - **+223.2**
+     - **17**
+     - **+103.7**
+     - **+30.2**
+     - **+181.1**
+     - **+186.4**
 
 .. _pe-cmp-offset_sigma_v:
 
@@ -319,34 +319,34 @@ Comparator Input-referred offset (1σ) (%)
      - Worst
    * - ``double_tail_comparator``
      - 4
-     - +144.1
-     - +18.2
-     - +352.6
-     - +392.2
+     - +3.6
+     - -0.4
+     - +6.0
+     - +6.0
    * - ``double_tail_comparator_buffered``
-     - 4
-     - +76.6
-     - +5.1
-     - +226.3
-     - +264.1
+     - 2
+     - +0.5
+     - -1.2
+     - +2.2
+     - +2.7
    * - ``strongarm_comparator``
-     - 6
-     - -10.1
-     - -19.4
-     - -4.4
-     - -22.0
+     - 4
+     - -3.7
+     - -7.7
+     - +0.7
+     - -8.1
    * - ``strongarm_comparator_buffered``
-     - 8
-     - -5.8
-     - -20.2
-     - +18.1
-     - -20.2
+     - 7
+     - -6.4
+     - -14.7
+     - +4.6
+     - -15.0
    * - **All templates**
-     - **22**
-     - **-1.2**
-     - **-19.9**
-     - **+248.1**
-     - **+392.2**
+     - **17**
+     - **-0.6**
+     - **-11.3**
+     - **+6.0**
+     - **-15.0**
 
 .. _pe-cmp-input_cm_min_v:
 
@@ -368,35 +368,35 @@ Comparator Lowest input common mode (V)
      - p90
      - Worst
    * - ``double_tail_comparator``
-     - 3
-     - -0.169
-     - -0.185
-     - +0.198
-     - +0.290
-   * - ``double_tail_comparator_buffered``
-     - 3
-     - -0.253
-     - -0.263
-     - +0.089
-     - -0.266
-   * - ``strongarm_comparator``
      - 2
-     - +0.358
+     - -0.118
+     - -0.143
+     - -0.092
+     - -0.150
+   * - ``double_tail_comparator_buffered``
+     - 2
+     - -0.118
+     - -0.128
+     - -0.108
+     - -0.130
+   * - ``strongarm_comparator``
+     - 4
+     - +0.261
+     - +0.238
      - +0.285
-     - +0.431
-     - +0.450
+     - +0.289
    * - ``strongarm_comparator_buffered``
-     - 6
-     - +0.001
-     - -0.022
-     - +0.285
-     - +0.347
+     - 7
+     - +0.000
+     - -0.052
+     - +0.075
+     - +0.089
    * - **All templates**
-     - **14**
-     - **+0.001**
-     - **-0.234**
-     - **+0.330**
-     - **+0.450**
+     - **15**
+     - **+0.000**
+     - **-0.120**
+     - **+0.264**
+     - **+0.289**
 
 .. _pe-cmp-input_cm_max_v:
 
@@ -418,35 +418,35 @@ Comparator Highest input common mode (V)
      - p90
      - Worst
    * - ``double_tail_comparator``
-     - 3
-     - -0.544
-     - -0.552
-     - -0.449
-     - -0.554
-   * - ``double_tail_comparator_buffered``
-     - 3
-     - +0.000
-     - -0.430
-     - +0.000
-     - -0.537
-   * - ``strongarm_comparator``
      - 2
+     - -0.077
+     - -0.139
+     - -0.015
+     - -0.155
+   * - ``double_tail_comparator_buffered``
+     - 2
+     - -0.032
+     - -0.048
+     - -0.017
+     - -0.052
+   * - ``strongarm_comparator``
+     - 4
+     - -0.757
+     - -1.560
      - +0.000
-     - +0.000
-     - +0.000
-     - +0.000
+     - -1.579
    * - ``strongarm_comparator_buffered``
-     - 6
-     - -0.115
-     - -0.592
+     - 7
      - +0.000
-     - -0.844
+     - -0.193
+     - +0.000
+     - -0.262
    * - **All templates**
-     - **14**
-     - **-0.115**
-     - **-0.551**
+     - **15**
+     - **-0.013**
+     - **-1.014**
      - **+0.000**
-     - **-0.844**
+     - **-1.579**
 
 .. _pe-cmp-kickback_c:
 
@@ -469,34 +469,34 @@ Comparator Kickback charge (%)
      - Worst
    * - ``double_tail_comparator``
      - 4
-     - +17.3
-     - +11.0
-     - +23.7
-     - +23.7
+     - +18.8
+     - +12.5
+     - +24.8
+     - +24.8
    * - ``double_tail_comparator_buffered``
-     - 4
-     - +17.1
-     - +10.7
-     - +23.6
-     - +23.6
+     - 2
+     - +24.7
+     - +24.7
+     - +24.7
+     - +24.8
    * - ``strongarm_comparator``
-     - 6
-     - +10.8
-     - -6.7
-     - +23.6
-     - +23.6
+     - 4
+     - +16.8
+     - +9.1
+     - +24.2
+     - +24.2
    * - ``strongarm_comparator_buffered``
-     - 8
-     - +9.0
-     - -6.0
-     - +22.8
-     - +22.8
+     - 7
+     - +9.5
+     - -2.7
+     - +23.7
+     - +23.8
    * - **All templates**
-     - **22**
-     - **+10.8**
-     - **-5.7**
-     - **+23.6**
-     - **+23.7**
+     - **17**
+     - **+12.8**
+     - **+4.3**
+     - **+24.8**
+     - **+24.8**
 
 .. _pe-cmp-noise_sigma_v:
 
@@ -519,31 +519,31 @@ Comparator Input-referred noise (1σ) (%)
      - Worst
    * - ``double_tail_comparator``
      - 4
-     - +174.6
-     - -4.5
-     - +379.4
-     - +393.6
+     - +2.5
+     - -6.3
+     - +28.5
+     - +39.4
    * - ``double_tail_comparator_buffered``
-     - 4
-     - +156.6
-     - +1.5
-     - +310.8
-     - +315.6
+     - 2
+     - +46.7
+     - +32.8
+     - +60.7
+     - +64.1
    * - ``strongarm_comparator``
-     - 6
-     - +2.8
-     - -36.1
-     - +21.9
-     - -41.8
+     - 4
+     - +32.2
+     - -15.1
+     - +74.5
+     - +77.0
    * - ``strongarm_comparator_buffered``
-     - 8
-     - +36.2
-     - +13.7
-     - +53.9
-     - +67.1
+     - 7
+     - -12.0
+     - -19.7
+     - +6.4
+     - -24.6
    * - **All templates**
-     - **22**
-     - **+19.7**
-     - **-7.3**
-     - **+314.0**
-     - **+393.6**
+     - **17**
+     - **+1.6**
+     - **-17.7**
+     - **+66.0**
+     - **+77.0**

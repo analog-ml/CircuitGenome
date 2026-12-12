@@ -1,31 +1,30 @@
-"""How fast a sized StrongARM decides and resets, what a decision costs, and
-how far device mismatch and thermal noise move the input it flips at.
+"""What a decision of a sized StrongARM costs, how fast it resets, and how
+far thermal noise moves the input it flips at.
 
-The models follow one decision of an NMOS-input StrongARM (a PMOS-input one is
-its mirror image, with the rails swapped).  ``P``/``Q`` are the input pair's
-drains, ``X``/``Y`` the latch outputs.  After a full reset every node sits at
-``vdd``; the clock then turns the tail switch on, and the tail current ``I``
-splits between the two input devices, ``I/2`` each:
+The models picture one decision of an NMOS-input StrongARM as a sequence (a
+PMOS-input one is its mirror image, with the rails swapped).  ``P``/``Q`` are
+the input pair's drains, ``X``/``Y`` the latch outputs.  After a full reset
+every node sits at ``vdd``; the clock then turns the tail switch on, and the
+tail current ``I`` splits between the two input devices, ``I/2`` each:
 
 1. **P/Q fall** until ``P`` is one threshold of the latch's stacked device
    below ``vdd`` and that device turns on: ``t₁ = C_P·Vth,stack / (I/2)``.
    Without the internal-node reset ``P``/``Q`` start low and ``t₁ = 0``.
 2. **X/Y fall** until ``X`` is one threshold of the latch's top device below
    ``vdd`` and the cross-coupled pair is complete:
-   ``t₂ = C_X·Vth,top / (I/2)``.  Across steps 1–2 the input pair has
-   amplified the input onto ``X − Y`` by ``A_v = (gm₁/(I/2))·Vth,top``.
-3. **Regeneration** amplifies that ``ΔV₀ = A_v·ΔV_in`` exponentially, with
-   ``τ = C_X / (gm_stack + gm_top)``, until ``|X − Y|`` reaches ``vdd/2``:
-   ``t₃ = τ·ln((vdd/2) / ΔV₀)``.
-4. **The output buffer**, when there is one, then swings its load through
-   half the supply on its on-current: ``t₄ = cl·(vdd/2) / I_on``.
+   ``t₂ = C_X·Vth,top / (I/2)``.
+3. **Regeneration** then amplifies the difference between ``X`` and ``Y``
+   exponentially until the outputs are ``vdd/2`` apart, and an **output
+   buffer**, when there is one, swings its load.
 
-The delay is ``t₁ + t₂ + t₃ + t₄`` (Razavi, "The StrongARM Latch", IEEE
-Solid-State Circuits Magazine, 2015).  The same ``A_v`` sets the offset
-(:func:`offset_sigma`): the input pair's threshold mismatch is at the input
-as it is, and the latch's is divided by ``A_v``.  It sets the noise too
-(:func:`noise_sigma`): steps 1 and 2 integrate the input pair's noise current
-on the same nodes as the signal.
+(Razavi, "The StrongARM Latch", IEEE Solid-State Circuits Magazine, 2015.)
+``I`` is the current the tail switch really passes, read from the decision
+itself (:meth:`~.decision.Decision.peak_current`), and so are the delay and
+the offset (:mod:`.decision`): the sequence is too coarse for them.  It is
+what the rest reads.  Steps 1 and 2 integrate the input pair's noise current
+on the same nodes as the signal, which sets the noise (:func:`noise_sigma`).
+The nodes' swings set the energy (:func:`energy`), and the reset switches'
+resistances the reset time (:func:`reset_time`).
 :doc:`/theory/comparator_sizing` explains each step and what the models leave
 out.
 """
@@ -35,6 +34,7 @@ import math
 from dataclasses import dataclass
 
 from ..devices.thermal_noise import NOISE_GAMMA, THERMAL_ENERGY_J
+from .decision import Decision
 from .models import ComparatorSpec
 
 #: ``ln 10``: the time constants a node takes to come within 10 % of the rail
@@ -44,16 +44,14 @@ SETTLE_TO_10_PERCENT = math.log(10.0)
 
 @dataclass(frozen=True)
 class LatchState:
-    """What the timing and energy models read of a sized StrongARM.
+    """What the models read of a sized StrongARM.
 
-    :param i_peak: the tail current while deciding, in A.
+    :param i_peak: the most the tail switch passes while deciding, in A.
     :param c_p: the capacitance on each internal node (``P``, ``Q``) in F.
     :param c_x: the capacitance on each latch output (``X``, ``Y``) in F,
         its load included.
-    :param gm_pair: the input device's effective transconductance in A/V,
-        degeneration included.
-    :param gm_latch: the latch's regeneration transconductance in A/V: the
-        stacked and top devices of one side together.
+    :param gm_pair: the input device's effective transconductance at
+        ``i_peak/2``, in A/V, degeneration included.
     :param vth_stack: the threshold of the latch's stacked device in V (the
         input pair's type).
     :param vth_top: the threshold of the latch's top device in V.
@@ -63,50 +61,20 @@ class LatchState:
         or ``None`` without the internal-node reset.
     :param buffer_on_current: the output buffer's on-current in A, the same
         for both edges, or ``None`` without a buffer.
-    :param sigma_pair: the standard deviation of the threshold difference
-        between the two input devices, in V.
-    :param sigma_stack: the same between the latch's two stacked devices.
-    :param sigma_top: the same between the latch's two top devices.
+    :param decision: the sized comparator's decision, followed through the
+        clock's edge: the delay and the offset are read from it.
     """
     i_peak: float
     c_p: float
     c_x: float
     gm_pair: float
-    gm_latch: float
     vth_stack: float
     vth_top: float
     resets_internal: bool
     r_reset_x: float
     r_reset_p: float | None
     buffer_on_current: float | None
-    sigma_pair: float
-    sigma_stack: float
-    sigma_top: float
-
-
-def integration_gain(state: LatchState) -> float:
-    """``A_v``: how much the input pair has amplified the input onto
-    ``X − Y`` when regeneration starts, ``(gm₁/(I/2))·Vth,top``.
-
-    :param state: the sized StrongARM.
-    :returns: the gain in V/V.
-    """
-    return state.gm_pair / (state.i_peak / 2.0) * state.vth_top
-
-
-def delay(state: LatchState, spec: ComparatorSpec) -> float:
-    """The decision delay at the spec's overdrive, ``t₁ + t₂ + t₃ + t₄``.
-
-    :param state: the sized StrongARM.
-    :param spec: the comparator spec; its ``overdrive_v``, ``vdd`` and ``cl``.
-    :returns: the delay in s.
-    """
-    dv0 = integration_gain(state) * spec.overdrive_v
-    tau = state.c_x / state.gm_latch
-    t3 = tau * math.log(max((spec.vdd / 2.0) / dv0, 1.0))
-    t4 = (spec.cl * (spec.vdd / 2.0) / state.buffer_on_current
-          if state.buffer_on_current else 0.0)
-    return integration_time(state) + t3 + t4
+    decision: Decision | None = None
 
 
 def energy(state: LatchState, spec: ComparatorSpec) -> float:
@@ -153,32 +121,6 @@ def reset_time(state: LatchState, spec: ComparatorSpec) -> float:
     internal = (state.r_reset_p * state.c_p * SETTLE_TO_10_PERCENT
                 if state.r_reset_p is not None else 0.0)
     return max(outputs, internal)
-
-
-def latch_offset_sigma(state: LatchState) -> float:
-    """The latch's part of the input-referred offset: its two device pairs'
-    threshold mismatches, divided by the gain in front of them.
-
-    :param state: the sized StrongARM.
-    :returns: the standard deviation in V.
-    """
-    return math.hypot(state.sigma_stack, state.sigma_top) / integration_gain(state)
-
-
-def offset_sigma(state: LatchState) -> float:
-    """The input-referred offset over device mismatch, as one standard
-    deviation.
-
-    The input pair's threshold mismatch shifts the input the decision flips
-    at by the same amount.  The latch's mismatches act on ``X − Y`` once the
-    pair has amplified the input by ``A_v`` (:func:`integration_gain`), so
-    they count ``1/A_v`` as much (:func:`latch_offset_sigma`).  The three are
-    independent, so their variances add.
-
-    :param state: the sized StrongARM.
-    :returns: the standard deviation of the offset in V.
-    """
-    return math.hypot(state.sigma_pair, latch_offset_sigma(state))
 
 
 def integration_time(state: LatchState) -> float:

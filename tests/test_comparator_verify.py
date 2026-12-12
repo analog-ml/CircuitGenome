@@ -381,7 +381,7 @@ def test_a_copy_works_when_every_decision_is_right_and_in_time(monkeypatch):
     def fake_run(deck):
         decks.append(deck)
         t = np.linspace(0, 52e-9, 52001)                       # 1 ps apart
-        late = [0.5e-9, 0.5e-9, 0.5e-9, 1.2e-9]
+        late = [0.5e-9, 0.5e-9, 0.5e-9, 2.4e-9]
         return np.column_stack([
             t, _decisions_waveform(t, [0.5e-9] * 4),
             t, _decisions_waveform(t, late),
@@ -536,15 +536,17 @@ def test_the_injected_noise_leaves_kt_over_c_on_a_capacitor():
 @spice
 def test_docs_comparator_sizing_noise_example():
     """``docs/theory/comparator_sizing.rst``: the worked example's noise,
-    186 µV predicted, measures about 127 µV when the spec bounds it."""
+    334 µV predicted, measures about 326 µV when the spec bounds it, and its
+    delay, 1.60 ns predicted, 1.57 ns."""
     spec = replace(SPEC, noise_max_v=1e-3)
     circuit = _circuit(*FULL["nmos"])
     result = size_comparator(circuit, _tech(), spec)
-    assert round(result.metrics["noise_sigma_v"] * 1e6) == 186
+    assert round(result.metrics["noise_sigma_v"] * 1e6) == 334
     measured = simulate_comparator(to_flat_spice(circuit), result, _tech(), spec)
     assert measured["notes"] == [] and measured["wrong_decisions"] == 0
-    assert measured["noise_sigma_v"] == pytest.approx(127e-6, rel=0.05)
-    assert round(127 / 186, 2) == 0.68
+    assert measured["noise_sigma_v"] == pytest.approx(326e-6, rel=0.05)
+    assert round(326 / 334, 2) == 0.98
+    assert measured["delay_s"] == pytest.approx(1.57e-9, rel=0.02)
     # Without the bound the noise is not measured.
     assert _measured(FULL["nmos"])["noise_sigma_v"] is None
 
@@ -566,12 +568,12 @@ def test_the_common_mode_range_is_measured_when_the_spec_bounds_it():
 @pytest.mark.spice
 @spice
 def test_no_common_mode_range_for_a_comparator_too_slow_at_vcm():
-    """The unbuffered full StrongARM misses the 1 ns delay at vcm with 20 fF
-    on its outputs, so it has no range to report."""
-    spec = replace(SPEC, input_cm_min_v=1.5)
+    """Sized for 2 ns and held to 1 ns, the unbuffered full StrongARM misses
+    the delay at vcm with 20 fF on its outputs, so it has no range to report."""
     circuit = _circuit(*FULL["nmos"])
+    spec = replace(SPEC, input_cm_min_v=1.5, delay_max_s=1e-9)
     measured = simulate_comparator(to_flat_spice(circuit),
-                                   size_comparator(circuit, _tech(), spec), _tech(), spec)
+                                   size_comparator(circuit, _tech(), SPEC), _tech(), spec)
     assert measured["delay_s"] > spec.delay_max_s
     assert measured["input_cm_min_v"] is None and measured["notes"] == [
         "Input common-mode range not measured: the comparator does not decide right "

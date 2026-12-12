@@ -82,11 +82,12 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   └── knob_search.py           knob_search_ldo: the LDO's knobs, and the knob search over them
    │
    ├── comparator/                  COMPARATOR: a clocked comparator sized from one tail current
-   │   ├── sizer.py                 size_comparator: the sizing rules and the bisection on I_peak
+   │   ├── sizer.py                 size_comparator: the sizing rules and the search on I_peak
+   │   ├── decision.py              one decision followed through the clock edge: the delay and the offset
    │   ├── models.py                ComparatorSpec and the comparator's metric table
    │   ├── loader.py                load_comparator_spec
-   │   ├── timing.py                the delay, energy, reset-time and offset models
-   │   ├── double_tail.py           the same four models for a double-tail comparator
+   │   ├── timing.py                the energy, reset-time and noise models
+   │   ├── double_tail.py           the same three models for a double-tail comparator
    │   └── verify.py                simulate_comparator: a clocked transient, the offset's draws, the common-mode search
    │
    ├── vco/                         VCO: a ring oscillator sized from the current vctrl sets

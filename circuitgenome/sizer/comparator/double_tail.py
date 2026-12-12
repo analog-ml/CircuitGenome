@@ -1,14 +1,14 @@
-"""How fast a sized double-tail comparator decides and resets, what a decision
-costs, and how far device mismatch moves the input it flips at.
+"""What a decision of a sized double-tail comparator costs, how fast it
+resets, and how far thermal noise moves the input it flips at.
 
 A double-tail comparator (Schinkel et al., "A Double-Tail Latch-Type Voltage
 Sense Amplifier with 18ps Setup+Hold Time", ISSCC 2007) splits the StrongARM's
 one stack into two stages, each with a clocked tail of its own.  The models
-follow one decision of an NMOS-input one (a PMOS-input one is its mirror
-image, with the rails swapped).  ``P``/``Q`` are the input pair's drains,
-``X``/``Y`` the latch outputs.  After a reset ``P``/``Q`` sit at ``vdd``.
-They turn the latch stage's two input devices fully on, and those hold
-``X``/``Y`` at ground.  The clock then turns both tails on:
+picture one decision of an NMOS-input one as a sequence (a PMOS-input one is
+its mirror image, with the rails swapped).  ``P``/``Q`` are the input pair's
+drains, ``X``/``Y`` the latch outputs.  After a reset ``P``/``Q`` sit at
+``vdd``.  They turn the latch stage's two input devices fully on, and those
+hold ``X``/``Y`` at ground.  The clock then turns both tails on:
 
 1. **P/Q fall**, each on half the preamp's tail current ``I₁``, until they
    reach the gate level ``V_let`` at which a latch-stage input device passes
@@ -17,49 +17,51 @@ They turn the latch stage's two input devices fully on, and those hold
    ``A₁ = (gm₁/(I₁/2))·(vdd − V_let)`` times the input onto ``P − Q``
    (:func:`preamp_gain`).
 2. **X/Y rise** on ``I₂/2`` each until they are one threshold above ground
-   and the latch's ground-side devices turn on: ``t₂ = C_X·Vth / (I₂/2)``.
-   The two input devices let go at slightly different moments, which puts
+   and the latch's ground-side devices turn on.  The two input devices let
+   go at slightly different moments, which puts
    ``A₂ = (gm_in/(I₂/2))·Vth`` times ``P − Q`` onto ``X − Y``
    (:func:`latch_stage_gain`).
-3. **Regeneration** amplifies ``ΔV₀ = A₁·A₂·ΔV_in`` exponentially, with
-   ``τ = C_X / gm_latch``, until ``|X − Y|`` reaches ``vdd/2``:
-   ``t₃ = τ·ln((vdd/2) / ΔV₀)``.
-4. **The output buffer**, when there is one, then swings its load through
-   half the supply on its on-current: ``t₄ = cl·(vdd/2) / I_on``.
+3. **Regeneration** then amplifies that difference exponentially until the
+   outputs are ``vdd/2`` apart, and an **output buffer**, when there is one,
+   swings its load.
 
-The delay is ``t₁ + t₂ + t₃ + t₄``, after the analysis of Babayan-Mashhadi
-and Lotfi ("Analysis and Design of a Low-Voltage Low-Power Double-Tail
-Comparator", IEEE TVLSI, 2014).  :doc:`/theory/comparator_sizing` explains
-each step and what the models leave out.
+(After Babayan-Mashhadi and Lotfi, "Analysis and Design of a Low-Voltage
+Low-Power Double-Tail Comparator", IEEE TVLSI, 2014.)  ``I₁`` and ``I₂`` are
+the currents the two tail switches really pass, read from the decision itself
+(:meth:`~.decision.Decision.peak_current`), and so are the delay and the
+offset (:mod:`.decision`): the sequence is too coarse for them.  It is what
+the energy, the reset time and the noise read.
+:doc:`/theory/comparator_sizing` explains each step and what the models leave
+out.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 
+from .decision import Decision
 from .models import ComparatorSpec
 from .timing import SETTLE_TO_10_PERCENT, integration_noise_sigma
 
 
 @dataclass(frozen=True)
 class DoubleTailState:
-    """What the timing and energy models read of a sized double-tail
-    comparator.
+    """What the models read of a sized double-tail comparator.
 
-    :param i_preamp: the preamp's tail current while deciding, ``I₁``, in A.
-    :param i_latch: the latch stage's tail current, ``I₂``, in A.
+    :param i_preamp: the most the preamp's tail switch passes while deciding,
+        ``I₁``, in A.
+    :param i_latch: the most the latch stage's tail switch passes, ``I₂``,
+        in A.
     :param c_p: the capacitance on each of the input pair's drains (``P``,
         ``Q``) in F.
     :param c_x: the capacitance on each latch output (``X``, ``Y``) in F,
         its load included.
-    :param gm_pair: the input device's effective transconductance in A/V,
-        degeneration included.
+    :param gm_pair: the input device's effective transconductance at
+        ``I₁/2``, in A/V, degeneration included.
     :param gm_input: the transconductance of a latch-stage input device at
         ``I₂/2``, in A/V.
     :param gm_source: the transconductance of a cross-coupled device on the
         latch stage's tail, the one that feeds an output, at ``I₂/2``, in A/V.
-    :param gm_latch: the latch's regeneration transconductance in A/V: the
-        two cross-coupled devices of one side together.
     :param v_let: the gate-source voltage at which a latch-stage input device
         passes ``I₂/2``, in V, as a magnitude.
     :param vth_latch: the threshold of the latch's cross-coupled device on
@@ -69,13 +71,8 @@ class DoubleTailState:
         gate a full supply from its source, in Ω.
     :param buffer_on_current: the output buffer's on-current in A, the same
         for both edges, or ``None`` without a buffer.
-    :param sigma_pair: the standard deviation of the threshold difference
-        between the two input devices, in V.
-    :param sigma_input: the same between the latch stage's two input devices.
-    :param sigma_source: the same between the two cross-coupled devices on
-        the latch stage's tail.
-    :param sigma_rail: the same between the two cross-coupled devices on the
-        rail the outputs reset to.
+    :param decision: the sized comparator's decision, followed through the
+        clock's edge: the delay and the offset are read from it.
     """
     i_preamp: float
     i_latch: float
@@ -84,16 +81,12 @@ class DoubleTailState:
     gm_pair: float
     gm_input: float
     gm_source: float
-    gm_latch: float
     v_let: float
     vth_latch: float
     r_precharge: float
     r_input: float
     buffer_on_current: float | None
-    sigma_pair: float
-    sigma_input: float
-    sigma_source: float
-    sigma_rail: float
+    decision: Decision | None = None
 
 
 def preamp_gain(state: DoubleTailState, spec: ComparatorSpec) -> float:
@@ -116,23 +109,6 @@ def latch_stage_gain(state: DoubleTailState) -> float:
     :returns: the gain in V/V.
     """
     return state.gm_input / (state.i_latch / 2.0) * state.vth_latch
-
-
-def delay(state: DoubleTailState, spec: ComparatorSpec) -> float:
-    """The decision delay at the spec's overdrive, ``t₁ + t₂ + t₃ + t₄``.
-
-    :param state: the sized comparator.
-    :param spec: the comparator spec; its ``overdrive_v``, ``vdd`` and ``cl``.
-    :returns: the delay in s.
-    """
-    t1 = state.c_p * (spec.vdd - state.v_let) / (state.i_preamp / 2.0)
-    t2 = state.c_x * state.vth_latch / (state.i_latch / 2.0)
-    dv0 = preamp_gain(state, spec) * latch_stage_gain(state) * spec.overdrive_v
-    tau = state.c_x / state.gm_latch
-    t3 = tau * math.log(max((spec.vdd / 2.0) / dv0, 1.0))
-    t4 = (spec.cl * (spec.vdd / 2.0) / state.buffer_on_current
-          if state.buffer_on_current else 0.0)
-    return t1 + t2 + t3 + t4
 
 
 def energy(state: DoubleTailState, spec: ComparatorSpec) -> float:
@@ -181,30 +157,6 @@ def reset_time(state: DoubleTailState, spec: ComparatorSpec) -> float:
     else:
         outputs = turn_on + tau_x * SETTLE_TO_10_PERCENT
     return max(tau_p * SETTLE_TO_10_PERCENT, outputs)
-
-
-def offset_sigma(state: DoubleTailState, spec: ComparatorSpec) -> float:
-    """The input-referred offset over device mismatch, as one standard
-    deviation.
-
-    The input pair's threshold mismatch counts in full.  The latch stage's
-    input devices act on ``P − Q``, after the preamp's gain ``A₁``.  So do
-    the cross-coupled devices on the stage's tail: they feed the two outputs
-    while those rise, so a threshold difference between them unbalances the
-    outputs as a difference between the input devices would, in proportion
-    to their transconductance.  The cross-coupled devices on the outputs'
-    reset rail only turn on when regeneration starts, after ``A₁·A₂``.  The
-    mismatches are independent, so their variances add.
-
-    :param state: the sized comparator.
-    :param spec: the comparator spec; its ``vdd``, for ``A₁``.
-    :returns: the standard deviation of the offset in V.
-    """
-    a1 = preamp_gain(state, spec)
-    source = state.sigma_source * state.gm_source / state.gm_input
-    return math.sqrt(state.sigma_pair ** 2
-                     + (state.sigma_input ** 2 + source ** 2) / a1 ** 2
-                     + (state.sigma_rail / (a1 * latch_stage_gain(state))) ** 2)
 
 
 def noise_sigma(state: DoubleTailState, spec: ComparatorSpec) -> float:

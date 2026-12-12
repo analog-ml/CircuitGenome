@@ -24,8 +24,14 @@ Spec and metrics
 .. automodule:: circuitgenome.sizer.comparator.loader
    :members:
 
-Timing, energy and offset
--------------------------
+The decision: delay and offset
+------------------------------
+
+.. automodule:: circuitgenome.sizer.comparator.decision
+   :members:
+
+Energy, reset time and noise
+----------------------------
 
 .. automodule:: circuitgenome.sizer.comparator.timing
    :members:

@@ -67,6 +67,17 @@ class IvTable:
         low, high = np.log(np.maximum(grid[j - 1], _FLOOR)), np.log(np.maximum(grid[j], _FLOOR))
         return np.exp(low * (1.0 - t) + high * t)
 
+    def log_id_per_w(self, dtype: str, l_um: float) -> np.ndarray:
+        """The whole grid at one length, for a caller that reads many bias
+        points of one device.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :returns: ``ln(|Id|/W)`` with ``Id/W`` in A/µm, shaped
+            ``(n_vgs, n_vds)`` over ``vgs_axis`` and ``vds_axis``.
+        """
+        return np.log(np.maximum(self._at_length(dtype, l_um), _FLOOR))
+
     def id_per_w(self, dtype: str, l_um: float, vgs: float, vds: float) -> float:
         """Drain current per µm of width at a bias point.
 
