@@ -37,6 +37,7 @@ from ..devices.device_model import CURRENT_SOURCE
 from ..devices.gmid_lut import GmIdLut
 from ..devices.gmid_model import GmIdModel
 from ..devices.iv_table import IvTable
+from ..devices.thermal_noise import NOISE_GAMMA
 from ..models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
 from ..opamp.gmid.intent import intent_for_tech
 from .models import VCO_METRICS, VcoSpec
@@ -44,6 +45,8 @@ from .ring import (
     SUPPLY_STEP,
     RingState,
     frequency,
+    period_jitter,
+    phase_noise,
     power,
     supply_sensitivity,
     tuning_gain,
@@ -57,6 +60,9 @@ from .ring import (
 #: drain voltage (#423).  Sizing 70 % above the bound lands the measured
 #: frequency on it; a better model would let the margin shrink.
 F_MARGIN = 0.7
+#: Half the voltage step a device's ``gm`` and ``gds`` are read over on the
+#: I–V table, in V.
+SLOPE_STEP_V = 0.01
 #: An inverter's on-current over the starving current: enough that the
 #: starving device, not the inverter, limits the current.
 INVERTER_RATIO = 4.0
@@ -80,8 +86,9 @@ def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> Si
     :param tech: the technology; it must have a gm/Id table and an I–V table.
     :param spec: the VCO spec.
     :returns: every device's sizing and the predicted metrics, keyed by
-        :data:`~.models.VCO_METRICS`; the tuning gain, the linearity and the
-        supply sensitivity are predicted but not sized to.  ``bias_feasible``
+        :data:`~.models.VCO_METRICS`; the tuning gain, the linearity, the
+        supply sensitivity, the period jitter and the phase noise are
+        predicted but not sized to.  ``bias_feasible``
         is ``False``, with
         no sizing, when ``vctrl_min`` does not turn the starving device on at
         the shortest length.
@@ -109,7 +116,7 @@ def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> Si
         transistors, f_low, f_high, p = sizer.size(l_um)
         if spec.f_low_max_hz is None or f_low <= spec.f_low_max_hz:
             metrics = {"f_low_hz": f_low, "f_high_hz": f_high, "power_w": p,
-                       **sizer.tuning(l_um)}
+                       **sizer.tuning(l_um), **sizer.jitter(l_um)}
             margins = {m.key: m.margin(metrics[m.key], spec) for m in VCO_METRICS
                        if getattr(spec, m.spec_field) is not None}
             return SizingResult(transistors=transistors, resistors={}, capacitors={},
@@ -195,10 +202,35 @@ class _Sizer:
         """
         starving = transistors["mn1_stage1"]
         i_fall = starving.w_um * self._on("nmos", starving.l_um, vctrl, vdd)
-        i_rise = (i_fall if self.starved_both
-                  else transistors["mp2_stage1"].w_um * self._on("pmos", self.l_min, vdd, vdd))
+        noise_fall = starving.w_um * self._noise_g_per_w("nmos", starving.l_um, vctrl, vdd)
+        if self.starved_both:
+            # The PMOS starving device mirrors the same current.
+            mirror = transistors["mp1_stage1"]
+            i_rise = i_fall
+            noise_rise = (
+                NOISE_GAMMA * self.model.gm("pmos", mirror.w_um, mirror.l_um, i_rise)
+                + self.model.gds("pmos", mirror.w_um, mirror.l_um, i_rise, vds=vdd / 2))
+        else:
+            pull_up = transistors["mp2_stage1"]
+            i_rise = pull_up.w_um * self._on("pmos", self.l_min, vdd, vdd)
+            noise_rise = pull_up.w_um * self._noise_g_per_w("pmos", self.l_min, vdd, vdd)
         return RingState(node_caps=caps, i_fall=i_fall, i_rise=i_rise,
-                         i_bias=i_fall if self.starved_both else 0.0)
+                         i_bias=i_fall if self.starved_both else 0.0,
+                         noise_g_fall=noise_fall, noise_g_rise=noise_rise)
+
+    def _noise_g_per_w(self, dtype: str, l_um: float, vgs: float, vdd: float) -> float:
+        """Noise conductance ``γ·gm + gds`` per µm of a device at ``vgs`` with
+        half the supply across it: the I–V table's slopes over ``vgs`` and
+        over ``vds`` there.
+
+        :param vdd: the supply in V.
+        """
+        def current(d_vgs: float, d_vds: float) -> float:
+            return self.iv.id_per_w(dtype, l_um, vgs + d_vgs, vdd / 2 + d_vds)
+
+        gm = (current(SLOPE_STEP_V, 0.0) - current(-SLOPE_STEP_V, 0.0)) / (2 * SLOPE_STEP_V)
+        gds = (current(0.0, SLOPE_STEP_V) - current(0.0, -SLOPE_STEP_V)) / (2 * SLOPE_STEP_V)
+        return NOISE_GAMMA * gm + gds
 
     def tuning(self, l_um: float) -> dict[str, float]:
         """The predicted tuning gain, linearity and supply sensitivity at a
@@ -227,6 +259,20 @@ class _Sizer:
                                      spec.vdd)
         return {"kvco_hz_per_v": kvco, "kvco_linearity": linearity,
                 "supply_pushing_hz_per_v": pushing}
+
+    def jitter(self, l_um: float) -> dict[str, float]:
+        """The predicted period jitter and phase noise at ``vctrl_max``, at a
+        starving length (:func:`~.ring.period_jitter`, :func:`~.ring.phase_noise`).
+
+        :param l_um: the starving devices' length in µm.
+        :returns: ``period_jitter_s`` and ``phase_noise_dbc_hz``.
+        """
+        _transistors, high, _low = self.size_states(l_um)
+        vdd = self.spec.vdd
+        sigma = period_jitter(high, vdd)
+        return {"period_jitter_s": sigma,
+                "phase_noise_dbc_hz": phase_noise(sigma, frequency(high, vdd),
+                                                  self.spec.phase_noise_offset_hz)}
 
     def _ring(self, l_um: float):
         """The starving current, the device widths and the node capacitances

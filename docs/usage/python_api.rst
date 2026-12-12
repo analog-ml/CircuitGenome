@@ -476,8 +476,9 @@ under one at ``vctrl_min`` (:doc:`../theory/vco_sizing`).
            print("  measured:", measured["f_high_hz"], measured["not_oscillating"])
 
 ``result.metrics`` holds the predicted ``f_low_hz``, ``f_high_hz``,
-``power_w``, and the tuning curve's ``kvco_hz_per_v``, ``kvco_linearity`` and
-``supply_pushing_hz_per_v``
+``power_w``, the tuning curve's ``kvco_hz_per_v``, ``kvco_linearity`` and
+``supply_pushing_hz_per_v``, and the thermal noise's ``period_jitter_s`` and
+``phase_noise_dbc_hz``
 (:data:`~circuitgenome.sizer.vco.models.VCO_METRICS`).  A ring
 whose ``vctrl_min`` does not turn its starving devices on comes back
 ``bias_feasible = False``; a ``f_low_max_hz`` no starving length reaches

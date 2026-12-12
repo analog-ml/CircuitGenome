@@ -30,11 +30,8 @@ from circuitgenome.sizer.comparator.sizer import (
     _sizer_for,
     size_at,
 )
-from circuitgenome.sizer.comparator.timing import (
-    NOISE_GAMMA,
-    THERMAL_ENERGY_J,
-    integration_noise_sigma,
-)
+from circuitgenome.sizer.comparator.timing import integration_noise_sigma
+from circuitgenome.sizer.devices.thermal_noise import NOISE_GAMMA, THERMAL_ENERGY_J
 from tests.test_comparator_sizer import SPEC, _circuit, _comparators, _tech
 
 TEMPLATES = ("double_tail_comparator", "double_tail_comparator_buffered")

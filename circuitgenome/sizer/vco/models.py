@@ -36,9 +36,18 @@ class VcoSpec:
         of the tuning curve over the steepest, between 0 and 1.
     :param supply_pushing_max_hz_per_v: Maximum supply sensitivity in Hz/V:
         how far the frequency at ``vctrl_max`` moves per volt of ``vdd``.
+    :param period_jitter_max_s: Maximum period jitter at ``vctrl_max`` in s,
+        as one standard deviation: how far one period's length wanders from
+        the next, from the devices' thermal noise.
+    :param phase_noise_max_dbc_hz: Maximum phase noise at ``vctrl_max`` in
+        dBc/Hz, ``phase_noise_offset_hz`` away from the carrier.  A negative
+        number; a lower one is a cleaner oscillator.
+    :param phase_noise_offset_hz: The offset from the carrier, in Hz, the
+        phase noise is quoted at.
     :raises ValueError: when the operating point cannot work: the control
         range empty or outside the rails, a non-positive load, a frequency
-        range that is empty, or a linearity bound outside 0 to 1.
+        range that is empty, a linearity bound outside 0 to 1, or a
+        non-positive jitter bound or phase-noise offset.
     """
     vdd: float
     vctrl_min: float
@@ -50,6 +59,9 @@ class VcoSpec:
     kvco_max_hz_per_v: float | None = None
     kvco_linearity_min: float | None = None
     supply_pushing_max_hz_per_v: float | None = None
+    period_jitter_max_s: float | None = None
+    phase_noise_max_dbc_hz: float | None = None
+    phase_noise_offset_hz: float = 1.0e6
 
     def __post_init__(self):
         if not 0.0 < self.vctrl_min < self.vctrl_max <= self.vdd:
@@ -64,6 +76,12 @@ class VcoSpec:
         if self.kvco_linearity_min is not None and not 0.0 < self.kvco_linearity_min <= 1.0:
             raise ValueError(f"kvco_linearity_min = {self.kvco_linearity_min} must be above "
                              f"0 and at most 1.")
+        if self.period_jitter_max_s is not None and self.period_jitter_max_s <= 0:
+            raise ValueError(f"period_jitter_max_s = {self.period_jitter_max_s} s must be "
+                             f"positive.")
+        if self.phase_noise_offset_hz <= 0:
+            raise ValueError(f"phase_noise_offset_hz = {self.phase_noise_offset_hz} Hz must "
+                             f"be positive.")
 
     @property
     def vss(self) -> float:
@@ -72,8 +90,9 @@ class VcoSpec:
 
 
 #: The VCO's metrics, in the order a report lists them.  Their errors are
-#: taken on the log scale, since frequency and power span decades; the
-#: linearity is a ratio and its error is a difference.
+#: taken on the log scale, since frequency, power and jitter span decades; the
+#: linearity is a ratio and the phase noise is in dB, so their errors are
+#: differences.
 VCO_METRICS: tuple[MetricDef, ...] = (
     MetricDef("f_low_hz", "Frequency at vctrl_min", "f_low_max_hz", False, "MHz", 1e-6,
               error_scale="log"),
@@ -86,6 +105,10 @@ VCO_METRICS: tuple[MetricDef, ...] = (
     MetricDef("kvco_linearity", "Tuning linearity", "kvco_linearity_min", True, ""),
     MetricDef("supply_pushing_hz_per_v", "Supply sensitivity", "supply_pushing_max_hz_per_v",
               False, "MHz/V", 1e-6, error_scale="log"),
+    MetricDef("period_jitter_s", "Period jitter (1σ)", "period_jitter_max_s", False,
+              "fs", 1e15, error_scale="log"),
+    MetricDef("phase_noise_dbc_hz", "Phase noise", "phase_noise_max_dbc_hz", False,
+              "dBc/Hz"),
 )
 
 #: The best-point criteria a design run ranks accepted VCOs by: the metric and

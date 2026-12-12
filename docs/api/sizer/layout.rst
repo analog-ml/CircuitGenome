@@ -51,7 +51,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── square_law_model.py      the square-law formulas and SquareLawModel
    │   ├── gmid_model.py            GmIdModel: the same interface from a measured table
    │   ├── gmid_lut.py              GmIdLut: reads the gm/Id table
-   │   └── iv_table.py              IvTable: drain current over Vgs × Vds, for switches
+   │   ├── iv_table.py              IvTable: drain current over Vgs × Vds, for switches
+   │   └── thermal_noise.py         a channel's thermal noise: kT, γ and its spectral density
    ├── network/                     TOOLBOX: a sized network of devices
    │   ├── rails.py                 which nets are rails, and the level each sits at
    │   ├── stacks.py                the devices stacked between a net and a rail, and their bound
@@ -63,7 +64,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── netlist.py               model cards, the DUT subcircuit, the sizes written in
    │   ├── rig.py                   the supply and bias sources every testbench starts from
    │   ├── ngspice.py               running ngspice under a CPU limit
-   │   └── waveform.py              clock and step sources, crossings and window averages
+   │   ├── waveform.py              clock and step sources, crossings and window averages
+   │   └── noise.py                 device noise in a transient: sampled noise current sources
    │
    ├── ldo/                         LDO: an error amplifier, a pass device and a divider
    │   ├── sizer.py                 size_ldo: the pass device, the error amplifier, the readings

@@ -461,16 +461,17 @@ VCOs
 The same comparison for the current-starved ring VCOs (:doc:`theory/vco_sizing`):
 every VCO the synthesizer builds, sized by ``size_vco`` and measured by
 ``simulate_vco`` at the VCO benchmark (``examples/vco_specs/spec_gf180.yaml``,
-#423, with the tuning-curve bounds of #431).  Errors are *measured −
-predicted*, as a percentage of the prediction, except the tuning linearity's,
-which is a difference of two ratios.  Re-render with
+#423, with the tuning-curve bounds of #431 and the phase-noise bound of
+#430).  Errors are *measured − predicted*, as a percentage of the
+prediction, except the tuning linearity's, which is a difference of two
+ratios, and the phase noise's, which is in dB.  Re-render with
 ``python scripts/gen_prediction_error.py render --type vco`` and re-sample with
 its ``run --type vco``.
 
 Key VCO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``3c799e7``, 4 VCOs, 2 counted).  These
+From the run recorded below (commit ``66e0a3e``, 4 VCOs, 2 counted).  These
 notes are hand-written; re-check them when the snapshot is regenerated.
 
 * **The frequency is read high.**  At ``vctrl_max`` every ring that runs
@@ -513,10 +514,27 @@ notes are hand-written; re-check them when the snapshot is regenerated.
   moves 13 MHz/V against a predicted 132.  Its pull-up is the inverter's own
   PMOS; the likely cause is that it conducts harder as the supply rises and
   cancels most of the slowdown the model predicts from the larger swing.
+* **The period jitter is read low in seconds, and about right as a share of
+  the period.**  Under the bench's injected device noise the two 5-stage
+  rings show 885 fs and 567 fs of period jitter against a predicted 670 fs
+  and 339 fs, 1.32 and 1.67 times.  The model's periods are too short by
+  about as much, because it reads the frequency high.  As a share of the
+  period the jitter measures 3.0 and 2.0 parts in ten thousand against a
+  predicted 3.4 and 1.7: 0.87 and 1.17 times.
+* **The phase noise is read within about 3 dB.**  It follows from the
+  jitter's square and the frequency's cube, so the two errors pull against
+  each other: −105.3 and −108.4 dBc/Hz at 1 MHz against a predicted −102.2
+  and −108.2.
+* **Starving on both rails costs phase noise.**  The ring starved on both
+  rails is about 3 dB noisier than the NMOS-only one.  Its rising edges are
+  set by PMOS starving devices that mirror the current at a gm/Id of 6, a
+  far noisier way to set a current than the NMOS-only ring's fully-on
+  inverter PMOS.
 * **The benchmark accepts 1 of 4** in ``design --all --type vco``: the
   5-stage ring starved on both rails, at 335 MHz and 0.96 mW.  It meets the
   three tuning-curve bounds, at 165 MHz/V, 0.73 and 94 MHz/V against
-  200 MHz/V, 0.5 and 120 MHz/V.  The 5-stage
+  200 MHz/V, 0.5 and 120 MHz/V, and the −100 dBc/Hz phase-noise bound, at
+  −105.3.  The 5-stage
   NMOS-only ring misses the 50 MHz ceiling at ``vctrl_min``, and the two
   3-stage rings do not swing rail to rail.
 

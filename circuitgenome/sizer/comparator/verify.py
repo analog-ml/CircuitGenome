@@ -50,10 +50,11 @@ The definitions are the sizer's (:mod:`~.timing`):
   (``noise_max_v``), since it costs as much as the offset.  ngspice has no
   device noise in a transient, so the bench adds it: across every MOSFET of
   every copy, a current source of white Gaussian noise
-  (:func:`_noise_sources`).  Its density follows the device through the
-  decision, ``4kT·(γ·gm + gds)`` with the ``gm`` and ``gds`` a noiseless run
-  reads at each instant (:func:`_channel_conductances`): ``γ·gm`` is the
-  channel's noise in saturation and ``gds`` a switch's in triode.  Every
+  (:func:`_noise_sources`, :mod:`~circuitgenome.sizer.spice.noise`).  Its
+  density follows the device through the decision, ``4kT·(γ·gm + gds)`` with
+  the ``gm`` and ``gds`` a noiseless run reads at each instant
+  (:func:`_noise_densities`): ``γ·gm`` is the channel's noise in saturation
+  and ``gds`` a switch's in triode.  Every
   copy gets its own noise, the same in every run, and no mismatch.  The
   bisection of the offset then finds the input at which each copy's decision
   flips, and the metric is the standard deviation of those inputs over
@@ -67,11 +68,12 @@ from __future__ import annotations
 import numpy as np
 
 from ..models import SizingResult, TechParams
-from ..spice.netlist import dev_prefix, dut, inject_sizes, parse_subckt
+from ..devices.thermal_noise import channel_noise_density
+from ..spice.netlist import dut, inject_sizes, parse_subckt
 from ..spice.ngspice import run
+from ..spice.noise import gm_gds_probes, mosfets, noise_source, white_noise_current
 from ..spice.waveform import crossings, pulse_source, window_average
 from .models import COMPARATOR_METRICS, ComparatorSpec
-from .timing import NOISE_GAMMA, THERMAL_ENERGY_J
 
 #: The input's sign at each decision, the first one discarded: every sign
 #: once after the same sign and once after the other.
@@ -490,33 +492,23 @@ def _noise_sigma(tech: TechParams, name: str, ports: list[str], body: list[str],
     times = np.arange(edge - NOISE_LEAD_PERIODS * period,
                       edge + min(2.0 * spec.delay_max_s, spec.half_period),
                       period / NOISE_POINTS_PER_PERIOD)
-    conductances = _channel_conductances(tech, name, ports, body, spec, nmos_input,
-                                         times, corner)
-    if conductances is None:
+    densities = _noise_densities(tech, name, ports, body, spec, nmos_input, times, corner)
+    if densities is None:
         return None, "Noise not measured: a clocked transient did not finish"
-    noise = _noise_sources(body, ports, times, conductances, NOISE_DRAWS)
+    noise = _noise_sources(body, ports, times, densities, NOISE_DRAWS)
     return _flip_sigma(
         lambda inputs: _decides_high(tech, name, ports, body, spec, nmos_input, inputs,
                                      corner, noise=noise),
         NOISE_DRAWS, NOISE_BRACKET_V, NOISE_STEPS, "Noise", "noise draws")
 
 
-def _mosfets(body: list[str]) -> list[tuple[str, str, str, str]]:
-    """The MOSFETs of a comparator's body.
-
-    :param body: the sized body lines.
-    :returns: per MOSFET, ``(ref, drain net, source net, type)``.
-    """
-    return [(tok[0], tok[1], tok[3], tok[5]) for tok in (line.split() for line in body)
-            if tok and tok[0][:1].lower() == "m"]
-
-
-def _channel_conductances(tech: TechParams, name: str, ports: list[str], body: list[str],
-                          spec: ComparatorSpec, nmos_input: bool, times: np.ndarray,
-                          corner: str | None) -> dict[str, np.ndarray] | None:
-    """What sets each MOSFET's thermal noise through one decision:
-    ``γ·gm + gds`` at each instant, read from a noiseless run at the spec's
-    overdrive.
+def _noise_densities(tech: TechParams, name: str, ports: list[str], body: list[str],
+                     spec: ComparatorSpec, nmos_input: bool, times: np.ndarray,
+                     corner: str | None) -> dict[str, np.ndarray] | None:
+    """The spectral density of each MOSFET's thermal noise through one
+    decision (:func:`~circuitgenome.sizer.devices.thermal_noise.channel_noise_density`),
+    from the ``gm`` and ``gds`` a noiseless run at the spec's overdrive reads
+    at each instant.
 
     :param tech: the technology.
     :param name: the comparator subcircuit's name.
@@ -527,11 +519,11 @@ def _channel_conductances(tech: TechParams, name: str, ports: list[str], body: l
     :param times: the instants to read at, in s, within the bench's second
         period.
     :param corner: the PDK corner; ``None`` for the nominal one.
-    :returns: MOSFET ref -> the conductance in A/V at each of ``times``;
+    :returns: MOSFET ref -> the density in A²/Hz at each of ``times``;
         ``None`` when the run did not finish.
     """
-    refs = [(ref, dev_prefix(tech, ref, dtype)) for ref, _d, _s, dtype in _mosfets(body)]
-    probes = [f"{handle}[{quantity}]" for _ref, handle in refs for quantity in ("gm", "gds")]
+    by_ref = gm_gds_probes(tech, body)
+    probes = [probe for pair in by_ref.values() for probe in pair]
     step = (1.0 / spec.f_clk) / POINTS_PER_PERIOD
     half = spec.overdrive_v / 2
     table = run(dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
@@ -546,38 +538,19 @@ def _channel_conductances(tech: TechParams, name: str, ports: list[str], body: l
         return None
     read = {probe: np.interp(times, table[:, 0], np.abs(table[:, 2 * k + 1]))
             for k, probe in enumerate(probes)}
-    return {ref: NOISE_GAMMA * read[f"{handle}[gm]"] + read[f"{handle}[gds]"]
-            for ref, handle in refs}
-
-
-def noise_current(times: np.ndarray, conductance: np.ndarray,
-                  rng: np.random.Generator) -> np.ndarray:
-    """One realisation of a conductance's thermal noise current, sampled.
-
-    The noise has a spectral density of ``4kT·g``.  Samples a step ``Δt``
-    apart with a variance of ``4kT·g/(2·Δt)``, joined by ramps, have that
-    density at every frequency well under ``1/Δt``.
-
-    :param times: the sample instants in s, evenly spaced.
-    :param conductance: the conductance ``g`` in A/V at each instant.
-    :param rng: the random generator the samples are drawn from.
-    :returns: the current in A at each instant.
-    """
-    step = times[1] - times[0]
-    return rng.standard_normal(len(times)) * np.sqrt(
-        4.0 * THERMAL_ENERGY_J * conductance / (2.0 * step))
+    return {ref: channel_noise_density(read[gm], read[gds]) for ref, (gm, gds) in by_ref.items()}
 
 
 def _noise_sources(body: list[str], ports: list[str], times: np.ndarray,
-                   conductances: dict[str, np.ndarray], draws: int) -> str:
+                   densities: dict[str, np.ndarray], draws: int) -> str:
     """A noise current source across every MOSFET of every copy
     (:func:`_copies`), each with its own realisation.
 
     :param body: the sized body lines.
     :param ports: the comparator's ports.
     :param times: the noise's sample instants in s.
-    :param conductances: MOSFET ref -> ``γ·gm + gds`` at each instant
-        (:func:`_channel_conductances`).
+    :param densities: MOSFET ref -> its noise's spectral density in A²/Hz at
+        each instant (:func:`_noise_densities`).
     :param draws: how many copies the deck holds.
     :returns: the source lines; each is zero outside ``times``.
     """
@@ -588,15 +561,10 @@ def _noise_sources(body: list[str], ports: list[str], times: np.ndarray,
         return _NETMAP[name] if name in ports else f"xdut{copy}.{name}"
 
     rng = np.random.default_rng(NOISE_SEED)
-    step = times[1] - times[0]
-    lines = []
-    for copy in range(draws):
-        for ref, drain, source, _dtype in _mosfets(body):
-            points = " ".join(f"{t:.6e} {i:.4e}" for t, i in zip(
-                times, noise_current(times, conductances[ref], rng)))
-            lines.append(f"Inoise{copy}_{ref} {net(drain, copy)} {net(source, copy)} "
-                         f"PWL({times[0] - step:.6e} 0 {points} {times[-1] + step:.6e} 0)\n")
-    return "".join(lines)
+    return "".join(
+        noise_source(f"Inoise{copy}_{ref}", net(drain, copy), net(source, copy), times,
+                     white_noise_current(times, densities[ref], rng))
+        for copy in range(draws) for ref, drain, source, _dtype in mosfets(body))
 
 
 def _supply_and_clock(spec: ComparatorSpec, nmos_input: bool, ports: list[str]) -> str:

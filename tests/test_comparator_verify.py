@@ -39,15 +39,18 @@ from circuitgenome.sizer.comparator.verify import (
     OFFSET_STEPS,
     _decides_high,
     _flip_sigma,
-    _mosfets,
     _noise_sigma,
     _noise_sources,
     _reset_time,
     _supply_and_clock,
-    noise_current,
     simulate_comparator,
 )
-from circuitgenome.sizer.comparator.timing import THERMAL_ENERGY_J
+from circuitgenome.sizer.devices.thermal_noise import (
+    NOISE_GAMMA,
+    THERMAL_ENERGY_J,
+    channel_noise_density,
+)
+from circuitgenome.sizer.spice.noise import mosfets, noise_source, white_noise_current
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
@@ -212,25 +215,40 @@ def test_each_draw_is_a_mismatched_copy_with_its_own_input(monkeypatch):
 
 # --- the noise --------------------------------------------------------------------
 
-def test_noise_samples_have_the_conductances_spectral_density():
-    """Samples Δt apart with a variance of 4kT·g/(2Δt) have a density of
-    4kT·g below 1/Δt; a conductance that changes scales them as its root."""
+def test_a_channels_noise_density_follows_it_from_saturation_to_triode():
+    """4kT·γ·gm while it amplifies, a resistor's 4kT·gds while it conducts."""
+    assert channel_noise_density(1e-3, 0.0) == pytest.approx(
+        4 * THERMAL_ENERGY_J * NOISE_GAMMA * 1e-3)
+    assert channel_noise_density(0.0, 1e-3) == pytest.approx(4 * THERMAL_ENERGY_J * 1e-3)
+    both = channel_noise_density(np.array([1e-3, 0.0]), np.array([1e-4, 2e-3]))
+    assert both == pytest.approx(4 * THERMAL_ENERGY_J * np.array([2e-3 / 3 + 1e-4, 2e-3]))
+
+
+def test_noise_samples_have_the_spectral_density_asked_for():
+    """Samples Δt apart with a variance of S/(2Δt) have a density of S below
+    1/Δt; a density that changes scales them as its root."""
     times = np.arange(200_000) * 5e-12
-    current = noise_current(times, np.full(len(times), 1e-4), np.random.default_rng(0))
-    assert np.var(current) == pytest.approx(4 * THERMAL_ENERGY_J * 1e-4 / (2 * 5e-12), rel=0.02)
+    density = channel_noise_density(0.0, 1e-4)
+    current = white_noise_current(times, np.full(len(times), density),
+                                  np.random.default_rng(0))
+    assert np.var(current) == pytest.approx(density / (2 * 5e-12), rel=0.02)
     assert abs(np.mean(current)) < 0.01 * np.std(current)
-    quiet = noise_current(times, np.where(times < 0.5e-6, 1e-4, 0.0), np.random.default_rng(0))
+    quiet = white_noise_current(times, np.where(times < 0.5e-6, density, 0.0),
+                                np.random.default_rng(0))
     assert np.all(quiet[times >= 0.5e-6] == 0) and np.all(quiet[:10] == current[:10])
+    line = noise_source("Inoise", "a", "b", times[:3], current[:3])
+    assert line.startswith("Inoise a b PWL(-5.000000e-12 0 0.000000e+00 ")
+    assert line.endswith(" 1.500000e-11 0)\n")
 
 
 def test_every_copy_gets_its_own_noise_across_every_mosfet():
     circuit = _circuit(*FULL["nmos"])
     name, ports, body = parse_subckt(to_flat_spice(circuit))
-    devices = _mosfets(body)
+    devices = mosfets(body)
     assert ("m1_input_pair", "net_int1", "net_tail", "nmos") in devices
     times = 11e-9 + np.arange(4) * 5e-12
-    conductances = {ref: np.full(4, 1e-4) for ref, *_ in devices}
-    lines = _noise_sources(body, ports, times, conductances, 3).splitlines()
+    densities = {ref: np.full(4, 1e-24) for ref, *_ in devices}
+    lines = _noise_sources(body, ports, times, densities, 3).splitlines()
     assert len(lines) == 3 * len(devices)
     by_name = {line.split()[0]: line for line in lines}
     # An internal net is the copy's own; a port is the copy's input or
@@ -244,22 +262,22 @@ def test_every_copy_gets_its_own_noise_across_every_mosfet():
     assert (points[:2], points[-2:]) == (["1.099500e-08", "0"], ["1.102000e-08", "0"])
     assert by_name["Inoise0_m1_input_pair"].split("PWL(")[1] != \
         by_name["Inoise1_m1_input_pair"].split("PWL(")[1]
-    assert _noise_sources(body, ports, times, conductances, 3).splitlines() == lines
+    assert _noise_sources(body, ports, times, densities, 3).splitlines() == lines
 
 
 def test_the_noise_runs_from_the_end_of_the_reset_to_twice_the_delay_bound(monkeypatch):
     seen = {}
 
-    def conductances(tech, name, ports, body, spec, nmos_input, times, corner):
+    def densities(tech, name, ports, body, spec, nmos_input, times, corner):
         seen["times"] = times
-        return {ref: np.zeros(len(times)) for ref, *_ in _mosfets(body)}
+        return {ref: np.zeros(len(times)) for ref, *_ in mosfets(body)}
 
     def decides_high(tech, name, ports, body, spec, nmos_input, inputs, corner,
                      mismatch_seed=None, noise=""):
         seen["mismatch"], seen["copies"] = mismatch_seed, len(inputs)
         return inputs > 1e-3 * np.linspace(-1, 1, len(inputs))
 
-    monkeypatch.setattr(verify, "_channel_conductances", conductances)
+    monkeypatch.setattr(verify, "_noise_densities", densities)
     monkeypatch.setattr(verify, "_decides_high", decides_high)
     circuit = _circuit(*FULL["nmos"])
     name, ports, body = parse_subckt(to_flat_spice(circuit))
@@ -500,9 +518,10 @@ def test_the_injected_noise_leaves_kt_over_c_on_a_capacitor():
     rng = np.random.default_rng(0)
     lines = ""
     for k in range(copies):
-        points = " ".join(f"{t:.6e} {i:.4e}" for t, i in zip(
-            times, noise_current(times, np.full(len(times), 1 / ohms), rng)))
-        lines += f"R{k} n{k} 0 {ohms}\nC{k} n{k} 0 {farads}\nI{k} 0 n{k} PWL({points})\n"
+        current = white_noise_current(
+            times, np.full(len(times), channel_noise_density(0.0, 1 / ohms)), rng)
+        lines += (f"R{k} n{k} 0 {ohms}\nC{k} n{k} 0 {farads}\n"
+                  + noise_source(f"I{k}", "0", f"n{k}", times, current))
     probes = " ".join(f"v(n{k})" for k in range(copies))
     table = verify.run(f"* kT/C\n{lines}.control\ntran 20p 10n 0 20p\n"
                        f"wrdata __OUT__ {probes}\n.endc\n.end\n")

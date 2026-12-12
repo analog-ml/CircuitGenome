@@ -34,18 +34,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from ..devices.thermal_noise import NOISE_GAMMA, THERMAL_ENERGY_J
 from .models import ComparatorSpec
 
 #: ``ln 10``: the time constants a node takes to come within 10 % of the rail
 #: it is reset to.
 SETTLE_TO_10_PERCENT = math.log(10.0)
-
-#: ``kT`` in J at 300.15 K, ngspice's default temperature (27 °C).
-THERMAL_ENERGY_J = 1.380649e-23 * 300.15
-#: A MOSFET channel's thermal noise is a current of spectral density
-#: ``4kT·γ·gm``; ``γ`` is 2/3 for a long channel in saturation, and close to
-#: that in weak inversion.
-NOISE_GAMMA = 2.0 / 3.0
 
 
 @dataclass(frozen=True)
