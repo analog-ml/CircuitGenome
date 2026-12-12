@@ -377,13 +377,14 @@ and every pick is measured.
 A worked example, from the LDO benchmark
 (``examples/ldo_specs/spec_gf180.yaml``): the buffered LDO whose error
 amplifier is a PMOS-input folded cascode with a mirror tail.  It has 15
-knobs.  The sizer predicts a 45.4° phase margin at 195 µA, and ngspice
+knobs.  The sizer predicts a 39.2° phase margin at 195 µA, and ngspice
 measures 37.8° and 197.5 µA: it misses the 45° floor.  Its margin does not
 follow the bias current, so the sizer's bias loop leaves the current alone
 and the retarget loop cannot fix it.
 
-Of the 256 knob settings in the pool, the sizer finds 103 not bias-feasible;
-153 remain.  The best forecast among them is a worst margin of −0.044, above
+The netlist seeds the pool; the designer names this LDO ``circuit_0007``.
+Of the 256 knob settings in the pool, the sizer finds 102 not bias-feasible;
+154 remain.  The best forecast among them is a worst margin of −0.013, above
 the −0.25 where the search gives up, so it picks.
 
 .. list-table::
@@ -401,18 +402,24 @@ the −0.25 where the search gives up, so it picks.
      - 106.7 dB
      - missed the margin
    * - pick 1
-     - 46.1°
-     - 188.6 µA
-     - 94.9 dB
+     - 45.1°
+     - 208.3 µA
+     - 100.9 dB
+     - over the 200 µA budget
+   * - pick 2
+     - 46.5°
+     - 147.3 µA
+     - 95.8 dB
      - met
 
-The pick shortens the error amplifier's channels (its output mirror's from 2
-to 1.1 times the shortest, its current sources' from 4 to 2.3) and halves the
-follower's current (ratio 0.5 to 0.26).  Shorter channels lower the
-resistance and the capacitance at the error amplifier's output, and a
-smaller follower loads it less; that node is where this loop's second pole
-sits.  The loop gain falls by 12 dB and stays far above its 40 dB floor: the
-pick trades gain the LDO had to spare for the margin it lacked.
+The second pick shortens the error amplifier's output mirror from 2 to 1.07
+times the shortest channel, which lowers the resistance and the capacitance
+at the error amplifier's output, where this loop's second pole sits.  It
+also starts the bias current at 10.2 µA; the sizer's bias loop then raises
+it to 14.7 µA for the phase margin, still below the spec's 20 µA, so the
+quiescent current falls by a quarter.  The loop gain falls by 11 dB and
+stays far above its 40 dB floor: the pick trades gain the LDO had to spare
+for the margin it lacked.
 
 The :doc:`prediction-error page <../prediction_error>` (LDO section) says
 what the search does on the whole benchmark.

@@ -221,36 +221,34 @@ spice = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installe
 @spice
 def test_docs_knob_search_ldo_example():
     """``docs/theory/knob_search.rst``: the buffered folded-cascode LDO that
-    measures 37.8° and 197.5 µA meets the spec at the search's first pick,
-    with 46.1° and 188.6 µA."""
+    measures 37.8° and 197.5 µA meets the spec at the search's second pick,
+    with 46.5° and 147.3 µA."""
     spec = load_ldo_spec("examples/ldo_specs/spec_gf180.yaml")
     circuit = _circuit(*PMOS_CASCODE_EA, BUFFERED)
-    start, text = size_ldo(circuit, _tech(), spec), to_flat_spice(circuit)
+    # The netlist seeds the pool; the designer names this LDO circuit_0007.
+    start, text = size_ldo(circuit, _tech(), spec), to_flat_spice(circuit, name="circuit_0007")
     assert (round(start.metrics["phase_margin_deg"], 1),
-            round(start.metrics["iq_a"] * 1e6, 1)) == (45.4, 195.0)
+            round(start.metrics["iq_a"] * 1e6, 1)) == (39.2, 195.0)
     search = knob_search_ldo(circuit, _tech(), spec, text, start,
                              simulate_ldo(text, start, _tech(), spec), 10)
-    first, pick = search.trace
+    first, miss, pick = search.trace
     assert len(first.knobs) == 15
-    assert search.screened_out == {"not bias-feasible": 103}
-    assert opamp_knob_search.POOL_SIZE - 103 == 153
-    assert round(first.predicted_margin, 3) == -0.044 > opamp_knob_search.EARLY_GIVE_UP_MARGIN
+    assert search.screened_out == {"not bias-feasible": 102}
+    assert opamp_knob_search.POOL_SIZE - 102 == 154
+    assert round(first.predicted_margin, 3) == -0.013 > opamp_knob_search.EARLY_GIVE_UP_MARGIN
     assert opamp_knob_search.EARLY_GIVE_UP_MARGIN == -0.25
-    assert (search.stop, search.round, search.bench_sets) == ("met", 1, 1)
+    assert (search.stop, search.round, search.bench_sets) == ("met", 2, 2)
     assert [(round(r.measured["phase_margin_deg"], 1), round(r.measured["iq_a"] * 1e6, 1),
              round(r.measured["loop_gain_db"], 1)) for r in search.trace] == \
-        [(37.8, 197.5, 106.7), (46.1, 188.6, 94.9)]
+        [(37.8, 197.5, 106.7), (45.1, 208.3, 100.9), (46.5, 147.3, 95.8)]
     assert {name for name, margin in first.margins.items() if margin < 0} == \
         {"phase_margin_deg"}
-    # The output mirror is the op-amp sizer's ``gain_stage`` block, the
-    # current sources at the fold nodes its ``active_load``.
-    assert (first.knobs["gain_stage.l_mult"], round(pick.knobs["gain_stage.l_mult"], 1)) == \
-        (2.0, 1.1)
-    assert (first.knobs["active_load.l_mult"], round(pick.knobs["active_load.l_mult"], 1)) == \
-        (4.0, 2.3)
-    assert (first.knobs["buffer.current_ratio"], round(pick.knobs["buffer.current_ratio"], 2)) \
-        == (0.5, 0.26)
-    assert all(pick.knobs[name] < first.knobs[name] for name in first.knobs
-               if name.endswith(".l_mult") and not name.startswith(("cascode", "pass_device")))
-    assert round(first.measured["loop_gain_db"] - pick.measured["loop_gain_db"]) == 12
+    assert {name for name, margin in miss.margins.items() if margin < 0} == {"iq_a"}
+    assert spec.iq_max_a == 200e-6
+    # The output mirror is the op-amp sizer's ``gain_stage`` block.
+    assert (first.knobs["gain_stage.l_mult"], round(pick.knobs["gain_stage.l_mult"], 2)) == \
+        (2.0, 1.07)
+    assert (round(pick.knobs["ibias"] * 1e6, 1), round(search.sizing.ibias_a * 1e6, 1)) == \
+        (10.2, 14.7)
+    assert round(first.measured["loop_gain_db"] - pick.measured["loop_gain_db"]) == 11
     assert spec.loop_gain_min_db == 40

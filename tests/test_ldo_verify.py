@@ -155,7 +155,7 @@ def test_predictions_match_the_benches(variants):
     _, result, measured = _sized(variants)
     predicted = result.metrics
     assert predicted["loop_gain_db"] == pytest.approx(measured["loop_gain_db"], abs=2.0)
-    assert predicted["phase_margin_deg"] == pytest.approx(measured["phase_margin_deg"], abs=5.0)
+    assert predicted["phase_margin_deg"] == pytest.approx(measured["phase_margin_deg"], abs=2.0)
     assert predicted["psrr_db"] == pytest.approx(measured["psrr_db"], abs=2.0)
     for key in ("line_reg_v_per_v", "load_reg_v_per_a"):
         assert predicted[key] == pytest.approx(measured[key], rel=0.3), key
@@ -166,11 +166,11 @@ def test_predictions_match_the_benches(variants):
 @ngspice
 def test_docs_ldo_sizing_dropout_against_the_bench():
     """Step 7 of docs/theory/ldo_sizing.rst: the mirror-load error amplifier
-    holds the output to 66 mV, below the predicted 236 mV, a 13 Ω switch at
+    holds the output to 65 mV, below the predicted 236 mV, a 13 Ω switch at
     5 mA; the resistor-load one, at 38 dB of loop gain and 0.017 V/V of line
     regulation, is 1 % low by about 0.6 V."""
     mirror, resistor = _sized(MIRROR_EA), _sized(RESISTOR_EA)
-    assert round(mirror[2]["dropout_v"] * 1e3) == 66
+    assert round(mirror[2]["dropout_v"] * 1e3) == 65
     assert round(mirror[2]["dropout_v"] / SPEC.iload_max) == 13
     assert round(mirror[1].metrics["dropout_v"] * 1e3) == 236
     assert round(resistor[2]["dropout_v"], 1) == 0.6
@@ -184,7 +184,7 @@ def test_docs_ldo_sizing_load_step_against_the_bench():
     """Step 6 of docs/theory/ldo_sizing.rst: ngspice's droop for the
     mirror-load and the resistor-load error amplifier, and the bench's
     window."""
-    assert round(_sized(MIRROR_EA)[2]["droop_v"] * 1e3, 1) == 10.2
+    assert round(_sized(MIRROR_EA)[2]["droop_v"] * 1e3, 1) == 9.7
     assert round(_sized(RESISTOR_EA)[2]["droop_v"] * 1e3) == 187
     assert (LOAD_STEP_WINDOWS, LOAD_STEP_EDGE_S) == (5.0, 100e-9)
     assert round(LOAD_STEP_WINDOWS * SPEC.cl * SPEC.vout
@@ -196,14 +196,14 @@ def test_docs_ldo_sizing_buffered_cascode_against_the_bench():
     """"The buffered pass gate" in docs/theory/ldo_sizing.rst: behind the
     buffer a cascode error amplifier keeps its loop gain and gains 30° of
     phase margin over the unbuffered cascode's 6°, still short of 45°; the
-    model reads the margin 8° high."""
+    model reads the margin 1° high."""
     circuit = _circuit(*PMOS_CASCODE_EA, BUFFERED)
     result = size_ldo(circuit, _tech(), SPEC)
     measured = simulate_ldo(to_flat_spice(circuit), result, _tech(), SPEC)
     assert measured["notes"] == []
     assert (round(measured["loop_gain_db"]), round(measured["phase_margin_deg"]),
             round(measured["droop_v"] * 1e3, 1)) == (107, 38, 0.9)
-    assert round(result.metrics["phase_margin_deg"] - measured["phase_margin_deg"]) == 8
+    assert round(result.metrics["phase_margin_deg"] - measured["phase_margin_deg"]) == 1
     assert result.metrics["loop_gain_db"] == pytest.approx(measured["loop_gain_db"], abs=2.0)
     assert result.metrics["iq_a"] == pytest.approx(measured["iq_a"], rel=0.05)
     plain = _circuit("differential_pair_nmos",
