@@ -55,6 +55,14 @@ SPICE netlists.
   variant cannot join nets); no `bias_generation`, no `ibias`, and no `load`
   or `tail_current` slot, so the load/tail filters and the alias pass skip
   them. NMOS input evaluates while `clk` is high, PMOS input while it is low.
+  The double-tail comparator (issue #428) adds the `latch_stage` category (a
+  latch with its own tail switch on `clkb` and two input devices gated by the
+  pair's drains) and the templates `double_tail_comparator` /
+  `double_tail_comparator_buffered`, with the extra port `clkb`. Their `reset`
+  slot wires only `out1`/`out2` (the pair's drains), so
+  `compatibility/wiring.py` (`is_fully_wired`) drops the four-switch reset
+  variants: a variant with a port its devices use and the template leaves
+  unwired is never built (supplies, `optional` and `alias_of` ports excepted).
 - `config/vco_modules.yaml` / `config/vco_topologies.yaml` — the VCO circuit
   type (issue #419): current-starved rings. Categories `delay_cell` (starved
   on both rails, or the NMOS side only), `vctrl_bias` (vctrl → `vbp` mirror)
@@ -516,7 +524,9 @@ than variant-level tag. Currently tagged variants:
    see "Unsupported (parked) variants" / "Bias-infeasible (DSE-only)
    variants" above). Without `include_infeasible`, FD combinations failing
    `has_cm_control` are skipped here too, before `build_circuit`.
-2. `is_combination_valid(variant_map)` — skip on polarity mismatch.
+2. `is_combination_valid(variant_map)` — skip on polarity mismatch. (After
+   the pass-gate rule, `is_fully_wired(topology, variant_map)` skips a
+   combination with a used port the template leaves unwired.)
 3. `is_stage_interface_compatible(topology, variant_map)` — skip on
    stage-interface level mismatch (see "Stage-interface compatibility
    filter" above).

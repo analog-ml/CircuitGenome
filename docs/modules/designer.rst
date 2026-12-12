@@ -248,7 +248,7 @@ Designing comparators
 
 A comparator run takes a
 :class:`~circuitgenome.sizer.comparator.models.ComparatorSpec` (``--spec``
-YAML with its fields) and evaluates each StrongARM like an LDO, from its
+YAML with its fields) and evaluates each comparator like an LDO, from its
 synthesized circuit, with one more rejection:
 
 .. code-block:: text

@@ -17,7 +17,7 @@ Topology Synthesizer (SYN)
 ``circuitgenome synthesize`` generates op-amp circuits from modular building
 blocks and writes them as SPICE netlists.  ``--type ldo`` generates
 low-dropout regulators instead (:ref:`synthesizer-ldo`), and
-``--type comparator`` clocked StrongARM comparators
+``--type comparator`` clocked StrongARM and double-tail comparators
 (:ref:`synthesizer-comparator`), and ``--type vco`` current-starved ring
 VCOs (:ref:`synthesizer-vco`).
 
@@ -93,7 +93,7 @@ Generating circuits
    # LDOs: a one-stage error amplifier, a PMOS pass device and a divider
    circuitgenome synthesize --type ldo --output-dir ./ldos/
 
-   # StrongARM comparators, with and without an output buffer
+   # StrongARM and double-tail comparators, with and without an output buffer
    circuitgenome synthesize --type comparator --output-dir ./comparators/
 
    # Current-starved ring VCOs, three and five stages
@@ -446,7 +446,7 @@ so ngspice must be on ``PATH``.
    # LDOs instead of op-amps: every LDO template, to an LDO spec
    circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/
 
-   # StrongARM comparators, to a comparator spec
+   # StrongARM and double-tail comparators, to a comparator spec
    circuitgenome design --all --type comparator --spec comparator_spec.yaml \
        --output-dir comparators/
 

@@ -1,14 +1,17 @@
-"""The comparator circuit type in the synthesizer (issue #414).
+"""The comparator circuit type in the synthesizer (issues #414 and #428).
 
 ``synthesize(circuit_type="comparator")`` builds StrongARM latches: a clocked
 tail switch, the op-amp's input pair, a cross-coupled latch and reset
-switches, with or without an output inverter pair.  Each one, hand-sized,
-decides by its input's sign in a clocked ngspice transient and resets between
-decisions.
+switches, with or without an output inverter pair.  It also builds
+double-tail comparators: the same tail, pair and reset switches as a preamp,
+and a latch stage with a tail of its own on the inverted clock.  Each one,
+hand-sized, decides by its input's sign in a clocked ngspice transient and
+resets between decisions.
 """
 from __future__ import annotations
 
 from functools import cache
+from itertools import product
 
 import numpy as np
 import pytest
@@ -20,10 +23,13 @@ from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run
 from circuitgenome.sizer.spice.waveform import pulse_source
 from circuitgenome.synthesizer import synthesize, to_flat_spice
-from circuitgenome.synthesizer.loader import load_circuit_type, load_modules
+from circuitgenome.synthesizer.compatibility.wiring import is_fully_wired, unwired_ports
+from circuitgenome.synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type, load_modules
 
 TEMPLATES = ("strongarm_comparator", "strongarm_comparator_buffered")
+DOUBLE_TAIL = ("double_tail_comparator", "double_tail_comparator_buffered")
 PORTS = ["clk", "inp", "inn", "outp", "outn", "vdd!", "gnd!"]
+DOUBLE_TAIL_PORTS = ["clk", "clkb", "inp", "inn", "outp", "outn", "vdd!", "gnd!"]
 
 
 @cache
@@ -34,9 +40,9 @@ def _comparators():
 
 def test_comparator_modules_add_their_categories_to_the_op_amp_pool():
     modules, topologies = load_circuit_type("comparator")
-    assert {"clocked_tail", "latch", "reset", "output_buffer"} <= modules.keys()
+    assert {"clocked_tail", "latch", "reset", "output_buffer", "latch_stage"} <= modules.keys()
     assert modules["input_pair"] == load_modules()["input_pair"]
-    assert [t.name for t in topologies] == list(TEMPLATES)
+    assert [t.name for t in topologies] == list(TEMPLATES + DOUBLE_TAIL)
 
 
 def test_eight_strongarms_per_template_one_polarity_each():
@@ -47,7 +53,82 @@ def test_eight_strongarms_per_template_one_polarity_each():
     for c in circuits:
         pair = c.variant_map["input_pair"].polarity
         assert {v.polarity for v in c.variant_map.values()} - {None} == {pair}, c.name
-        assert c.external_ports == PORTS
+        assert c.external_ports == (DOUBLE_TAIL_PORTS if c.topology in DOUBLE_TAIL else PORTS)
+
+
+def test_four_double_tails_per_template_with_the_two_switch_reset():
+    """Two input pairs per polarity, each template.  The reset slot wires only
+    the input pair's drains, so the four-switch resets, which would leave two
+    switches on unwired nets, are not built."""
+    circuits = _comparators()
+    assert [sum(c.topology == t for c in circuits) for t in DOUBLE_TAIL] == [4, 4]
+    assert {c.variant_map["reset"].name for c in circuits if c.topology in DOUBLE_TAIL} == {
+        "reset_outputs_pmos", "reset_outputs_nmos"}
+
+
+def test_docs_compatibility_filters_unwired_port_example():
+    """``docs/theory/compatibility_filters.rst``: the double-tail template
+    makes 4 circuits where the polarity rule alone would leave 8, and in
+    every other template the rule catches only single-output loads in
+    fully-differential templates."""
+    modules, topologies = load_circuit_type("comparator")
+    double_tail = next(t for t in topologies if t.name == DOUBLE_TAIL[0])
+    pools = [modules[slot.category] for slot in double_tail.slots]
+    matched = [combo for combo in product(*pools)
+               if len({v.polarity for v in combo}) == 1]
+    assert (len(matched), sum(c.topology == DOUBLE_TAIL[0] for c in _comparators())) == (8, 4)
+    caught = set()
+    for circuit_type in CIRCUIT_TYPE_FILES:
+        type_modules, templates = load_circuit_type(circuit_type)
+        for template in templates:
+            if template.name in DOUBLE_TAIL:
+                continue
+            for slot in template.slots:
+                wired = set(template.slot_connections(slot.name))
+                caught |= {(slot.category, tuple(unwired_ports(v, wired)),
+                            template.config.get("output_type"))
+                           for v in type_modules.get(slot.category, [])
+                           if unwired_ports(v, wired)}
+    assert caught == {("load", ("out",), "fully_differential")}
+
+
+def test_a_double_tail_has_two_stages_on_two_clocks():
+    """The preamp's tail and precharge switches run on clk, the latch stage's
+    tail on clkb; out1, which the first input's device holds, is outp."""
+    c = next(c for c in _comparators() if c.name == (
+        "double_tail_comparator__clocked_tail_nmos__differential_pair_nmos__"
+        "reset_outputs_pmos__double_tail_latch_nmos_input"))
+    assert parse_subckt(to_flat_spice(c))[2] == [
+        "m1_clocked_tail net_tail clk gnd! gnd! nmos",
+        "m1_input_pair net_int1 inp net_tail net_tail nmos",
+        "m2_input_pair net_int2 inn net_tail net_tail nmos",
+        "m1_reset net_int1 clk vdd! vdd! pmos",
+        "m2_reset net_int2 clk vdd! vdd! pmos",
+        "mt_latch_stage latch_stage_tail clkb vdd! vdd! pmos",
+        "mp1_latch_stage outp outn latch_stage_tail vdd! pmos",
+        "mp2_latch_stage outn outp latch_stage_tail vdd! pmos",
+        "mn1_latch_stage outp outn gnd! gnd! nmos",
+        "mn2_latch_stage outn outp gnd! gnd! nmos",
+        "mi1_latch_stage outp net_int1 gnd! gnd! nmos",
+        "mi2_latch_stage outn net_int2 gnd! gnd! nmos",
+    ]
+
+
+def test_a_port_devices_use_and_the_template_leaves_unwired_drops_the_combination():
+    """``is_fully_wired``: the four-switch reset in a double-tail template has
+    int1/int2 unwired; supplies, optional and aliased ports do not count."""
+    modules, topologies = load_circuit_type("comparator")
+    resets = {v.name: v for v in modules["reset"]}
+    double_tail = next(t for t in topologies if t.name == DOUBLE_TAIL[0])
+    strongarm = next(t for t in topologies if t.name == TEMPLATES[0])
+    wired = set(double_tail.slot_connections("reset"))
+    assert unwired_ports(resets["reset_outputs_and_internal_pmos"], wired) == ["int1", "int2"]
+    assert unwired_ports(resets["reset_outputs_pmos"], wired) == []
+    four_switch = {"reset": resets["reset_outputs_and_internal_pmos"]}
+    assert not is_fully_wired(double_tail, four_switch)
+    assert is_fully_wired(strongarm, four_switch)
+    load = next(v for v in load_modules()["load"] if v.name == "active_load_pmos")
+    assert unwired_ports(load, {"in1", "in2"}) == []     # out1/out2 alias in1/in2
 
 
 def test_the_unbuffered_latch_drives_the_ports():
@@ -71,11 +152,16 @@ def test_the_unbuffered_latch_drives_the_ports():
 
 def test_cli_synthesizes_the_comparators(capsys, tmp_path):
     main(["synthesize", "--type", "comparator", "--output-dir", str(tmp_path)])
-    assert "Total: 16 circuits written" in capsys.readouterr().out
+    assert "Total: 24 circuits written" in capsys.readouterr().out
     for template in TEMPLATES:
         netlists = sorted((tmp_path / template).glob("*_flat.ckt"))
         assert len(netlists) == 8
         assert (".subckt circuit_0001 clk inp inn outp outn vdd! gnd!"
+                in netlists[0].read_text())
+    for template in DOUBLE_TAIL:
+        netlists = sorted((tmp_path / template).glob("*_flat.ckt"))
+        assert len(netlists) == 4
+        assert (".subckt circuit_0001 clk clkb inp inn outp outn vdd! gnd!"
                 in netlists[0].read_text())
 
 
@@ -108,8 +194,9 @@ def _sized_body(circuit, tech):
 def _decision(circuit, tech, vdiff):
     """Clock the comparator through one decision and one reset.
 
-    An NMOS-input StrongARM evaluates while ``clk`` is high, a PMOS-input
+    An NMOS-input comparator evaluates while ``clk`` is high, a PMOS-input
     one while it is low, so the clock starts in the reset phase either way.
+    A double-tail comparator's ``clkb`` is the clock inverted.
 
     :param circuit: a comparator circuit.
     :param tech: the technology.
@@ -120,11 +207,13 @@ def _decision(circuit, tech, vdiff):
     name, ports, body = _sized_body(circuit, tech)
     evaluates_high = circuit.variant_map["clocked_tail"].polarity == "nmos_input"
     reset_level, evaluate_level = (0.0, VDD) if evaluates_high else (VDD, 0.0)
-    netmap = {"clk": "clk", "inp": "inp", "inn": "inn", "outp": "outp",
+    netmap = {"clk": "clk", "clkb": "clkb", "inp": "inp", "inn": "inn", "outp": "outp",
               "outn": "outn", "vdd!": "vdd", "gnd!": "0"}
     deck = (dut(tech, name, body).replace("__PORTS__", " ".join(ports))
             + f"Vsup vdd 0 dc {VDD}\n"
             + pulse_source("Vclk", "clk", reset_level, evaluate_level, PERIOD, RISE, T_START)
+            + "\n"
+            + pulse_source("Vclkb", "clkb", evaluate_level, reset_level, PERIOD, RISE, T_START)
             + f"\nVp inp 0 dc {VCM + vdiff / 2}\nVn inn 0 dc {VCM - vdiff / 2}\n"
             + "Cp outp 0 20f\nCn outn 0 20f\n"
             + f"Xdut {' '.join(netmap[p] for p in ports)} {name}\n"

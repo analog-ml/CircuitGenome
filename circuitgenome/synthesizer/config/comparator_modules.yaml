@@ -1,6 +1,7 @@
 # Comparator module variant definitions: only the categories a StrongARM
-# latch adds.  Its input pair (input_pair) comes from opamp_modules.yaml; for
-# circuit_type "comparator" the loader merges this file over that one.
+# latch and a double-tail comparator add.  Their input pair (input_pair) comes
+# from opamp_modules.yaml; for circuit_type "comparator" the loader merges
+# this file over that one.
 #
 # A StrongARM has no bias current: it either resets (clk off, no current) or
 # decides (clk on, the tail switch conducts until the latch has flipped).  It
@@ -23,6 +24,13 @@
 #                                  four-switch variant only
 #   output_buffer: in1, in2, out1, out2, vdd, gnd
 #                    - out1 = NOT in1, out2 = NOT in2
+#   latch_stage:   in1, in2, out1, out2, clkb, vdd, gnd
+#                    - in1/in2   : the input pair's drains, on the gates of
+#                                  the stage's two input devices
+#                    - out1/out2 : the latch outputs; out1 is the one in1's
+#                                  device holds
+#                    - clkb      : the inverted clock, for the stage's own
+#                                  tail switch
 
 modules:
 
@@ -153,6 +161,56 @@ modules:
       - {ref: m2, type: nmos, d: out2, g: clk, s: gnd, b: gnd}
       - {ref: m3, type: nmos, d: int1, g: clk, s: gnd, b: gnd}
       - {ref: m4, type: nmos, d: int2, g: clk, s: gnd, b: gnd}
+
+  # ── LATCH STAGE ─────────────────────────────────────────────────────────
+  # The double-tail comparator's second stage (Schinkel, 2007): a latch with
+  # a tail switch of its own, on the inverted clock, and two input devices.
+  # During the reset the input pair's drains sit at the rail that turns the
+  # input devices on, and they hold both outputs at the other rail.  In a
+  # decision the drains fall away at slightly different rates, the two input
+  # devices let go at slightly different times, and the latch regenerates
+  # the difference.  Its tail is on the opposite rail from the input pair's.
+  - name: double_tail_latch_nmos_input
+    category: latch_stage
+    display_name: "Double-Tail Latch Stage (NMOS Input)"
+    polarity: nmos_input
+    ports:
+      - {name: in1,  role: input}
+      - {name: in2,  role: input}
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: clkb, role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mt,  type: pmos, d: tail, g: clkb, s: vdd,  b: vdd}
+      - {ref: mp1, type: pmos, d: out1, g: out2, s: tail, b: vdd}
+      - {ref: mp2, type: pmos, d: out2, g: out1, s: tail, b: vdd}
+      - {ref: mn1, type: nmos, d: out1, g: out2, s: gnd,  b: gnd}
+      - {ref: mn2, type: nmos, d: out2, g: out1, s: gnd,  b: gnd}
+      - {ref: mi1, type: nmos, d: out1, g: in1,  s: gnd,  b: gnd}
+      - {ref: mi2, type: nmos, d: out2, g: in2,  s: gnd,  b: gnd}
+
+  - name: double_tail_latch_pmos_input
+    category: latch_stage
+    display_name: "Double-Tail Latch Stage (PMOS Input)"
+    polarity: pmos_input
+    ports:
+      - {name: in1,  role: input}
+      - {name: in2,  role: input}
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: clkb, role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mt,  type: nmos, d: tail, g: clkb, s: gnd,  b: gnd}
+      - {ref: mn1, type: nmos, d: out1, g: out2, s: tail, b: gnd}
+      - {ref: mn2, type: nmos, d: out2, g: out1, s: tail, b: gnd}
+      - {ref: mp1, type: pmos, d: out1, g: out2, s: vdd,  b: vdd}
+      - {ref: mp2, type: pmos, d: out2, g: out1, s: vdd,  b: vdd}
+      - {ref: mi1, type: pmos, d: out1, g: in1,  s: vdd,  b: vdd}
+      - {ref: mi2, type: pmos, d: out2, g: in2,  s: vdd,  b: vdd}
 
   # ── OUTPUT BUFFER ───────────────────────────────────────────────────────
   # Two inverters: they square up the latch outputs and keep the load off

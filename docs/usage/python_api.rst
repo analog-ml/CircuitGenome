@@ -61,7 +61,7 @@ Supported filter keys for ``synthesize(config)``:
    # LDOs instead of op-amps (see the synthesizer page's "LDO circuits")
    ldos = synthesize(circuit_type="ldo")
 
-   # StrongARM comparators (see the synthesizer page's "Comparator circuits")
+   # StrongARM and double-tail comparators (see the synthesizer page's "Comparator circuits")
    comparators = synthesize(circuit_type="comparator")
 
    # Current-starved ring VCOs (see the synthesizer page's "VCO circuits")
@@ -411,7 +411,8 @@ measured metrics under the same keys (:doc:`../theory/ldo_sizing`, step 7).
 Sizing a comparator
 ~~~~~~~~~~~~~~~~~~~
 
-A StrongARM from ``synthesize(circuit_type="comparator")`` is sized from the
+A StrongARM or a double-tail comparator from
+``synthesize(circuit_type="comparator")`` is sized from the
 synthesized circuit too, from one tail current
 (:doc:`../theory/comparator_sizing`).
 

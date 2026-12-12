@@ -16,6 +16,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ Comparators report the kickback charge on their inputs, with a spec bound ([#455](https://github.com/analog-ml/CircuitGenome/pull/455)).
 - ✨ VCOs report tuning gain, linearity and supply sensitivity, each with a spec bound ([#453](https://github.com/analog-ml/CircuitGenome/pull/453)).
 - ✨ `size_comparator` predicts offset, sizes to `offset_max_v`; the bench measures it ([#449](https://github.com/analog-ml/CircuitGenome/pull/449)).
+- ✨ `synthesize`, `size_comparator` and `design` gain a double-tail comparator ([#457](https://github.com/analog-ml/CircuitGenome/pull/457)).
 - 📝 The prediction-error page gains a VCO section; the VCO benchmark accepts 1 of 4 ([#447](https://github.com/analog-ml/CircuitGenome/pull/447)).
 - ✨ `design --type vco` designs ring VCOs, rejecting any that does not swing fully ([#446](https://github.com/analog-ml/CircuitGenome/pull/446)).
 - ✨ `simulate_vco` measures ring VCOs and reports any that fail to swing rail to rail ([#445](https://github.com/analog-ml/CircuitGenome/pull/445)).
