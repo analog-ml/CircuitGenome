@@ -33,7 +33,7 @@ import math
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
-from ..devices.device_model import CURRENT_SOURCE
+from ..devices.device_model import CURRENT_SOURCE, mosfet_params
 from ..devices.gmid_lut import GmIdLut
 from ..devices.gmid_model import GmIdModel
 from ..devices.iv_table import IvTable
@@ -213,15 +213,18 @@ class _Sizer:
             return 0.0
         return DEGENERATION / (PAIR_GM_ID * i_peak / 2.0)
 
+    def _input_to_rail(self) -> float:
+        """The input common mode's distance from the tail's rail, in V."""
+        return self.spec.vcm if self.pair_type == "nmos" else self.spec.vdd - self.spec.vcm
+
     def tail_vds(self, i_peak: float) -> float:
         """The voltage the tail switch has across it, in V: the input's
         distance from the tail's rail, less the pair's ``Vgs`` and the
         degeneration's drop.  The ``Vgs`` is the pair's at :data:`PAIR_GM_ID`;
         a pair widened for the offset has a smaller one, so the switch has no
         less than this across it."""
-        to_rail = self.spec.vcm if self.pair_type == "nmos" else self.spec.vdd - self.spec.vcm
         vgs = self.model.lut.vgs(self.pair_type, PAIR_GM_ID, self.l_um)
-        return to_rail - vgs - (i_peak / 2.0) * self._degeneration(i_peak)
+        return self._input_to_rail() - vgs - (i_peak / 2.0) * self._degeneration(i_peak)
 
     def _buffer_current(self) -> float:
         """The output buffer's on-current in A: enough to swing ``cl`` through
@@ -351,6 +354,21 @@ class _Sizer:
             return self.spec.vcm - slack, self.spec.vdd
         return self.spec.vss, self.spec.vcm + slack
 
+    def kickback_charge(self, pair: TransistorSizing) -> float:
+        """The charge an input device's gate takes from its source over one
+        decision: ``W·L·Cox`` times the input's distance from the tail's rail.
+
+        A decision ends with the device's drain and source both at the tail's
+        rail, so its whole channel is formed and its gate oxide holds the
+        input's distance from that rail.  After a reset the device is off and
+        its gate holds almost none.
+
+        :param pair: an input device's sizing.
+        :returns: the charge in C.
+        """
+        cox = mosfet_params(self.tech, self.pair_type).cox
+        return pair.w_um * pair.l_um * cox * self._input_to_rail()
+
     def result(self, i_peak: float) -> SizingResult:
         """The sizing at ``i_peak``, with its predicted metrics and margins."""
         transistors, resistors, state = self.size(i_peak)
@@ -358,7 +376,8 @@ class _Sizer:
         metrics = {"delay_s": delay(state, self.spec), "energy_j": energy(state, self.spec),
                    "reset_s": reset_time(state, self.spec),
                    "offset_sigma_v": offset_sigma(state),
-                   "input_cm_min_v": cm_low, "input_cm_max_v": cm_high}
+                   "input_cm_min_v": cm_low, "input_cm_max_v": cm_high,
+                   "kickback_c": self.kickback_charge(transistors[PAIR[0]])}
         margins = {m.key: m.margin(metrics[m.key], self.spec) for m in COMPARATOR_METRICS
                    if getattr(self.spec, m.spec_field) is not None}
         return SizingResult(transistors=transistors, resistors=resistors, capacitors={},

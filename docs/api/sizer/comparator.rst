@@ -2,8 +2,8 @@ Comparator
 ==========
 
 The comparator sizer: a StrongARM latch sized from one tail current, and its
-predicted delay, energy, reset time, offset and input common-mode range, and
-the ngspice bench that measures them.  :doc:`../../theory/comparator_sizing`
+predicted delay, energy, reset time, offset, input common-mode range and
+kickback charge, and the ngspice bench that measures them.  :doc:`../../theory/comparator_sizing`
 explains each step.
 
 .. automodule:: circuitgenome.sizer.comparator

@@ -1,10 +1,10 @@
-"""The comparator's SPICE bench (``sizer/comparator/verify.py``, issues #416
-and #424).
+"""The comparator's SPICE bench (``sizer/comparator/verify.py``, issues #416,
+#424 and #426).
 
 ``simulate_comparator`` clocks a sized StrongARM through the input signs
 ``+ + − −`` (after a discarded first decision) and measures the decision
-delay, the energy per decision, the reset time and how many decisions went
-the wrong way.  When the spec bounds the offset, it also measures the offset's
+delay, the energy per decision, the reset time, the kickback charge and how
+many decisions went the wrong way.  When the spec bounds the offset, it also measures the offset's
 spread over mismatch draws, by a bisection on each draw's input.
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ from circuitgenome.sizer.comparator.verify import (
     SIGNS,
     START_S,
     _input_cm_range,
+    _kickback_charge,
     _works_at,
     OFFSET_BRACKET_V,
     OFFSET_DRAWS,
@@ -87,6 +88,25 @@ def test_a_failed_run_measures_nothing(monkeypatch):
     assert all(measured[m.key] is None for m in COMPARATOR_METRICS)
     assert measured["wrong_decisions"] is None
     assert measured["notes"] == ["the clocked transient did not finish"]
+
+
+# --- the kickback charge ---------------------------------------------------------
+
+def test_the_kickback_is_the_most_charge_an_input_takes_in_one_evaluation():
+    """Two inputs' currents as 1 ns pulses in each evaluation phase, 2 µA and
+    −3 µA, and 5 µA pulses in the resets and the discarded first decision:
+    the reading is the larger evaluation charge, 3 fC, as a magnitude."""
+    period = 1.0 / SPEC.f_clk
+    t = np.linspace(0, START_S + (DECISIONS + 1) * period, 60001)
+    phase = (t - (START_S + period)) % period          # time since a measured evaluation edge
+    measured = t >= START_S + period
+    pulse = measured & (phase >= 1e-9) & (phase < 2e-9)
+    in_reset = (phase >= 6e-9) & (phase < 7e-9)
+    first = (t >= 2e-9) & (t < 3e-9)
+    inp = 2e-6 * pulse + 5e-6 * in_reset + 5e-6 * first
+    inn = -3e-6 * pulse - 5e-6 * in_reset
+    assert _kickback_charge(t, [inp, inn], SPEC) == pytest.approx(3e-15, rel=1e-3)
+    assert _kickback_charge(t, [inp], SPEC) == pytest.approx(2e-15, rel=1e-3)
 
 
 # --- the offset's bisection ------------------------------------------------------
@@ -261,6 +281,17 @@ def test_a_full_strongarm_is_measured(polarity):
     half = SPEC.half_period
     assert 0 < measured["delay_s"] < half and 0 < measured["reset_s"] < half
     assert measured["energy_j"] > SPEC.cl * SPEC.vdd ** 2
+
+
+@pytest.mark.spice
+@spice
+@pytest.mark.parametrize("polarity", ["nmos", "pmos"])
+def test_the_kickback_charge_is_about_the_gate_oxides(polarity):
+    """An input takes the charge its gate oxide holds at vcm, and up to half as
+    much again: the model leaves out the drain's swing across the gate-drain
+    overlap, and a tail node that floats past the input's level after a reset."""
+    predicted = size_comparator(_circuit(*FULL[polarity]), _tech(), SPEC).metrics["kickback_c"]
+    assert 0.9 < _measured(FULL[polarity])["kickback_c"] / predicted < 1.5
 
 
 @pytest.mark.spice

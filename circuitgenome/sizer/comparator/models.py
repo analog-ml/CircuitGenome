@@ -43,11 +43,14 @@ class ComparatorSpec:
         ``delay_max_s``.  A ceiling on the lowest common mode it works at.
     :param input_cm_max_v: The highest input common mode it must still work
         at, in V: a floor on the highest one it works at.
+    :param kickback_max_c: Maximum kickback charge in C: the charge either
+        input takes from the source driving it over one decision, and gives
+        back at the reset.  The sizer predicts it and does not size to it.
     :raises ValueError: when the operating point cannot work: ``vcm`` outside
         the rails, a non-positive overdrive or load, clock edges longer than
         half a period, a delay or reset bound longer than the half-period
-        it must fit in, a non-positive offset bound, or a common-mode bound
-        on the wrong side of ``vcm``.
+        it must fit in, a non-positive offset or kickback bound, or a
+        common-mode bound on the wrong side of ``vcm``.
     """
     vdd: float
     vcm: float
@@ -61,6 +64,7 @@ class ComparatorSpec:
     offset_max_v: float | None = None
     input_cm_min_v: float | None = None
     input_cm_max_v: float | None = None
+    kickback_max_c: float | None = None
 
     def __post_init__(self):
         if not 0.0 < self.vcm < self.vdd:
@@ -79,6 +83,8 @@ class ComparatorSpec:
                                  f"clock's {self.half_period} s half-period.")
         if self.offset_max_v is not None and self.offset_max_v <= 0:
             raise ValueError(f"offset_max_v = {self.offset_max_v} V must be positive.")
+        if self.kickback_max_c is not None and self.kickback_max_c <= 0:
+            raise ValueError(f"kickback_max_c = {self.kickback_max_c} C must be positive.")
         low = self.vcm if self.input_cm_min_v is None else self.input_cm_min_v
         high = self.vcm if self.input_cm_max_v is None else self.input_cm_max_v
         if not low <= self.vcm <= high:
@@ -97,8 +103,9 @@ class ComparatorSpec:
 
 
 #: The comparator's metrics, in the order a report lists them.  The first
-#: four are ceilings whose errors are taken on the log scale: they span
-#: decades.  The last two are the ends of the input common-mode range.
+#: four and the kickback charge are ceilings whose errors are taken on the log
+#: scale: they span decades.  The two before the kickback charge are the ends
+#: of the input common-mode range.
 COMPARATOR_METRICS: tuple[MetricDef, ...] = (
     MetricDef("delay_s", "Decision delay", "delay_max_s", False, "ps", 1e12,
               error_scale="log"),
@@ -110,6 +117,8 @@ COMPARATOR_METRICS: tuple[MetricDef, ...] = (
               "mV", 1e3, error_scale="log"),
     MetricDef("input_cm_min_v", "Lowest input common mode", "input_cm_min_v", False, "V"),
     MetricDef("input_cm_max_v", "Highest input common mode", "input_cm_max_v", True, "V"),
+    MetricDef("kickback_c", "Kickback charge", "kickback_max_c", False, "fC", 1e15,
+              error_scale="log"),
 )
 
 #: The best-point criteria a design run ranks accepted comparators by: the
