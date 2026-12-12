@@ -1,8 +1,10 @@
 """The double-tail comparator's sizer (issue #428).
 
 ``size_comparator`` sizes a double-tail comparator from its preamp's tail
-current, as it sizes a StrongARM from its one tail current, and predicts its
-metrics with the two-stage models of ``sizer/comparator/double_tail.py``.
+current, as it sizes a StrongARM from its one tail current.  The delay and
+the offset are read from the sized comparator's decision; the two-stage
+models of ``sizer/comparator/double_tail.py`` predict the energy, the reset
+time and the noise.
 """
 from __future__ import annotations
 
@@ -19,8 +21,10 @@ from circuitgenome.sizer.comparator.double_tail import (
     preamp_gain,
 )
 from circuitgenome.sizer.comparator.sizer import (
+    DELAY_MARGIN,
     LATCH_CURRENT_RATIO,
     LATCH_OFFSET_SHARE,
+    OFFSET_MARGIN,
     LATCH_STAGE_INPUTS,
     LATCH_STAGE_TAIL,
     LATCH_TAIL_VDS,
@@ -47,13 +51,14 @@ def _double_tails():
 # --- sizing ------------------------------------------------------------------
 
 def test_every_double_tail_is_sized_to_the_delay_bound():
-    """All eight size, with every metric predicted and the delay at the bound."""
+    """All eight size, with every metric predicted and the delay within the
+    bound, with its margin."""
     assert len(_double_tails()) == 8
     for circuit in _double_tails():
         result = size_comparator(circuit, _tech(), SPEC)
         assert result.bias_feasible, circuit.name
         assert set(result.metrics) == {m.key for m in COMPARATOR_METRICS}
-        assert result.metrics["delay_s"] == pytest.approx(SPEC.delay_max_s, rel=2e-3)
+        assert result.metrics["delay_s"] <= DELAY_MARGIN * SPEC.delay_max_s
         assert set(result.transistors) == {ref for ref, d in circuit.devices
                                            if d.type in ("nmos", "pmos")}
 
@@ -76,7 +81,7 @@ def test_the_input_pair_sits_in_strong_inversion():
     pair = size_comparator(circuit, _tech(), SPEC).transistors["m1_input_pair"]
     vgs = sizer.model.lut.vgs("nmos", PREAMP_GM_ID, sizer.l_um)
     assert pair.vgs_v == pytest.approx(vgs, rel=0.02)
-    assert sizer.tail_vds(1e-5) == pytest.approx(SPEC.vcm - vgs, abs=1e-6)
+    assert sizer.tail_vds() == pytest.approx(SPEC.vcm - vgs, abs=1e-6)
 
 
 def test_the_latch_tail_passes_its_current_with_half_a_volt_across_it():
@@ -123,19 +128,19 @@ def test_the_buffered_template_keeps_the_load_off_the_latch():
     assert buffered.c_x < plain.c_x - 0.5 * SPEC.cl
 
 
-def test_an_offset_bound_widens_each_pair_to_its_share():
-    """The pair to √(1 − share) of the bound; the latch stage's input devices
-    and its cross-coupled devices to theirs, referred through the gains."""
-    circuit, bound = _circuit(*NMOS), 3e-3
-    spec = replace(SPEC, offset_max_v=bound)
-    result = size_comparator(circuit, _tech(), spec)
-    state = size_at(circuit, _tech(), spec, result.transistors[TAIL].ids_a)[2]
-    assert result.metrics["offset_sigma_v"] <= bound
-    assert state.sigma_pair <= bound * math.sqrt(1 - LATCH_OFFSET_SHARE) * 1.001
-    assert state.sigma_input / preamp_gain(state, spec) <= \
-        bound * math.sqrt(LATCH_OFFSET_SHARE / 2) * 1.001
-    free = size_comparator(circuit, _tech(), SPEC)
-    assert result.transistors["m1_input_pair"].w_um > free.transistors["m1_input_pair"].w_um
+def test_an_offset_bound_widens_the_pair_and_grows_the_latch_stage():
+    """The pair to √(1 − share) of the offset the sizer aims at; the latch
+    stage's devices grow with the current, until the offset read from the
+    decision fits."""
+    circuit, target = _circuit(*NMOS), OFFSET_MARGIN * 5e-3
+    spec = replace(SPEC, offset_max_v=5e-3)
+    result, free = size_comparator(circuit, _tech(), spec), size_comparator(circuit, _tech(), SPEC)
+    pair = result.transistors["m1_input_pair"]
+    assert result.metrics["offset_sigma_v"] <= target < free.metrics["offset_sigma_v"]
+    assert _tech().nmos.mismatch.sigma_delta_vth(pair.w_um, pair.l_um) <= \
+        target * math.sqrt(1 - LATCH_OFFSET_SHARE)
+    assert pair.w_um > free.transistors["m1_input_pair"].w_um
+    assert result.transistors["mp1_latch_stage"].w_um > free.transistors["mp1_latch_stage"].w_um
     assert result.metrics["energy_j"] > free.metrics["energy_j"]
 
 
@@ -143,25 +148,14 @@ def test_an_offset_bound_widens_each_pair_to_its_share():
 
 STATE = DoubleTailState(
     i_preamp=100e-6, i_latch=200e-6, c_p=5e-15, c_x=30e-15, gm_pair=600e-6, gm_input=500e-6,
-    gm_source=400e-6, gm_latch=1e-3, v_let=0.8, vth_latch=0.5, r_precharge=10e3, r_input=1e3,
-    buffer_on_current=None, sigma_pair=4e-3, sigma_input=12e-3, sigma_source=10e-3,
-    sigma_rail=15e-3)
+    gm_source=400e-6, v_let=0.8, vth_latch=0.5, r_precharge=10e3, r_input=1e3,
+    buffer_on_current=None)
 
 
 def test_the_two_gains():
     """A₁ = (gm₁/(I₁/2))·(vdd − V_let); A₂ = (gm_in/(I₂/2))·Vth."""
     assert preamp_gain(STATE, SPEC) == pytest.approx(600e-6 / 50e-6 * (3.3 - 0.8))
     assert latch_stage_gain(STATE) == pytest.approx(500e-6 / 100e-6 * 0.5)
-
-
-def test_the_delay_is_the_four_steps():
-    t1 = 5e-15 * 2.5 / 50e-6
-    t2 = 30e-15 * 0.5 / 100e-6
-    t3 = 30e-15 / 1e-3 * math.log(1.65 / (30.0 * 2.5 * 1e-3))
-    assert double_tail.delay(STATE, SPEC) == pytest.approx(t1 + t2 + t3)
-    buffered = replace(STATE, buffer_on_current=200e-6)
-    assert double_tail.delay(buffered, SPEC) - double_tail.delay(STATE, SPEC) == \
-        pytest.approx(SPEC.cl * 1.65 / 200e-6)
 
 
 def test_the_energy_counts_both_drains_the_outputs_and_the_shorted_tail():
@@ -193,61 +187,54 @@ def test_the_noise_adds_the_latch_stages_behind_the_preamps_gain():
             round(double_tail.noise_sigma(STATE, SPEC) * 1e6)) == (275, 556, 275)
 
 
-def test_the_offset_refers_each_pair_through_the_gain_in_front_of_it():
-    a1, a2 = preamp_gain(STATE, SPEC), latch_stage_gain(STATE)
-    source = 10e-3 * 400e-6 / 500e-6
-    expected = math.sqrt(4e-3 ** 2 + (12e-3 ** 2 + source ** 2) / a1 ** 2
-                         + (15e-3 / (a1 * a2)) ** 2)
-    assert double_tail.offset_sigma(STATE, SPEC) == pytest.approx(expected)
-
-
 def test_docs_comparator_sizing_double_tail_example():
     """Every number the double-tail example of
     ``docs/theory/comparator_sizing.rst`` quotes."""
-    circuit = _circuit(*NMOS)
-    sizer = _sizer_for(circuit, _tech(), SPEC)
-    assert (round(sizer.model.lut.vgs("nmos", PREAMP_GM_ID, sizer.l_um), 2),
-            round(sizer.tail_vds(1e-5), 2)) == (0.86, 0.79)
-    # An eighth of the bound's variance for the input devices, a sixteenth for
-    # each cross-coupled pair.
-    assert (LATCH_OFFSET_SHARE / 2, LATCH_OFFSET_SHARE / 4) == (1 / 8, 1 / 16)
-    result = size_comparator(circuit, _tech(), SPEC)
+    circuit, tech = _circuit(*NMOS), _tech()
+    sizer = _sizer_for(circuit, tech, SPEC)
+    assert round(sizer.model.lut.vgs("nmos", PREAMP_GM_ID, sizer.l_um), 2) == 0.86
+    result = size_comparator(circuit, tech, SPEC)
     t = result.transistors
     i_peak = t[TAIL].ids_a
-    assert (round(i_peak * 1e6, 1), round(t[LATCH_STAGE_TAIL].ids_a * 1e6, 1)) == (48.6, 48.6)
-    assert (round(t["m1_input_pair"].w_um, 2), round(t["mi1_latch_stage"].w_um, 2),
-            round(t["mn1_latch_stage"].w_um, 2), round(t["mp1_latch_stage"].w_um, 2),
-            t[TAIL].w_um, t[LATCH_STAGE_TAIL].w_um, t["m1_reset"].w_um) == \
-        (1.29, 1.29, 1.29, 3.38, 0.22, 0.5, 0.22)
-    state = size_at(circuit, _tech(), SPEC, i_peak)[2]
+    assert (round(i_peak * 1e6, 1), round(t[LATCH_STAGE_TAIL].ids_a * 1e6, 1)) == (29.5, 29.5)
+    assert (round(t["m1_input_pair"].w_um, 3), round(t["mi1_latch_stage"].w_um, 3),
+            round(t["mn1_latch_stage"].w_um, 3), round(t["mp1_latch_stage"].w_um, 3),
+            t[TAIL].w_um, round(t[LATCH_STAGE_TAIL].w_um, 3), t["m1_reset"].w_um) == \
+        (0.785, 0.785, 0.785, 2.045, 0.22, 0.305, 0.22)
+    state = size_at(circuit, tech, SPEC, i_peak)[2]
+    # What the two tail switches really pass.
+    assert (round(state.i_preamp * 1e6), round(state.i_latch * 1e6),
+            state.i_preamp > 2 * i_peak) == (65, 75, True)
     a1, a2 = preamp_gain(state, SPEC), latch_stage_gain(state)
-    tau = state.c_x / state.gm_latch
-    assert (round(state.c_p * 1e15, 1), round(state.c_x * 1e15, 1), round(state.v_let, 2)) == \
-        (1.5, 26.3, 0.86)
-    assert (round(state.c_p * (SPEC.vdd - state.v_let) / (i_peak / 2) * 1e12),
-            round(state.c_x * state.vth_latch / (state.i_latch / 2) * 1e12),
-            round(a1, 1), round(a2, 1), round(a1 * a2), round(tau * 1e12),
-            round(tau * math.log(1.65 / (a1 * a2 * 1e-3)) * 1e12)) == \
-        (146, 525, 14.6, 2.9, 43, 90, 329)
+    t1 = state.c_p * (SPEC.vdd - state.v_let) / (state.i_preamp / 2)
+    assert (round(state.c_p * 1e15, 1), round(state.v_let, 2), round(t1 * 1e12),
+            round(a1, 1)) == (0.9, 0.86, 69, 14.6)
     m = result.metrics
     assert (round(m["delay_s"] * 1e9, 2), round(m["energy_j"] * 1e15),
-            round(m["reset_s"] * 1e12), round(m["kickback_c"] * 1e15, 1)) == (1.0, 383, 84, 2.6)
+            round(m["reset_s"] * 1e12), round(m["kickback_c"] * 1e15, 1)) == (1.58, 334, 117, 1.6)
     # The energy's three parts.
     assert (round(2 * state.c_p * SPEC.vdd ** 2 * 1e15),
             round(state.c_x * SPEC.vdd * (SPEC.vdd + state.vth_latch) * 1e15),
-            round(state.i_latch * SPEC.vdd * 146e-12 * 1e15)) == (32, 328, 23)
-    # The offset: the pair, and the latch stage's three pairs referred to the input.
-    source = state.sigma_source * state.gm_source / state.gm_input
-    assert [round(x * 1e3, 2) for x in (
-        state.sigma_pair, state.sigma_input / a1, source / a1,
-        state.sigma_rail / (a1 * a2), m["offset_sigma_v"])] == [16.82, 1.15, 0.68, 0.39, 16.87]
+            round(state.i_latch * SPEC.vdd * t1 * 1e15)) == (20, 297, 17)
+    # The offset: each pair's mismatch, times its weight.
+    weights = state.decision.offset_weights()
+    sigma = {ref: rule.sigma_delta_vth(t[ref].w_um, sizer.l_um) for ref, rule in (
+        ("m1_input_pair", tech.nmos.mismatch), ("mi1_latch_stage", tech.nmos.mismatch),
+        ("mp1_latch_stage", tech.pmos.mismatch), ("mn1_latch_stage", tech.nmos.mismatch))}
+    assert (round(sigma["m1_input_pair"] * 1e3, 1), round(sigma["mp1_latch_stage"] * 1e3, 1)) == \
+        (21.1, 12.6)
+    assert [round(weights[ref], 2) for ref in (
+        "mp1_latch_stage", "mi1_latch_stage", "mn1_latch_stage")] == [6.29, 0.19, 0.26]
+    assert [round(sigma[ref] * weights[ref] * 1e3, 1) for ref in (
+        "mp1_latch_stage", "mi1_latch_stage", "mn1_latch_stage")] == [79.3, 4.0, 5.4]
+    assert round(m["offset_sigma_v"] * 1e3) == 82
     # The noise: the preamp's two parts, and the latch stage's behind A₁.
     preamp_charge = a1 * state.c_p
     latch_stage = integration_noise_sigma(a2 * state.c_x, state.c_x,
                                           1 + state.gm_source / state.gm_input)
-    assert round(preamp_charge * 1e15, 1) == 21.3
+    assert round(preamp_charge * 1e15, 1) == 13.4
     assert [round(x * 1e6) for x in (
         math.sqrt(4 * THERMAL_ENERGY_J * NOISE_GAMMA / preamp_charge),
         math.sqrt(2 * THERMAL_ENERGY_J * state.c_p) / preamp_charge,
         integration_noise_sigma(preamp_charge, state.c_p), latch_stage, latch_stage / a1,
-        m["noise_sigma_v"])] == [720, 163, 738, 571, 39, 739]
+        m["noise_sigma_v"])] == [908, 206, 931, 600, 41, 932]

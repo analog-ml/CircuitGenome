@@ -2,10 +2,11 @@
 
 A StrongARM has one quantity worth solving for: ``I_peak``, the tail current
 its devices are sized for.  :func:`size_comparator` sizes every device from
-it by fixed rules (:func:`size_at`) and bisects for the smallest ``I_peak``
-whose predicted delay meets ``delay_max_s``.  A larger current decides faster
-but grows every device, and with them the capacitance each decision switches,
-so the smallest current fast enough is also the lowest-energy design.
+it by fixed rules (:func:`size_at`) and searches for the smallest ``I_peak``
+whose sizing meets ``delay_max_s`` and, when the spec has one,
+``offset_max_v``.  A larger current decides faster but grows every device,
+and with them the capacitance each decision switches, so the smallest current
+that is fast enough is also the lowest-energy design.
 
 The sized comparator does not have to carry ``I_peak``: a device the rules
 want narrower than the technology's minimum width is built at that width.
@@ -19,12 +20,13 @@ The rules, for an NMOS-input StrongARM (a PMOS-input one is the mirror image):
 - the input pair at gm/Id :data:`PAIR_GM_ID` and the latch at
   :data:`LATCH_GM_ID`, with ``I_peak/2`` each; the pair's ``Vgs`` puts the
   tail node at ``vcm − Vgs``;
-- with an offset bound, the input pair and the latch no narrower than the
-  widths whose threshold mismatch fits in their shares of the bound
+- with an offset bound, the input pair no narrower than the width whose
+  threshold mismatch fits in its share of the bound
   (:data:`LATCH_OFFSET_SHARE`);
-- a degenerated pair's resistors at ``R = DEGENERATION / gm₁``;
 - the tail switch wide enough to pass ``I_peak`` at ``Vgs = vdd`` with the
   tail node's voltage across it (the I–V table);
+- a degenerated pair's resistors at ``R = DEGENERATION / gm₁``, with ``gm₁``
+  at the current the tail switch passes at the width it is built at;
 - the output buffer's on-current enough to swing ``cl`` in
   :data:`BUFFER_SHARE` of the delay and reset bounds;
 - the reset switches just wide enough to meet the reset bound
@@ -83,7 +85,7 @@ BUFFER_SHARE = 0.25
 #: The reset bound used without ``reset_max_s``, as a fraction of the clock's
 #: half-period: the reset always finishes before the next decision.
 RESET_FRACTION = 0.1
-#: The share of an offset bound's variance left to the devices behind the
+#: The share of an offset target's variance left to the devices behind the
 #: input pair; the input pair is widened until its own mismatch fits in the
 #: rest.  Their mismatch counts less at the input than the pair's, so a small
 #: share costs them little width.
@@ -103,9 +105,14 @@ I_PEAK_SCAN_RATIO = math.sqrt(2.0)
 _RESET_ROUNDS = 8
 #: The share of ``delay_max_s`` the predicted delay is sized to.  The decision
 #: model (:mod:`.decision`) leaves out the capacitance between gates and
-#: drains, and reads the delay 5–26 % short of ngspice on the comparator
-#: benchmark; this margin covers it.
+#: drains, and reads the delay 7–34 % short of ngspice on the comparator
+#: benchmark, 14 % at the median; this margin covers a quarter.
 DELAY_MARGIN = 0.8
+#: The share of ``offset_max_v`` the predicted offset is sized to.  The
+#: decision model reads the offset within 0.85–1.08 times ngspice's on the
+#: comparator benchmark, and the bench's own figure, the spread of 32
+#: mismatch draws, is uncertain by about 13 %.
+OFFSET_MARGIN = 0.9
 
 #: A double-tail comparator's input pair's gm/Id in 1/V: the table's
 #: strongest inversion.  Its drains swing most of the supply before the latch
@@ -152,9 +159,9 @@ def size_comparator(circuit: SynthesizedCircuit, tech: TechParams,
         tail switch under :data:`TAIL_VDS_MIN`.
     :raises UnsupportedTechError: when ``tech`` lacks one of the three.
     :raises ValueError: when no ``I_peak`` in :data:`I_PEAK_RANGE` meets
-        ``delay_max_s`` with :data:`DELAY_MARGIN` to spare and, with an
-        offset bound, ``offset_max_v``; or the buffer alone takes the whole
-        reset bound.
+        ``delay_max_s`` and, with an offset bound, ``offset_max_v``, each
+        with its margin (:data:`DELAY_MARGIN`, :data:`OFFSET_MARGIN`); or
+        the buffer alone takes the whole reset bound.
     """
     if not (getattr(tech, "gmid_lut", None) and getattr(tech, "iv_table", None)
             and tech.nmos.mismatch and tech.pmos.mismatch):
@@ -175,8 +182,8 @@ def size_comparator(circuit: SynthesizedCircuit, tech: TechParams,
 
 def _smallest_current(sizer: "_Sizer", spec: ComparatorSpec) -> float:
     """The smallest ``I_peak`` whose sizing is predicted to meet
-    ``delay_max_s``, with :data:`DELAY_MARGIN` to spare, and ``offset_max_v``
-    when the spec bounds the offset.
+    ``delay_max_s``, with :data:`DELAY_MARGIN` to spare, and, when the spec
+    bounds the offset, ``offset_max_v`` with :data:`OFFSET_MARGIN` to spare.
 
     The search walks up :data:`I_PEAK_RANGE` in steps of
     :data:`I_PEAK_SCAN_RATIO` until a current's sizing meets both, then
@@ -205,8 +212,8 @@ def _smallest_current(sizer: "_Sizer", spec: ComparatorSpec) -> float:
                 f"{fastest * 1e12:.0f} ps, against {target * 1e12:.0f} ps.")
         raise ValueError(
             f"No tail current up to {high * 1e3:g} mA meets both the "
-            f"{spec.delay_max_s * 1e12:.0f} ps delay with its margin and the "
-            f"{spec.offset_max_v * 1e3:g} mV offset.")
+            f"{spec.delay_max_s * 1e12:.0f} ps delay and the "
+            f"{spec.offset_max_v * 1e3:g} mV offset, each with its margin.")
     if below is None:
         return meets
     while meets / below > 1.001:
@@ -284,13 +291,17 @@ class _Sizer:
         self.mismatch = {"nmos": tech.nmos.mismatch, "pmos": tech.pmos.mismatch}
         self.reset_target = (spec.reset_max_s if spec.reset_max_s is not None
                              else RESET_FRACTION * spec.half_period)
+        #: The offset the comparator is sized to, in V: the bound with
+        #: :data:`OFFSET_MARGIN` to spare, or ``None`` without a bound.
+        self.offset_target = (OFFSET_MARGIN * spec.offset_max_v
+                              if spec.offset_max_v is not None else None)
         #: The least width in µm an offset bound allows the input devices:
         #: the width at which their mismatch alone takes
-        #: ``1 − LATCH_OFFSET_SHARE`` of the bound's variance.
+        #: ``1 − LATCH_OFFSET_SHARE`` of the target's variance.
         self.pair_w_min_um = 0.0
-        if spec.offset_max_v is not None:
+        if self.offset_target is not None:
             self.pair_w_min_um = self.mismatch[self.pair_type].width_for_sigma(
-                spec.offset_max_v * math.sqrt(1.0 - LATCH_OFFSET_SHARE), self.l_um)
+                self.offset_target * math.sqrt(1.0 - LATCH_OFFSET_SHARE), self.l_um)
 
     def _device(self, ref: str, dtype: str, ids: float, gm_id: float,
                 w_min_um: float = 0.0) -> TransistorSizing:
@@ -489,12 +500,12 @@ class _Sizer:
         :param i_peak: the tail current the devices are sized for, in A.
         :returns: ``True`` when its delay is within :data:`DELAY_MARGIN` of
             ``delay_max_s`` and, with an offset bound, its offset within
-            ``offset_max_v``.
+            :data:`OFFSET_MARGIN` of ``offset_max_v``.
         """
-        spec, decision = self.spec, self.size(i_peak)[2].decision
-        if decision.delay() > DELAY_MARGIN * spec.delay_max_s:
+        decision = self.size(i_peak)[2].decision
+        if decision.delay() > DELAY_MARGIN * self.spec.delay_max_s:
             return False
-        return spec.offset_max_v is None or decision.offset_sigma() <= spec.offset_max_v
+        return self.offset_target is None or decision.offset_sigma() <= self.offset_target
 
     def input_cm_range(self) -> tuple[float, float]:
         """The input common-mode range the headroom stack allows.

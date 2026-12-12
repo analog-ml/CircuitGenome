@@ -423,7 +423,7 @@ synthesized circuit too, from one tail current
    from circuitgenome.synthesizer import synthesize, to_flat_spice
 
    spec = ComparatorSpec(vdd=3.3, vcm=1.65, overdrive_v=1e-3, f_clk=100e6,
-                         t_rise=100e-12, cl=20e-15, delay_max_s=1e-9, reset_max_s=1e-9)
+                         t_rise=100e-12, cl=20e-15, delay_max_s=2e-9, reset_max_s=1e-9)
    tech = load_tech("gf180mcu")
    for circuit in synthesize(circuit_type="comparator"):
        result = size_comparator(circuit, tech, spec)
@@ -439,11 +439,13 @@ synthesized circuit too, from one tail current
 ``kickback_c`` and the input-referred noise ``noise_sigma_v``
 (:data:`~circuitgenome.sizer.comparator.models.COMPARATOR_METRICS`).  The
 offset is one standard deviation over device mismatch; give the spec an
-``offset_max_v`` and the sizer widens the input pair and the latch to meet it.
-The tail switch's ``ids_a`` is the tail current the sizer chose.  A comparator
-whose input pair leaves the tail switch no headroom at ``vcm`` comes back
-``bias_feasible = False``, with the reason in ``result.warnings``; a delay no
-current can reach raises ``ValueError``.
+``offset_max_v`` and the sizer widens the input pair and looks for a sizing
+whose offset meets it.  The tail switch's ``ids_a`` is the tail current the
+devices were sized for; a switch at the technology's minimum width passes
+more.  A comparator whose input pair leaves the tail switch no headroom at
+``vcm`` comes back ``bias_feasible = False``, with the reason in
+``result.warnings``; a delay or an offset no sizing reaches raises
+``ValueError``.
 :func:`~circuitgenome.sizer.comparator.verify.simulate_comparator` returns the
 measured metrics under the same keys, and ``wrong_decisions``: how many of
 its four decisions did not follow the input (:doc:`../theory/comparator_sizing`).
