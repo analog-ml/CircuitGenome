@@ -14,7 +14,8 @@
    (:mod:`~circuitgenome.sizer.ldo.loop`), the dropout, the quiescent current
    and the load-transient droop (:mod:`~circuitgenome.sizer.ldo.load_step`);
 4. while the phase margin falls short, a higher bias current for the error
-   amplifier (:func:`bias_step`), and steps 2--3 again.
+   amplifier (:func:`bias_step`), and steps 2--3 again; a raise that gains
+   too little margin is not kept (:func:`raise_pays`).
 
 :class:`LdoIntent` holds the choices the steps make on their own, the same
 for every LDO; the knob search
@@ -81,6 +82,9 @@ from .pass_device import (
 #: The most rounds the phase-margin loop takes, and the most it raises the
 #: error amplifier's bias current in one round.
 PM_ROUNDS, PM_MAX_STEP = 5, 4.0
+#: The least a raise must gain to be kept, as a fraction of the phase margin
+#: the two-pole estimate promised for it (:func:`raise_pays`).
+PM_MIN_GAIN = 0.5
 
 #: How far past the target a raise aims, in degrees: the two-pole estimate
 #: undershoots, so a raise aimed at the target itself creeps up on it.
@@ -147,7 +151,9 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
     predicted margin falls short of ``phase_margin_min_deg`` plus the model's
     design margin (:data:`PM_MODEL_MARGIN_DEG`) the sizer raises the current
     (:func:`bias_step`) and sizes again, for up to :data:`PM_ROUNDS` rounds,
-    within the ``iq_max_a`` budget.
+    within the ``iq_max_a`` budget.  A raise that gains too little margin
+    (:func:`raise_pays`) is not kept, and ends the loop: the current it would
+    cost buys nothing.
 
     :param circuit: an LDO circuit, as ``synthesize(circuit_type="ldo")``
         builds it.
@@ -158,8 +164,8 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
         (:func:`~.error_amp.recognize_error_amp`), when the caller already
         has it: a search that sizes one LDO many times recognises it once.
     :returns: every device's sizing and the predicted metrics, keyed by
-        :data:`~.models.LDO_METRICS`, with ``ibias_a`` the bias current the
-        last round sized at.  ``solver_status`` and the error amplifier's
+        :data:`~.models.LDO_METRICS`, with ``ibias_a`` the bias current of
+        the last round that was kept.  ``solver_status`` and the error amplifier's
         warnings are the op-amp sizer's; ``bias_feasible`` is ``False`` when
         the error amplifier cannot bias or cannot reach the pass gate's
         levels.  A phase margin still short at the end is a warning.
@@ -182,8 +188,12 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
         step = bias_step(result.metrics, spec)
         if step is None:
             break
-        result = _size_at(circuit, tech, model, spec, result.ibias_a * step, pass_sizing,
+        raised = _size_at(circuit, tech, model, spec, result.ibias_a * step, pass_sizing,
                           error_amp, intent)
+        if not raise_pays(result.metrics.get("phase_margin_deg"),
+                          raised.metrics.get("phase_margin_deg"), step):
+            break
+        result = raised
     pm, target = result.metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
     if pm is not None and target is not None and pm < target + PM_MODEL_MARGIN_DEG:
         result.warnings.append(
@@ -224,6 +234,32 @@ def bias_step(metrics: dict[str, float], spec: LdoSpec) -> float | None:
     if spec.iq_max_a is not None and iq is not None and iq > spec.i_bleed:
         step = min(step, (spec.iq_max_a - spec.i_bleed) / (iq - spec.i_bleed))
     return step if step > 1.0 else None
+
+
+def raise_pays(pm_before: float, pm_after: float | None, step: float) -> bool:
+    """Whether a raise of the error amplifier's bias current gained enough
+    phase margin to be kept.
+
+    The two-pole estimate behind :func:`bias_step` promises
+    ``90° − atan(tan(90° − PM) / step)`` after a raise of ``step`` times.
+    Where the pole that sets the margin does not follow the bias current --
+    behind a pass-gate buffer it is at the error amplifier's own output -- a
+    raise gains almost none of that, and only costs quiescent current.
+
+    :param pm_before: the predicted phase margin before the raise, in degrees.
+    :param pm_after: the predicted phase margin after it; ``None`` when the
+        raised sizing has none.
+    :param step: the factor the bias current was raised by, above 1.
+    :returns: ``True`` when the raise gained at least :data:`PM_MIN_GAIN` of
+        what the estimate promised; below a margin of zero, where the
+        estimate promises nothing, when it gained anything at all.
+    """
+    if pm_after is None:
+        return False
+    if pm_before <= 0.0:
+        return pm_after > pm_before
+    promised = 90.0 - math.degrees(math.atan(math.tan(math.radians(90.0 - pm_before)) / step))
+    return pm_after - pm_before >= PM_MIN_GAIN * (promised - pm_before)
 
 
 def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,

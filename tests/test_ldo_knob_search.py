@@ -221,27 +221,27 @@ spice = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installe
 @spice
 def test_docs_knob_search_ldo_example():
     """``docs/theory/knob_search.rst``: the buffered folded-cascode LDO that
-    measures 37.8° and 202.6 µA meets the spec at the search's first pick,
+    measures 37.8° and 197.5 µA meets the spec at the search's first pick,
     with 46.1° and 188.6 µA."""
     spec = load_ldo_spec("examples/ldo_specs/spec_gf180.yaml")
     circuit = _circuit(*PMOS_CASCODE_EA, BUFFERED)
     start, text = size_ldo(circuit, _tech(), spec), to_flat_spice(circuit)
     assert (round(start.metrics["phase_margin_deg"], 1),
-            round(start.metrics["iq_a"] * 1e6, 1)) == (45.5, 200.0)
+            round(start.metrics["iq_a"] * 1e6, 1)) == (45.4, 195.0)
     search = knob_search_ldo(circuit, _tech(), spec, text, start,
                              simulate_ldo(text, start, _tech(), spec), 10)
     first, pick = search.trace
     assert len(first.knobs) == 15
     assert search.screened_out == {"not bias-feasible": 103}
     assert opamp_knob_search.POOL_SIZE - 103 == 153
-    assert round(first.predicted_margin, 3) == -0.045 > opamp_knob_search.EARLY_GIVE_UP_MARGIN
+    assert round(first.predicted_margin, 3) == -0.044 > opamp_knob_search.EARLY_GIVE_UP_MARGIN
     assert opamp_knob_search.EARLY_GIVE_UP_MARGIN == -0.25
     assert (search.stop, search.round, search.bench_sets) == ("met", 1, 1)
     assert [(round(r.measured["phase_margin_deg"], 1), round(r.measured["iq_a"] * 1e6, 1),
              round(r.measured["loop_gain_db"], 1)) for r in search.trace] == \
-        [(37.8, 202.6, 106.7), (46.1, 188.6, 94.9)]
+        [(37.8, 197.5, 106.7), (46.1, 188.6, 94.9)]
     assert {name for name, margin in first.margins.items() if margin < 0} == \
-        {"phase_margin_deg", "iq_a"}
+        {"phase_margin_deg"}
     # The output mirror is the op-amp sizer's ``gain_stage`` block, the
     # current sources at the fold nodes its ``active_load``.
     assert (first.knobs["gain_stage.l_mult"], round(pick.knobs["gain_stage.l_mult"], 1)) == \

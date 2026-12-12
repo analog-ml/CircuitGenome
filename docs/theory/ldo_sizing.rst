@@ -261,7 +261,13 @@ error amplifier again, for up to
   :data:`~circuitgenome.sizer.ldo.sizer.PM_MAX_STEP` times;
 - no raise goes past the ``iq_max_a`` budget.  The quiescent current above
   the divider's bleed grows with the bias, since it is the error amplifier's
-  and the bias generator's.
+  and the bias generator's;
+- a raise that gains less than half of what the two-pole estimate promised
+  is not kept, and ends the loop
+  (:func:`~circuitgenome.sizer.ldo.sizer.raise_pays`,
+  :data:`~circuitgenome.sizer.ldo.sizer.PM_MIN_GAIN`).  Where the pole that
+  sets the margin does not follow the bias current, a raise only costs
+  quiescent current, and on some loops it even costs margin.
 
 The current it settles on is the result's ``ibias_a``, the current a
 testbench must bias the circuit at.  On the benchmark with a 45° floor:
@@ -270,9 +276,10 @@ testbench must bias the circuit at.  On the benchmark with a 45° floor:
   predicted margin from 40.7° to **50.1°**; ngspice measures **45.4°**, so it
   meets the 45° floor;
 - a **cascode** error amplifier cannot be compensated this way.  A higher
-  current also lowers its gain, and without an ``iq`` budget the loop
-  stops at about 2.4 mA with the margin still under 40°.  It needs a buffer
-  in front of the pass gate (:ref:`ldo-buffered-pass-gate`).
+  current also lowers its gain: the first raise, to four times the current,
+  gains 7° where the estimate promised 20°, so the loop gives it up and
+  leaves the bias at 20 µA.  It needs a buffer in front of the pass gate
+  (:ref:`ldo-buffered-pass-gate`).
 
 A margin still short at the end is a warning, with the current it reached.
 
