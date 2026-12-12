@@ -12,6 +12,10 @@ measures the most promising ones in ngspice until one meets the spec.  The
 designer runs it when ``design`` is called with ``knob_search_budget`` above
 0 (``--knob-search-budget`` on the command line).
 
+The page describes the search on an op-amp.  The same search runs on an LDO
+(:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`, issue #401);
+:ref:`knob-search-ldo` says what differs.
+
 ----
 
 What it is for
@@ -294,6 +298,114 @@ What it cannot do
 
 ----
 
+.. _knob-search-ldo:
+
+On an LDO
+---------
+
+The search itself knows no circuit type
+(:func:`~circuitgenome.sizer.opamp.knob_search.search_knobs`).  It is handed
+the knobs, how to size a knob setting, how to measure a sizing and a metric
+table.  :func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo` hands it
+the LDO's: :func:`~circuitgenome.sizer.ldo.sizer.size_ldo`,
+:func:`~circuitgenome.sizer.ldo.verify.simulate_ldo` and
+:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`.  Three things differ
+from the op-amp.
+
+**The knobs** (:func:`~circuitgenome.sizer.ldo.knob_search.ldo_knobs`) are
+the error amplifier's and the LDO sizer's own
+(:class:`~circuitgenome.sizer.ldo.sizer.LdoIntent`):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 12 54
+
+   * - Knob
+     - Default
+     - What it sets
+   * - ``<block>.l_mult``, ``<block>.gm_id``
+     - as an op-amp
+     - the error amplifier's blocks: it is an op-amp, so these are the
+       op-amp's knobs
+   * - ``pass_device.l_mult``
+     - 1
+     - the pass device's channel length, as a multiple of the shortest: a
+       longer one gives more loop gain and a larger gate to drive
+   * - ``pass_device.vdsat_fraction``
+     - 0.8
+     - how much of the dropout budget the pass device's ``Vdsat`` may use: a
+       smaller share makes it wider
+   * - ``buffer.gm_id``
+     - 15
+     - how hard the pass-gate follower is driven (buffered templates only)
+   * - ``buffer.current_ratio``
+     - 0.5
+     - the follower's current, as a multiple of the bias current (buffered
+       templates only)
+   * - ``ibias``
+     - the spec's
+     - the error amplifier's bias current, where the sizer's phase-margin
+       loop starts
+
+Each runs from half to twice its default, as on an op-amp; the pass device's
+length cannot go below the shortest, and its ``Vdsat`` share stops at the
+whole budget.  A one-stage error amplifier has no stage current ratio.
+
+**The bias current is a knob.**  On an op-amp ``ibias`` is what the circuit
+is given at its bias pin, and no search changes it.  On an LDO it is the
+sizer's own choice: the sizer already raises it for the phase margin, and an
+accepted LDO carries the current it must run at.
+
+**The screen is the sizer's own verdict.**  An LDO has no SPICE bias gate
+and no analytic gain gate.  A knob setting stays in the pool when the sizer
+finds that its error amplifier biases and reaches the pass gate's levels,
+and every pick is measured.
+
+A worked example, from the LDO benchmark
+(``examples/ldo_specs/spec_gf180.yaml``): the buffered LDO whose error
+amplifier is a PMOS-input folded cascode with a mirror tail.  It has 15
+knobs.  The sizer predicts a 45.5° phase margin with the whole 200 µA budget
+spent, and ngspice measures 37.8° and 202.6 µA: it misses the 45° floor and
+the current bound.  Its margin does not follow the bias current, so the
+retarget loop cannot fix it.
+
+Of the 256 knob settings in the pool, the sizer finds 103 not bias-feasible;
+153 remain.  The best forecast among them is a worst margin of −0.045, above
+the −0.25 where the search gives up, so it picks.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 20 20 20 26
+
+   * - Point
+     - Phase margin
+     - Quiescent current
+     - Loop gain
+     - Outcome
+   * - start
+     - 37.8°
+     - 202.6 µA
+     - 106.7 dB
+     - missed both
+   * - pick 1
+     - 46.1°
+     - 188.6 µA
+     - 94.9 dB
+     - met
+
+The pick shortens the error amplifier's channels (its output mirror's from 2
+to 1.1 times the shortest, its current sources' from 4 to 2.3) and halves the
+follower's current (ratio 0.5 to 0.26).  Shorter channels lower the
+resistance and the capacitance at the error amplifier's output, and a
+smaller follower loads it less; that node is where this loop's second pole
+sits.  The loop gain falls by 12 dB and stays far above its 40 dB floor: the
+pick trades gain the LDO had to spare for the margin it lacked.
+
+The :doc:`prediction-error page <../prediction_error>` (LDO section) says
+what the search does on the whole benchmark.
+
+----
+
 Using it
 --------
 
@@ -322,5 +434,5 @@ and each accepted design records the new bench sets it cost
 (:attr:`DesignSolution.knob_search_sims <circuitgenome.designer.models.DesignSolution>`,
 the start's not counted).  :doc:`../modules/designer` shows where the search
 sits in the designer's flow, and :doc:`../api/sizer/opamp/knob_search` has the
-full API.  To find one chosen circuit's best design rather than any design
+full API (:doc:`../api/sizer/ldo` for the LDO's).  To find one chosen circuit's best design rather than any design
 that passes, see :doc:`single_circuit_mode`.

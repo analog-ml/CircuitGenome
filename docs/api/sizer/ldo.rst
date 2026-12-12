@@ -68,3 +68,9 @@ Retarget loop
 
 .. automodule:: circuitgenome.sizer.ldo.retarget
    :members:
+
+Knob search
+-----------
+
+.. automodule:: circuitgenome.sizer.ldo.knob_search
+   :members:

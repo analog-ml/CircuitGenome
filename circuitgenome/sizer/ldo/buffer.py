@@ -66,25 +66,29 @@ def has_buffer(circuit: SynthesizedCircuit) -> bool:
     return any(ref == FOLLOWER_REF for ref, _ in circuit.devices)
 
 
-def size_follower(model: GmIdModel, ibias: float) -> TransistorSizing:
+def size_follower(model: GmIdModel, ibias: float, gm_id: float = FOLLOWER_GM_ID,
+                  current_ratio: float = BUFFER_CURRENT_RATIO) -> TransistorSizing:
     """Size the follower for an error-amplifier bias current.
 
     :param model: the gm/Id model.
     :param ibias: the error amplifier's bias current in A.
-    :returns: the follower's sizing, at :data:`BUFFER_CURRENT_RATIO` times
-        ``ibias`` and gm/Id :data:`FOLLOWER_GM_ID`.
+    :param gm_id: the follower's gm/Id in 1/V.
+    :param current_ratio: the follower's current as a multiple of ``ibias``.
+    :returns: the follower's sizing, at ``current_ratio`` times ``ibias`` and
+        gm/Id ``gm_id``.
     """
     tech = model.tech
     l_um = tech.length.snap(tech.length.min)
-    current = BUFFER_CURRENT_RATIO * ibias
-    geom = model.geometry_for("pmos", current, CURRENT_SOURCE, gm_id=FOLLOWER_GM_ID,
+    current = current_ratio * ibias
+    geom = model.geometry_for("pmos", current, CURRENT_SOURCE, gm_id=gm_id,
                               l_um=l_um)
     return sized_transistor(model, FOLLOWER_REF, "pmos", tech.width.snap_total(geom.w_um),
                             l_um, current)
 
 
-def size_buffer_bias(model: GmIdModel, reference: TransistorSizing,
-                     ibias: float) -> dict[str, TransistorSizing]:
+def size_buffer_bias(model: GmIdModel, reference: TransistorSizing, ibias: float,
+                     current_ratio: float = BUFFER_CURRENT_RATIO,
+                     ) -> dict[str, TransistorSizing]:
     """Size the follower's current source and the bias leg it mirrors.
 
     :param model: the gm/Id model.
@@ -92,6 +96,7 @@ def size_buffer_bias(model: GmIdModel, reference: TransistorSizing,
         sizer sized it; the leg's NMOS is a copy.
     :param ibias: the error amplifier's bias current in A, which the leg
         carries.
+    :param current_ratio: the follower's current as a multiple of ``ibias``.
     :returns: ref -> sizing for the leg's two devices and the current source.
     """
     tech = model.tech
@@ -99,17 +104,18 @@ def size_buffer_bias(model: GmIdModel, reference: TransistorSizing,
     diode = sized_transistor(model, LEG_DIODE_REF, "pmos",
                              tech.width.snap_total(geom.w_um), geom.l_um, ibias)
     source = sized_transistor(model, SOURCE_REF, "pmos",
-                              tech.width.snap_total(BUFFER_CURRENT_RATIO * diode.w_um),
-                              diode.l_um, BUFFER_CURRENT_RATIO * ibias)
+                              tech.width.snap_total(current_ratio * diode.w_um),
+                              diode.l_um, current_ratio * ibias)
     return {LEG_MIRROR_REF: replace(reference, ref=LEG_MIRROR_REF),
             LEG_DIODE_REF: diode, SOURCE_REF: source}
 
 
-def buffer_current(ibias: float) -> float:
+def buffer_current(ibias: float, current_ratio: float = BUFFER_CURRENT_RATIO) -> float:
     """What the buffer adds to the quiescent current: its bias leg and the
     follower's branch.
 
     :param ibias: the error amplifier's bias current in A.
+    :param current_ratio: the follower's current as a multiple of ``ibias``.
     :returns: the current in A.
     """
-    return (1.0 + BUFFER_CURRENT_RATIO) * ibias
+    return (1.0 + current_ratio) * ibias

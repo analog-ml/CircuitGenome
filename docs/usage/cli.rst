@@ -446,9 +446,10 @@ so ngspice must be on ``PATH``.
    # LDOs instead of op-amps: every LDO template, to an LDO spec
    circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/
 
-   # ... re-sizing an LDO that misses the spec, up to three times
+   # ... re-sizing an LDO that misses the spec, up to three times, then
+   # searching its design knobs
    circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/ \
-       --retarget-rounds 3
+       --retarget-rounds 3 --knob-search-budget 10
 
    # StrongARM and double-tail comparators, to a comparator spec
    circuitgenome design --all --type comparator --spec comparator_spec.yaml \
@@ -481,8 +482,8 @@ Options
    * - ``--type opamp|ldo|comparator|vco``
      - With ``--all``, the circuit type to design; with ``--topology``, read
        from the template and only checked.  An LDO, comparator or VCO run
-       takes its own spec and has no knob search; of the three only an LDO
-       run has a retarget loop
+       takes its own spec; of the three only an LDO
+       run has a retarget loop and a knob search
        (:doc:`../modules/designer`, *Designing LDOs*, *Designing comparators*,
        *Designing VCOs*)
      - ``opamp``
@@ -513,7 +514,8 @@ Options
    * - ``--knob-search-budget N``
      - Search the sizer's design knobs of a simulated circuit that still
        misses the spec, spending up to N bench sets on it, its first sizing's
-       included; 10 is recommended (:doc:`../theory/knob_search`); needs
+       included; for op-amps and LDOs; 10 is recommended
+       (:doc:`../theory/knob_search`); needs
        ``pip install 'circuitgenome[optimize]'``
      - ``0`` (off)
 

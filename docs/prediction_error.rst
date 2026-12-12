@@ -197,6 +197,19 @@ re-check them when the snapshot is regenerated.
   rounds of a raised phase-margin target (#401), at 45.2° and 46.2°.  The
   loop also runs on the 14 cascode loads that miss the margin and fixes
   none: their margin does not follow the bias current.
+* **With** ``--knob-search-budget 10`` **as well it accepts 9.**  The knob
+  search (#401) fixes five of the six buffered folded cascodes, four at its
+  first pick and one at its second.  They go from 38–40° and 202–218 µA to
+  46–58° and 131–167 µA.  Every accepted pick puts the PMOS mirror at the
+  error amplifier's output at nearly the shortest channel, which moves the
+  pole at that node up; the loop gain falls from 102–107 dB to 86–96 dB,
+  still far above the 40 dB floor.  The sixth, with a degenerated pair and a
+  cascode tail, is still at 39.5° and 209 µA after its 9 bench sets.
+* **The other 24 misses are out of the knobs' reach.**  The search gives up
+  on each before any bench set: the best forecast in its pool is a worst
+  margin of −0.6 or lower, against −0.25 to go on.  They are the 10 resistor
+  loads (loop gain), the 6 buffered mirror loads (PSRR and line regulation)
+  and the 8 unbuffered cascode loads, whose margin is 6–10°.
 
 .. include:: prediction_error/ldo/tables.inc
 

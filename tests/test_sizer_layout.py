@@ -51,9 +51,9 @@ MAY_IMPORT = {
                           "opamp/knob_space"},
     "opamp/optimize": {"models", "opamp/verify", "opamp/models", "opamp/knob_space",
                        "opamp/knob_search"},
-    # the LDO, on top of the op-amp's dispatcher and retarget loop
+    # the LDO, on top of the op-amp's dispatcher, retarget loop and knob search
     "ldo": {"models", "devices", "network", "spice", "opamp/models", "opamp/sizer",
-            "opamp/gmid", "opamp/retarget"},
+            "opamp/gmid", "opamp/retarget", "opamp/knob_space", "opamp/knob_search"},
 }
 
 

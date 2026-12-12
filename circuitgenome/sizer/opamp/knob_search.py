@@ -30,8 +30,9 @@ settings:
 Every point is judged against the original spec by the designer's own rule
 (:func:`~circuitgenome.sizer.opamp.models.worst_margin`), and the best is
 returned, the start when nothing beats it.  :func:`search_pool` is the search
-over any pool; :func:`knob_search` builds a circuit's pool and measures its
-picks in SPICE.  Issue #373 decided the method, and
+over any pool; :func:`search_knobs` builds a pool from any circuit type's
+knobs, handed how to size a knob setting and how to measure a sizing;
+:func:`knob_search` runs it for an op-amp.  Issue #373 decided the method, and
 :doc:`/theory/knob_search` explains it.  scikit-learn is imported only when
 a search runs (``pip install 'circuitgenome[optimize]'``).
 """
@@ -51,17 +52,9 @@ from circuitgenome.recognizer.models import (
 )
 from circuitgenome.synthesizer.models import TopologyTemplate
 
-from ..models import SizingResult, TechParams
+from ..models import MetricDef, SizingResult, TechParams, normalized_margins, worst_margin
 from .knob_space import Knob, circuit_knobs, decode_knobs, latin_hypercube
-from .models import (
-    OPAMP_METRIC,
-    OPAMP_METRICS,
-    MetricDef,
-    SizingSpec,
-    analytic_gain_gate,
-    normalized_margins,
-    worst_margin,
-)
+from .models import OPAMP_METRICS, SizingSpec, analytic_gain_gate
 from .sizer import size_circuit
 from .verify import bias_verdict, simulate_metrics
 
@@ -127,11 +120,11 @@ class KnobSearchRound:
         pool when the search began, a forecast of the best it can reach; the
         search gives up at once when it is below :data:`EARLY_GIVE_UP_MARGIN`.
         ``None`` for a model pick.
-    :param measured: the SPICE-measured metrics, keyed like
-        :data:`~circuitgenome.sizer.opamp.models.OPAMP_METRICS`; empty when the
-        ``.op`` check failed.
+    :param measured: the SPICE-measured metrics, keyed like the circuit type's
+        metric table (:data:`~circuitgenome.sizer.opamp.models.OPAMP_METRICS`
+        for an op-amp); empty when the ``.op`` check failed.
     :param margins: the normalised margin of each constrained, measured metric.
-    :param worst_margin: :func:`~circuitgenome.sizer.opamp.models.worst_margin`
+    :param worst_margin: :func:`~circuitgenome.sizer.models.worst_margin`
         of the measurement; ``-inf`` when the ``.op`` check failed.
     :param problem: why the ``.op`` check failed; ``""`` when it passed.
     """
@@ -241,10 +234,10 @@ def knob_search(
 ) -> KnobSearchResult:
     """Search a circuit's design knobs for a sizing that meets ``spec``.
 
-    It lists the circuit's knobs (:func:`~.knob_space.circuit_knobs`), sizes
-    :data:`POOL_SIZE` knob settings from a Latin hypercube seeded by the
-    netlist, drops the ones the sizer rejects, and runs :func:`search_pool` on
-    the rest, checking each pick's bias and then measuring it.
+    It lists the circuit's knobs (:func:`~.knob_space.circuit_knobs`) and runs
+    :func:`search_knobs` on them, seeded by the netlist: each knob setting is
+    sized by :func:`size_knob_setting`, and each pick has its bias checked and
+    is then measured (:func:`measure_sizing`).
 
     :param parsed: the parsed netlist, as :func:`~.sizer.size_circuit` takes it.
     :param sr_result: its subcircuit recognition result.
@@ -268,7 +261,49 @@ def knob_search(
     """
     require_scikit_learn()
     knobs = circuit_knobs(fbr_result, topology, tech, spec)
-    seed = zlib.crc32(netlist_text.encode())
+    return search_knobs(
+        knobs, spec, start, start_measured, budget, zlib.crc32(netlist_text.encode()),
+        size=lambda values: size_knob_setting(parsed, sr_result, fbr_result, topology,
+                                              tech, spec, knobs, values),
+        measure=lambda sizing: measure_sizing(netlist_text, sizing, tech, spec,
+                                              simulate, check_bias))
+
+
+def search_knobs(
+    knobs: list[Knob],
+    spec,
+    start: SizingResult,
+    start_measured: dict,
+    budget: int,
+    seed: int,
+    *,
+    size: Callable[[list[float]], tuple[SizingResult | None, str]],
+    measure: Callable[[SizingResult], tuple[dict, str]],
+    metrics: tuple[MetricDef, ...] = OPAMP_METRICS,
+) -> KnobSearchResult:
+    """The knob search over any circuit type's knobs.
+
+    It sizes :data:`POOL_SIZE` knob settings from a Latin hypercube, drops the
+    ones the sizer rejects, and runs :func:`search_pool` on the rest,
+    measuring each pick.  The circuit type hands it how to size a knob setting
+    and how to measure a sizing.
+
+    :param knobs: the circuit's knobs.
+    :param spec: the spec; every point is judged against it.
+    :param start: the sizing at the default knobs and ``spec``.
+    :param start_measured: its measurement.
+    :param budget: the most measured points, the start included.
+    :param seed: seeds the Latin hypercube and the Gaussian processes.
+    :param size: sizes the circuit at one value per knob: ``(sizing, "")``,
+        or ``(sizing or None, reason)`` when the sizer itself rejects the
+        setting.
+    :param measure: measures a sizing: ``(measured, "")``, or ``({}, reason)``
+        when it cannot bias.
+    :param metrics: the circuit type's metric table, which the spec, the
+        predictions and the measurements are keyed by.
+    :returns: the best point, the start when none beats it, and the trace.
+    :raises RuntimeError: when scikit-learn is not installed.
+    """
     names = [k.name for k in knobs]
     start_candidate = Candidate(
         {k.name: k.default for k in knobs}, tuple(k.unit_of(k.default) for k in knobs),
@@ -277,8 +312,7 @@ def knob_search(
     pool, sizings, screened_out = [], [], Counter()
     for point in latin_hypercube(POOL_SIZE, len(knobs), str(seed)):
         values = [k.value_at(u) for k, u in zip(knobs, point)]
-        sizing, reason = size_knob_setting(parsed, sr_result, fbr_result, topology,
-                                           tech, spec, knobs, values)
+        sizing, reason = size(values)
         if reason:
             screened_out[reason] += 1
             continue
@@ -290,20 +324,18 @@ def knob_search(
     raw_measured: dict[int, dict] = {}
 
     def evaluate(index: int) -> tuple[dict, str]:
-        """Check one pool candidate's bias and, when it is sound, measure it.
+        """Measure one pool candidate.
 
         :param index: the candidate's index in the pool.
-        :returns: ``(measured, "")``, or ``({}, reason)`` when the bias check
-            failed.
+        :returns: ``(measured, "")``, or ``({}, reason)`` when it cannot bias.
         """
-        measured, problem = measure_sizing(netlist_text, sizings[index], tech, spec,
-                                           simulate, check_bias)
+        measured, problem = measure(sizings[index])
         if not problem:
             raw_measured[index] = measured
         return measured, problem
 
     trace, best, stop = search_pool(start_candidate, start_measured, pool, spec,
-                                    evaluate, budget, seed)
+                                    evaluate, budget, seed, metrics=metrics)
     index = trace[best].pool_index
     if index is None:
         return KnobSearchResult(start, start_measured, 0, stop, trace, dict(screened_out))
@@ -401,10 +433,12 @@ def search_pool(
     start: Candidate,
     start_measured: dict,
     pool: Sequence[Candidate],
-    spec: SizingSpec,
+    spec,
     evaluate: Callable[[int], tuple[dict, str]],
     budget: int,
     seed: int,
+    *,
+    metrics: tuple[MetricDef, ...] = OPAMP_METRICS,
 ) -> tuple[list[KnobSearchRound], int, str]:
     """Pick from ``pool``, one candidate at a time, until one meets ``spec``.
 
@@ -426,6 +460,8 @@ def search_pool(
         check failed.
     :param budget: the most measured points, the start included.
     :param seed: seeds the Gaussian processes' optimiser restarts.
+    :param metrics: the circuit type's metric table, which the spec, the
+        predictions and the measurements are keyed by.
     :returns: ``(trace, best, stop)``: every point, the start first; the index
         in the trace of the one with the best worst margin (the earliest on a
         tie, so the start wins one); and why the search stopped (see
@@ -440,10 +476,10 @@ def search_pool(
 
     measured_points = [(start, start_measured)]
     op_outcomes = [(start.position, True)]
-    offsets = _mean_errors(measured_points, spec)
-    trace = [_round(0, None, start, "start", start_measured, "", spec,
+    offsets = _mean_errors(measured_points, spec, metrics)
+    trace = [_round(0, None, start, "start", start_measured, "", spec, metrics,
                     predicted_margin=max(
-                        (_shifted_worst_margin(c, offsets, spec) for c in pool),
+                        (_shifted_worst_margin(c, offsets, spec, metrics) for c in pool),
                         default=None))]
     left = list(range(len(pool)))
     with threadpool_limits(1):
@@ -466,14 +502,16 @@ def search_pool(
             chance = predicted_margin = None
             if len(measured_points) <= START_POINTS:
                 chosen_by = "prediction"
-                offsets = _mean_errors(measured_points, spec)
-                scores = [_shifted_worst_margin(pool[i], offsets, spec) for i in left]
+                offsets = _mean_errors(measured_points, spec, metrics)
+                scores = [_shifted_worst_margin(pool[i], offsets, spec, metrics)
+                          for i in left]
                 pick = max(range(len(left)), key=lambda j: (scores[j], -j))
                 predicted_margin = scores[pick]
             else:
                 chosen_by = "model"
                 log_chances = _log_chances([pool[i] for i in left], start,
-                                           measured_points, op_outcomes, spec, seed)
+                                           measured_points, op_outcomes, spec, seed,
+                                           metrics)
                 pick = max(range(len(left)), key=lambda j: (log_chances[j], -j))
                 chance = math.exp(log_chances[pick])
                 if len(measured_points) >= GIVE_UP_POINTS and chance < GIVE_UP_CHANCE:
@@ -485,13 +523,14 @@ def search_pool(
             if not problem:
                 measured_points.append((pool[index], measured))
             trace.append(_round(len(trace), index, pool[index], chosen_by, measured,
-                                problem, spec, chance, predicted_margin))
+                                problem, spec, metrics, chance, predicted_margin))
     best = max(range(len(trace)), key=lambda i: (trace[i].worst_margin, -i))
     return trace, best, stop
 
 
 def _round(number: int, pool_index: int | None, candidate: Candidate, chosen_by: str,
-           measured: dict, problem: str, spec: SizingSpec, chance: float | None = None,
+           measured: dict, problem: str, spec, metrics: tuple[MetricDef, ...],
+           chance: float | None = None,
            predicted_margin: float | None = None) -> KnobSearchRound:
     """One point of the trace, judged against the spec.
 
@@ -502,6 +541,7 @@ def _round(number: int, pool_index: int | None, candidate: Candidate, chosen_by:
     :param measured: its measurement; empty when the ``.op`` check failed.
     :param problem: why the ``.op`` check failed, or ``""``.
     :param spec: the spec.
+    :param metrics: the circuit type's metric table.
     :param chance: the model's chance of passing, for a model pick.
     :param predicted_margin: the shifted predicted worst margin, for a
         prediction pick or the start.
@@ -512,8 +552,9 @@ def _round(number: int, pool_index: int | None, candidate: Candidate, chosen_by:
                                chance, predicted_margin, {}, {}, -math.inf, problem)
     return KnobSearchRound(number, pool_index, dict(candidate.knobs), chosen_by, chance,
                            predicted_margin,
-                           {key: measured.get(key) for key in OPAMP_METRIC},
-                           normalized_margins(measured, spec), worst_margin(measured, spec))
+                           {m.key: measured.get(m.key) for m in metrics},
+                           normalized_margins(measured, spec, metrics),
+                           worst_margin(measured, spec, metrics))
 
 
 def on_error_scale(metric: MetricDef, value: float) -> float | None:
@@ -567,33 +608,35 @@ def _model_data(metric: MetricDef, measured_points: list[tuple[Candidate, dict]]
     return positions, values
 
 
-def _constrained(spec: SizingSpec) -> list[MetricDef]:
+def _constrained(spec, metrics: tuple[MetricDef, ...]) -> list[MetricDef]:
     """The metrics the spec constrains.
 
     :param spec: the spec.
+    :param metrics: the circuit type's metric table.
     :returns: their rows of the metric table, in report order.
     """
-    return [m for m in OPAMP_METRICS if getattr(spec, m.spec_field) is not None]
+    return [m for m in metrics if getattr(spec, m.spec_field) is not None]
 
 
-def _mean_errors(measured_points: list[tuple[Candidate, dict]],
-                 spec: SizingSpec) -> dict[str, float]:
+def _mean_errors(measured_points: list[tuple[Candidate, dict]], spec,
+                 metrics: tuple[MetricDef, ...] = OPAMP_METRICS) -> dict[str, float]:
     """Each constrained metric's mean prediction error over the points measured
     so far, on its own scale.
 
     :param measured_points: ``(candidate, measurement)`` of every measured point.
     :param spec: the spec.
+    :param metrics: the circuit type's metric table.
     :returns: metric key -> mean error; 0 for a metric with no error measured.
     """
     offsets = {}
-    for metric in _constrained(spec):
+    for metric in _constrained(spec, metrics):
         _, errors = _model_data(metric, measured_points, direct=False)
         offsets[metric.key] = sum(errors) / len(errors) if errors else 0.0
     return offsets
 
 
-def _shifted_worst_margin(candidate: Candidate, offsets: dict[str, float],
-                          spec: SizingSpec) -> float:
+def _shifted_worst_margin(candidate: Candidate, offsets: dict[str, float], spec,
+                          metrics: tuple[MetricDef, ...] = OPAMP_METRICS) -> float:
     """The prediction rule's score: the worst margin of a candidate's predicted
     metrics, each shifted by its mean prediction error measured so far.
 
@@ -605,11 +648,12 @@ def _shifted_worst_margin(candidate: Candidate, offsets: dict[str, float],
     :param offsets: each constrained metric's mean prediction error
         (:func:`_mean_errors`).
     :param spec: the spec.
+    :param metrics: the circuit type's metric table.
     :returns: the smallest normalised margin of the shifted predictions;
         ``inf`` when none could be computed.
     """
     worst = math.inf
-    for metric in _constrained(spec):
+    for metric in _constrained(spec, metrics):
         predicted = candidate.predicted.get(metric.key)
         predicted = None if predicted is None else on_error_scale(metric, predicted)
         if predicted is None:
@@ -623,7 +667,8 @@ def _shifted_worst_margin(candidate: Candidate, offsets: dict[str, float],
 def _log_chances(candidates: list[Candidate], start: Candidate,
                  measured_points: list[tuple[Candidate, dict]],
                  op_outcomes: list[tuple[tuple[float, ...], bool]],
-                 spec: SizingSpec, seed: int) -> list[float]:
+                 spec, seed: int,
+                 metrics: tuple[MetricDef, ...] = OPAMP_METRICS) -> list[float]:
     """The logarithm of each candidate's chance of passing, by the models.
 
     Per constrained metric, a Gaussian process (:func:`prediction_error_model`)
@@ -643,6 +688,7 @@ def _log_chances(candidates: list[Candidate], start: Candidate,
         went to SPICE.
     :param spec: the spec.
     :param seed: the models' seed.
+    :param metrics: the circuit type's metric table.
     :returns: one log chance per candidate; the sum of the per-metric log
         chances and the ``.op`` one, so a tiny chance still ranks.
     """
@@ -657,7 +703,7 @@ def _log_chances(candidates: list[Candidate], start: Candidate,
     log_chance = np.zeros(len(candidates))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
-        for metric in _constrained(spec):
+        for metric in _constrained(spec, metrics):
             direct = start.predicted.get(metric.key) is None
             positions, values = _model_data(metric, measured_points, direct)
             if len(values) < MIN_MODEL_POINTS:

@@ -11,9 +11,10 @@ evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`,
 comparators by :func:`_evaluate_comparator`, or VCOs by :func:`_evaluate_vco`.
 All four judge the measurement the same way (:func:`_judge`).  The rest of
 this docstring describes the op-amp's evaluation; an LDO, a comparator or a
-VCO is sized from its synthesized circuit (none has a recognizer), has no
-gain gate, and has no knob search; of the three only the LDO has a retarget
-loop (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`).  A comparator that
+VCO is sized from its synthesized circuit (none has a recognizer) and has no
+gain gate; of the three only the LDO has a retarget loop
+(:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`) and a knob search
+(:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`).  A comparator that
 decides the wrong way, or a VCO that does not oscillate rail to rail, is
 rejected before its metrics are judged.
 
@@ -76,10 +77,11 @@ from ..sizer import (
 )
 from ..sizer.comparator import COMPARATOR_METRICS, simulate_comparator, size_comparator
 from ..sizer.comparator.verify import DECISIONS
-from ..sizer.ldo import LDO_METRICS, retarget_ldo, simulate_ldo, size_ldo
+from ..sizer.ldo import LDO_METRICS, knob_search_ldo, retarget_ldo, simulate_ldo, size_ldo
 from ..sizer.vco import VCO_METRICS, simulate_vco, size_vco
 from ..sizer.models import MetricDef, SizingResult
 from ..sizer.models import normalized_margins as table_margins
+from ..sizer.models import worst_margin as table_worst_margin
 from ..synthesizer import enumerate_circuits, to_flat_spice
 from ..synthesizer.loader import load_circuit_type
 from ..synthesizer.models import SynthesizedCircuit, TopologyTemplate
@@ -221,8 +223,10 @@ def _evaluate_ldo(
     tech: TechParams,
     spec,
     retarget_rounds: int = 0,
+    knob_search_budget: int = 0,
 ) -> _Outcome:
-    """Run one LDO through size → bias check → simulate → retarget → gate.
+    """Run one LDO through size → bias check → simulate → retarget → knob
+    search → gate.
 
     The LDO is sized from its synthesized circuit
     (:func:`~circuitgenome.sizer.ldo.sizer.size_ldo`); a sizing the sizer
@@ -240,6 +244,11 @@ def _evaluate_ldo(
     :param retarget_rounds: the most retarget rounds
         (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`) a simulated
         LDO that missed the spec may take; 0 skips the loop.
+    :param knob_search_budget: the bench sets, the first sizing's included,
+        the knob search
+        (:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`) may
+        spend on a simulated LDO that still misses the spec after the
+        retarget loop; 0 skips the search.
     :returns: the candidate's outcome; an accepted one carries the bias
         current the sizer chose.
     """
@@ -255,13 +264,25 @@ def _evaluate_ldo(
             return _Outcome(index, variants, "bias_infeasible",
                             detail=next(iter(result.warnings), "bias infeasible"))
         measured = simulate_ldo(netlist_text, result, tech, spec)
+        first, first_measured = result, measured
         rounds_taken = 0
         if retarget_rounds:
             loop = retarget_ldo(circuit, tech, spec, netlist_text, result, measured,
                                 retarget_rounds)
             result, measured, rounds_taken = loop.sizing, loop.measured, loop.round
+        knob_search_sims = 0
+        if knob_search_budget and any(
+                m < 0 for m in table_margins(measured, spec, LDO_METRICS).values()):
+            # As for an op-amp, the search starts from the first sizing.
+            search = knob_search_ldo(circuit, tech, spec, netlist_text, first,
+                                     first_measured, knob_search_budget)
+            knob_search_sims = search.bench_sets
+            if (table_worst_margin(search.measured, spec, LDO_METRICS)
+                    > table_worst_margin(measured, spec, LDO_METRICS)):
+                result, measured, rounds_taken = search.sizing, search.measured, 0
         return _judge(index, variants, measured, spec, LDO_METRICS, netlist_text,
-                      result, ibias_a=result.ibias_a, retarget_rounds=rounds_taken)
+                      result, ibias_a=result.ibias_a, retarget_rounds=rounds_taken,
+                      knob_search_sims=knob_search_sims)
     except Exception as e:  # count, report, and keep the run going
         return _Outcome(index, variants, "errors",
                         detail=f"{type(e).__name__}: {e}")
@@ -558,7 +579,9 @@ def design(
     :param knob_search_budget: when above 0, a circuit that was simulated and
         still misses a spec after the retarget loop (off, skipped or not
         fixed) goes to the knob search
-        (:func:`~circuitgenome.sizer.opamp.knob_search.knob_search`), which may
+        (:func:`~circuitgenome.sizer.opamp.knob_search.knob_search` for an
+        op-amp, :func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`
+        for an LDO), which may
         spend this many bench sets on it, its first sizing's included; its best
         point is then judged against ``spec`` as before.  ``0`` (the default)
         turns the search off.  The search needs scikit-learn
@@ -572,8 +595,8 @@ def design(
         0 and scikit-learn is not installed.
     :raises ValueError: for an unknown template name or circuit type,
         templates of more than one type, a spec that is not the type's, the
-        retarget loop asked of a comparator or VCO run, the knob search asked
-        of a type other than the op-amp, or a tech without a gm/Id LUT.
+        retarget loop or the knob search asked of a comparator or VCO run,
+        or a tech without a gm/Id LUT.
     """
     if not ngspice_available():
         raise RuntimeError(
@@ -581,12 +604,11 @@ def design(
             "found on PATH — install it (e.g. `brew install ngspice`).")
     ctype, selected = _select_templates(
         list(templates) if templates is not None else None, circuit_type)
-    if retarget_rounds and ctype.name not in ("opamp", "ldo"):
-        raise ValueError(f"the retarget loop sizes op-amps and LDOs only; this "
-                         f"run designs '{ctype.name}' circuits")
-    if knob_search_budget and ctype.name != "opamp":
-        raise ValueError(f"the knob search sizes op-amps only; this run designs "
-                         f"'{ctype.name}' circuits")
+    for asked, search in ((retarget_rounds, "retarget loop"),
+                          (knob_search_budget, "knob search")):
+        if asked and ctype.name not in ("opamp", "ldo"):
+            raise ValueError(f"the {search} sizes op-amps and LDOs only; this "
+                             f"run designs '{ctype.name}' circuits")
     if knob_search_budget:
         require_scikit_learn()
     spec = ctype.spec_for(spec)

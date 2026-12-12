@@ -17,7 +17,7 @@ import pytest
 from circuitgenome.sizer import load_tech
 from circuitgenome.sizer.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer.devices.gmid_model import GmIdModel
-from circuitgenome.sizer.ldo import LDO_METRICS, LdoSpec, load_ldo_spec, size_ldo
+from circuitgenome.sizer.ldo import LDO_METRICS, LdoIntent, LdoSpec, load_ldo_spec, size_ldo
 from circuitgenome.sizer.ldo.buffer import (
     BUFFER_CURRENT_RATIO,
     FOLLOWER_GM_ID,
@@ -37,6 +37,7 @@ from circuitgenome.sizer.ldo.error_amp import (
     gate_range,
     output_range,
     output_window,
+    recognize_error_amp,
     size_error_amp,
 )
 from circuitgenome.sizer.ldo.load_step import droop
@@ -298,16 +299,14 @@ def test_behind_the_buffer_an_nmos_input_error_amp_cannot_go_low_enough():
     assert "that turns the pass device fully on at dropout" in result.warnings[-1]
 
 
-def test_the_phase_margin_peaks_at_the_buffers_current_ratio(monkeypatch):
+def test_the_phase_margin_peaks_at_the_buffers_current_ratio():
     """A smaller follower is too slow for the pass gate, a larger one loads
     the error amplifier's output: the predicted margin is highest at the
     ratio the sizer uses."""
-    from circuitgenome.sizer.ldo import buffer
-
     def margin(ratio):
-        monkeypatch.setattr(buffer, "BUFFER_CURRENT_RATIO", ratio)
-        return size_ldo(_circuit(*PMOS_CASCODE_EA, BUFFERED), _tech(),
-                        SPEC).metrics["phase_margin_deg"]
+        return size_ldo(_circuit(*PMOS_CASCODE_EA, BUFFERED), _tech(), SPEC,
+                        intent=LdoIntent(buffer_current_ratio=ratio)
+                        ).metrics["phase_margin_deg"]
 
     at_rule = margin(BUFFER_CURRENT_RATIO)
     assert at_rule > margin(BUFFER_CURRENT_RATIO / 5) + 10
@@ -337,10 +336,10 @@ def test_docs_ldo_sizing_buffer_example():
     assert (len(feasible), len(sized), set(feasible)) == (18, 54, {"pmos_input"})
     # The windows that decide it: this page's step 3 quotes both ends.
     ea = error_amp_spec(model, p, SPEC)
-    nmos = size_error_amp(_circuit(*MIRROR_EA), _tech(), ea)
-    pmos = size_error_amp(_circuit(*PMOS_EA), _tech(), ea)
-    assert round(output_window(nmos[0], nmos[1].transistors, ea)[0], 2) == 0.49
-    assert round(output_window(pmos[0], pmos[1].transistors, ea)[1], 1) == 2.0
+    nmos, pmos = (recognize_error_amp(_circuit(*v)) for v in (MIRROR_EA, PMOS_EA))
+    sized = [size_error_amp(amp, _tech(), ea).transistors for amp in (nmos, pmos)]
+    assert round(output_window(nmos.circuit, sized[0], ea)[0], 2) == 0.49
+    assert round(output_window(pmos.circuit, sized[1], ea)[1], 1) == 2.0
 
 
 # --- the load step ----------------------------------------------------------
@@ -429,9 +428,9 @@ def test_docs_ldo_sizing_worked_example():
     assert tuple(round(v, 2) for v in gate_range(model, p, SPEC)) == (1.16, 2.72)
     windows = {}
     for variants in (MIRROR_EA, PMOS_EA):
-        circuit, sized = size_error_amp(_circuit(*variants), _tech(), ea)
+        amp = recognize_error_amp(_circuit(*variants))
         windows[variants] = tuple(round(v, 2) for v in output_window(
-            circuit, sized.transistors, ea))
+            amp.circuit, size_error_amp(amp, _tech(), ea).transistors, ea))
     assert windows[MIRROR_EA] == (0.49, 3.13)
     assert windows[PMOS_EA][1] == 2.01
 

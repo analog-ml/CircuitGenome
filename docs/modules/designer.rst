@@ -85,7 +85,7 @@ Searching the knobs of a remaining miss
 
 ``--knob-search-budget N`` (``knob_search_budget=N``) turns on the knob
 search, :func:`~circuitgenome.sizer.opamp.knob_search.knob_search`, after the
-retarget loop.  A circuit that was simulated and still misses a spec -- the
+retarget loop (`Designing LDOs`_ has the LDO's).  A circuit that was simulated and still misses a spec -- the
 retarget loop was off, skipped it (a power or PSRR miss) or did not fix it --
 is searched over the sizer's own design knobs (channel lengths, gm/Id values,
 stage current ratios), starting from its first sizing, with up to ``N`` bench
@@ -230,12 +230,13 @@ from an op-amp:
                        margin, regulation, PSRR, quiescent current,
                        load-transient droop                        ─► unverif✗  if a spec is unmeasurable
            retarget    (opt-in) re-size a miss at corrected targets
+           knob search (opt-in) search the sizer's knobs for a remaining miss
         4. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
                                                                     ─► accepted + export sized netlist
 
 There is no LDO recognizer yet, so the LDO is sized from the circuit the
-synthesizer built, not from its netlist; there is no gain gate and no knob
-search (``--knob-search-budget`` is refused).  The netlist commands ``size``,
+synthesizer built, not from its netlist, and there is no gain gate.  The
+netlist commands ``size``,
 ``optimize`` and ``recognize`` refuse LDO templates for the same reason.
 :doc:`../theory/ldo_sizing` explains the sizing and the benches.
 
@@ -245,6 +246,12 @@ simulated and missed only targets the LDO sizer steers on (dropout, loop
 gain, phase margin, quiescent current) is sized again with those targets
 moved by the measured shortfall, up to ``N`` times.
 :ref:`retarget-loop-ldo` explains what differs from the op-amp's loop.
+
+``--knob-search-budget N`` turns on the knob search
+(:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`) for an LDO
+that still misses a spec after that.  Its knobs are the error amplifier's,
+the pass device's, the buffer's and the bias current
+(:ref:`knob-search-ldo`).
 
 .. code-block:: bash
 
@@ -274,9 +281,9 @@ synthesized circuit, with one more rejection:
                                                                      ─► accepted + export sized netlist
 
 A wrong decision fails the comparator whatever its metrics: a comparator
-that is fast but wrong is no comparator.  As for an LDO there is no gain gate
-and no knob search, and the netlist commands refuse its templates; there is
-no retarget loop either.  :doc:`../theory/comparator_sizing` explains the sizing and the
+that is fast but wrong is no comparator.  As for an LDO there is no gain
+gate, and the netlist commands refuse its templates; there is
+no retarget loop and no knob search either.  :doc:`../theory/comparator_sizing` explains the sizing and the
 bench.
 
 .. code-block:: bash
