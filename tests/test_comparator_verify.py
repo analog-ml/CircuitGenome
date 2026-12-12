@@ -1,12 +1,13 @@
 """The comparator's SPICE bench (``sizer/comparator/verify.py``, issues #416,
-#424, #426 and #428).
+#424, #425, #426 and #428).
 
 ``simulate_comparator`` clocks a sized StrongARM through the input signs
 ``+ + − −`` (after a discarded first decision) and measures the decision
 delay, the energy per decision, the reset time, the kickback charge and how
 many decisions went the wrong way.  A double-tail comparator is clocked on
 ``clk`` and its inverse ``clkb``.  When the spec bounds the offset, it also measures the offset's
-spread over mismatch draws, by a bisection on each draw's input.
+spread over mismatch draws, by a bisection on each draw's input; when it
+bounds the noise, the same over noise realisations.
 """
 from __future__ import annotations
 
@@ -22,6 +23,11 @@ from circuitgenome.sizer.comparator import verify
 from circuitgenome.sizer.comparator.verify import (
     DECISIONS,
     INPUT_CM_STEPS,
+    NOISE_BRACKET_V,
+    NOISE_DRAWS,
+    NOISE_LEAD_PERIODS,
+    NOISE_POINTS_PER_PERIOD,
+    NOISE_STEPS,
     SIGNS,
     START_S,
     _input_cm_range,
@@ -32,11 +38,16 @@ from circuitgenome.sizer.comparator.verify import (
     OFFSET_SEED,
     OFFSET_STEPS,
     _decides_high,
-    _offset_sigma,
+    _flip_sigma,
+    _mosfets,
+    _noise_sigma,
+    _noise_sources,
     _reset_time,
     _supply_and_clock,
+    noise_current,
     simulate_comparator,
 )
+from circuitgenome.sizer.comparator.timing import THERMAL_ENERGY_J
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
@@ -133,6 +144,12 @@ def test_the_kickback_is_the_most_charge_an_input_takes_in_one_evaluation():
 
 # --- the offset's bisection ------------------------------------------------------
 
+def _offset_sigma(decides_high):
+    """The bisection as the offset's bench runs it."""
+    return _flip_sigma(decides_high, OFFSET_DRAWS, OFFSET_BRACKET_V, OFFSET_STEPS,
+                       "Offset", "mismatch draws")
+
+
 def test_the_bisection_finds_where_each_draw_flips():
     """Draws that decide high above their own offset: the bisection finds each
     offset to the last bracket's width, so their spread too."""
@@ -179,14 +196,102 @@ def test_each_draw_is_a_mismatched_copy_with_its_own_input(monkeypatch):
     name, ports, body = parse_subckt(to_flat_spice(circuit))
     body = inject_sizes(body, size_comparator(circuit, _tech(), SPEC))
     decided = _decides_high(_tech(), name, ports, body, SPEC, True,
-                            np.array([0.0, 0.01, -0.02]), None)
+                            np.array([0.0, 0.01, -0.02]), None, mismatch_seed=OFFSET_SEED)
     assert decided.tolist() == [True, False, True]
     deck = decks[0]
     assert f".param sw_stat_mismatch=1\n.option seed={OFFSET_SEED}\n" in deck
+    # Without a seed the copies are identical: the noise bench's.
+    _decides_high(_tech(), name, ports, body, SPEC, True, np.array([0.0]), None,
+                  noise="Inoise0_m1 a b PWL(0 0)\n")
+    assert "sw_stat_mismatch=1" not in decks[1] and "Inoise0_m1 a b PWL(0 0)\n" in decks[1]
     assert "Vinp1 inp1 0 dc 1.655\nVinn1 inn1 0 dc 1.645\n" in deck
     assert "Vinp2 inp2 0 dc 1.64\nVinn2 inn2 0 dc 1.66\n" in deck
     assert deck.count("\nXdut") == 3 and "Cp2 outp2 0 2e-14\nCn2 outn2 0 2e-14\n" in deck
     assert f"Xdut2 {' '.join({'vdd!': 'vdd', 'gnd!': '0', 'clk': 'clk'}.get(p, p + '2') for p in ports)}" in deck
+
+
+# --- the noise --------------------------------------------------------------------
+
+def test_noise_samples_have_the_conductances_spectral_density():
+    """Samples Δt apart with a variance of 4kT·g/(2Δt) have a density of
+    4kT·g below 1/Δt; a conductance that changes scales them as its root."""
+    times = np.arange(200_000) * 5e-12
+    current = noise_current(times, np.full(len(times), 1e-4), np.random.default_rng(0))
+    assert np.var(current) == pytest.approx(4 * THERMAL_ENERGY_J * 1e-4 / (2 * 5e-12), rel=0.02)
+    assert abs(np.mean(current)) < 0.01 * np.std(current)
+    quiet = noise_current(times, np.where(times < 0.5e-6, 1e-4, 0.0), np.random.default_rng(0))
+    assert np.all(quiet[times >= 0.5e-6] == 0) and np.all(quiet[:10] == current[:10])
+
+
+def test_every_copy_gets_its_own_noise_across_every_mosfet():
+    circuit = _circuit(*FULL["nmos"])
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    devices = _mosfets(body)
+    assert ("m1_input_pair", "net_int1", "net_tail", "nmos") in devices
+    times = 11e-9 + np.arange(4) * 5e-12
+    conductances = {ref: np.full(4, 1e-4) for ref, *_ in devices}
+    lines = _noise_sources(body, ports, times, conductances, 3).splitlines()
+    assert len(lines) == 3 * len(devices)
+    by_name = {line.split()[0]: line for line in lines}
+    # An internal net is the copy's own; a port is the copy's input or
+    # output, or the shared supply and clock.
+    assert by_name["Inoise1_m1_input_pair"].startswith(
+        "Inoise1_m1_input_pair xdut1.net_int1 xdut1.net_tail PWL(")
+    assert by_name["Inoise2_m1_clocked_tail"].split()[1:3] == ["xdut2.net_tail", "0"]
+    assert by_name["Inoise0_m1_reset"].split()[1:3] == ["outn0", "vdd"]
+    # Zero just outside the window, and a different realisation per copy.
+    points = by_name["Inoise0_m1_input_pair"].split("PWL(")[1].rstrip(")").split()
+    assert (points[:2], points[-2:]) == (["1.099500e-08", "0"], ["1.102000e-08", "0"])
+    assert by_name["Inoise0_m1_input_pair"].split("PWL(")[1] != \
+        by_name["Inoise1_m1_input_pair"].split("PWL(")[1]
+    assert _noise_sources(body, ports, times, conductances, 3).splitlines() == lines
+
+
+def test_the_noise_runs_from_the_end_of_the_reset_to_twice_the_delay_bound(monkeypatch):
+    seen = {}
+
+    def conductances(tech, name, ports, body, spec, nmos_input, times, corner):
+        seen["times"] = times
+        return {ref: np.zeros(len(times)) for ref, *_ in _mosfets(body)}
+
+    def decides_high(tech, name, ports, body, spec, nmos_input, inputs, corner,
+                     mismatch_seed=None, noise=""):
+        seen["mismatch"], seen["copies"] = mismatch_seed, len(inputs)
+        return inputs > 1e-3 * np.linspace(-1, 1, len(inputs))
+
+    monkeypatch.setattr(verify, "_channel_conductances", conductances)
+    monkeypatch.setattr(verify, "_decides_high", decides_high)
+    circuit = _circuit(*FULL["nmos"])
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    sigma, note = _noise_sigma(_tech(), name, ports, body, SPEC, True, None)
+    period = 1 / SPEC.f_clk
+    edge = START_S + period
+    assert seen["times"][0] == pytest.approx(edge - NOISE_LEAD_PERIODS * period)
+    assert seen["times"][-1] == pytest.approx(edge + 2 * SPEC.delay_max_s, abs=period / 1000)
+    assert np.diff(seen["times"]) == pytest.approx(period / NOISE_POINTS_PER_PERIOD)
+    assert (seen["mismatch"], seen["copies"], note) == (None, NOISE_DRAWS, None)
+    assert sigma == pytest.approx(np.std(1e-3 * np.linspace(-1, 1, NOISE_DRAWS), ddof=1),
+                                  abs=2 * NOISE_BRACKET_V / 2 ** NOISE_STEPS)
+
+
+def test_a_failed_noise_run_leaves_the_noise_unmeasured(monkeypatch):
+    monkeypatch.setattr(verify, "run", lambda deck: None)
+    circuit = _circuit(*FULL["nmos"])
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    body = inject_sizes(body, size_comparator(circuit, _tech(), SPEC))
+    assert _noise_sigma(_tech(), name, ports, body, SPEC, True, None) == (
+        None, "Noise not measured: a clocked transient did not finish")
+
+
+def test_docs_comparator_sizing_noise_bench_numbers():
+    """``docs/theory/comparator_sizing.rst``: 12 runs narrow ±20 mV to about
+    10 µV, the noise is sampled every 5 ps on the benchmark's clock, and it
+    starts 1 ns before the edge."""
+    assert (NOISE_STEPS, NOISE_DRAWS, NOISE_BRACKET_V) == (12, 32, 0.02)
+    assert round(2 * NOISE_BRACKET_V / 2 ** NOISE_STEPS * 1e6) == 10
+    period = 1 / SPEC.f_clk
+    assert (round(period / NOISE_POINTS_PER_PERIOD * 1e12), NOISE_LEAD_PERIODS * period) == \
+        (5, pytest.approx(1e-9))
 
 
 # --- the input common-mode range's search ----------------------------------------

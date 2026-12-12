@@ -1,5 +1,5 @@
 """How fast a sized StrongARM decides and resets, what a decision costs, and
-how far device mismatch moves the input it flips at.
+how far device mismatch and thermal noise move the input it flips at.
 
 The models follow one decision of an NMOS-input StrongARM (a PMOS-input one is
 its mirror image, with the rails swapped).  ``P``/``Q`` are the input pair's
@@ -23,7 +23,9 @@ splits between the two input devices, ``I/2`` each:
 The delay is ``t₁ + t₂ + t₃ + t₄`` (Razavi, "The StrongARM Latch", IEEE
 Solid-State Circuits Magazine, 2015).  The same ``A_v`` sets the offset
 (:func:`offset_sigma`): the input pair's threshold mismatch is at the input
-as it is, and the latch's is divided by ``A_v``.
+as it is, and the latch's is divided by ``A_v``.  It sets the noise too
+(:func:`noise_sigma`): steps 1 and 2 integrate the input pair's noise current
+on the same nodes as the signal.
 :doc:`/theory/comparator_sizing` explains each step and what the models leave
 out.
 """
@@ -37,6 +39,13 @@ from .models import ComparatorSpec
 #: ``ln 10``: the time constants a node takes to come within 10 % of the rail
 #: it is reset to.
 SETTLE_TO_10_PERCENT = math.log(10.0)
+
+#: ``kT`` in J at 300.15 K, ngspice's default temperature (27 °C).
+THERMAL_ENERGY_J = 1.380649e-23 * 300.15
+#: A MOSFET channel's thermal noise is a current of spectral density
+#: ``4kT·γ·gm``; ``γ`` is 2/3 for a long channel in saturation, and close to
+#: that in weak inversion.
+NOISE_GAMMA = 2.0 / 3.0
 
 
 @dataclass(frozen=True)
@@ -98,15 +107,12 @@ def delay(state: LatchState, spec: ComparatorSpec) -> float:
     :param spec: the comparator spec; its ``overdrive_v``, ``vdd`` and ``cl``.
     :returns: the delay in s.
     """
-    half = state.i_peak / 2.0
-    t1 = state.c_p * state.vth_stack / half if state.resets_internal else 0.0
-    t2 = state.c_x * state.vth_top / half
     dv0 = integration_gain(state) * spec.overdrive_v
     tau = state.c_x / state.gm_latch
     t3 = tau * math.log(max((spec.vdd / 2.0) / dv0, 1.0))
     t4 = (spec.cl * (spec.vdd / 2.0) / state.buffer_on_current
           if state.buffer_on_current else 0.0)
-    return t1 + t2 + t3 + t4
+    return integration_time(state) + t3 + t4
 
 
 def energy(state: LatchState, spec: ComparatorSpec) -> float:
@@ -179,3 +185,61 @@ def offset_sigma(state: LatchState) -> float:
     :returns: the standard deviation of the offset in V.
     """
     return math.hypot(state.sigma_pair, latch_offset_sigma(state))
+
+
+def integration_time(state: LatchState) -> float:
+    """How long the input pair's current discharges the nodes before
+    regeneration takes over: steps 1 and 2, ``t₁ + t₂``.
+
+    :param state: the sized StrongARM.
+    :returns: the time in s.
+    """
+    half = state.i_peak / 2.0
+    t1 = state.c_p * state.vth_stack / half if state.resets_internal else 0.0
+    return t1 + state.c_x * state.vth_top / half
+
+
+def integration_noise_sigma(charge_per_volt: float, capacitance: float,
+                            noisy_gm_ratio: float = 1.0) -> float:
+    """The input-referred noise of a stage that integrates its input onto a
+    pair of nodes, as one standard deviation.
+
+    Over the integration time ``t`` an input ``ΔV`` puts a charge difference
+    ``Q_v·ΔV`` on the two nodes, with ``Q_v = gm·t`` the signal's charge per
+    volt.  Noise puts charge there too:
+
+    - a device carrying the integrated current adds a white current of
+      density ``4kT·γ·gm``, which over ``t`` leaves a charge variance of
+      ``2kT·γ·gm·t`` on its node, and twice that between the two nodes;
+    - the reset leaves ``kT·C`` of charge variance on each node, ``2kT·C``
+      between the two.
+
+    Dividing by ``Q_v``:
+    ``σ² = 4kT·γ·(Σgm/gm_in)/Q_v + 2kT·C/Q_v²``.
+
+    :param charge_per_volt: ``Q_v`` in C/V: the input device's
+        transconductance times the integration time.
+    :param capacitance: the capacitance ``C`` on each node the reset leaves
+        its noise on, in F.
+    :param noisy_gm_ratio: ``Σgm/gm_in``: the transconductances of one side's
+        devices that carry the integrated current, over the input device's.
+    :returns: the standard deviation in V.
+    """
+    integrated = 4.0 * THERMAL_ENERGY_J * NOISE_GAMMA * noisy_gm_ratio / charge_per_volt
+    sampled = 2.0 * THERMAL_ENERGY_J * capacitance / charge_per_volt ** 2
+    return math.sqrt(integrated + sampled)
+
+
+def noise_sigma(state: LatchState) -> float:
+    """The input-referred thermal noise, as one standard deviation.
+
+    The input pair's current, and its noise with it, is integrated through
+    steps 1 and 2 (:func:`integration_time`), and the reset leaves its noise
+    on ``X``/``Y`` (:func:`integration_noise_sigma`).  The latch's stacked
+    devices only pass the pair's current on, so their own noise counts
+    little and is left out.
+
+    :param state: the sized StrongARM.
+    :returns: the standard deviation of the noise in V.
+    """
+    return integration_noise_sigma(state.gm_pair * integration_time(state), state.c_x)

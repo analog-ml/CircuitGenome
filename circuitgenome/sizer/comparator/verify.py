@@ -1,7 +1,7 @@
 """Measure a sized StrongARM or double-tail comparator in ngspice: one clocked
 transient for the timing, the energy and the kickback, a Monte Carlo of
-clocked transients for the offset, and a search over the input common mode
-for the range it works in.
+clocked transients for the offset and another for the noise, and a search
+over the input common mode for the range it works in.
 
 The bench clocks the comparator through :data:`DECISIONS` decisions plus a
 first one it discards, which starts from the operating point rather than from
@@ -46,16 +46,32 @@ The definitions are the sizer's (:mod:`~.timing`):
   evaluation phase: that source's current, summed from the start of the
   clock's evaluation edge to the start of its reset edge.  The larger of the
   two inputs', at the worst of the measured decisions.
+* **Input-referred noise.**  Measured only when the spec bounds it
+  (``noise_max_v``), since it costs as much as the offset.  ngspice has no
+  device noise in a transient, so the bench adds it: across every MOSFET of
+  every copy, a current source of white Gaussian noise
+  (:func:`_noise_sources`).  Its density follows the device through the
+  decision, ``4kT·(γ·gm + gds)`` with the ``gm`` and ``gds`` a noiseless run
+  reads at each instant (:func:`_channel_conductances`): ``γ·gm`` is the
+  channel's noise in saturation and ``gds`` a switch's in triode.  Every
+  copy gets its own noise, the same in every run, and no mismatch.  The
+  bisection of the offset then finds the input at which each copy's decision
+  flips, and the metric is the standard deviation of those inputs over
+  :data:`NOISE_DRAWS` copies.  The noise runs from
+  :data:`NOISE_LEAD_PERIODS` of a period before the read decision's
+  evaluation edge, to take in the end of the reset, until twice
+  ``delay_max_s`` after it.
 """
 from __future__ import annotations
 
 import numpy as np
 
 from ..models import SizingResult, TechParams
-from ..spice.netlist import dut, inject_sizes, parse_subckt
+from ..spice.netlist import dev_prefix, dut, inject_sizes, parse_subckt
 from ..spice.ngspice import run
 from ..spice.waveform import crossings, pulse_source, window_average
 from .models import COMPARATOR_METRICS, ComparatorSpec
+from .timing import NOISE_GAMMA, THERMAL_ENERGY_J
 
 #: The input's sign at each decision, the first one discarded: every sign
 #: once after the same sign and once after the other.
@@ -84,6 +100,19 @@ OFFSET_STEPS = 12
 #: which way each comparator decided.
 OFFSET_POINTS_PER_PERIOD = 500
 
+#: Noise realisations the noise is measured over, all in one deck: as for
+#: the offset, the standard deviation of 32 is uncertain by about 13 %.
+NOISE_DRAWS = 32
+#: The seed of the noise realisations: every run repeats the same noise.
+NOISE_SEED = 1
+#: The largest noise-shifted flip the bisection can find, in V either side of
+#: zero, and its steps: 12 leave about 10 µV.
+NOISE_BRACKET_V, NOISE_STEPS = 0.02, 12
+#: Noise samples per clock period; between samples the source ramps.
+NOISE_POINTS_PER_PERIOD = 2000
+#: How long before the evaluation edge the noise starts, in clock periods.
+NOISE_LEAD_PERIODS = 0.1
+
 #: Bisection steps towards a rail the comparator does not work at, each
 #: halving the bracket from ``vcm``: 8 leave under 1 % of the supply.
 INPUT_CM_STEPS = 8
@@ -108,8 +137,9 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
     :param spec: the comparator spec.
     :param corner: the PDK corner; ``None`` for the technology's nominal one.
     :returns: one entry per :data:`~.models.COMPARATOR_METRICS` key, ``None``
-        for a metric that could not be measured, and for the offset and the
-        input common-mode range when the spec does not bound them;
+        for a metric that could not be measured, and for the offset, the
+        noise and the input common-mode range when the spec does not bound
+        them;
         ``wrong_decisions``, how many of the
         :data:`DECISIONS` measured decisions did not follow the input
         (``None`` when the run failed); and ``notes`` explaining each
@@ -160,6 +190,7 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
         "input_cm_min_v": None,
         "input_cm_max_v": None,
         "kickback_c": _kickback_charge(t, [columns["i(Vinp)"], columns["i(Vinn)"]], spec),
+        "noise_sigma_v": None,
         "wrong_decisions": wrong,
     }
     notes = []
@@ -168,9 +199,15 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
     if measured["reset_s"] is None:
         notes.append("Reset time not measured: a node did not reset before the next decision")
     if spec.offset_max_v is not None:
-        measured["offset_sigma_v"], note = _offset_sigma(
+        measured["offset_sigma_v"], note = _flip_sigma(
             lambda inputs: _decides_high(tech, name, ports, body, spec, nmos_input,
-                                         inputs, corner))
+                                         inputs, corner, mismatch_seed=OFFSET_SEED),
+            OFFSET_DRAWS, OFFSET_BRACKET_V, OFFSET_STEPS, "Offset", "mismatch draws")
+        if note:
+            notes.append(note)
+    if spec.noise_max_v is not None:
+        measured["noise_sigma_v"], note = _noise_sigma(tech, name, ports, body, spec,
+                                                       nmos_input, corner)
         if note:
             notes.append(note)
     if spec.input_cm_min_v is not None or spec.input_cm_max_v is not None:
@@ -350,49 +387,58 @@ def _input_sources(spec: ComparatorSpec, vcm: float, copy: str = "") -> str:
         for port, s in (("inp", 1), ("inn", -1)))
 
 
-def _offset_sigma(decides_high) -> tuple[float | None, str | None]:
-    """The spread of the input-referred offset over :data:`OFFSET_DRAWS`
-    mismatch draws, by a bisection on each draw's input.
+def _flip_sigma(decides_high, draws: int, bracket_v: float, steps: int, metric: str,
+                drawn: str) -> tuple[float | None, str | None]:
+    """The spread, over a set of draws, of the input at which the decision
+    flips, by a bisection on each draw's input.
 
-    Each draw starts bracketed by ``±OFFSET_BRACKET_V``.  A step puts every
-    draw's input at the middle of its bracket and keeps the half the flip is
-    in: the lower half when the draw decided high, the upper one otherwise.
+    Each draw starts bracketed by ``±bracket_v``.  A step puts every draw's
+    input at the middle of its bracket and keeps the half the flip is in: the
+    lower half when the draw decided high, the upper one otherwise.
 
     :param decides_high: called with one differential input per draw, in V;
         returns whether each draw decided ``outp`` above ``outn``, or ``None``
         when the run failed.
-    :returns: ``(sigma, note)``: the standard deviation of the offsets in V,
-        or ``None`` with the reason it was not measured.
+    :param draws: how many draws there are.
+    :param bracket_v: the largest flip input the bisection can find, in V
+        either side of zero.
+    :param steps: the bisection steps, each halving a draw's bracket.
+    :param metric: what the spread is, for the note: ``"Offset"`` or
+        ``"Noise"``.
+    :param drawn: what is drawn, for the note, e.g. ``"mismatch draws"``.
+    :returns: ``(sigma, note)``: the standard deviation of the flip inputs in
+        V, or ``None`` with the reason it was not measured.
     """
-    low = np.full(OFFSET_DRAWS, -OFFSET_BRACKET_V)
-    high = np.full(OFFSET_DRAWS, OFFSET_BRACKET_V)
-    for _ in range(OFFSET_STEPS):
+    low, high = np.full(draws, -bracket_v), np.full(draws, bracket_v)
+    for _ in range(steps):
         middle = (low + high) / 2
         decided = decides_high(middle)
         if decided is None:
-            return None, "Offset not measured: a clocked transient did not finish"
+            return None, f"{metric} not measured: a clocked transient did not finish"
         low, high = np.where(decided, low, middle), np.where(decided, middle, high)
-    offsets = (low + high) / 2
+    flips = (low + high) / 2
     # A draw that decided the same way at every step ends at the bracket's
     # edge: its decision never flipped inside the bracket.
-    outside = int(np.sum(np.abs(offsets) > OFFSET_BRACKET_V - (high - low)))
+    outside = int(np.sum(np.abs(flips) > bracket_v - (high - low)))
     if outside:
-        return None, (f"Offset not measured: {outside} of {OFFSET_DRAWS} mismatch draws "
-                      f"did not flip within ±{OFFSET_BRACKET_V * 1e3:.0f} mV")
-    return float(np.std(offsets, ddof=1)), None
+        return None, (f"{metric} not measured: {outside} of {draws} {drawn} "
+                      f"did not flip within ±{bracket_v * 1e3:.0f} mV")
+    return float(np.std(flips, ddof=1)), None
 
 
 def _decides_high(tech: TechParams, name: str, ports: list[str], body: list[str],
                   spec: ComparatorSpec, nmos_input: bool, inputs: np.ndarray,
-                  corner: str | None) -> np.ndarray | None:
-    """Clock one mismatched copy of the comparator per input and read which
-    way each decides.
+                  corner: str | None, mismatch_seed: int | None = None,
+                  noise: str = "") -> np.ndarray | None:
+    """Clock one copy of the comparator per input and read which way each
+    decides.
 
     Every copy has its own inputs and loads and shares the supply and the
     clock, which are ideal sources.  The copies decide twice and the second
     decision is read, at the instant the main bench reads a decision's sign.
 
-    :param tech: the technology; it must have a mismatch model.
+    :param tech: the technology; with ``mismatch_seed`` it must have a
+        mismatch model.
     :param name: the comparator subcircuit's name.
     :param ports: its ports.
     :param body: its sized body lines.
@@ -400,6 +446,9 @@ def _decides_high(tech: TechParams, name: str, ports: list[str], body: list[str]
     :param nmos_input: whether it evaluates while ``clk`` is high.
     :param inputs: each copy's constant differential input ``inp − inn`` in V.
     :param corner: the PDK corner; ``None`` for the nominal one.
+    :param mismatch_seed: gives every copy its own draw of the PDK's device
+        mismatch, with this seed; ``None`` for identical copies.
+    :param noise: the copies' noise sources (:func:`_noise_sources`).
     :returns: whether each copy's ``outp`` ended above its ``outn``; ``None``
         when the run did not finish.
     """
@@ -409,14 +458,145 @@ def _decides_high(tech: TechParams, name: str, ports: list[str], body: list[str]
         f"Vinn{k} inn{k} 0 dc {spec.vcm - v_in / 2:.9g}\n" for k, v_in in enumerate(inputs)])
     step = period / OFFSET_POINTS_PER_PERIOD
     read = START_S + spec.t_rise / 2 + 1.5 * period - spec.t_rise
-    table = run(dut(tech, name, body, corner, OFFSET_SEED).replace("__PORTS__", " ".join(ports))
-                + _supply_and_clock(spec, nmos_input, ports) + copies + _OPTIONS
+    table = run(dut(tech, name, body, corner, mismatch_seed).replace("__PORTS__",
+                                                                     " ".join(ports))
+                + _supply_and_clock(spec, nmos_input, ports) + copies + noise + _OPTIONS
                 + f".control\ntran {step:g} {START_S + spec.t_rise + 2 * period:g} 0 {step:g}\n"
                 + f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")
     if table is None:
         return None
     return np.array([np.interp(read, table[:, 0], table[:, 2 * k + 1]) > 0
                      for k in range(len(inputs))])
+
+
+def _noise_sigma(tech: TechParams, name: str, ports: list[str], body: list[str],
+                 spec: ComparatorSpec, nmos_input: bool,
+                 corner: str | None) -> tuple[float | None, str | None]:
+    """The input-referred noise: the spread of the flip input over
+    :data:`NOISE_DRAWS` noise realisations.
+
+    :param tech: the technology.
+    :param name: the comparator subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the comparator spec.
+    :param nmos_input: whether it evaluates while ``clk`` is high.
+    :param corner: the PDK corner; ``None`` for the nominal one.
+    :returns: ``(sigma, note)``: the standard deviation in V, or ``None``
+        with the reason it was not measured.
+    """
+    period = 1.0 / spec.f_clk
+    edge = START_S + period                    # the read decision's evaluation edge
+    times = np.arange(edge - NOISE_LEAD_PERIODS * period,
+                      edge + min(2.0 * spec.delay_max_s, spec.half_period),
+                      period / NOISE_POINTS_PER_PERIOD)
+    conductances = _channel_conductances(tech, name, ports, body, spec, nmos_input,
+                                         times, corner)
+    if conductances is None:
+        return None, "Noise not measured: a clocked transient did not finish"
+    noise = _noise_sources(body, ports, times, conductances, NOISE_DRAWS)
+    return _flip_sigma(
+        lambda inputs: _decides_high(tech, name, ports, body, spec, nmos_input, inputs,
+                                     corner, noise=noise),
+        NOISE_DRAWS, NOISE_BRACKET_V, NOISE_STEPS, "Noise", "noise draws")
+
+
+def _mosfets(body: list[str]) -> list[tuple[str, str, str, str]]:
+    """The MOSFETs of a comparator's body.
+
+    :param body: the sized body lines.
+    :returns: per MOSFET, ``(ref, drain net, source net, type)``.
+    """
+    return [(tok[0], tok[1], tok[3], tok[5]) for tok in (line.split() for line in body)
+            if tok and tok[0][:1].lower() == "m"]
+
+
+def _channel_conductances(tech: TechParams, name: str, ports: list[str], body: list[str],
+                          spec: ComparatorSpec, nmos_input: bool, times: np.ndarray,
+                          corner: str | None) -> dict[str, np.ndarray] | None:
+    """What sets each MOSFET's thermal noise through one decision:
+    ``γ·gm + gds`` at each instant, read from a noiseless run at the spec's
+    overdrive.
+
+    :param tech: the technology.
+    :param name: the comparator subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the comparator spec.
+    :param nmos_input: whether it evaluates while ``clk`` is high.
+    :param times: the instants to read at, in s, within the bench's second
+        period.
+    :param corner: the PDK corner; ``None`` for the nominal one.
+    :returns: MOSFET ref -> the conductance in A/V at each of ``times``;
+        ``None`` when the run did not finish.
+    """
+    refs = [(ref, dev_prefix(tech, ref, dtype)) for ref, _d, _s, dtype in _mosfets(body)]
+    probes = [f"{handle}[{quantity}]" for _ref, handle in refs for quantity in ("gm", "gds")]
+    step = (1.0 / spec.f_clk) / POINTS_PER_PERIOD
+    half = spec.overdrive_v / 2
+    table = run(dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
+                + _supply_and_clock(spec, nmos_input, ports)
+                + f"Vinp inp 0 dc {spec.vcm + half:.9g}\nVinn inn 0 dc {spec.vcm - half:.9g}\n"
+                + f"Cp outp 0 {spec.cl}\nCn outn 0 {spec.cl}\n"
+                + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n" + _OPTIONS
+                + f".control\nsave {' '.join(probes)}\n"
+                + f"tran {step:g} {times[-1] + step:g} 0 {step:g}\n"
+                + f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")
+    if table is None:
+        return None
+    read = {probe: np.interp(times, table[:, 0], np.abs(table[:, 2 * k + 1]))
+            for k, probe in enumerate(probes)}
+    return {ref: NOISE_GAMMA * read[f"{handle}[gm]"] + read[f"{handle}[gds]"]
+            for ref, handle in refs}
+
+
+def noise_current(times: np.ndarray, conductance: np.ndarray,
+                  rng: np.random.Generator) -> np.ndarray:
+    """One realisation of a conductance's thermal noise current, sampled.
+
+    The noise has a spectral density of ``4kT·g``.  Samples a step ``Δt``
+    apart with a variance of ``4kT·g/(2·Δt)``, joined by ramps, have that
+    density at every frequency well under ``1/Δt``.
+
+    :param times: the sample instants in s, evenly spaced.
+    :param conductance: the conductance ``g`` in A/V at each instant.
+    :param rng: the random generator the samples are drawn from.
+    :returns: the current in A at each instant.
+    """
+    step = times[1] - times[0]
+    return rng.standard_normal(len(times)) * np.sqrt(
+        4.0 * THERMAL_ENERGY_J * conductance / (2.0 * step))
+
+
+def _noise_sources(body: list[str], ports: list[str], times: np.ndarray,
+                   conductances: dict[str, np.ndarray], draws: int) -> str:
+    """A noise current source across every MOSFET of every copy
+    (:func:`_copies`), each with its own realisation.
+
+    :param body: the sized body lines.
+    :param ports: the comparator's ports.
+    :param times: the noise's sample instants in s.
+    :param conductances: MOSFET ref -> ``γ·gm + gds`` at each instant
+        (:func:`_channel_conductances`).
+    :param draws: how many copies the deck holds.
+    :returns: the source lines; each is zero outside ``times``.
+    """
+    def net(name: str, copy: int) -> str:
+        """A body net as copy ``copy``'s deck sees it."""
+        if name in ("inp", "inn", "outp", "outn"):
+            return f"{name}{copy}"
+        return _NETMAP[name] if name in ports else f"xdut{copy}.{name}"
+
+    rng = np.random.default_rng(NOISE_SEED)
+    step = times[1] - times[0]
+    lines = []
+    for copy in range(draws):
+        for ref, drain, source, _dtype in _mosfets(body):
+            points = " ".join(f"{t:.6e} {i:.4e}" for t, i in zip(
+                times, noise_current(times, conductances[ref], rng)))
+            lines.append(f"Inoise{copy}_{ref} {net(drain, copy)} {net(source, copy)} "
+                         f"PWL({times[0] - step:.6e} 0 {points} {times[-1] + step:.6e} 0)\n")
+    return "".join(lines)
 
 
 def _supply_and_clock(spec: ComparatorSpec, nmos_input: bool, ports: list[str]) -> str:

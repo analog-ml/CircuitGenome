@@ -38,7 +38,7 @@ import math
 from dataclasses import dataclass
 
 from .models import ComparatorSpec
-from .timing import SETTLE_TO_10_PERCENT
+from .timing import SETTLE_TO_10_PERCENT, integration_noise_sigma
 
 
 @dataclass(frozen=True)
@@ -205,3 +205,25 @@ def offset_sigma(state: DoubleTailState, spec: ComparatorSpec) -> float:
     return math.sqrt(state.sigma_pair ** 2
                      + (state.sigma_input ** 2 + source ** 2) / a1 ** 2
                      + (state.sigma_rail / (a1 * latch_stage_gain(state))) ** 2)
+
+
+def noise_sigma(state: DoubleTailState, spec: ComparatorSpec) -> float:
+    """The input-referred thermal noise, as one standard deviation.
+
+    Each stage integrates (:func:`~.timing.integration_noise_sigma`), and a
+    stage of gain ``A`` onto nodes of capacitance ``C`` holds ``A·C`` of
+    signal charge per volt: the preamp ``A₁·C_P`` on ``P``/``Q``, where only
+    the input device carries the integrated current; the latch stage
+    ``A₂·C_X`` on ``X``/``Y``, where an input device and a cross-coupled
+    device on the tail do.  The latch stage's noise is behind the preamp, so
+    it counts ``1/A₁`` as much.
+
+    :param state: the sized comparator.
+    :param spec: the comparator spec; its ``vdd``.
+    :returns: the standard deviation of the noise in V.
+    """
+    a1 = preamp_gain(state, spec)
+    preamp = integration_noise_sigma(a1 * state.c_p, state.c_p)
+    latch_stage = integration_noise_sigma(latch_stage_gain(state) * state.c_x, state.c_x,
+                                          1.0 + state.gm_source / state.gm_input)
+    return math.hypot(preamp, latch_stage / a1)

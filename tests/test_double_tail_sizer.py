@@ -30,6 +30,7 @@ from circuitgenome.sizer.comparator.sizer import (
     _sizer_for,
     size_at,
 )
+from circuitgenome.sizer.comparator.timing import integration_noise_sigma
 from tests.test_comparator_sizer import SPEC, _circuit, _comparators, _tech
 
 TEMPLATES = ("double_tail_comparator", "double_tail_comparator_buffered")
@@ -179,6 +180,16 @@ def test_the_reset_is_the_slower_of_the_drains_and_the_outputs():
     slow_precharge = replace(STATE, r_precharge=100e3, r_input=10.0)
     assert double_tail.reset_time(slow_precharge, SPEC) == pytest.approx(
         100e3 * 5e-15 * math.log(10.0))
+
+
+def test_the_noise_adds_the_latch_stages_behind_the_preamps_gain():
+    a1, a2 = double_tail.preamp_gain(STATE, SPEC), double_tail.latch_stage_gain(STATE)
+    preamp = integration_noise_sigma(a1 * STATE.c_p, STATE.c_p)
+    latch_stage = integration_noise_sigma(a2 * STATE.c_x, STATE.c_x, 1.0 + 400 / 500)
+    assert double_tail.noise_sigma(STATE, SPEC) == pytest.approx(
+        math.hypot(preamp, latch_stage / a1))
+    assert (round(preamp * 1e6), round(latch_stage * 1e6),
+            round(double_tail.noise_sigma(STATE, SPEC) * 1e6)) == (275, 556, 275)
 
 
 def test_the_offset_refers_each_pair_through_the_gain_in_front_of_it():
