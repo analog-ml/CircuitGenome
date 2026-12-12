@@ -783,7 +783,18 @@ stage holds the same variant, and a ring of NMOS-only stages drops the bias
 branch that would feed nothing (:ref:`compat-ring`).  The load and the
 start-up kick are not part of the circuit; a testbench adds them.
 
-Each template makes two circuits, one per delay cell:
+**Differential rings.**  ``ring_vco_diff_3`` and ``ring_vco_diff_4`` carry
+the signal on two nets per stage, ``net_p<k>`` and ``net_n<k>``.  Their
+stage is ``symmetric_load_cell``, a differential pair whose outputs swing a
+fixed depth below the supply; ``replica_half_cell`` sets that depth, and
+``differential_to_single_ended`` turns it into a rail-to-rail output.  A
+stage does not invert, so the last one's outputs are crossed on their way
+back to the first: that is the ring's one inversion, and it lets an even
+number of stages oscillate.  :ref:`vco-differential` explains what the
+differential ring is for.
+
+Each current-starved template makes two circuits, one per delay cell, and
+each differential template one:
 
 .. include:: ../topology_counts_vco.rst
 

@@ -18,8 +18,8 @@ Topology Synthesizer (SYN)
 blocks and writes them as SPICE netlists.  ``--type ldo`` generates
 low-dropout regulators instead (:ref:`synthesizer-ldo`), and
 ``--type comparator`` clocked StrongARM and double-tail comparators
-(:ref:`synthesizer-comparator`), and ``--type vco`` current-starved ring
-VCOs (:ref:`synthesizer-vco`).
+(:ref:`synthesizer-comparator`), and ``--type vco`` ring VCOs,
+current-starved and differential (:ref:`synthesizer-vco`).
 
 .. code-block:: bash
 
@@ -96,7 +96,7 @@ Generating circuits
    # StrongARM and double-tail comparators, with and without an output buffer
    circuitgenome synthesize --type comparator --output-dir ./comparators/
 
-   # Current-starved ring VCOs, three and five stages
+   # Ring VCOs: current-starved, and differential
    circuitgenome synthesize --type vco --output-dir ./vcos/
 
 Sample output (``--stages 2 --dry-run``)::
@@ -459,7 +459,7 @@ so ngspice must be on ``PATH``.
    circuitgenome design --all --type comparator --spec comparator_spec.yaml \
        --output-dir comparators/
 
-   # Current-starved ring VCOs, to a VCO spec
+   # Ring VCOs, to a VCO spec
    circuitgenome design --all --type vco --spec vco_spec.yaml --output-dir vcos/
 
 The surviving sized netlists and a ``report.json`` (per-template statistics and

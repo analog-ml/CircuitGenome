@@ -18,6 +18,14 @@
 #                              current vctrl sets
 #   output_inverter: in, out, vdd, gnd
 #                      - one inverter between the ring and the load
+#
+# A differential ring (issue #432) is built from three more categories:
+#   differential_delay_cell:    inp, inn, outp, outn, vbn, vbp, vdd, gnd
+#                                 - vbn : the tail's gate (vctrl)
+#                                 - vbp : the loads' control level, the
+#                                         bottom of the swing
+#   replica_bias:               vctrl, vbp, vdd, gnd
+#   differential_output_buffer: inp, inn, out, vdd, gnd
 
 modules:
 
@@ -83,3 +91,69 @@ modules:
     devices:
       - {ref: mp1, type: pmos, d: out, g: in, s: vdd, b: vdd}
       - {ref: mn1, type: nmos, d: out, g: in, s: gnd, b: gnd}
+
+  # ── DIFFERENTIAL DELAY CELL ─────────────────────────────────────────────
+  # A differential pair on a tail current, each side loaded by a "symmetric
+  # load": a diode-connected PMOS in parallel with one gated by vbp.  The two
+  # together behave like a resistor, so each output swings from vdd down to
+  # vbp and no further.  The cell does not invert: inp high pulls outn low.
+  - name: symmetric_load_cell
+    category: differential_delay_cell
+    display_name: "Symmetric-Load Differential Delay Cell"
+    ports:
+      - {name: inp,  role: input}
+      - {name: inn,  role: input}
+      - {name: outp, role: output}
+      - {name: outn, role: output}
+      - {name: vbn,  role: input}
+      - {name: vbp,  role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: tail, g: vbn,  s: gnd,  b: gnd}
+      - {ref: mn2, type: nmos, d: outn, g: inp,  s: tail, b: gnd}
+      - {ref: mn3, type: nmos, d: outp, g: inn,  s: tail, b: gnd}
+      - {ref: mp1, type: pmos, d: outn, g: outn, s: vdd,  b: vdd}
+      - {ref: mp2, type: pmos, d: outn, g: vbp,  s: vdd,  b: vdd}
+      - {ref: mp3, type: pmos, d: outp, g: outp, s: vdd,  b: vdd}
+      - {ref: mp4, type: pmos, d: outp, g: vbp,  s: vdd,  b: vdd}
+
+  # ── REPLICA BIAS ────────────────────────────────────────────────────────
+  # Half a delay cell with its input held on and its load diode-connected.
+  # It carries the cell's tail current, so its output, vbp, is the level a
+  # cell's output falls to when the whole tail current flows through one
+  # load: the bottom of the swing.
+  - name: replica_half_cell
+    category: replica_bias
+    display_name: "Replica Half-Cell Bias"
+    ports:
+      - {name: vctrl, role: input}
+      - {name: vbp,   role: output}
+      - {name: vdd,   role: supply}
+      - {name: gnd,   role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: tail, g: vctrl, s: gnd,  b: gnd}
+      - {ref: mn2, type: nmos, d: vbp,  g: vdd,   s: tail, b: gnd}
+      - {ref: mp1, type: pmos, d: vbp,  g: vbp,   s: vdd,  b: vdd}
+      - {ref: mp2, type: pmos, d: vbp,  g: vbp,   s: vdd,  b: vdd}
+
+  # ── DIFFERENTIAL OUTPUT BUFFER ──────────────────────────────────────────
+  # Turns the ring's small differential swing near vdd into a rail-to-rail
+  # output.  Each ring output gates a PMOS from vdd; one drives a node
+  # directly, the other through an NMOS mirror, and an inverter follows.
+  - name: differential_to_single_ended
+    category: differential_output_buffer
+    display_name: "Differential to Single-Ended Output Buffer"
+    ports:
+      - {name: inp, role: input}
+      - {name: inn, role: input}
+      - {name: out, role: output}
+      - {name: vdd, role: supply}
+      - {name: gnd, role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: x,   g: inp, s: vdd, b: vdd}
+      - {ref: mp2, type: pmos, d: m,   g: inn, s: vdd, b: vdd}
+      - {ref: mn1, type: nmos, d: m,   g: m,   s: gnd, b: gnd}
+      - {ref: mn2, type: nmos, d: x,   g: m,   s: gnd, b: gnd}
+      - {ref: mp3, type: pmos, d: out, g: x,   s: vdd, b: vdd}
+      - {ref: mn3, type: nmos, d: out, g: x,   s: gnd, b: gnd}

@@ -12,5 +12,9 @@
      - 2
    * - ``ring_vco_5``
      - 2
+   * - ``ring_vco_diff_3``
+     - 1
+   * - ``ring_vco_diff_4``
+     - 1
    * - **Total**
-     - **4**
+     - **6**
