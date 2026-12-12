@@ -528,7 +528,9 @@ its ``run --type vco``.
 Key VCO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``66e0a3e``, 4 VCOs, 2 counted).  These
+From the run recorded below (commit ``598f0da``, 6 VCOs, 4 counted).  Unless
+it says otherwise, a note is about the four current-starved rings; the two
+differential rings (#432) have their own notes at the end.  These
 notes are hand-written; re-check them when the snapshot is regenerated.
 
 * **The frequency is read high.**  At ``vctrl_max`` every ring that runs
@@ -587,7 +589,33 @@ notes are hand-written; re-check them when the snapshot is regenerated.
   set by PMOS starving devices that mirror the current at a gm/Id of 6, a
   far noisier way to set a current than the NMOS-only ring's fully-on
   inverter PMOS.
-* **The benchmark accepts 1 of 4** in ``design --all --type vco``: the
+* **Differential: the frequency is read within 12 %.**  The 3-stage and the
+  4-stage differential ring measure 370 and 317 MHz at ``vctrl_max`` against
+  a predicted 360, 1.03 and 0.88 times, and 48 and 43 MHz at ``vctrl_min``
+  against 41.  A stage that switches like a resistor charging a capacitor
+  is a closer picture than the starved inverter's, so the sizer carries a
+  20 % design margin for these rings instead of 70 %.
+* **Differential: the supply moves the frequency a third as much.**  They
+  measure 30.5 and 26.5 MHz per volt of supply, against 94 MHz/V for the
+  5-stage ring starved on both rails.  The model predicts 10 MHz/V: it lets
+  the supply in only through the tail device.
+* **Differential: the tuning curve is straighter.**  They measure a
+  linearity of 0.92 and 0.87 against the starved rings' 0.73, and tune 167
+  and 144 MHz/V at their steepest against a predicted 170.
+* **Differential: more power, read a fifth low.**  Every stage draws its
+  tail current all the time: 1.64 and 2.03 mW, 1.27 times the predicted
+  1.29 and 1.59 mW, against 0.96 mW for the starved ring.
+* **Differential: more jitter.**  They show 4.45 and 2.65 ps of period
+  jitter, −90.0 and −96.5 dBc/Hz at 1 MHz, against the starved rings'
+  0.57–0.89 ps.  The stages' input devices are wide and amplify while a
+  stage switches, and the output buffer adds its own.  The model reads the
+  4-stage ring's within 3 % and the 3-stage ring's 1.7 times low: at
+  370 MHz its outputs are closer to sine waves than the model has, and the
+  buffer follows them only part of the time.
+* **The benchmark accepts neither differential ring.**  Both miss
+  the 1.5 mW power bound and the −100 dBc/Hz phase-noise bound; they meet
+  every other one.
+* **The benchmark accepts 1 of 6** in ``design --all --type vco``: the
   5-stage ring starved on both rails, at 335 MHz and 0.96 mW.  It meets the
   three tuning-curve bounds, at 165 MHz/V, 0.73 and 94 MHz/V against
   200 MHz/V, 0.5 and 120 MHz/V, and the −100 dBc/Hz phase-noise bound, at

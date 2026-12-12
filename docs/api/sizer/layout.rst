@@ -29,7 +29,7 @@ Read it top to bottom.  The first block is the front door and the general
 toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
 amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM or double-tail
-comparator, and ``vco/`` a current-starved ring VCO.  ``opamp/`` opens with what a caller of the
+comparator, and ``vco/`` a ring VCO, current-starved or differential.  ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
 ``knob_space.py`` defines the knobs the two searches turn.
@@ -89,11 +89,12 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── double_tail.py           the same four models for a double-tail comparator
    │   └── verify.py                simulate_comparator: a clocked transient, the offset's draws, the common-mode search
    │
-   ├── vco/                         VCO: a current-starved ring sized from its starving current
+   ├── vco/                         VCO: a ring oscillator sized from the current vctrl sets
    │   ├── sizer.py                 size_vco: the sizing rules and the starving-length search
    │   ├── models.py                VcoSpec and the VCO's metric table
    │   ├── loader.py                load_vco_spec
    │   ├── ring.py                  the frequency and power models, and the tuning curve's metrics
+   │   ├── differential.py          the same models for a differential ring of symmetric-load stages
    │   └── verify.py                simulate_vco: kicked transients at the ends of vctrl, along it, and at other supplies
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp

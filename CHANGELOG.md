@@ -17,6 +17,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ Comparators report their input-referred noise, with a spec bound `noise_max_v` ([#461](https://github.com/analog-ml/CircuitGenome/pull/461)).
 - ✨ VCOs report tuning gain, linearity and supply sensitivity, each with a spec bound ([#453](https://github.com/analog-ml/CircuitGenome/pull/453)).
 - ✨ VCOs report period jitter and phase noise from thermal noise, with spec bounds ([#462](https://github.com/analog-ml/CircuitGenome/pull/462)).
+- ✨ `ring_vco_diff_3` and `ring_vco_diff_4`: differential ring VCOs with replica bias ([#464](https://github.com/analog-ml/CircuitGenome/pull/464)).
 - ✨ `design --retarget-rounds` also re-sizes LDOs that miss the spec in ngspice ([#456](https://github.com/analog-ml/CircuitGenome/pull/456)).
 - ✨ `design --knob-search-budget` also searches the knobs of LDOs that miss the spec ([#458](https://github.com/analog-ml/CircuitGenome/pull/458)).
 - ✨ `ldo_two_stage_ea`: an LDO template with a two-stage error amplifier ([#460](https://github.com/analog-ml/CircuitGenome/pull/460)).

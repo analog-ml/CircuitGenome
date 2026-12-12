@@ -20,7 +20,7 @@ and the VCO's.  The other three's outputs live under
 ``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
 "Comparators" and "VCOs" sections.  ``--type ldo``, ``--type comparator`` or
 ``--type vco`` selects one; each set is every circuit the synthesizer builds
-(432 LDOs, 24 comparators, 4 VCOs) and has no interactive explorer.
+(432 LDOs, 24 comparators, 6 VCOs) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
 (``docs/prediction_error/ldo_capless/``).
 
@@ -710,7 +710,7 @@ def _vco_intro(info: dict) -> list[str]:
         "  bound at 1 MHz (#430), sized by ``size_vco`` with its 70 % frequency",
         "  design margin",
         f"* **Sample:** every VCO the synthesizer builds, {info['n_per_template']}",
-        "  at most per template (all 4)",
+        "  at most per template (all 6)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
         "",

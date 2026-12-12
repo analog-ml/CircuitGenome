@@ -74,7 +74,11 @@ SPICE netlists.
   Templates `ring_vco_3` / `ring_vco_5`, ports `[vctrl, out, vdd!, gnd!]`.
   `compatibility/ring.py`: `is_ring_uniform` (every stage the same variant)
   and `prune_vctrl_bias` (empty bias for an NMOS-only ring, whose `vbp`
-  nothing reads).
+  nothing reads).  Differential rings (issue #432): categories
+  `differential_delay_cell` (`symmetric_load_cell`), `replica_bias` and
+  `differential_output_buffer`; templates `ring_vco_diff_3` /
+  `ring_vco_diff_4`, each stage on `net_p<k>`/`net_n<k>`, the last stage's
+  outputs crossed (a stage does not invert).
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**

@@ -4,8 +4,8 @@ Sizing a current-starved ring VCO
 *How does the sizer turn a VCO spec into transistor sizes, and how does it
 predict the oscillation frequency without a simulator?*
 
-This page explains :mod:`circuitgenome.sizer.vco`, planned in issues #420
-and #431.
+This page explains :mod:`circuitgenome.sizer.vco`, planned in issues #420,
+#430, #431 and #432.
 Its entry point, :func:`~circuitgenome.sizer.vco.sizer.size_vco`, sizes a ring
 that ``synthesize(circuit_type="vco")`` built (:ref:`synthesizer-vco`) to a
 :class:`~circuitgenome.sizer.vco.models.VcoSpec`.
@@ -277,6 +277,112 @@ period, against the predicted 3.4.  Its phase noise is −105.3 dBc/Hz.
 
 ----
 
+.. _vco-differential:
+
+The differential ring
+---------------------
+
+A current-starved ring's frequency moves with its supply: every node swings
+the whole supply, so a higher supply means a longer swing and a slower ring.
+A circuit that wants a steady clock from a noisy supply uses a
+**differential ring** instead (``ring_vco_diff_3``, ``ring_vco_diff_4``).
+
+Each stage is a differential pair on a tail current ``I``, and each of its
+two outputs has a **symmetric load**: a diode-connected PMOS in parallel
+with a PMOS gated by a bias level.  The two together behave much like a
+resistor.  When the pair has steered the whole tail current to one side,
+that side's load drops the swing ``V_sw`` and the other output rests at
+``vdd``.  So the outputs swing over ``V_sw`` just under the supply, not over
+the whole of it.
+
+In plumbing terms: a single-ended stage fills and empties a tank between two
+fixed marks, floor and ceiling, so raising the ceiling makes every fill
+longer.  A differential stage only tops a tank up and down by a fixed depth
+below the ceiling, whatever height the ceiling is at.
+
+**The bias.**  ``vctrl`` gates every tail device, so it sets ``I``.  The
+bottom of the swing is set by a **replica**: half a stage with its input
+held on and its load diode-connected.  It carries the same ``I``, so its
+output sits at exactly the level a stage's output falls to, and it hands
+that level to every load as its gate bias.  More ``vctrl`` means more
+current and a little more swing; the current wins, and the ring speeds up.
+
+**The model** (:mod:`~circuitgenome.sizer.vco.differential`).  The load
+looks like ``R = V_sw / I``, and a stage switches as a resistor charges a
+capacitor: its output crosses half the swing ``ln 2·R·C`` after its input.
+One period sends every stage through both directions:
+
+.. math::
+
+   T = 2 \sum_k \ln 2 \cdot C_k \, \frac{V_{sw}}{I}, \qquad f = \frac{1}{T}
+
+The supply appears nowhere in it: ``I`` is set against ground and ``V_sw``
+is counted down from ``vdd``.  The model's supply sensitivity is only what
+the tail device's current gains from more voltage across it.
+
+A differential stage does not invert (its ``outp`` follows its ``inp``), so
+the last stage's outputs are crossed on their way back to the first.  That
+crossing is the ring's one inversion, which is why a ring of four stages
+oscillates too.
+
+**The rules** (:func:`~circuitgenome.sizer.vco.sizer.size_vco`), under the
+same search over the tail devices' length:
+
+- the tail NMOS passes ``I`` at ``vctrl_max``;
+- each of a load's two PMOS passes ``I/2`` at a gate-source voltage of
+  :data:`~circuitgenome.sizer.vco.sizer.DIFF_SWING_V` (1 V), which is then
+  the swing;
+- the input devices carry ``I`` at half that swing above their threshold,
+  so the swing steers the whole tail current.  When even the narrowest tail
+  device passes more than the target needs, they are widened instead,
+  loading the ring until it slows to the target;
+- the replica copies a stage's tail, input and load devices;
+- the output buffer turns the small swing into a rail-to-rail output.  Each
+  ring output gates a PMOS from ``vdd``, which the bottom of the swing turns
+  on and ``vdd`` turns off; one drives an internal node directly, the other
+  through an NMOS mirror, and an inverter follows.  The input devices are
+  sized to move that node through the supply in
+  :data:`~circuitgenome.sizer.vco.sizer.BUFFER_INPUT_SHARE` (a tenth) of a
+  half-period.
+
+The model reads the frequency far closer than the current-starved ring's
+does, so the design margin is
+:data:`~circuitgenome.sizer.vco.sizer.DIFF_F_MARGIN` (20 %) rather than
+70 %.
+
+**Jitter.**  A node's noise is a resistor-loaded capacitor's, and the
+differential signal crosses zero at the slope ``I/C``, so one switching's
+timing variance is twice the single-ended edge's with the swing in place of
+the supply.  The noise current comes from the tail and, mostly, from the
+input pair: while a stage switches, its two input devices share the tail
+current and amplify, and being wide they have a lot of ``gm`` per ampere.
+The output buffer adds jitter of its own on each edge it passes on, which
+does not build up from period to period.
+
+**On the benchmark**, the 3-stage differential ring:
+
+- **Target.**  300 MHz with the 20 % margin: 360 MHz.
+- **Stage.**  The minimum-width tail (0.22 µm at 0.28 µm) passes 92.5 µA at
+  3.0 V.  Each load PMOS is 7.33 µm, for a 1.0 V swing: the load looks like
+  10.8 kΩ.  The input devices are widened to 41.1 µm, which puts 61.4 fF on
+  each node (62.5 fF on the one the buffer taps), 185 fF in all.
+- **Frequencies.**  A stage's delay is 460 ps, so 360 MHz at 3.0 V.  At
+  1.0 V the tail passes 8.1 µA and the swing falls to 0.77 V: 40.7 MHz.
+- **Power.**  1.29 mW: 915 µW in the three tails, 333 µW in the replica and
+  the buffer, and 39 µW switching the load.
+- **Tuning curve and supply.**  170 MHz/V at its steepest with a linearity
+  of 0.86, and 10 MHz per volt of supply.
+- **Jitter.**  The stage's noise conductance is 1102 µS, which multiplies
+  the load's own noise by 12.9.  The ring's jitter is 2.15 ps and the
+  buffer's 1.51 ps, together **2.63 ps**, or −94.9 dBc/Hz at 1 MHz.
+
+ngspice measures 370 MHz and 48 MHz at the two ends, 1.03 times the
+predicted top, with 1.64 mW, 167 MHz/V and a linearity of 0.92.  The supply
+moves it 30.5 MHz per volt: three times the prediction, and a third of the
+current-starved ring's 94 MHz/V.
+
+----
+
 What it does not model yet
 --------------------------
 
@@ -307,6 +413,14 @@ What it does not model yet
 - **Noise that is not thermal.**  Neither the model nor the bench has
   flicker noise, which sets the phase noise close to the carrier, or noise
   on the supply and the control voltage.
+- **What else the supply reaches in a differential ring.**  The model lets
+  the supply in only through the tail device.  In the circuit the loads and
+  the replica follow it less than perfectly, and the frequency moves about
+  three times as much as predicted.
+- **A differential ring's rounded waveforms.**  The model has each stage
+  steer its whole tail current.  A fast ring's outputs are closer to sine
+  waves, which the output buffer's input devices follow only part of the
+  time; its jitter is then well above the model's.
 
 The prediction-error page (#423) will measure how far these models are from
 ngspice across every VCO.
