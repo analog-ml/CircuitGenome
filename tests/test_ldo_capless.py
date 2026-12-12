@@ -114,12 +114,13 @@ def test_every_network_is_sized_and_stable_on_100_pf(compensation):
 
 
 def test_without_the_capacitor_the_same_ldo_has_no_margin_on_100_pf():
-    """The plain LDO's bias loop raises the current for the margin and still
-    ends far short; the capacitor-less one meets it at the spec's bias."""
+    """The plain LDO's margin is far short, and a higher bias current does not
+    buy it any, so its bias loop leaves the current alone; the capacitor-less
+    one meets the margin at the spec's bias."""
     spec = _benchmark()
     capless = size_ldo(_circuit(PLAIN), _tech(), spec)
     plain = size_ldo(_one_stage(*MIRROR_EA), _tech(), spec)
-    assert capless.ibias_a == spec.ibias < plain.ibias_a
+    assert capless.ibias_a == plain.ibias_a == spec.ibias
     assert plain.metrics["phase_margin_deg"] < 20 < 60 < capless.metrics["phase_margin_deg"]
     assert set(capless.transistors) == set(plain.transistors)
 

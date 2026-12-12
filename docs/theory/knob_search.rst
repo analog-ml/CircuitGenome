@@ -377,13 +377,13 @@ and every pick is measured.
 A worked example, from the LDO benchmark
 (``examples/ldo_specs/spec_gf180.yaml``): the buffered LDO whose error
 amplifier is a PMOS-input folded cascode with a mirror tail.  It has 15
-knobs.  The sizer predicts a 45.5° phase margin with the whole 200 µA budget
-spent, and ngspice measures 37.8° and 202.6 µA: it misses the 45° floor and
-the current bound.  Its margin does not follow the bias current, so the
-retarget loop cannot fix it.
+knobs.  The sizer predicts a 45.4° phase margin at 195 µA, and ngspice
+measures 37.8° and 197.5 µA: it misses the 45° floor.  Its margin does not
+follow the bias current, so the sizer's bias loop leaves the current alone
+and the retarget loop cannot fix it.
 
 Of the 256 knob settings in the pool, the sizer finds 103 not bias-feasible;
-153 remain.  The best forecast among them is a worst margin of −0.045, above
+153 remain.  The best forecast among them is a worst margin of −0.044, above
 the −0.25 where the search gives up, so it picks.
 
 .. list-table::
@@ -397,9 +397,9 @@ the −0.25 where the search gives up, so it picks.
      - Outcome
    * - start
      - 37.8°
-     - 202.6 µA
+     - 197.5 µA
      - 106.7 dB
-     - missed both
+     - missed the margin
    * - pick 1
      - 46.1°
      - 188.6 µA

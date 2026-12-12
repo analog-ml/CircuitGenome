@@ -16,7 +16,7 @@ LDO run
   at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of
   ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and
   all 162 of ``ldo_one_stage_ea_capless``)
-* **Run:** commit ``a30ce50``, ngspice-44.2,
+* **Run:** commit ``2bbe740``, ngspice-44.2,
   2026-12-12
 
 Which LDO pairs count
@@ -98,7 +98,7 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -1.6
      - -3.3
      - -0.4
-     - -5.1
+     - -5.3
    * - :ref:`Phase margin <pe-ldo-phase_margin_deg>`
      - °
      - 172
@@ -109,15 +109,15 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`Line regulation <pe-ldo-line_reg_v_per_v>`
      - %
      - 172
-     - +28.8
+     - +31.6
      - -26.2
      - +2429.4
      - +2934234.0
    * - :ref:`Load regulation <pe-ldo-load_reg_v_per_a>`
      - %
      - 172
-     - +8.1
-     - -1.0
+     - +9.7
+     - -0.9
      - +33.0
      - +1009258.2
    * - :ref:`Quiescent current <pe-ldo-iq_a>`
@@ -138,7 +138,7 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - %
      - 172
      - -4.0
-     - -26.1
+     - -24.3
      - +33.3
      - +74.5
 
@@ -164,7 +164,7 @@ LDO Dropout (V)
    * - ``ldo_one_stage_ea``
      - 16
      - -0.011
-     - -0.173
+     - -0.172
      - +0.694
      - +1.209
    * - ``ldo_one_stage_ea_buffered``
@@ -213,10 +213,10 @@ LDO DC loop gain (dB)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -1.3
-     - -4.4
+     - -1.5
+     - -4.7
      - -0.1
-     - -5.1
+     - -5.3
    * - ``ldo_one_stage_ea_buffered``
      - 18
      - -0.4
@@ -240,7 +240,7 @@ LDO DC loop gain (dB)
      - **-1.6**
      - **-3.3**
      - **-0.4**
-     - **-5.1**
+     - **-5.3**
 
 .. _pe-ldo-phase_margin_deg:
 
@@ -263,16 +263,16 @@ LDO Phase margin (°)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -1.6
+     - -1.3
      - -5.2
      - +0.0
      - -8.4
    * - ``ldo_one_stage_ea_buffered``
      - 18
      - +0.0
-     - -7.7
+     - -7.6
      - +0.0
-     - -7.8
+     - -7.7
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -313,16 +313,16 @@ LDO Line regulation (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - +10.3
-     - -1.9
-     - +33.5
-     - -86.7
+     - +11.3
+     - +0.2
+     - +39.1
+     - -78.2
    * - ``ldo_one_stage_ea_buffered``
      - 18
      - +10.3
      - +3.8
-     - +167.3
-     - +310.0
+     - +169.3
+     - +317.2
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -332,12 +332,12 @@ LDO Line regulation (%)
    * - ``ldo_two_stage_ea``
      - 138
      - +55.4
-     - -29.9
+     - -29.3
      - +2857.6
      - +2934234.0
    * - **All templates**
      - **172**
-     - **+28.8**
+     - **+31.6**
      - **-26.2**
      - **+2429.4**
      - **+2934234.0**
@@ -363,16 +363,16 @@ LDO Load regulation (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - +7.3
-     - -2.5
-     - +20.7
+     - +8.3
+     - -1.1
+     - +25.7
      - +32.6
    * - ``ldo_one_stage_ea_buffered``
      - 18
-     - +4.2
-     - -6.8
+     - +4.5
+     - -6.7
      - +6.4
-     - -9.3
+     - -9.1
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -381,14 +381,14 @@ LDO Load regulation (%)
      - —
    * - ``ldo_two_stage_ea``
      - 138
-     - +10.8
+     - +12.0
      - -0.8
-     - +34.1
+     - +34.8
      - +1009258.2
    * - **All templates**
      - **172**
-     - **+8.1**
-     - **-1.0**
+     - **+9.7**
+     - **-0.9**
      - **+33.0**
      - **+1009258.2**
 
@@ -414,8 +414,8 @@ LDO Quiescent current (%)
    * - ``ldo_one_stage_ea``
      - 16
      - +1.4
-     - -1.2
-     - +7.1
+     - -1.1
+     - +7.0
      - +24.1
    * - ``ldo_one_stage_ea_buffered``
      - 18
@@ -463,16 +463,16 @@ LDO PSRR (dB)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -0.8
-     - -2.5
-     - +0.3
-     - +17.2
+     - -0.9
+     - -2.7
+     - +0.0
+     - +12.9
    * - ``ldo_one_stage_ea_buffered``
      - 18
      - -0.8
      - -8.1
      - -0.3
-     - -12.1
+     - -12.3
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -483,7 +483,7 @@ LDO PSRR (dB)
      - 138
      - -3.7
      - -23.2
-     - +3.1
+     - +3.0
      - -47.7
    * - **All templates**
      - **172**
@@ -513,16 +513,16 @@ LDO Load-transient droop (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -6.0
-     - -11.5
+     - -4.9
+     - -10.3
      - +5.1
-     - -16.2
+     - -11.5
    * - ``ldo_one_stage_ea_buffered``
      - 18
      - +7.0
-     - -48.7
+     - -48.5
      - +37.9
-     - -49.0
+     - -48.9
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -532,12 +532,12 @@ LDO Load-transient droop (%)
    * - ``ldo_two_stage_ea``
      - 138
      - -4.2
-     - -25.2
+     - -23.9
      - +33.5
      - +74.5
    * - **All templates**
      - **172**
      - **-4.0**
-     - **-26.1**
+     - **-24.3**
      - **+33.3**
      - **+74.5**

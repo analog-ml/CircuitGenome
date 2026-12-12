@@ -45,8 +45,10 @@ from circuitgenome.sizer.ldo.loop import loop_readings
 from circuitgenome.sizer.ldo.sizer import (
     PM_AIM_DEG,
     PM_MAX_STEP,
+    PM_MIN_GAIN,
     PM_MODEL_MARGIN_DEG,
     bias_step,
+    raise_pays,
 )
 from circuitgenome.sizer.ldo.pass_device import (
     PASS_REF,
@@ -218,6 +220,29 @@ def test_loop_stops_at_the_budget_and_says_so():
     result = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
     assert result.metrics["iq_a"] == pytest.approx(120e-6, rel=1e-3)
     assert result.metrics["phase_margin_deg"] < 45
+    assert any("phase margin" in w and "short of 45.0°" in w for w in result.warnings)
+
+
+def test_a_raise_pays_when_it_gains_half_of_what_the_two_pole_estimate_promised():
+    """From 40°, 1.5 times the current promises 90° − atan(tan 50° / 1.5) = 51.5°."""
+    promised = 90.0 - math.degrees(math.atan(math.tan(math.radians(50.0)) / 1.5))
+    assert promised == pytest.approx(51.5, abs=0.05)
+    half = 40.0 + PM_MIN_GAIN * (promised - 40.0)
+    assert raise_pays(40.0, half + 0.01, 1.5) and not raise_pays(40.0, half - 0.01, 1.5)
+    assert not raise_pays(40.0, 39.0, 1.5)          # a raise can also cost margin
+    assert not raise_pays(40.0, None, 1.5)          # or leave no margin to read
+    # Below zero the estimate promises nothing: any gain is kept.
+    assert raise_pays(-5.0, -4.0, 2.0) and not raise_pays(-5.0, -5.0, 2.0)
+
+
+def test_loop_gives_up_a_raise_that_buys_no_margin():
+    """Behind a pass-gate buffer the margin's pole is at the cascode error
+    amplifier's own output and does not follow its bias.  The loop used to
+    spend the whole quiescent-current budget on it (#459)."""
+    spec = replace(SPEC, phase_margin_min_deg=45, iq_max_a=200e-6)
+    result = size_ldo(_circuit(*PMOS_CASCODE_EA, template=BUFFERED), _tech(), spec)
+    assert result.ibias_a == SPEC.ibias
+    assert result.metrics["iq_a"] < 0.98 * spec.iq_max_a
     assert any("phase margin" in w and "short of 45.0°" in w for w in result.warnings)
 
 
@@ -449,6 +474,11 @@ def test_docs_ldo_sizing_phase_margin_example():
     mirror = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
     assert (round(mirror.ibias_a * 1e6, 1), round(mirror.metrics["phase_margin_deg"], 1)) == \
         (32.3, 50.1)
+    # The cascode's first raise, four times the current, gains 7° of the 20°
+    # the estimate promised, so the loop leaves the current where it was.
     cascode = size_ldo(_circuit(*folded), _tech(), spec)
-    assert round(cascode.ibias_a * 1e3, 1) == 2.4
-    assert cascode.metrics["phase_margin_deg"] < 40
+    assert cascode.ibias_a == SPEC.ibias
+    raised = size_ldo(_circuit(*folded), _tech(), replace(SPEC, ibias=4 * SPEC.ibias))
+    assert round(raised.metrics["phase_margin_deg"] - 7.6) == 7
+    promised = 90.0 - math.degrees(math.atan(math.tan(math.radians(90.0 - 7.6)) / PM_MAX_STEP))
+    assert (PM_MAX_STEP, round(promised - 7.6), PM_MIN_GAIN) == (4.0, 20, 0.5)
