@@ -23,7 +23,7 @@ A decision is run in two parts:
 1. **The reset.**  Every node starts at the rail a finished decision leaves
    the internal nodes at, and the comparator is held in reset for half a
    clock period.  The state it ends in is where the decision starts.  The
-   start is the same on both sides, so the model has no memory of the
+   two sides are kept equal throughout, so the model has no memory of the
    previous decision.
 2. **The decision.**  The clock's evaluation edge then ramps over the spec's
    ``t_rise``, with the input ``overdrive_v`` apart, until the outputs are
@@ -36,9 +36,11 @@ Three things are read from it:
 * **The current a clocked switch really passes**
   (:meth:`Decision.peak_current`): the most it carries during the decision.
   The closed-form models read this in place of the rules' current.
-* **The offset** (:meth:`Decision.offset_sigma`).  The reset and the decision
-  are followed once more with no input at all, so the two sides stay
-  balanced.  Alongside the voltages, that run carries how far a small
+* **The offset** (:meth:`Decision.offset_sigma`).  The decision above is
+  followed on to the end of its clock phase, then a reset from that decided
+  state, and then a decision with no input at all, from that reset's state
+  with its two sides made equal, so that they stay balanced.  Alongside the
+  voltages, the reset and the balanced decision carry how far a small
   disturbance would have moved each node by now: one disturbance for the
   input, and one for each transistor's threshold.  Each step moves those
   with the same slopes that move the voltages.  At the decision time, how far
@@ -56,6 +58,7 @@ across it.  :doc:`/theory/comparator_sizing` says what that costs.
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 
@@ -163,6 +166,19 @@ class Decision:
                 self._conductance[[a, b], [a, b]] += g
                 self._conductance[[a, b], [b, a]] -= g
 
+        # Each node's mirror image on the other side: the nets two twin
+        # devices join at the same terminal.  A twin's ref has the other
+        # digit: m1/m2, m3/m4.
+        twin = {"1": "2", "2": "1", "3": "4", "4": "3"}
+        devices = dict(circuit.devices)
+        self._mirror = np.arange(self._n_nodes)
+        for ref, dev in circuit.devices:
+            other = devices.get(re.sub(r"\d", lambda digit: twin[digit.group()], ref, count=1))
+            if other is not None:
+                for name, net in dev.terminals.items():
+                    if index[net] < self._n_nodes:
+                        self._mirror[index[net]] = index[other.terminals[name]]
+
         self._nominal: dict | None = None
 
     # ------------------------------------------------------------ devices --
@@ -269,52 +285,63 @@ class Decision:
             system, np.column_stack([into_nodes, jacobian[:n_nodes, :n_nodes] @ moved + forcing]))
         return x + steps[:, 0], i, moved + steps[:, 1:]
 
-    def _run(self, input_v: float, stop_s: float | None, follow_disturbances: bool = False):
-        """Follow one reset and the decision after it.
+    def _reset(self, x: np.ndarray, moved: np.ndarray | None = None):
+        """Hold the comparator in reset for half a clock period.
 
-        :param input_v: the input ``inp − inn`` in V.
-        :param stop_s: how long to follow the decision for, in s after the
-            start of the clock's edge; ``None`` to stop when the outputs are
-            ``vdd/2`` apart, or at the end of the evaluation phase.
-        :param follow_disturbances: whether to carry how far the input and
-            each transistor's threshold move the nodes.
-        :returns: ``(split_s, peak, moved)``: when the outputs were ``vdd/2``
-            apart, in s after the start of the edge (``None`` if they never
-            were); the most each transistor carried during the decision, in
-            A; and how far a unit of each disturbance has moved the nodes at
-            the end, or ``None``.
+        :param x: the nodes' voltages at the start.
+        :param moved: how far a unit of each disturbance has moved the nodes
+            at the start, to follow them through the reset; ``None`` to keep
+            the two sides equal instead, as a reset with no memory of the
+            last decision leaves them.
+        :returns: ``(x, moved)`` at the end of the reset.
         """
-        spec = self.spec
-        x = np.full(self._n_nodes, spec.vss if self.evaluates_high else spec.vdd)
-        moved = np.zeros((self._n_nodes, 1 + len(self.refs))) if follow_disturbances else None
-        driven = self._driven(0.0, input_v)
+        driven = self._driven(0.0, 0.0)
         elapsed, step_s = 0.0, STEP_S
-        while elapsed < spec.half_period:
+        while elapsed < self.spec.half_period:
             x, _, moved = self._step(x, driven, driven, step_s, moved)
+            if moved is None:
+                x = (x + x[self._mirror]) / 2.0
             elapsed += step_s
             step_s *= RESET_STEP_GROWTH
+        return x, moved
 
-        peak, elapsed, split_s = np.zeros(len(self.refs)), 0.0, None
+    def _decision(self, x: np.ndarray, input_v: float, stop_s: float | None,
+                  moved: np.ndarray | None = None):
+        """Follow one decision from a reset state.
+
+        :param x: the nodes' voltages at the end of the reset.
+        :param input_v: the input ``inp − inn`` in V.
+        :param stop_s: how long to follow the decision for, in s after the
+            start of the clock's edge; ``None`` to follow it to the end of
+            the evaluation phase, in ever longer steps once the outputs are
+            ``vdd/2`` apart.
+        :param moved: how far a unit of each disturbance has moved the nodes
+            at the start, to follow them; ``None`` not to.
+        :returns: ``(split_s, peak, x, moved)``: when the outputs were
+            ``vdd/2`` apart, in s after the start of the edge (``None`` if
+            they never were); the most each transistor carried until then, in
+            A; and the nodes' voltages and ``moved`` at the end.
+        """
+        spec = self.spec
+        peak, elapsed, split_s, step_s = np.zeros(len(self.refs)), 0.0, None, STEP_S
         end_s = stop_s if stop_s is not None else spec.half_period
         outp, outn = self._outputs
-        if abs(x[outp] - x[outn]) >= spec.vdd / 2.0:
-            # The reset did not bring the outputs back together: there is no
-            # decision to follow.
-            return None, peak, moved
+        driven = self._driven(0.0, input_v)
         while elapsed < end_s:
             before = abs(x[outp] - x[outn])
             driven_from = driven
-            driven = self._driven(min((elapsed + STEP_S) / spec.t_rise, 1.0), input_v)
-            x, i, moved = self._step(x, driven_from, driven, STEP_S, moved)
-            peak = np.maximum(peak, np.abs(i))
-            elapsed += STEP_S
+            driven = self._driven(min((elapsed + step_s) / spec.t_rise, 1.0), input_v)
+            x, i, moved = self._step(x, driven_from, driven, step_s, moved)
+            elapsed += step_s
             after = abs(x[outp] - x[outn])
-            if split_s is None and after >= spec.vdd / 2.0:
-                # The crossing, between the last step's two ends.
-                split_s = elapsed - STEP_S * (after - spec.vdd / 2.0) / (after - before)
-                if stop_s is None:
-                    break
-        return split_s, peak, moved
+            if split_s is None:
+                peak = np.maximum(peak, np.abs(i))
+                if after >= spec.vdd / 2.0:
+                    # The crossing, between the last step's two ends.
+                    split_s = elapsed - step_s * (after - spec.vdd / 2.0) / (after - before)
+            else:
+                step_s *= RESET_STEP_GROWTH
+        return split_s, peak, x, moved
 
     # ------------------------------------------------------------ results --
 
@@ -322,13 +349,18 @@ class Decision:
         """The decision at the spec's overdrive, run once and kept.
 
         :returns: ``split_s``, when the outputs were ``vdd/2`` apart, in s
-            after the start of the clock's edge (``None`` if never), and
-            ``peak``, the most each transistor carried, in A by ref.
-            :meth:`offset_weights` keeps its result here too.
+            after the start of the clock's edge (``None`` if never);
+            ``peak``, the most each transistor carried, in A by ref; and
+            ``decided``, the nodes' voltages at the end of the evaluation
+            phase.  :meth:`offset_weights` keeps its result here too.
         """
         if self._nominal is None:
-            split_s, peak, _ = self._run(self.spec.overdrive_v, None)
-            self._nominal = {"split_s": split_s, "peak": dict(zip(self.refs, peak))}
+            spec = self.spec
+            reset, _ = self._reset(
+                np.full(self._n_nodes, spec.vss if self.evaluates_high else spec.vdd))
+            split_s, peak, decided, _ = self._decision(reset, spec.overdrive_v, None)
+            self._nominal = {"split_s": split_s, "peak": dict(zip(self.refs, peak)),
+                             "decided": decided}
         return self._nominal
 
     def delay(self) -> float:
@@ -336,8 +368,7 @@ class Decision:
 
         :returns: the delay in s, from the clock's edge at 50 % until the
             outputs are ``vdd/2`` apart; ``math.inf`` when they are not by
-            the end of the evaluation phase, or when the reset before it
-            left them apart.
+            the end of the evaluation phase.
         """
         split_s = self._decide()["split_s"]
         return math.inf if split_s is None else split_s - self.spec.t_rise / 2.0
@@ -360,10 +391,14 @@ class Decision:
         """
         nominal = self._decide()
         if "weights" not in nominal:
+            # The reset after the decision above, with the disturbances
+            # followed; then a balanced decision from its state.
+            reset, moved = self._reset(nominal["decided"],
+                                       np.zeros((self._n_nodes, 1 + len(self.refs))))
             split_s = nominal["split_s"]
-            _, _, moved = self._run(
-                0.0, split_s if split_s is not None else self.spec.half_period,
-                follow_disturbances=True)
+            _, _, _, moved = self._decision(
+                (reset + reset[self._mirror]) / 2.0, 0.0,
+                split_s if split_s is not None else self.spec.half_period, moved)
             outp, outn = self._outputs
             apart = moved[outp] - moved[outn]
             nominal["weights"] = dict(zip(self.refs, np.abs(apart[1:] / apart[0])))
