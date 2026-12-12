@@ -52,6 +52,24 @@ absolute current, which is why one small table covers every device size.
 
 A table without them (an older ``.npz``) reads as ``gds_scale = 1`` and
 ``gmb_gm = 0``: the single-point behaviour.
+
+**The gate capacitances.**  ``ft`` comes from the model's intrinsic gate
+charge, which leaves out the overlap of the gate over the source and the
+drain: about half of a minimum-length device's gate capacitance.  Two more
+grids hold the gate's capacitances as a small AC signal sees them, overlaps
+included, in F per µm of width (``scripts/extract_tech.py --gate-caps``,
+issue #459):
+
+``cgd_w``
+    the gate's capacitance to the drain: the gate current per volt on the
+    drain
+``cgs_w``
+    the rest of the gate's capacitance, to the source and the bulk together:
+    what a volt on the gate draws, less ``cgd_w``
+
+The GF180 NMOS ones, at L = 0.28 µm and gm/Id 15: 0.89 and 0.26 fF/µm, where
+``ft`` alone gives a gate capacitance of 0.57 fF/µm.  A table without them
+has none to read (:meth:`GmIdLut.gate_caps_per_w`).
 """
 from __future__ import annotations
 
@@ -60,6 +78,8 @@ from pathlib import Path
 import numpy as np
 
 _FIELDS = ("id_w", "gm_gds", "ft", "vdsat", "vgs")
+#: The gate-capacitance grids a table may carry beside them.
+_GATE_CAP_FIELDS = ("cgs_w", "cgd_w")
 
 
 def _bracket(axis: np.ndarray, x: float) -> tuple[int, float]:
@@ -78,7 +98,8 @@ class GmIdLut:
         self.gm_id_axis: np.ndarray = data["gm_id_axis"]
         self.l_axis: np.ndarray = data["l_axis"]
         self._fields: dict[str, dict[str, np.ndarray]] = {
-            dtype: {f: data[f"{dtype}_{f}"] for f in _FIELDS}
+            dtype: {f: data[f"{dtype}_{f}"] for f in (*_FIELDS, *_GATE_CAP_FIELDS)
+                    if f"{dtype}_{f}" in data}
             for dtype in ("nmos", "pmos")
         }
         self._bias: dict[str, tuple[np.ndarray, dict[str, np.ndarray]]] = {
@@ -160,6 +181,22 @@ class GmIdLut:
     def ft(self, dtype: str, gm_id: float, l_um: float) -> float:
         """Transition frequency gm/(2π·Cgg) in Hz."""
         return self._lookup(dtype, "ft", gm_id, l_um)
+
+    def gate_caps_per_w(self, dtype: str, gm_id: float,
+                        l_um: float) -> tuple[float, float] | None:
+        """The gate's capacitances per µm of width, overlaps included.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point in 1/V.
+        :param l_um: channel length in µm.
+        :returns: ``(Cgs, Cgd)`` in F/µm: the gate's capacitance to the
+            source and the bulk together, and to the drain; ``None`` for a
+            table without them.
+        """
+        if not all(f in self._fields[dtype] for f in _GATE_CAP_FIELDS):
+            return None
+        return (self._lookup(dtype, "cgs_w", gm_id, l_um),
+                self._lookup(dtype, "cgd_w", gm_id, l_um))
 
     def vdsat(self, dtype: str, gm_id: float, l_um: float) -> float:
         """Saturation overdrive ``VDS,sat`` in V."""

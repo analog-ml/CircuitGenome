@@ -73,6 +73,7 @@ from .pass_device import (
     PASS_REF,
     VDSAT_FRACTION,
     at_load,
+    gate_capacitance,
     pass_current,
     size_divider,
     size_pass_device,
@@ -342,7 +343,7 @@ def _compensate(circuit, model, transistors, resistors, capacitors, spec, intent
             gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     except np.linalg.LinAlgError:
         return
-    c_gate = model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a)
+    c_gate = gate_capacitance(model, pass_sizing)
     if across_pass:
         resistor, capacitor = size_pass_compensation(
             spec, gm, c_gate, clamped_gm(model, "pmos", light),
@@ -419,8 +420,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
                     if heavy["line_v_per_v"] else None),
         "iq_a": power / spec.vdd + extra if power is not None else None,
         "droop_v": (_droop(circuit, spec, gate_swing, heavy, resistors, capacitors,
-                           model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um,
-                                     pass_sizing.ids_a))
+                           gate_capacitance(model, pass_sizing))
                     if heavy["ea_gm"] else None),
     }
     return {k: v for k, v in metrics.items() if v is not None}

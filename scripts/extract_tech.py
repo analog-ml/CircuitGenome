@@ -22,6 +22,11 @@ An ``--iv`` pass tabulates the large-signal drain current, ``Id/W`` over a
 gm/Id table does not cover: switches driven fully on, and devices far above
 threshold (issue #415).
 
+A ``--gate-caps`` pass adds the gate's capacitances to an existing gm/Id LUT:
+``Cgs`` and ``Cgd`` per µm of width, measured with a small AC signal so that
+they include the overlap capacitances the model's intrinsic ``cgg`` leaves
+out (issue #459).
+
 A ``--body-effect`` pass additionally fits the square-law body-effect pair
 (``γ``, ``2φF``) from a reverse-body-bias sweep of ``vth`` and injects them
 into the tech YAML — the rail planner uses them to place cascode gates that
@@ -32,6 +37,7 @@ Usage::
     python3 scripts/extract_tech.py                     # regenerate all built-in nodes
     python3 scripts/extract_tech.py --node 45           # one node
     python3 scripts/extract_tech.py --gm-id --node gf180mcu       # gm/Id LUT only
+    python3 scripts/extract_tech.py --gate-caps --node gf180mcu   # add Cgs/Cgd to the LUT
     python3 scripts/extract_tech.py --iv --node gf180mcu          # I–V table only
     python3 scripts/extract_tech.py --body-effect --node gf180mcu # γ/2φF only
 
@@ -566,11 +572,100 @@ def extract_gmid(node: str) -> dict:
     return data
 
 
+def _gmid_npz(node: str) -> Path:
+    """Where a node's gm/Id LUT lives."""
+    return _MODELS / f"{NODES[node].get('out', f'ptm{node}')}_gmid.npz"
+
+
 def write_npz(node: str, data: dict) -> Path:
-    stem = NODES[node].get("out", f"ptm{node}")
-    out = _MODELS / f"{stem}_gmid.npz"
+    out = _gmid_npz(node)
     np.savez(out, **data)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Gate capacitances: Cgs and Cgd by a small AC signal (issue #459).
+#
+# The gm/Id sweep reads the device's operating-point ``cgg``, which is the
+# intrinsic gate charge's derivative: it leaves out the gate-source and
+# gate-drain overlap capacitances, about half of a minimum-length device's
+# gate capacitance.  An AC measurement sees all of it.
+# ---------------------------------------------------------------------------
+#: Gate biases one AC deck measures, spread over 0..Vdd, and its frequency in
+#: Hz: far below any device's fT, so the gate current is the capacitance's.
+_CAP_BIASES, _CAP_FREQ_HZ = 51, 1e6
+
+
+def _gate_current(model: _Model, dev: str, vdd: float, w_um: float, l_um: float,
+                  vgs: np.ndarray, drive: str) -> np.ndarray:
+    """The gate current per volt of a small AC signal, as a capacitance.
+
+    One deck holds one device per gate bias, all at ``Vds = Vdd/2`` with the
+    source and the bulk tied.  The AC signal is on every gate (``drive =
+    "gate"``), which reads the whole gate capacitance ``Cgg``, or on the
+    shared drain (``drive = "drain"``), which reads ``Cgd``.
+
+    :param model: the node's SPICE device interface.
+    :param dev: ``"nmos"`` or ``"pmos"``.
+    :param vdd: the supply in V.
+    :param w_um: each device's width in µm.
+    :param l_um: each device's length in µm.
+    :param vgs: the gate-source voltage magnitudes to measure at, in V.
+    :param drive: ``"gate"`` or ``"drain"``.
+    :returns: the capacitance in F per µm of width, one per gate bias.
+    """
+    w, l = w_um * _UM, l_um * _UM
+    gate_ac, drain_ac = (" ac 1", "") if drive == "gate" else ("", " ac 1")
+    lines, probes = [], []
+    for k, v in enumerate(vgs):
+        nodes = f"d g{k} 0 0" if dev == "nmos" else f"d g{k} s s"
+        # _Model.inst names its instance "<x>1"; each device here needs its own.
+        inst = model.inst(dev, nodes, w, l).replace(f"{model._x}1 ", f"{model._x}{k + 1} ", 1)
+        vg = v if dev == "nmos" else vdd - v
+        lines += [f"Vg{k} g{k} 0 dc {vg:.6e}{gate_ac}", inst]
+        probes.append(f"i(Vg{k})")
+    supply = f"Vs s 0 {vdd}\n" if dev == "pmos" else ""
+    deck = (f"* gate capacitance {dev}\n{model.include}{supply}"
+            f"Vd d 0 dc {vdd / 2.0:.6e}{drain_ac}\n" + "\n".join(lines) + "\n"
+            f".control\nac lin 1 {_CAP_FREQ_HZ} {_CAP_FREQ_HZ}\n"
+            f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")
+    # wrdata writes, per vector: the frequency, the real part, the imaginary part.
+    row = np.atleast_2d(_run_ngspice(deck))[0]
+    return np.abs(row[2::3]) / (2.0 * np.pi * _CAP_FREQ_HZ) / w_um
+
+
+def extract_gate_caps(node: str) -> dict:
+    """Measure ``Cgs`` and ``Cgd`` on a node's gm/Id LUT grid.
+
+    ``Cgd`` is the gate current per volt on the drain, and ``Cgs`` the rest
+    of the gate's capacitance: what a volt on the gate draws, less ``Cgd``.
+    With the source and the bulk tied it is the gate's capacitance to both.
+
+    :param node: the node's key in :data:`NODES`; its gm/Id LUT must exist.
+    :returns: ``{"<dev>_cgs_w", "<dev>_cgd_w"}``, each in F/µm and shaped
+        ``(n_L, n_gmid)`` like the LUT's other fields.
+    """
+    cfg = NODES[node]
+    model = _Model(cfg)
+    vdd, w = cfg["vdd"], cfg["w_ext_um"]
+    l_axis = np.load(_gmid_npz(node))["l_axis"]
+    vgs = np.linspace(0.0, vdd, _CAP_BIASES)
+    data: dict[str, np.ndarray] = {}
+    for dev in ("nmos", "pmos"):
+        rows: dict[str, list] = {"cgs_w": [], "cgd_w": []}
+        for l_um in l_axis:
+            cgg = _gate_current(model, dev, vdd, w, float(l_um), vgs, "gate")
+            cgd = _gate_current(model, dev, vdd, w, float(l_um), vgs, "drain")
+            # Onto the gm/Id axis, through the DC sweep's own Vgs -> gm/Id.
+            gm_id, *_rest, sweep_vgs = _gmid_sweep(model, dev, vdd, w, float(l_um))
+            on_axis = _invert_to_axis(gm_id, {
+                "cgs_w": np.interp(sweep_vgs, vgs, cgg - cgd),
+                "cgd_w": np.interp(sweep_vgs, vgs, cgd)})
+            for name in rows:
+                rows[name].append(on_axis[name])
+        for name, grid in rows.items():
+            data[f"{dev}_{name}"] = np.asarray(grid)
+    return data
 
 
 def inject_gmid_lut_yaml(node: str, npz_name: str) -> None:
@@ -682,6 +777,10 @@ def main() -> None:
     ap.add_argument("--gm-id", action="store_true",
                     help="Characterize the gm/Id LUT (write *_gmid.npz + YAML gmid_lut:) "
                          "instead of the square-law fit.")
+    ap.add_argument("--gate-caps", action="store_true",
+                    help="Measure Cgs and Cgd by a small AC signal and add them to the "
+                         "node's existing gm/Id LUT (issue #459). Separate pass; run "
+                         "after --gm-id.")
     ap.add_argument("--body-effect", action="store_true",
                     help="Extract γ/2φF from a reverse-body-bias sweep and inject "
                          "gamma:/phi: into the tech YAML (issue #106). Separate pass; "
@@ -700,6 +799,16 @@ def main() -> None:
                                  "large-signal I–V table (switches, strong inversion)")
             print(f"{node} I–V table: {data['l_axis'].size} lengths × "
                   f"{data['vgs_axis'].size}² bias points  ->  {out.name}")
+        return
+    if args.gate_caps:
+        for node in nodes:
+            caps = extract_gate_caps(node)
+            path = _gmid_npz(node)
+            np.savez(path, **{**np.load(path), **caps})
+            mid = caps["nmos_cgd_w"].shape[1] // 2
+            print(f"{node} gate capacitances: nmos Cgs {caps['nmos_cgs_w'][0, mid] * 1e15:.2f} "
+                  f"Cgd {caps['nmos_cgd_w'][0, mid] * 1e15:.2f} fF/µm at the shortest "
+                  f"length  ->  {path.name}")
         return
     if args.body_effect:
         for node in nodes:
