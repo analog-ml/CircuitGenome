@@ -20,7 +20,7 @@ and the VCO's.  The other three's outputs live under
 ``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
 "Comparators" and "VCOs" sections.  ``--type ldo``, ``--type comparator`` or
 ``--type vco`` selects one; each set is every circuit the synthesizer builds
-(108 LDOs, 24 comparators, 4 VCOs) and has no interactive explorer.
+(270 LDOs, 24 comparators, 4 VCOs) and has no interactive explorer.
 
 Sizing and simulating the sample takes ~1 s of ngspice per circuit -- minutes
 with one process per template on an idle machine, hours on a busy one -- so the
@@ -600,11 +600,12 @@ def _ldo_intro(info: dict) -> list[str]:
         "  nominal corner)",
         f"* **Spec:** ``{info['spec']}``, the LDO benchmark (#392): 3.3 V in,",
         "  1.8 V out, 10 µA–5 mA, a 45° phase-margin floor, a 50 mV droop",
-        "  bound (#395), sized by ``size_ldo`` with its bias-current loop and",
-        "  5° design margin",
+        "  bound (#395), sized by ``size_ldo`` with its bias-current loop,",
+        "  its 5° design margin and, for a two-stage error amplifier, its",
+        "  compensation rule (#398)",
         f"* **Sample:** every LDO the synthesizer builds, {info['n_per_template']}",
-        "  at most per template (all 54 of ``ldo_one_stage_ea`` and all 54 of",
-        "  ``ldo_one_stage_ea_buffered``)",
+        "  at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of",
+        "  ``ldo_one_stage_ea_buffered`` and all 162 of ``ldo_two_stage_ea``)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
         "",

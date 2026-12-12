@@ -342,6 +342,14 @@ the error amplifier's and the LDO sizer's own
      - 0.5
      - the follower's current, as a multiple of the bias current (buffered
        templates only)
+   * - ``compensation.zero_ratio``
+     - 3
+     - how far below the light-load crossover a two-stage error amplifier's
+       compensation zero sits (networks with a series resistor only)
+   * - ``compensation.esr_zero_fraction``
+     - 0.25
+     - the heavy-load crossover, as a fraction of the output capacitor's ESR
+       zero (the same networks)
    * - ``ibias``
      - the spec's
      - the error amplifier's bias current, where the sizer's phase-margin
@@ -349,7 +357,8 @@ the error amplifier's and the LDO sizer's own
 
 Each runs from half to twice its default, as on an op-amp; the pass device's
 length cannot go below the shortest, and its ``Vdsat`` share stops at the
-whole budget.  A one-stage error amplifier has no stage current ratio.
+whole budget.  A two-stage error amplifier's stage current ratio is not a
+knob: the bias current scales both stages.
 
 **The bias current is a knob.**  On an op-amp ``ibias`` is what the circuit
 is given at its bias pin, and no search changes it.  On an LDO it is the

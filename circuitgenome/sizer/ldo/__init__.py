@@ -1,8 +1,10 @@
-"""The LDO sizer: an error amplifier, a pass device and a feedback divider.
+"""The LDO sizer: an error amplifier of one or two stages, a pass device and
+a feedback divider.
 
 :func:`~.sizer.size_ldo` sizes an LDO circuit to an :class:`~.models.LdoSpec`
 and predicts its :data:`~.models.LDO_METRICS`.  The error amplifier is sized
-by the op-amp sizer (:mod:`~.error_amp`); the pass device and divider here
+by the op-amp sizer (:mod:`~.error_amp`), a two-stage one's compensation
+for the LDO's loop (:mod:`~.compensation`); the pass device and divider here
 (:mod:`~.pass_device`); and the whole loop is read from its nodal equations
 (:mod:`~.loop`).  :func:`~.verify.simulate_ldo` measures a sized LDO in
 ngspice; :func:`~.retarget.retarget_ldo` re-sizes one whose measurement

@@ -44,6 +44,13 @@ Pass-gate buffer
    :members:
    :undoc-members:
 
+Compensation
+------------
+
+.. automodule:: circuitgenome.sizer.ldo.compensation
+   :members:
+   :undoc-members:
+
 Loop
 ----
 

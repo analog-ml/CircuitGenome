@@ -90,7 +90,7 @@ Generating circuits
    # whose load has no CMFB input
    circuitgenome synthesize --stages 2 --include-infeasible --dry-run
 
-   # LDOs: a one-stage error amplifier, a PMOS pass device and a divider
+   # LDOs: an error amplifier of one or two stages, a PMOS pass device and a divider
    circuitgenome synthesize --type ldo --output-dir ./ldos/
 
    # StrongARM and double-tail comparators, with and without an output buffer

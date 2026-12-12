@@ -5,7 +5,7 @@ Sizing an LDO
 predict the regulator's metrics without a simulator?*
 
 This page explains :mod:`circuitgenome.sizer.ldo`, planned in issues #389,
-#395 and #397.
+#395, #397 and #398.
 Its entry point, :func:`~circuitgenome.sizer.ldo.sizer.size_ldo`, sizes an
 LDO circuit that ``synthesize(circuit_type="ldo")`` built
 (:ref:`synthesizer-ldo`) to an :class:`~circuitgenome.sizer.ldo.models.LdoSpec`.
@@ -23,8 +23,10 @@ blocks:
   valve whose gate sets how much current flows to the output;
 - the **feedback divider**, two resistors that hand the error amplifier the
   fraction ``β = vref / vout`` of the output;
-- the **error amplifier**, a one-stage op-amp that compares that fraction
-  with the reference ``vref`` and drives the pass gate.
+- the **error amplifier**, an op-amp that compares that fraction
+  with the reference ``vref`` and drives the pass gate.  The steps below
+  describe a one-stage one; :ref:`ldo-two-stage-error-amp` says what a second
+  stage changes.
 
 If ``vout`` sags, the divider's tap falls below ``vref``.  The error
 amplifier then pulls the pass gate down, which opens the valve, and ``vout``
@@ -81,8 +83,8 @@ load is light.
 Step 3: the error amplifier
 ---------------------------
 
-The error amplifier *is* a one-stage op-amp: the LDO template copies
-``one_stage_opamp``'s slots and wiring, so
+The error amplifier *is* an op-amp: the LDO template copies an op-amp
+template's slots and wiring (``one_stage_opamp`` here), so
 :func:`~circuitgenome.sizer.ldo.error_amp.equivalent_opamp` can build that
 op-amp from the LDO's own variants.  The op-amp sizer then sizes it, and its
 devices carry the same names in both netlists, so the sizes carry over to the
@@ -531,6 +533,119 @@ intent are the sizer's own choices, held in
 search tries other settings of them on an LDO that misses its spec.  On the
 benchmark it brings this cascode from 38° to 46° with shorter
 error-amplifier channels and a smaller follower (:ref:`knob-search-ldo`).
+
+----
+
+.. _ldo-two-stage-error-amp:
+
+The two-stage error amplifier
+-----------------------------
+
+``ldo_two_stage_ea`` gives the error amplifier a second gain stage, a
+common-source device between the first stage's output and the pass gate.
+It buys two things:
+
+- **Reach.**  A common-source stage swings almost from rail to rail, so the
+  check of step 3 passes for every load and every input pair.  The only
+  two-stage LDOs the sizer still turns away are those whose cascode tail has
+  no headroom at the reference.
+- **Loop gain.**  The second stage multiplies the amplifier's gain: 100 dB
+  and more of loop gain, where a one-stage mirror load gives 64 dB.
+
+It also adds a pole, and that is the hard part.
+
+**Why the op-amp's own compensation fails here.**  An op-amp is stabilised
+with a Miller capacitor across its second stage, which turns it into an
+integrator.  The LDO's loop already holds one integrator: the pass device
+filling the output capacitor.  Two integrators in a row give a phase lag of
+180°, so the loop rings or oscillates.  With the network the op-amp sizer
+picks for the amplifier alone, 20.8 kΩ and 0.24 pF on the benchmark, ngspice
+measures a 13.4° margin.
+
+Think of filling a bath from a tap you turn with a slow motor.  The water
+level lags the tap (one integrator), and the tap lags your command (a
+second).  Steering by the level alone, you overshoot every time.  The fix is
+to make the tap answer *at once* in proportion to the error, and let the slow
+motor only trim what is left.
+
+**The rule.**  A resistor ``R`` in series with the compensation capacitor
+``C`` does exactly that (:mod:`~circuitgenome.sizer.ldo.compensation`).
+Below the zero ``1/(2π·R·C)`` the amplifier still integrates.  Above it the
+capacitor is a short, and the second stage, with ``R`` around it, turns the
+first stage's current straight into a gate voltage: a flat gain
+``K = gm1·R``.  The loop then has one integrator left and crosses 0 dB at
+
+.. math::
+
+   f_c = K \cdot \frac{\beta \, g_{m,pass}}{2\pi \, c_l}
+
+The crossover moves with the load, because the pass device's ``gm`` does: by
+about a hundred times between ``iload_min`` and ``iload_max``.
+:func:`~circuitgenome.sizer.ldo.compensation.size_compensation` places it
+from both ends:
+
+- **Heavy load sets K.**  The crossover is highest at ``iload_max``.  Above
+  the output capacitor's ESR zero, ``1/(2π·esr·cl)``, the loop gain stops
+  falling, so the crossover must come before it:
+  :data:`~circuitgenome.sizer.ldo.compensation.ESR_ZERO_FRACTION` (a quarter)
+  of the way, which leaves the loop gain 12 dB under 0 dB where it flattens.
+  It must also stay
+  :data:`~circuitgenome.sizer.ldo.compensation.STAGE_BANDWIDTH_RATIO` times
+  below the second stage's own bandwidth with ``R`` around it,
+  ``√(gm2 / (R·C_mid·C_gate)) / 2π``.  ``K`` is the largest gain that keeps
+  both.
+- **Light load sets the zero.**  The crossover is lowest at ``iload_min``.
+  The zero sits :data:`~circuitgenome.sizer.ldo.compensation.ZERO_RATIO`
+  (three) times below it, where the amplifier's integration still costs
+  ``atan(1/3)``, 18° of phase.
+
+A plain Miller capacitor has no resistor and so no zero to place.  It keeps
+the op-amp sizer's value, the sizer warns that the margin is short, and the
+phase-margin floor rejects it.
+
+**On the benchmark**, for an NMOS pair into a PMOS mirror with a PMOS
+common-source second stage:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 44 28 28
+
+   * - Quantity
+     - ``iload_min``
+     - ``iload_max``
+   * - Pass device ``gm``
+     - 0.356 mS
+     - 37.5 mS
+   * - Crossover per V/V of amplifier gain
+     - 37.7 Hz
+     - 3983 Hz
+   * - Crossover at ``K`` = 100
+     - 3.77 kHz
+     - 398 kHz
+   * - Predicted phase margin
+     - 72.2°
+     - 102.2°
+
+The ESR zero is at 1.59 MHz, and a quarter of it is 398 kHz, so ``K`` is 100;
+the second stage's bandwidth would allow more.  The first stage's ``gm`` is
+59.9 µS, so ``R = 100 / 59.9 µS = 1.67 MΩ``.  The zero goes to
+``3.77 kHz / 3 = 1.26 kHz``, which makes ``C`` 75.9 pF.
+
+ngspice measures a 70.6° margin against the predicted 72.2°, and 101.2 dB of
+loop gain against 103.2 dB.
+
+**The load step.**  The resistor also changes how the gate is moved when the
+load steps (:mod:`~circuitgenome.sizer.ldo.load_step`).  The first stage's
+current through ``R`` shifts the gate at once, by ``K·β`` volts for each volt
+the output has fallen.  The gate has 0.366 V to travel, so the output dips
+``0.366 V / (100·0.667) = 5.5 mV``, plus 0.5 mV across the capacitor's series
+resistance: 6.0 mV predicted, 6.0 mV measured.
+
+**The cost.**  The capacitor is large for an on-chip part, because the zero
+has to sit under a light-load crossover of a few kHz.  A larger ``K`` shrinks
+it with the square, and
+:class:`~circuitgenome.sizer.ldo.sizer.LdoIntent` holds both placements, so
+the knob search can trade them (:ref:`knob-search-ldo`).
 
 ----
 

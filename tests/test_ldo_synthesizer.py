@@ -1,4 +1,4 @@
-"""The LDO circuit type in the synthesizer (issues #388 and #397).
+"""The LDO circuit type in the synthesizer (issues #388, #397 and #398).
 
 ``synthesize(circuit_type="ldo")`` builds the ``ldo_one_stage_ea`` circuits:
 a one-stage error amplifier copied from ``one_stage_opamp``, a PMOS pass
@@ -6,7 +6,8 @@ device and a resistor divider.  The error amplifier's devices keep the names
 they have in the equivalent op-amp, its feedback is negative, and every
 circuit reaches a DC operating point in ngspice.
 ``ldo_one_stage_ea_buffered`` adds a source follower between the error
-amplifier and the pass gate.
+amplifier and the pass gate, and ``ldo_two_stage_ea`` copies
+``two_stage_opamp_single_ended`` instead.
 """
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ from circuitgenome.synthesizer.synthesizer import build_circuit
 
 LDO = "ldo_one_stage_ea"
 BUFFERED = "ldo_one_stage_ea_buffered"
+TWO_STAGE = "ldo_two_stage_ea"
 
 #: Supply, reference and divider of the hand-sized test LDO: vout = 1.8 V.
 VDD, VREF, R1, R2 = 3.3, 1.2, 100e3, 200e3
@@ -85,7 +87,7 @@ def test_unknown_circuit_type_is_refused():
 
 def test_ldo_modules_add_their_categories_to_the_op_amp_pool():
     modules, topologies = load_circuit_type("ldo")
-    assert [t.name for t in topologies] == [LDO, BUFFERED]
+    assert [t.name for t in topologies] == [LDO, BUFFERED, TWO_STAGE]
     assert [v.name for v in modules["pass_device"]] == ["pmos_common_source_pass"]
     assert [v.name for v in modules["feedback_network"]] == ["resistor_divider"]
     assert [v.name for v in modules["input_pair"]] == \
@@ -189,6 +191,58 @@ def test_a_follower_must_be_of_the_pass_devices_type():
                  if t.name == "two_stage_opamp_buffered_single_ended")
     assert is_pass_gate_buffer_compatible(
         opamp, {"output_stage": followers["common_drain_nmos"]})
+
+
+# --- the two-stage error amplifier (#398) --------------------------------------
+
+@cache
+def _two_stage_circuits():
+    """Every circuit of the two-stage LDO template, built once."""
+    return tuple(synthesize({"topology": TWO_STAGE}, circuit_type="ldo"))
+
+
+def test_one_two_stage_ldo_per_two_stage_error_amp():
+    circuits = _two_stage_circuits()
+    opamps = synthesize({"topology": "two_stage_opamp_single_ended"})
+    assert len(circuits) == len(opamps) == 162
+    assert {c.variant_map["compensation"].name for c in circuits} == {
+        "miller_cap", "miller_cap_with_nulling_resistor", "indirect_compensation"}
+    # Every second stage inverts: a Miller network around one that does not
+    # is positive feedback, which the op-amp's own filter already drops.
+    assert {c.variant_map["second_stage"].name for c in circuits} == {
+        "common_source_nmos", "common_source_pmos"}
+
+
+def test_the_second_stage_swaps_the_feedback_input():
+    """The second stage inverts once more, so fb gates the input device whose
+    drain reaches the first stage's output, and vref the other."""
+    for circuit in _two_stage_circuits():
+        devices = dict(circuit.devices)
+        assert devices["m1_input_pair"].terminals["g"] == "vref"
+        assert devices["m2_input_pair"].terminals["g"] == "fb"
+        stage = [d for ref, d in circuit.devices if ref.endswith("_second_stage")]
+        assert [d.terminals["d"] for d in stage] == ["net_gate", "net_gate"]
+        assert sum(d.terminals["g"] == "net_mid" for d in stage) == 1
+        network = {n for ref, d in circuit.devices if ref.endswith("_compensation")
+                   for n in d.terminals.values()}
+        assert {"net_mid", "net_gate"} <= network
+        assert devices["mp1_pass_device"].terminals["g"] == "net_gate"
+
+
+def test_a_two_stage_error_amp_is_the_two_stage_op_amp():
+    """The error amplifier's devices carry the op-amp's names, with fb, vref
+    and the pass gate for in2, in1 and out."""
+    opamp = next(t for t in load_topologies() if t.name == "two_stage_opamp_single_ended")
+    nets = {"fb": "in2", "vref": "in1", "net_gate": "out"}
+    for circuit in _two_stage_circuits():
+        built = build_circuit(opamp, {s.name: circuit.variant_map[s.name]
+                                      for s in opamp.slots})
+        own = {ref: d for ref, d in circuit.devices
+               if not ref.endswith(("_pass_device", "_feedback_network"))}
+        assert own.keys() == dict(built.devices).keys()
+        for ref, d in built.devices:
+            renamed = {t: nets.get(n, n) for t, n in own[ref].terminals.items()}
+            assert (own[ref].type, renamed) == (d.type, d.terminals), ref
 
 
 # --- simulation (requires ngspice) -----------------------------------------

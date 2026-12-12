@@ -6,7 +6,8 @@ point, ``(gm, gds, gmb)`` read from the gm/Id table at the ``Vds``/``Vsb``
 the quiescent node levels give it, with its capacitances: ``Cgs``, ``Cgd``
 and ``Cdb``.  The device model has no ``Cgd``, so it is taken as
 ``Cgg − Cgs``, the gate capacitance the table measured less the channel's
-share.  Every resistor enters at its value, and the output capacitor ``cl``
+share.  Every resistor and sized capacitor (a two-stage error amplifier's
+compensation) enters at its value, and the output capacitor ``cl``
 with its ``esr`` in series.  The load is an ideal current sink, so it adds
 nothing to the small-signal network.  :func:`loop_readings` solves it at one
 load current:
@@ -21,12 +22,15 @@ load current:
   ``vout`` moves at DC.
 * **Load regulation.**  The loop closed, 1 A drawn out of ``vout``: the volts
   it drops at DC, the output resistance.
-* **The error amplifier's drive of its output node.**  The loop opened: the
-  volts the node moves per volt on the opened input and per ampere drawn out
-  of it, at DC, and the capacitance on it.  The node is the pass gate, or
-  the follower's input behind a pass-gate buffer
-  (:mod:`~circuitgenome.sizer.ldo.buffer`).  The load-step model reads them
-  (:mod:`~circuitgenome.sizer.ldo.load_step`).
+* **The error amplifier's drive of a node** (:func:`node_drive`).  The loop
+  opened: the volts the node moves per volt on the opened input and per
+  ampere drawn out of it, at DC, and the capacitance on it.  The node
+  (:func:`drive_node`) is the pass gate, the follower's input behind a
+  pass-gate buffer (:mod:`~circuitgenome.sizer.ldo.buffer`), or the first
+  stage's output in a two-stage error amplifier
+  (:mod:`~circuitgenome.sizer.ldo.compensation`).  The load-step model reads
+  them (:mod:`~circuitgenome.sizer.ldo.load_step`), with the error
+  amplifier's whole DC gain to the pass gate.
 
 The quiescent levels are pinned at the rails, ``vref`` and ``fb`` (the loop
 holds ``fb`` at ``vref``), ``vout``, the pass gate and, behind a buffer, the
@@ -53,6 +57,9 @@ from .models import LdoSpec
 #: The LDO template's nets: the reference input, the feedback node, the
 #: output and the pass gate.
 VREF, FB, VOUT, GATE = "vref", "fb", "vout", "net_gate"
+#: The first stage's output in a two-stage error amplifier: the second
+#: stage's input, where the compensation network starts.
+FIRST_STAGE_OUTPUT = "net_mid"
 
 #: The held nets the readings drive: the error amplifier's opened input, the
 #: test current drawn out of ``vout`` and the one drawn out of the error
@@ -116,25 +123,29 @@ def _small_signal(devices: list[Device], model: GmIdModel,
     return params
 
 
-def _ea_output(devices: list[Device]) -> str:
-    """The error amplifier's output net: the follower's input behind a
-    pass-gate buffer, the pass gate itself without one.
+def drive_node(devices: list[Device]) -> str:
+    """The net where the error amplifier's speed is set: its first stage's
+    output in a two-stage amplifier, the follower's input behind a pass-gate
+    buffer, the pass gate itself otherwise.
 
     :param devices: the LDO's devices.
     :returns: the net's name.
     """
+    if any(FIRST_STAGE_OUTPUT in d.terminals.values() for d in devices):
+        return FIRST_STAGE_OUTPUT
     buffered = any(d.ref == FOLLOWER_REF for d in devices)
     return EA_OUTPUT if buffered else GATE
 
 
 def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float],
-             spec: LdoSpec, opened: bool) -> Network:
+             capacitor_f: dict[str, float], spec: LdoSpec, opened: bool) -> Network:
     """The LDO's small-signal network.
 
     :param devices: the LDO's devices.
     :param params: :func:`_small_signal` by MOSFET ref.
     :param resistor_ohms: resistor values by ref; one missing is
         :data:`PLACEHOLDER_OHMS`.
+    :param capacitor_f: capacitor values by ref; one missing is left out.
     :param spec: the LDO spec, for ``cl`` and ``esr``.
     :param opened: open the loop at the error amplifier's ``fb`` input.
     :returns: the network; the rails, ``vref`` and the three test nets are
@@ -156,6 +167,8 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
         elif d.type == "resistor":
             net.conductance(t.get("t1"), t.get("t2"),
                             1.0 / resistor_ohms.get(d.ref, PLACEHOLDER_OHMS))
+        elif d.type == "capacitor" and d.ref in capacitor_f:
+            net.cap(t.get("p"), t.get("m"), capacitor_f[d.ref])
     if spec.esr > 0:
         net.node(_CL_NODE)
         net.conductance(VOUT, _CL_NODE, 1.0 / spec.esr)
@@ -163,8 +176,49 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
     else:
         net.cap(VOUT, None, spec.cl)
     net.vccs(VOUT, _TEST_CURRENT, 1.0)
-    net.vccs(_ea_output(devices), _EA_OUTPUT_CURRENT, 1.0)
+    net.vccs(drive_node(devices), _EA_OUTPUT_CURRENT, 1.0)
     return net
+
+
+def node_drive(circuit: SynthesizedCircuit, model: GmIdModel,
+               sizing: dict[str, TransistorSizing], resistor_ohms: dict[str, float],
+               spec: LdoSpec, gate_v: float) -> tuple[float, float, float]:
+    """The error amplifier's drive of its :func:`drive_node`, without any
+    sized capacitor: what the amplifier does before it is compensated.
+
+    :param circuit: the LDO circuit.
+    :param model: the gm/Id model.
+    :param sizing: every MOSFET's sizing, the pass device's at this load.
+    :param resistor_ohms: every sized resistor's value by ref.
+    :param spec: the LDO spec.
+    :param gate_v: the pass gate's level at this load in V.
+    :returns: ``(gm, ohm, farad)``: the transconductance in A/V from the
+        opened ``fb`` input to the node, the resistance at the node and the
+        devices' capacitance on it.
+    :raises numpy.linalg.LinAlgError: when the network is singular.
+    """
+    devices = [d for _, d in circuit.devices]
+    levels = quiescent_levels(circuit, model, sizing, resistor_ohms, spec, gate_v)
+    params = _small_signal(devices, model, sizing, levels)
+    opened = _network(devices, params, resistor_ohms, {}, spec, opened=True)
+    return _drive(opened, devices)[:3]
+
+
+def _drive(opened: Network, devices: list[Device]) -> tuple[float, float, float, float]:
+    """The opened network's DC readings of the error amplifier.
+
+    :param opened: the network with the loop opened.
+    :param devices: the LDO's devices.
+    :returns: ``(gm, ohm, farad, gain)``: the three readings of
+        :func:`node_drive`, and the volts the pass gate moves per volt on the
+        opened input.
+    """
+    solved = opened.solve(({_OPENED_INPUT: 1.0}, {_EA_OUTPUT_CURRENT: 1.0}))
+    node = opened.named[drive_node(devices)]
+    ohm = abs(float(solved[node, 1]))
+    return (abs(float(solved[node, 0])) / ohm, ohm,
+            float(opened.matrices()[1][node, node]),
+            abs(float(solved[opened.named[GATE], 0])))
 
 
 def _phase_margin(net: Network, loop_gain: float) -> tuple[float | None, float | None]:
@@ -192,7 +246,8 @@ def _phase_margin(net: Network, loop_gain: float) -> tuple[float | None, float |
 
 def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
                   sizing: dict[str, TransistorSizing], resistor_ohms: dict[str, float],
-                  spec: LdoSpec, gate_v: float) -> dict[str, float | None]:
+                  spec: LdoSpec, gate_v: float,
+                  capacitor_f: dict[str, float] | None = None) -> dict[str, float | None]:
     """The loop's readings at one load.
 
     :param circuit: the LDO circuit.
@@ -201,13 +256,16 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
     :param resistor_ohms: every sized resistor's value by ref.
     :param spec: the LDO spec.
     :param gate_v: the pass gate's level at this load in V.
+    :param capacitor_f: every sized capacitor's value by ref: the error
+        amplifier's compensation, when it has one.
     :returns: ``loop_gain`` (V/V at DC, positive for negative feedback),
         ``phase_margin_deg`` and ``crossover_hz`` (:func:`_phase_margin`),
         ``line_v_per_v`` (``|Δvout/Δvdd|``), ``zout_ohm``
-        (``|Δvout/Δiload|``), and the error amplifier's drive of its output
-        node: ``ea_gm`` (A/V from its opened input to the node),
-        ``ea_out_ohm`` (the resistance at the node) and ``ea_out_cap_f`` (the
-        capacitance on it); each ``None`` when its network is singular or it
+        (``|Δvout/Δiload|``), and the error amplifier's drive of its
+        :func:`drive_node`: ``ea_gm`` (A/V from its opened input to the
+        node), ``ea_out_ohm`` (the resistance at the node), ``ea_out_cap_f``
+        (the capacitance on it) and ``ea_gain`` (V/V from the opened input to
+        the pass gate); each ``None`` when its network is singular or it
         cannot be read.
     """
     devices = [d for _, d in circuit.devices]
@@ -215,22 +273,22 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
     params = _small_signal(devices, model, sizing, levels)
     out: dict[str, float | None] = dict.fromkeys(
         ("loop_gain", "phase_margin_deg", "crossover_hz", "line_v_per_v", "zout_ohm",
-         "ea_gm", "ea_out_ohm", "ea_out_cap_f"))
+         "ea_gm", "ea_out_ohm", "ea_out_cap_f", "ea_gain"))
     try:
-        opened = _network(devices, params, resistor_ohms, spec, opened=True)
-        solved = opened.solve(({_OPENED_INPUT: 1.0}, {_EA_OUTPUT_CURRENT: 1.0}))
+        opened = _network(devices, params, resistor_ohms, capacitor_f or {}, spec,
+                          opened=True)
+        solved = opened.solve(({_OPENED_INPUT: 1.0},))
         out["loop_gain"] = -float(solved[opened.named[FB], 0])
-        node = opened.named[_ea_output(devices)]
-        out["ea_out_ohm"] = abs(float(solved[node, 1]))
-        out["ea_gm"] = abs(float(solved[node, 0])) / out["ea_out_ohm"]
-        out["ea_out_cap_f"] = float(opened.matrices()[1][node, node])
+        (out["ea_gm"], out["ea_out_ohm"], out["ea_out_cap_f"],
+         out["ea_gain"]) = _drive(opened, devices)
         if out["loop_gain"] > 0:
             out["phase_margin_deg"], out["crossover_hz"] = _phase_margin(
                 opened, out["loop_gain"])
     except np.linalg.LinAlgError:
         pass
     try:
-        closed = _network(devices, params, resistor_ohms, spec, opened=False)
+        closed = _network(devices, params, resistor_ohms, capacitor_f or {}, spec,
+                          opened=False)
         line, zout = closed.solve(({"vdd!": 1.0}, {_TEST_CURRENT: 1.0}))[closed.named[VOUT]]
         out["line_v_per_v"], out["zout_ohm"] = abs(float(line)), abs(float(zout))
     except np.linalg.LinAlgError:
