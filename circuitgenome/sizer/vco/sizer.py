@@ -8,13 +8,13 @@ has a higher threshold, so the current, and with it the frequency, falls
 further between the two control voltages.  It takes the shortest length on
 the I–V table's axis that keeps ``f_low`` under its ceiling.
 
-The rules size a current-starved ring from a closed form (:mod:`.ring`) that
-reads its frequency about half as high again as ngspice does.  So the
-predicted frequency and power are read from the sized ring followed step by
-step (:mod:`.oscillation`), and the frequency the rules aim at is corrected
-until the followed one lands on the target (:meth:`_Sizer.size_states`).  A
-ring that does not swing rail to rail when followed has no frequency, and its
-starving length is passed over.
+The rules size a current-starved ring from a closed form
+(:mod:`~circuitgenome.sizer.vco.ring`) that reads its frequency about half as
+high again as ngspice does.  So the predicted frequency and power are read
+from the sized ring followed step by step (:mod:`.oscillation`), and the
+frequency the rules aim at is corrected until the followed one lands on the
+target.  A ring that does not swing rail to rail when followed has no
+frequency, and its starving length is passed over.
 
 The rules (:func:`size_at`), all from the I–V table at the stated bias:
 

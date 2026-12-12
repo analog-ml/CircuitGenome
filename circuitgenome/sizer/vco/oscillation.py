@@ -1,12 +1,12 @@
 """A sized ring, followed until it oscillates steadily.
 
-The closed form of :mod:`.ring` has every stage switch the moment its input
-crosses half the supply, on one constant current.  A current-starved stage
-does not: its inverter and its starving device are in series, and while the
-input is between the rails both the pull-up and the pull-down branch
-conduct.  The output only moves on the difference between them, so each edge
-starts late and slowly, and the ring runs at about two thirds of the closed
-form's frequency.
+The closed form of :mod:`~circuitgenome.sizer.vco.ring` has every stage
+switch the moment its input crosses half the supply, on one constant
+current.  A current-starved stage does not: its inverter and its starving
+device are in series, and while the input is between the rails both the
+pull-up and the pull-down branch conduct.  The output only moves on the
+difference between them, so each edge starts late and slowly, and the ring
+runs at about two thirds of the closed form's frequency.
 
 :class:`FollowedRing` follows the ring instead, as a
 :class:`~circuitgenome.sizer.network.transient.Network`: every node's
@@ -23,7 +23,7 @@ half the supply, upwards, :data:`CYCLES` times.  The last
   while both its branches conduct, which the closed form leaves out;
 * **the swing**: the output must come within :data:`SWING_BAND` of both
   rails.  A ring that does not has no frequency: the bench would list it as
-  not oscillating (:mod:`.verify`).
+  not oscillating (:mod:`~circuitgenome.sizer.vco.verify`).
 
 :doc:`/theory/vco_sizing` says what the model leaves out.
 """

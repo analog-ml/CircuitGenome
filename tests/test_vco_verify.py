@@ -276,46 +276,48 @@ def test_a_control_voltage_under_threshold_does_not_oscillate():
 @pytest.mark.spice
 @spice
 def test_a_partial_swing_counts_as_not_oscillating():
-    """The 3-stage NMOS-only ring, its inverters widened to slow it, swings
-    over part of the supply only (docs/theory/vco_sizing.rst)."""
-    assert _measured(NMOS_ONLY)["not_oscillating"] == [SPEC.vctrl_max, SPEC.vctrl_min]
+    """The 3-stage ring starved on both rails stops short of a rail at
+    vctrl_min, where the followed ring lets it through
+    (docs/theory/vco_sizing.rst)."""
+    assert _measured(BOTH)["not_oscillating"] == [SPEC.vctrl_min]
 
 
 @pytest.mark.spice
 @spice
 def test_docs_vco_sizing_tuning_curve_against_the_bench():
     """docs/theory/vco_sizing.rst: the 5-stage ring starved on both rails
-    tunes 165 MHz/V at its steepest with a linearity of 0.73, and moves
-    94 MHz per volt of supply; the model predicts 244 MHz/V, 0.80 and
-    138 MHz/V."""
+    tunes 172 MHz/V at its steepest with a linearity of 0.73, and moves
+    96 MHz per volt of supply; the followed ring predicts 180 MHz/V, 0.71 and
+    101 MHz/V."""
     circuit = _vco(*BOTH_5)
     result = size_vco(circuit, _tech(), TUNING_SPEC)
     measured = simulate_vco(to_flat_spice(circuit), result, _tech(), TUNING_SPEC)
     assert measured["not_oscillating"] == [] and measured["notes"] == []
     assert (round(measured["kvco_hz_per_v"] / 1e6), round(measured["kvco_linearity"], 2),
-            round(measured["supply_pushing_hz_per_v"] / 1e6)) == (165, 0.73, 94)
+            round(measured["supply_pushing_hz_per_v"] / 1e6)) == (172, 0.73, 96)
     p = result.metrics
     assert (round(p["kvco_hz_per_v"] / 1e6), round(p["kvco_linearity"], 2),
-            round(p["supply_pushing_hz_per_v"] / 1e6)) == (244, 0.80, 138)
+            round(p["supply_pushing_hz_per_v"] / 1e6)) == (180, 0.71, 101)
+    # The two ends and the power the page quotes next to them.
+    assert (round(measured["f_high_hz"] / 1e6), round(measured["f_low_hz"] / 1e6, 1),
+            round(measured["power_w"] * 1e6)) == (350, 32.5, 962)
 
 
 @pytest.mark.spice
 @spice
 def test_docs_vco_sizing_jitter_against_the_bench():
     """docs/theory/vco_sizing.rst: under injected device noise the 5-stage
-    ring starved on both rails shows about 885 fs of period jitter at
-    335 MHz, −105.3 dBc/Hz at 1 MHz; the model predicts 670 fs at 510 MHz,
-    −102.2 dBc/Hz."""
+    ring starved on both rails shows about 903 fs of period jitter at
+    350 MHz, −104.6 dBc/Hz at 1 MHz; the model predicts 971 fs at 359 MHz,
+    −103.6 dBc/Hz."""
     spec = replace(SPEC, phase_noise_max_dbc_hz=-100.0)
     circuit = _vco(*BOTH_5)
     result = size_vco(circuit, _tech(), spec)
     measured = simulate_vco(to_flat_spice(circuit), result, _tech(), spec)
     assert measured["not_oscillating"] == [] and measured["notes"] == []
-    assert round(measured["f_high_hz"] / 1e6) == 335
-    assert measured["period_jitter_s"] == pytest.approx(885e-15, rel=0.05)
-    assert measured["phase_noise_dbc_hz"] == pytest.approx(-105.3, abs=0.5)
-    # As a fraction of the period the model is within about a tenth.
-    relative = measured["period_jitter_s"] * measured["f_high_hz"]
-    predicted = result.metrics["period_jitter_s"] * result.metrics["f_high_hz"]
-    assert (round(relative * 1e4, 1), round(predicted * 1e4, 1)) == (3.0, 3.4)
-    assert round(885 / 670, 2) == 1.32
+    assert round(measured["f_high_hz"] / 1e6) == 350
+    assert measured["period_jitter_s"] == pytest.approx(903e-15, rel=0.05)
+    assert measured["phase_noise_dbc_hz"] == pytest.approx(-104.6, abs=0.5)
+    p = result.metrics
+    assert (round(p["period_jitter_s"] * 1e15), round(p["f_high_hz"] / 1e6),
+            round(p["phase_noise_dbc_hz"], 1)) == (971, 359, -103.6)
