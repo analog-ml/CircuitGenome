@@ -534,8 +534,8 @@ bench sets the search spent on it in ``knob_search_sims``, and each template's
 A run designs one circuit type, read from ``templates`` or named with
 ``circuit_type`` (``"opamp"`` by default); ``report.circuit_type`` records it.
 An LDO run's solutions carry ``ibias_a``, the bias current their sized
-netlist must run at.  It takes ``retarget_rounds`` and no
-``knob_search_budget`` (:doc:`../modules/designer`, *Designing LDOs*).
+netlist must run at.  It takes ``retarget_rounds`` and
+``knob_search_budget`` too (:doc:`../modules/designer`, *Designing LDOs*).
 
 Single-circuit mode (OPT)
 -------------------------

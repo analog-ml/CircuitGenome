@@ -334,7 +334,8 @@ What it cannot fix
 
 For those, the designer can run the :doc:`knob search <knob_search>`
 (#373): a search over the sizer's own knobs (block lengths, gm/Id values and
-stage current ratios).
+stage current ratios; on an LDO, also the pass device's, the buffer's and
+the bias current).
 
 ----
 

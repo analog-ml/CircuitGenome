@@ -66,9 +66,10 @@ _RATIO_SLOTS = {
 class Knob:
     """One knob of the knob search and the range it may move over.
 
-    :param name: ``"<block>.l_mult"`` or ``"<block>.gm_id"`` for a block
-        intent field, or a :class:`~circuitgenome.sizer.opamp.models.SizingSpec`
-        field name for a stage current ratio.
+    :param name: ``"<block>.<field>"`` for a block's design choice, such as
+        ``"<block>.l_mult"`` or ``"<block>.gm_id"``, or the name of a spec
+        field: a stage current ratio of
+        :class:`~circuitgenome.sizer.opamp.models.SizingSpec`.
     :param default: the value the sizer uses when nobody overrides it.
     :param low: the smallest value.
     :param high: the largest value.
@@ -128,22 +129,31 @@ def make_knobs(blocks: set[str], ratio_fields: list[str], spec: SizingSpec,
     :returns: the knobs, blocks in the order of ``block_intents``, then the
         ratios.
     """
-    def knob(name, default, floor, ceiling):
-        """The knob ``name`` spanning ``default`` ÷/× :data:`RANGE_FACTOR`,
-        clipped to ``[floor, ceiling]``."""
-        return Knob(name, default, max(default / RANGE_FACTOR, floor),
-                    min(default * RANGE_FACTOR, ceiling))
-
     knobs = []
     for block, intent in block_intents.items():
         if block not in blocks:
             continue
-        knobs.append(knob(f"{block}.l_mult", intent.l_mult, 1.0, l_mult_max))
+        knobs.append(knob_around(f"{block}.l_mult", intent.l_mult, 1.0, l_mult_max))
         if intent.gm_id is not None:
-            knobs.append(knob(f"{block}.gm_id", intent.gm_id, gm_id_min, gm_id_max))
+            knobs.append(knob_around(f"{block}.gm_id", intent.gm_id, gm_id_min, gm_id_max))
     for field in ratio_fields:
-        knobs.append(knob(field, getattr(spec, field), 0.0, math.inf))
+        knobs.append(knob_around(field, getattr(spec, field)))
     return knobs
+
+
+def knob_around(name: str, default: float, floor: float = 0.0,
+                ceiling: float = math.inf) -> Knob:
+    """A knob that may move :data:`RANGE_FACTOR` either way from its default.
+
+    :param name: the knob's name.
+    :param default: its default value.
+    :param floor: the smallest value allowed.
+    :param ceiling: the largest value allowed.
+    :returns: the knob, from ``default / RANGE_FACTOR`` to
+        ``default × RANGE_FACTOR``, clipped to ``[floor, ceiling]``.
+    """
+    return Knob(name, default, max(default / RANGE_FACTOR, floor),
+                min(default * RANGE_FACTOR, ceiling))
 
 
 def circuit_knobs(fbr_result: FunctionalBlockRecognitionResult,
@@ -178,14 +188,16 @@ def decode_knobs(knobs: list[Knob], values: list[float], spec: SizingSpec,
 
     :param knobs: the circuit's knobs.
     :param values: one value per knob.
-    :param spec: the circuit's spec.
+    :param spec: the circuit's spec; a knob named after one of its fields
+        replaces that field.
     :param tech: the technology, whose own intent
         (:func:`~circuitgenome.sizer.opamp.gmid.intent_for_tech`) is the
         starting point.
     :returns: ``(intent, spec)``: the technology's
         :class:`~circuitgenome.sizer.opamp.gmid.GmIdIntent` with the knobbed
         blocks replaced and everything else, its resistor settings included,
-        kept, and the spec with the stage current ratios replaced.
+        kept, and the spec with the knobbed fields (the stage current ratios)
+        replaced.
     """
     base = intent_for_tech(tech.name)
     blocks = dict(base.block_intents)

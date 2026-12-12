@@ -35,7 +35,9 @@ Entry points
   (:doc:`../theory/retarget_loop`).
 - :func:`~circuitgenome.sizer.opamp.knob_search.knob_search` — search the
   sizer's own design knobs for a sizing ngspice accepts, for a miss the
-  retarget loop cannot fix (:doc:`../theory/knob_search`).
+  retarget loop cannot fix (:doc:`../theory/knob_search`);
+  :func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo` does the same
+  for an LDO.
 
 Performance specification
 -------------------------

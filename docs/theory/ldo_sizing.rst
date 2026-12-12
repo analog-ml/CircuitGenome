@@ -524,6 +524,14 @@ node's resistance and the currents scale together.
 The quiescent current counts the buffer: the leg and the follower's branch,
 1.5 times the bias current.
 
+**The rules are defaults.**  The pass device's length and ``Vdsat`` share,
+the follower's gm/Id and current ratio and the error amplifier's design
+intent are the sizer's own choices, held in
+:class:`~circuitgenome.sizer.ldo.sizer.LdoIntent`.  The designer's knob
+search tries other settings of them on an LDO that misses its spec.  On the
+benchmark it brings this cascode from 38° to 46° with shorter
+error-amplifier channels and a smaller follower (:ref:`knob-search-ldo`).
+
 ----
 
 What it does not model yet

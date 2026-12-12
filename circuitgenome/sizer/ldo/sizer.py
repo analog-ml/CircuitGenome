@@ -14,20 +14,25 @@
 4. while the phase margin falls short, a higher bias current for the error
    amplifier (:func:`bias_step`), and steps 2--3 again.
 
+:class:`LdoIntent` holds the choices the steps make on their own, the same
+for every LDO; the knob search
+(:mod:`~circuitgenome.sizer.ldo.knob_search`) turns them.
 :doc:`/theory/ldo_sizing` explains each step.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
 from ..devices.gmid_lut import GmIdLut
 from ..devices.gmid_model import GmIdModel
 from ..models import SizingResult, TechParams, UnsupportedTechError
-from ..opamp.gmid.intent import intent_for_tech
+from ..opamp.gmid.intent import GmIdIntent, intent_for_tech
 from .buffer import (
+    BUFFER_CURRENT_RATIO,
+    FOLLOWER_GM_ID,
     REFERENCE_REF,
     buffer_current,
     has_buffer,
@@ -35,17 +40,26 @@ from .buffer import (
     size_follower,
 )
 from .error_amp import (
+    ErrorAmp,
     error_amp_spec,
     gate_level,
     output_range,
     output_window,
+    recognize_error_amp,
     size_error_amp,
     swing_misses,
 )
 from .load_step import droop
 from .loop import loop_readings, to_db
 from .models import LDO_METRICS, LdoSpec
-from .pass_device import PASS_REF, at_load, pass_current, size_divider, size_pass_device
+from .pass_device import (
+    PASS_REF,
+    VDSAT_FRACTION,
+    at_load,
+    pass_current,
+    size_divider,
+    size_pass_device,
+)
 
 
 #: The most rounds the phase-margin loop takes, and the most it raises the
@@ -66,7 +80,36 @@ PM_AIM_DEG = 1.0
 PM_MODEL_MARGIN_DEG = 5.0
 
 
-def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> SizingResult:
+@dataclass(frozen=True)
+class LdoIntent:
+    """The design choices the LDO sizer makes on its own.
+
+    The defaults are the sizer's own rules, so ``LdoIntent()`` sizes an LDO
+    exactly as :func:`size_ldo` does without one.
+
+    :param error_amp: the op-amp sizer's design intent for the error
+        amplifier; ``None`` for the technology's own
+        (:func:`~circuitgenome.sizer.opamp.gmid.intent_for_tech`).
+    :param pass_device_l_mult: the pass device's channel length, as a
+        multiple of the technology's shortest one.
+    :param pass_device_vdsat_fraction: the fraction of the dropout budget the
+        pass device's ``Vdsat`` may use
+        (:data:`~.pass_device.VDSAT_FRACTION`).
+    :param buffer_gm_id: the pass-gate follower's gm/Id in 1/V
+        (:data:`~.buffer.FOLLOWER_GM_ID`).
+    :param buffer_current_ratio: the follower's current as a multiple of the
+        error amplifier's bias current (:data:`~.buffer.BUFFER_CURRENT_RATIO`).
+    """
+    error_amp: GmIdIntent | None = None
+    pass_device_l_mult: float = 1.0
+    pass_device_vdsat_fraction: float = VDSAT_FRACTION
+    buffer_gm_id: float = FOLLOWER_GM_ID
+    buffer_current_ratio: float = BUFFER_CURRENT_RATIO
+
+
+def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
+             intent: LdoIntent | None = None,
+             error_amp: ErrorAmp | None = None) -> SizingResult:
     """Size an LDO circuit to a spec.
 
     The loop's phase margin is set by how far the pole at the pass gate --
@@ -82,6 +125,10 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> Si
         builds it.
     :param tech: the technology; it must have a gm/Id table.
     :param spec: the LDO spec; its ``ibias`` is where the bias current starts.
+    :param intent: the sizer's design choices; ``None`` for its own rules.
+    :param error_amp: the circuit's recognised error amplifier
+        (:func:`~.error_amp.recognize_error_amp`), when the caller already
+        has it: a search that sizes one LDO many times recognises it once.
     :returns: every device's sizing and the predicted metrics, keyed by
         :data:`~.models.LDO_METRICS`, with ``ibias_a`` the bias current the
         last round sized at.  ``solver_status`` and the error amplifier's
@@ -95,14 +142,20 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec) -> Si
     if not getattr(tech, "gmid_lut", None):
         raise UnsupportedTechError(
             f"LDO sizing needs a gm/Id table; technology '{tech.name}' has none.")
-    model = GmIdModel(tech, GmIdLut(tech.gmid_lut), intent_for_tech(tech.name).role_policy())
-    pass_sizing = size_pass_device(model, spec)
-    result = _size_at(circuit, tech, model, spec, spec.ibias, pass_sizing)
+    intent = intent or LdoIntent()
+    error_amp = error_amp or recognize_error_amp(circuit)
+    model = GmIdModel(tech, GmIdLut(tech.gmid_lut),
+                      (intent.error_amp or intent_for_tech(tech.name)).role_policy())
+    pass_sizing = size_pass_device(model, spec, intent.pass_device_l_mult,
+                                   intent.pass_device_vdsat_fraction)
+    result = _size_at(circuit, tech, model, spec, spec.ibias, pass_sizing, error_amp,
+                      intent)
     for _ in range(PM_ROUNDS):
         step = bias_step(result.metrics, spec)
         if step is None:
             break
-        result = _size_at(circuit, tech, model, spec, result.ibias_a * step, pass_sizing)
+        result = _size_at(circuit, tech, model, spec, result.ibias_a * step, pass_sizing,
+                          error_amp, intent)
     pm, target = result.metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
     if pm is not None and target is not None and pm < target + PM_MODEL_MARGIN_DEG:
         result.warnings.append(
@@ -145,7 +198,8 @@ def bias_step(metrics: dict[str, float], spec: LdoSpec) -> float | None:
     return step if step > 1.0 else None
 
 
-def _size_at(circuit, tech, model, spec, ibias, pass_sizing) -> SizingResult:
+def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
+             intent) -> SizingResult:
     """One sizing of the LDO with its error amplifier at a bias current.
 
     :param circuit: the LDO circuit.
@@ -154,23 +208,29 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing) -> SizingResult:
     :param spec: the LDO spec; the metrics' margins are taken against it.
     :param ibias: the error amplifier's bias current in A.
     :param pass_sizing: the pass device's sizing.
+    :param error_amp: the recognised error amplifier.
+    :param intent: the sizer's design choices.
     :returns: the sizing, with ``ibias_a = ibias``.
     """
     biased = replace(spec, ibias=ibias)
-    follower = size_follower(model, ibias) if has_buffer(circuit) else None
+    follower = (size_follower(model, ibias, intent.buffer_gm_id,
+                              intent.buffer_current_ratio)
+                if has_buffer(circuit) else None)
     ea_spec = error_amp_spec(model, pass_sizing, biased, follower)
-    ea, ea_result = size_error_amp(circuit, tech, ea_spec)
+    ea_result = size_error_amp(error_amp, tech, ea_spec, intent.error_amp)
     transistors = {**ea_result.transistors, PASS_REF: pass_sizing}
     if follower is not None and ea_result.transistors:
         transistors[follower.ref] = follower
-        transistors.update(size_buffer_bias(model, transistors[REFERENCE_REF], ibias))
+        transistors.update(size_buffer_bias(model, transistors[REFERENCE_REF], ibias,
+                                            intent.buffer_current_ratio))
     resistors = {**ea_result.resistors, **size_divider(spec)}
     warnings = [f"error amplifier: {w}" for w in ea_result.warnings]
-    misses = swing_misses(output_window(ea, ea_result.transistors, ea_spec),
+    misses = swing_misses(output_window(error_amp.circuit, ea_result.transistors,
+                                        ea_spec),
                           output_range(model, pass_sizing, spec, follower))
     warnings += misses
     metrics = _predicted_metrics(circuit, model, transistors, resistors, biased,
-                                 ea_result) if ea_result.transistors else {}
+                                 ea_result, intent) if ea_result.transistors else {}
     margins = {m.key: m.margin(metrics[m.key], spec) for m in LDO_METRICS
                if metrics.get(m.key) is not None
                and getattr(spec, m.spec_field) is not None}
@@ -181,7 +241,7 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing) -> SizingResult:
         ibias_a=ibias)
 
 
-def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
+def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result, intent):
     """The predicted metrics of a sized LDO.
 
     :param circuit: the LDO circuit.
@@ -191,6 +251,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
     :param resistors: every sized resistor's value by ref.
     :param spec: the LDO spec.
     :param ea_result: the error amplifier's sizing, read for its power.
+    :param intent: the sizer's design choices, read for the buffer's current.
     :returns: metric key -> value, for each metric that could be predicted.
         The quiescent current is the error amplifier's, the divider's bleed
         and, on a buffered template, the buffer's.
@@ -206,7 +267,8 @@ def _predicted_metrics(circuit, model, transistors, resistors, spec, ea_result):
     margins = [r["phase_margin_deg"] for r in readings.values()]
     heavy = readings[spec.iload_max]
     power = ea_result.metrics.get("power_w")
-    extra = spec.i_bleed + (buffer_current(spec.ibias) if has_buffer(circuit) else 0.0)
+    extra = spec.i_bleed + (buffer_current(spec.ibias, intent.buffer_current_ratio)
+                            if has_buffer(circuit) else 0.0)
     gate_swing = (gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec)
                   - gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     metrics = {

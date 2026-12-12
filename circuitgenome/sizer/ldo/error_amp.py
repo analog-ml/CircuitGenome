@@ -2,9 +2,10 @@
 
 An LDO template copies one op-amp template for its error amplifier (its
 ``config.error_amp``), so the error amplifier *is* that op-amp, built from the
-LDO's own variants (:func:`equivalent_opamp`).  :func:`error_amp_spec` turns
+LDO's own variants (:func:`equivalent_opamp`).  :func:`recognize_error_amp`
+runs it through the recognizer, once per LDO; :func:`error_amp_spec` turns
 the LDO spec into the op-amp spec it is sized to, and
-:func:`size_error_amp` sizes it through the op-amp's recognise-and-size path.
+:func:`size_error_amp` sizes it with the op-amp sizer.
 Its devices carry the same names in both netlists, so the sizes carry over to
 the LDO by name.
 
@@ -20,8 +21,14 @@ gate (:func:`output_range`) and is loaded by the follower's gate.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
+from circuitgenome.recognizer.models import (
+    FunctionalBlockRecognitionResult,
+    ParsedNetlist,
+    SubcircuitRecognitionResult,
+)
 from circuitgenome.synthesizer import to_flat_spice
 from circuitgenome.synthesizer.loader import load_circuit_type, load_topologies
 from circuitgenome.synthesizer.models import SynthesizedCircuit, TopologyTemplate
@@ -30,6 +37,7 @@ from circuitgenome.synthesizer.synthesizer import build_circuit
 from ..devices.gmid_model import GmIdModel
 from ..models import SizingResult, TechParams, TransistorSizing
 from ..network.stacks import stack_bound
+from ..opamp.gmid.intent import GmIdIntent
 from ..opamp.models import SizingSpec
 from ..opamp.sizer import size_circuit
 from .models import LdoSpec
@@ -38,6 +46,23 @@ from .pass_device import at_load, pass_current
 #: The error amplifier's output net in its op-amp netlist, and the slot whose
 #: devices are its input pair.
 OPAMP_OUTPUT, INPUT_PAIR_SLOT = "out", "input_pair"
+
+
+@dataclass(frozen=True)
+class ErrorAmp:
+    """An LDO's error amplifier in the form the op-amp sizer takes.
+
+    :param topology: the op-amp template it copies.
+    :param circuit: the equivalent op-amp circuit.
+    :param parsed: its parsed netlist.
+    :param sr: its subcircuit recognition result.
+    :param fbr: its functional block recognition result.
+    """
+    topology: TopologyTemplate
+    circuit: SynthesizedCircuit
+    parsed: ParsedNetlist
+    sr: SubcircuitRecognitionResult
+    fbr: FunctionalBlockRecognitionResult
 
 
 def equivalent_opamp(circuit: SynthesizedCircuit) -> tuple[TopologyTemplate, SynthesizedCircuit]:
@@ -151,19 +176,37 @@ def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing, spec: LdoSpe
         vout_level_v=spec.vdd - abs(pass_sizing.vgs_v) - shift)
 
 
-def size_error_amp(circuit: SynthesizedCircuit, tech: TechParams,
-                   ea_spec: SizingSpec) -> tuple[SynthesizedCircuit, SizingResult]:
-    """Size an LDO's error amplifier with the op-amp sizer.
+def recognize_error_amp(circuit: SynthesizedCircuit) -> ErrorAmp:
+    """Build an LDO's error amplifier and run it through the recognizer.
+
+    It depends on the circuit alone, so one result serves every sizing of
+    that LDO.
 
     :param circuit: the LDO circuit.
-    :param tech: the technology.
-    :param ea_spec: the op-amp spec (:func:`error_amp_spec`).
-    :returns: ``(the equivalent op-amp circuit, its sizing)``.
+    :returns: the error amplifier, ready for :func:`size_error_amp`.
+    :raises ValueError: when the circuit's template names no error amplifier,
+        or the op-amp's filters reject its variants (:func:`equivalent_opamp`).
     """
     opamp, ea = equivalent_opamp(circuit)
     parsed = parse(to_flat_spice(ea))
     sr = recognize(parsed)
-    return ea, size_circuit(parsed, sr, assign_slots(sr, opamp), opamp, tech, ea_spec)
+    return ErrorAmp(opamp, ea, parsed, sr, assign_slots(sr, opamp))
+
+
+def size_error_amp(error_amp: ErrorAmp, tech: TechParams, ea_spec: SizingSpec,
+                   intent: GmIdIntent | None = None) -> SizingResult:
+    """Size an LDO's error amplifier with the op-amp sizer.
+
+    :param error_amp: the recognised error amplifier
+        (:func:`recognize_error_amp`).
+    :param tech: the technology.
+    :param ea_spec: the op-amp spec (:func:`error_amp_spec`).
+    :param intent: the op-amp sizer's design intent; ``None`` for the
+        technology's own.
+    :returns: the error amplifier's sizing.
+    """
+    return size_circuit(error_amp.parsed, error_amp.sr, error_amp.fbr,
+                        error_amp.topology, tech, ea_spec, intent=intent)
 
 
 def output_window(ea: SynthesizedCircuit, sizing: dict[str, TransistorSizing],

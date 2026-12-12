@@ -40,23 +40,28 @@ def pass_current(spec: LdoSpec, iload: float) -> float:
     return iload + spec.i_bleed
 
 
-def size_pass_device(model: GmIdModel, spec: LdoSpec) -> TransistorSizing:
+def size_pass_device(model: GmIdModel, spec: LdoSpec, l_mult: float = 1.0,
+                     vdsat_fraction: float = VDSAT_FRACTION) -> TransistorSizing:
     """Size the PMOS pass device to stay saturated at dropout.
 
     :param model: the technology's gm/Id model.
     :param spec: the LDO spec; without ``dropout_max_v`` the device is sized
         at the table's strongest inversion, the narrowest it can be.
+    :param l_mult: its channel length, as a multiple of the technology's
+        shortest one.
+    :param vdsat_fraction: the fraction of the dropout budget its ``Vdsat``
+        may use.
     :returns: the sizing at ``iload_max``, with as many fingers as the width
         needs (each at most the technology's widest device).
     :raises ValueError: when no point of the gm/Id table has a ``Vdsat`` that
         small: the dropout budget is below what the technology can reach.
     """
     tech, lut = model.tech, model.lut
-    l_um = tech.length.snap(tech.length.min)
+    l_um = tech.length.snap(l_mult * tech.length.min)
     if spec.dropout_max_v is None:
         gm_id = float(lut.gm_id_axis[0])
     else:
-        vdsat_max = VDSAT_FRACTION * spec.dropout_max_v
+        vdsat_max = vdsat_fraction * spec.dropout_max_v
         gm_id = lut.min_gm_id_for_vdsat("pmos", l_um, vdsat_max)
         if gm_id is None:
             raise ValueError(

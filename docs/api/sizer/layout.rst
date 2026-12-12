@@ -75,7 +75,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loop.py                  the whole loop's nodal equations: DC readings and phase margin
    │   ├── load_step.py             the predicted droop when the load steps from light to heavy
    │   ├── verify.py                simulate_ldo: one ngspice testbench per metric
-   │   └── retarget.py              retarget_ldo: the retarget loop with the LDO's sizer and benches
+   │   ├── retarget.py              retarget_ldo: the retarget loop with the LDO's sizer and benches
+   │   └── knob_search.py           knob_search_ldo: the LDO's knobs, and the knob search over them
    │
    ├── comparator/                  COMPARATOR: a clocked comparator sized from one tail current
    │   ├── sizer.py                 size_comparator: the sizing rules and the bisection on I_peak
@@ -379,16 +380,20 @@ Ten rules follow from it.
    :mod:`~circuitgenome.sizer.opamp.knob_space` imports the gm/Id
    pipeline's intent and structural view, the stage slot names from
    ``physics/``, the gm/Id table from ``devices/`` and the models, and
-   nothing in the sizer imports it but the two searches over it, the knob
-   search and single-circuit mode.  Its knobs are
+   nothing in the sizer imports it but the searches over it: the knob
+   search, single-circuit mode and the LDO's knob search, which adds the
+   LDO's own knobs to its error amplifier's.  Its knobs are
    fields of that intent, so it knows the gm/Id pipeline, but no pipeline
    knows it.
 8. **The knob search sits on top, beside the retarget loop.**
    :mod:`~circuitgenome.sizer.opamp.knob_search` imports the knob space,
    the dispatcher, ``verify/`` and the models, and nothing in the sizer
-   imports it but the front door and single-circuit mode.  Like the
+   imports it but the front door, single-circuit mode and the LDO.  Like the
    retarget loop, it sizes and measures through the same calls a caller
-   would, so it knows neither pipeline.
+   would, so it knows neither pipeline, and its core
+   (:func:`~circuitgenome.sizer.opamp.knob_search.search_knobs`) is handed
+   the knobs, how to size a knob setting and how to measure a sizing, so
+   the LDO runs the same search.
 9. **Single-circuit mode sits on top of the knob search.**
    :mod:`~circuitgenome.sizer.opamp.optimize` imports the knob search, the
    knob space, ``verify/`` and the models, and nothing in the sizer imports
@@ -403,9 +408,11 @@ Ten rules follow from it.
     through ``spice/``), the dispatcher
     (its error amplifier is an op-amp, sized by
     :func:`~circuitgenome.sizer.opamp.sizer.size_circuit`), the op-amp's
-    models, the gm/Id pipeline's design intent and the retarget loop
+    models, the gm/Id pipeline's design intent, the retarget loop
     (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo` runs it with the
-    LDO's sizer and benches), and nothing in the sizer imports it but the
+    LDO's sizer and benches) and the knob search with its knob space
+    (:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo` runs it
+    over the LDO's knobs), and nothing in the sizer imports it but the
     front door.  It sizes the error amplifier through
     the same call a caller would, so it knows neither pipeline.
 
