@@ -1,4 +1,4 @@
-"""The LDO circuit type in the synthesizer (issues #388, #397 and #398).
+"""The LDO circuit type in the synthesizer (issues #388, #396, #397 and #398).
 
 ``synthesize(circuit_type="ldo")`` builds the ``ldo_one_stage_ea`` circuits:
 a one-stage error amplifier copied from ``one_stage_opamp``, a PMOS pass
@@ -6,8 +6,9 @@ device and a resistor divider.  The error amplifier's devices keep the names
 they have in the equivalent op-amp, its feedback is negative, and every
 circuit reaches a DC operating point in ngspice.
 ``ldo_one_stage_ea_buffered`` adds a source follower between the error
-amplifier and the pass gate, and ``ldo_two_stage_ea`` copies
-``two_stage_opamp_single_ended`` instead.
+amplifier and the pass gate, ``ldo_two_stage_ea`` copies
+``two_stage_opamp_single_ended`` instead, and ``ldo_one_stage_ea_capless``
+puts a compensation network across the pass device.
 """
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ from circuitgenome.synthesizer.synthesizer import build_circuit
 LDO = "ldo_one_stage_ea"
 BUFFERED = "ldo_one_stage_ea_buffered"
 TWO_STAGE = "ldo_two_stage_ea"
+CAPLESS = "ldo_one_stage_ea_capless"
 
 #: Supply, reference and divider of the hand-sized test LDO: vout = 1.8 V.
 VDD, VREF, R1, R2 = 3.3, 1.2, 100e3, 200e3
@@ -87,7 +89,7 @@ def test_unknown_circuit_type_is_refused():
 
 def test_ldo_modules_add_their_categories_to_the_op_amp_pool():
     modules, topologies = load_circuit_type("ldo")
-    assert [t.name for t in topologies] == [LDO, BUFFERED, TWO_STAGE]
+    assert [t.name for t in topologies] == [LDO, BUFFERED, TWO_STAGE, CAPLESS]
     assert [v.name for v in modules["pass_device"]] == ["pmos_common_source_pass"]
     assert [v.name for v in modules["feedback_network"]] == ["resistor_divider"]
     assert [v.name for v in modules["input_pair"]] == \
@@ -243,6 +245,39 @@ def test_a_two_stage_error_amp_is_the_two_stage_op_amp():
         for ref, d in built.devices:
             renamed = {t: nets.get(n, n) for t, n in own[ref].terminals.items()}
             assert (own[ref].type, renamed) == (d.type, d.terminals), ref
+
+
+# --- the capacitor-less LDO (#396) ---------------------------------------------
+
+@cache
+def _capless_circuits():
+    """Every circuit of the capacitor-less LDO template, built once."""
+    return tuple(synthesize({"topology": CAPLESS}, circuit_type="ldo"))
+
+
+def test_three_capless_ldos_per_one_stage_error_amp():
+    """One per compensation network, across each of the 54 error amplifiers."""
+    circuits = _capless_circuits()
+    assert len(circuits) == 3 * len(_ldo_circuits()) == 162
+    assert {c.variant_map["compensation"].name for c in circuits} == {
+        "miller_cap", "miller_cap_with_nulling_resistor", "indirect_compensation"}
+
+
+def test_the_compensation_sits_across_the_pass_device():
+    """From the pass gate to vout, and the rest is the plain LDO: the same
+    error amplifier, the same feedback sign."""
+    plain = {tuple(sorted((s, v.name) for s, v in c.variant_map.items())): c
+             for c in _ldo_circuits()}
+    for circuit in _capless_circuits():
+        network = [d for ref, d in circuit.devices if ref.endswith("_compensation")]
+        ends = [n for d in network for n in d.terminals.values()]
+        assert "net_gate" in ends and "vout" in ends
+        assert not any(ref.endswith("_second_stage") for ref, _ in circuit.devices)
+        twin = plain[tuple(sorted((s, v.name) for s, v in circuit.variant_map.items()
+                                  if s != "compensation"))]
+        rest = [(ref, d.type, d.terminals) for ref, d in circuit.devices
+                if not ref.endswith("_compensation")]
+        assert rest == [(ref, d.type, d.terminals) for ref, d in twin.devices]
 
 
 # --- simulation (requires ngspice) -----------------------------------------

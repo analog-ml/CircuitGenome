@@ -20,7 +20,9 @@ and the VCO's.  The other three's outputs live under
 ``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
 "Comparators" and "VCOs" sections.  ``--type ldo``, ``--type comparator`` or
 ``--type vco`` selects one; each set is every circuit the synthesizer builds
-(270 LDOs, 24 comparators, 4 VCOs) and has no interactive explorer.
+(432 LDOs, 24 comparators, 4 VCOs) and has no interactive explorer.
+``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
+(``docs/prediction_error/ldo_capless/``).
 
 Sizing and simulating the sample takes ~1 s of ngspice per circuit -- minutes
 with one process per template on an idle machine, hours on a busy one -- so the
@@ -30,8 +32,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo|comparator|vco] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo|comparator|vco]
+    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -46,7 +48,7 @@ import os
 import random
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Callable
@@ -609,7 +611,8 @@ def _ldo_intro(info: dict) -> list[str]:
         "  compensation rule (#398)",
         f"* **Sample:** every LDO the synthesizer builds, {info['n_per_template']}",
         "  at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of",
-        "  ``ldo_one_stage_ea_buffered`` and all 162 of ``ldo_two_stage_ea``)",
+        "  ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and",
+        "  all 162 of ``ldo_one_stage_ea_capless``)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
         "",
@@ -620,6 +623,36 @@ def _ldo_intro(info: dict) -> list[str]:
         "able to bias and to reach the pass gate's levels, and ngspice measured",
         "the metric (``simulate_ldo``; the LDO has no SPICE ``.op`` gate of its",
         "own).  The coverage table counts every circuit-level exclusion:",
+        "",
+    ]
+
+
+def _ldo_capless_intro(info: dict) -> list[str]:
+    """The capacitor-less LDO section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "Capacitor-less LDO run",
+        "~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id sizer, foundry PDK at its",
+        "  nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the capacitor-less LDO benchmark",
+        "  (#396): the LDO benchmark with 100 pF and no series resistance on",
+        "  the output, and a 0.45 V droop bound",
+        f"* **Sample:** every LDO the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 432)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which capacitor-less LDO pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "As for the LDO benchmark: an LDO contributes when it sized, the sizer",
+        "found it able to bias, and ngspice measured the metric.  The coverage",
+        "table counts every circuit-level exclusion:",
         "",
     ]
 
@@ -1062,7 +1095,15 @@ VCO = Profile(
     metric_heading_prefix="VCO ", explorer=None, flag=" --type vco")
 
 #: The profiles by circuit type.
-PROFILES: dict[str, Profile] = {p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO)}
+#: The LDOs again, at the capacitor-less benchmark (#396).
+LDO_CAPLESS = replace(
+    LDO, spec="examples/ldo_specs/spec_gf180_capless.yaml",
+    data_dir=DATA_DIR / "ldo_capless", intro=_ldo_capless_intro,
+    label_prefix="pe-ldo-capless-", summary_title="Capacitor-less LDO summary",
+    metric_heading_prefix="Capacitor-less LDO ", flag=" --type ldo-capless")
+
+PROFILES: dict[str, Profile] = {
+    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO)}, "ldo-capless": LDO_CAPLESS}
 
 
 def main(argv: list[str] | None = None) -> None:
