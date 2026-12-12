@@ -28,7 +28,7 @@ The tree
 Read it top to bottom.  The first block is the front door and the general
 toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
-amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM
+amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM or double-tail
 comparator, and ``vco/`` a current-starved ring VCO.  ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
@@ -77,11 +77,12 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── verify.py                simulate_ldo: one ngspice testbench per metric
    │   └── retarget.py              retarget_ldo: the retarget loop with the LDO's sizer and benches
    │
-   ├── comparator/                  COMPARATOR: a StrongARM latch sized from one tail current
+   ├── comparator/                  COMPARATOR: a clocked comparator sized from one tail current
    │   ├── sizer.py                 size_comparator: the sizing rules and the bisection on I_peak
    │   ├── models.py                ComparatorSpec and the comparator's metric table
    │   ├── loader.py                load_comparator_spec
    │   ├── timing.py                the delay, energy, reset-time and offset models
+   │   ├── double_tail.py           the same four models for a double-tail comparator
    │   └── verify.py                simulate_comparator: a clocked transient, the offset's draws, the common-mode search
    │
    ├── vco/                         VCO: a current-starved ring sized from its starving current

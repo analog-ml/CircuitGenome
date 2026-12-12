@@ -10,12 +10,12 @@ Comparator run
 * **Spec:** ``examples/comparator_specs/spec_gf180.yaml``, the comparator benchmark (#418): 3.3 V,
   a 1 mV input at 1.65 V, a 100 MHz clock, 5 fF per output, 1 ns delay
   and reset bounds, a 10 mV offset bound (#424), an input
-  common-mode range of 1.35–1.95 V (#427), sized by
-  ``size_comparator``
+  common-mode range of 1.35–1.95 V (#427), a 20 fC kickback bound
+  (#426), sized by ``size_comparator``
 * **Sample:** every comparator the synthesizer builds, 100
-  at most per template (all 16)
-* **Run:** commit ``f827e10``, ngspice-44.2,
-  2026-12-11
+  at most per template (all 24)
+* **Run:** commit ``65a596e``, ngspice-44.2,
+  2026-12-12
 
 Which comparator pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -38,6 +38,20 @@ circuit-level exclusion:
      - Error
      - Decided wrong
      - Simulated
+   * - ``double_tail_comparator``
+     - 4
+     - 0
+     - 0
+     - 0
+     - 0
+     - 4
+   * - ``double_tail_comparator_buffered``
+     - 4
+     - 0
+     - 0
+     - 0
+     - 0
+     - 4
    * - ``strongarm_comparator``
      - 8
      - 0
@@ -53,12 +67,12 @@ circuit-level exclusion:
      - 0
      - 8
    * - **All templates**
-     - **16**
+     - **24**
      - **0**
      - **0**
      - **0**
      - **2**
-     - **14**
+     - **22**
 
 Comparator summary
 ~~~~~~~~~~~~~~~~~~
@@ -79,46 +93,53 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Decision delay <pe-cmp-delay_s>`
      - %
-     - 14
-     - -27.4
-     - -48.7
-     - +36.6
+     - 22
+     - -18.2
+     - -41.3
+     - +32.8
      - +59.7
    * - :ref:`Energy per decision <pe-cmp-energy_j>`
      - %
-     - 14
+     - 22
      - +95.1
-     - +85.5
-     - +108.4
-     - +110.4
+     - +61.1
+     - +115.4
+     - +135.8
    * - :ref:`Reset time <pe-cmp-reset_s>`
      - %
-     - 14
-     - +68.6
-     - +22.0
-     - +169.2
-     - +203.5
+     - 22
+     - +83.4
+     - +15.3
+     - +203.1
+     - +223.2
    * - :ref:`Input-referred offset (1σ) <pe-cmp-offset_sigma_v>`
      - %
-     - 14
-     - -8.5
-     - -20.2
-     - +12.8
-     - -22.0
+     - 22
+     - -1.2
+     - -19.9
+     - +248.1
+     - +392.2
    * - :ref:`Lowest input common mode <pe-cmp-input_cm_min_v>`
      - V
-     - 8
-     - +0.113
-     - -0.013
-     - +0.377
+     - 14
+     - +0.001
+     - -0.234
+     - +0.330
      - +0.450
    * - :ref:`Highest input common mode <pe-cmp-input_cm_max_v>`
      - V
-     - 8
-     - +0.000
-     - -0.491
+     - 14
+     - -0.115
+     - -0.551
      - +0.000
      - -0.844
+   * - :ref:`Kickback charge <pe-cmp-kickback_c>`
+     - %
+     - 22
+     - +10.8
+     - -5.7
+     - +23.6
+     - +23.7
 
 .. _pe-cmp-delay_s:
 
@@ -139,6 +160,18 @@ Comparator Decision delay (%)
      - p10
      - p90
      - Worst
+   * - ``double_tail_comparator``
+     - 4
+     - -8.1
+     - -18.9
+     - +2.4
+     - -20.1
+   * - ``double_tail_comparator_buffered``
+     - 4
+     - -18.3
+     - -39.9
+     - +2.3
+     - -41.6
    * - ``strongarm_comparator``
      - 6
      - +20.2
@@ -152,10 +185,10 @@ Comparator Decision delay (%)
      - +5.2
      - -56.8
    * - **All templates**
-     - **14**
-     - **-27.4**
-     - **-48.7**
-     - **+36.6**
+     - **22**
+     - **-18.2**
+     - **-41.3**
+     - **+32.8**
      - **+59.7**
 
 .. _pe-cmp-energy_j:
@@ -177,6 +210,18 @@ Comparator Energy per decision (%)
      - p10
      - p90
      - Worst
+   * - ``double_tail_comparator``
+     - 4
+     - +87.7
+     - +57.0
+     - +115.2
+     - +115.5
+   * - ``double_tail_comparator_buffered``
+     - 4
+     - +97.6
+     - +58.6
+     - +135.0
+     - +135.8
    * - ``strongarm_comparator``
      - 6
      - +91.4
@@ -190,11 +235,11 @@ Comparator Energy per decision (%)
      - +109.6
      - +110.4
    * - **All templates**
-     - **14**
+     - **22**
      - **+95.1**
-     - **+85.5**
-     - **+108.4**
-     - **+110.4**
+     - **+61.1**
+     - **+115.4**
+     - **+135.8**
 
 .. _pe-cmp-reset_s:
 
@@ -215,6 +260,18 @@ Comparator Reset time (%)
      - p10
      - p90
      - Worst
+   * - ``double_tail_comparator``
+     - 4
+     - +196.8
+     - +175.1
+     - +220.7
+     - +223.2
+   * - ``double_tail_comparator_buffered``
+     - 4
+     - +59.5
+     - +15.4
+     - +103.3
+     - +103.4
    * - ``strongarm_comparator``
      - 6
      - +97.4
@@ -228,11 +285,11 @@ Comparator Reset time (%)
      - +82.8
      - +84.9
    * - **All templates**
-     - **14**
-     - **+68.6**
-     - **+22.0**
-     - **+169.2**
-     - **+203.5**
+     - **22**
+     - **+83.4**
+     - **+15.3**
+     - **+203.1**
+     - **+223.2**
 
 .. _pe-cmp-offset_sigma_v:
 
@@ -253,6 +310,18 @@ Comparator Input-referred offset (1σ) (%)
      - p10
      - p90
      - Worst
+   * - ``double_tail_comparator``
+     - 4
+     - +144.1
+     - +18.2
+     - +352.6
+     - +392.2
+   * - ``double_tail_comparator_buffered``
+     - 4
+     - +76.6
+     - +5.1
+     - +226.3
+     - +264.1
    * - ``strongarm_comparator``
      - 6
      - -10.1
@@ -266,11 +335,11 @@ Comparator Input-referred offset (1σ) (%)
      - +18.1
      - -20.2
    * - **All templates**
-     - **14**
-     - **-8.5**
-     - **-20.2**
-     - **+12.8**
-     - **-22.0**
+     - **22**
+     - **-1.2**
+     - **-19.9**
+     - **+248.1**
+     - **+392.2**
 
 .. _pe-cmp-input_cm_min_v:
 
@@ -291,6 +360,18 @@ Comparator Lowest input common mode (V)
      - p10
      - p90
      - Worst
+   * - ``double_tail_comparator``
+     - 3
+     - -0.169
+     - -0.185
+     - +0.198
+     - +0.290
+   * - ``double_tail_comparator_buffered``
+     - 3
+     - -0.253
+     - -0.263
+     - +0.089
+     - -0.266
    * - ``strongarm_comparator``
      - 2
      - +0.358
@@ -304,10 +385,10 @@ Comparator Lowest input common mode (V)
      - +0.285
      - +0.347
    * - **All templates**
-     - **8**
-     - **+0.113**
-     - **-0.013**
-     - **+0.377**
+     - **14**
+     - **+0.001**
+     - **-0.234**
+     - **+0.330**
      - **+0.450**
 
 .. _pe-cmp-input_cm_max_v:
@@ -329,6 +410,18 @@ Comparator Highest input common mode (V)
      - p10
      - p90
      - Worst
+   * - ``double_tail_comparator``
+     - 3
+     - -0.544
+     - -0.552
+     - -0.449
+     - -0.554
+   * - ``double_tail_comparator_buffered``
+     - 3
+     - +0.000
+     - -0.430
+     - +0.000
+     - -0.537
    * - ``strongarm_comparator``
      - 2
      - +0.000
@@ -342,8 +435,58 @@ Comparator Highest input common mode (V)
      - +0.000
      - -0.844
    * - **All templates**
-     - **8**
-     - **+0.000**
-     - **-0.491**
+     - **14**
+     - **-0.115**
+     - **-0.551**
      - **+0.000**
      - **-0.844**
+
+.. _pe-cmp-kickback_c:
+
+Comparator Kickback charge (%)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/comparator/kickback_c.svg
+   :alt: Box plot of the kickback charge prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``double_tail_comparator``
+     - 4
+     - +17.3
+     - +11.0
+     - +23.7
+     - +23.7
+   * - ``double_tail_comparator_buffered``
+     - 4
+     - +17.1
+     - +10.7
+     - +23.6
+     - +23.6
+   * - ``strongarm_comparator``
+     - 6
+     - +10.8
+     - -6.7
+     - +23.6
+     - +23.6
+   * - ``strongarm_comparator_buffered``
+     - 8
+     - +9.0
+     - -6.0
+     - +22.8
+     - +22.8
+   * - **All templates**
+     - **22**
+     - **+10.8**
+     - **-5.7**
+     - **+23.6**
+     - **+23.7**

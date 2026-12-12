@@ -6,7 +6,8 @@ it predict how fast the comparator decides, and how far off its decision can
 be, without a simulator?*
 
 This page explains :mod:`circuitgenome.sizer.comparator`, planned in issues
-#415, #424 and #427.  Its entry point,
+#415, #424, #426, #427 and #428.  Most of it describes the StrongARM;
+:ref:`comparator-double-tail` covers the double-tail comparator.  Its entry point,
 :func:`~circuitgenome.sizer.comparator.sizer.size_comparator`, sizes a
 StrongARM that ``synthesize(circuit_type="comparator")`` built
 (:ref:`synthesizer-comparator`) to a
@@ -219,6 +220,163 @@ bound.
 
 ----
 
+.. _comparator-kickback:
+
+Kickback
+--------
+
+A comparator disturbs the source that drives it.  Each input device's gate is
+one plate of a capacitor whose other plate is the device's channel, and every
+decision moves the channel.  The charge the gate takes from the source to
+follow it is the **kickback charge**; the reset hands it back.  The spec
+bounds it with ``kickback_max_c``.
+
+In plumbing terms: the gate is a small side tank on the input pipe.  Every
+decision fills it from the pipe, and every reset empties it back.
+
+What the charge does depends on the source.  A sampling capacitor ``C_s``
+holding the input steps by ``Q / C_s`` at every decision.  A source with a
+resistance sees a short pulse instead, which has passed once the source has
+supplied the charge.
+
+The prediction compares the two states the input device rests in
+(:func:`~circuitgenome.sizer.comparator.sizer.size_comparator`), here for an
+NMOS-input StrongARM:
+
+- **After a reset** the tail switch is off, the device's drain is at ``vdd``
+  and its source floats up to about the input's level.  The device is off:
+  it has no channel, and its gate holds almost no charge.
+- **After a decision** its drain and its source are both at ground.  Its
+  channel is fully formed, and the whole gate oxide, ``W·L·Cox``, is charged
+  to the input's level.
+
+So each decision takes
+
+.. math::
+
+   Q_{kick} = W \cdot L \cdot C_{ox} \cdot V_{in}
+
+from the source, where ``V_in`` is the input's distance from the tail's rail:
+``vcm`` for an NMOS pair and ``vdd − vcm`` for a PMOS pair.
+
+The sizer does not size to the bound; it is judged like the energy bound.
+It pulls against the offset bound: a wider input pair matches better and has
+more gate to charge.
+
+----
+
+.. _comparator-double-tail:
+
+The double-tail comparator
+--------------------------
+
+A StrongARM does everything in one stack, on one current: the input pair
+amplifies, and the latch above it regenerates.  A **double-tail comparator**
+(Schinkel, 2007) splits the two jobs into two stages, each with a clocked
+tail of its own (:ref:`synthesizer-comparator`):
+
+- **the preamp**: the input pair on its tail switch, with precharge switches
+  on its drains ``P``/``Q``;
+- **the latch stage**: a cross-coupled latch on a tail switch of the opposite
+  type, clocked by ``clkb``, with two input devices whose gates are ``P`` and
+  ``Q``.
+
+In plumbing terms: the two tanks of the StrongARM now only hold two stoppers
+shut on a second pair of tanks.  As the first tanks drain, the stoppers open,
+one slightly before the other, and the second pair, which has its own
+supply, does the slamming.
+
+**One decision**, for an NMOS-input one
+(:mod:`~circuitgenome.sizer.comparator.double_tail`).  After a reset
+``P``/``Q`` sit at ``vdd``; they turn the latch stage's input devices fully
+on, and those hold the outputs ``X``/``Y`` at ground.  The clock then turns
+both tails on.
+
+1. **P/Q fall**, each on half the preamp's tail current ``I₁``, until they
+   reach ``V_let``: the gate level at which a latch-stage input device passes
+   only its half of the latch stage's tail current ``I₂``, and lets its
+   output go.  ``t₁ = C_P·(vdd − V_let) / (I₁/2)``.  Meanwhile the input pair
+   has put ``A₁ = (gm₁/(I₁/2))·(vdd − V_let)`` times the input onto
+   ``P − Q``.
+2. **X/Y rise** on ``I₂/2`` each until they are one threshold above ground
+   and the latch's NMOS devices turn on.  ``t₂ = C_X·Vth / (I₂/2)``.  The two
+   input devices let go at slightly different moments, which puts
+   ``A₂ = (gm_in/(I₂/2))·Vth`` times ``P − Q`` onto ``X − Y``.
+3. **Regeneration** amplifies ``ΔV₀ = A₁·A₂·ΔV_in`` as in the StrongARM:
+   ``t₃ = τ·ln((vdd/2) / ΔV₀)`` with ``τ = C_X / gm_latch``.
+4. **The output buffer**, when there is one, adds ``t₄`` as before.
+
+**The rules.**  The sizer searches for the preamp's tail current ``I₁``, as
+it searches for a StrongARM's one current
+(:func:`~circuitgenome.sizer.comparator.sizer.size_comparator`), and sizes
+every device from it:
+
+- **the input pair** at gm/Id
+  :data:`~circuitgenome.sizer.comparator.sizer.PREAMP_GM_ID`, the gm/Id
+  table's strongest inversion.  ``P``/``Q`` swing most of the supply before
+  the latch stage reads them, so the preamp has gain to spare.  What sets
+  ``t₁`` is the pair's current per unit of its own drain capacitance, which
+  is highest in strong inversion;
+- **the latch stage's tail current** ``I₂`` at
+  :data:`~circuitgenome.sizer.comparator.sizer.LATCH_CURRENT_RATIO` times
+  ``I₁``, and its tail switch wide enough to pass it with
+  :data:`~circuitgenome.sizer.comparator.sizer.LATCH_TAIL_VDS` across it;
+- **the latch stage's input and cross-coupled devices** at
+  :data:`~circuitgenome.sizer.comparator.sizer.LATCH_GM_ID`, with ``I₂/2``
+  each;
+- **the precharge switches** just wide enough to bring ``P``/``Q`` back in
+  :data:`~circuitgenome.sizer.comparator.sizer.PRECHARGE_SHARE` of the reset
+  bound.  The rest of the bound is for the latch stage's input devices, which
+  pull the outputs back to ground once ``P``/``Q`` are high again;
+- the tail switch, the degeneration and the output buffer as in the
+  StrongARM.
+
+**Energy.**  Both ``P`` and ``Q`` fall the whole way and are precharged
+again.  The winning output rises the whole way and the losing one by about a
+threshold.  And while ``P``/``Q`` are still high, the latch stage's input
+devices short its tail current to ground, for the time ``t₁``
+(:func:`~circuitgenome.sizer.comparator.double_tail.energy`).
+
+**Offset.**  The input pair's mismatch counts in full.  The latch stage's
+input devices act on ``P − Q``, so theirs counts ``1/A₁`` as much.  So does
+that of the cross-coupled devices on the stage's tail, the PMOS ones here:
+they feed the two outputs while those rise, so a threshold difference
+between them unbalances the outputs as one between the input devices would.
+The NMOS cross-coupled devices only turn on when regeneration starts, after
+``A₁·A₂`` (:func:`~circuitgenome.sizer.comparator.double_tail.offset_sigma`).
+With ``offset_max_v`` the input pair again gets three quarters of the bound's
+variance; the latch stage's input devices get an eighth, and each of its two
+cross-coupled pairs a sixteenth.
+
+**The input common-mode range and the kickback** are predicted as for the
+StrongARM: the preamp is the same pair on the same tail switch.
+
+**A worked example.**  The NMOS-input double-tail comparator without a
+buffer, at the operating point of the StrongARM example below (3.3 V, a 1 mV
+input at 1.65 V, 20 fF on each output, 1 ns bounds):
+
+- **Current.**  The search settles on ``I₁ = 48.6 µA``, and ``I₂`` is the
+  same.  The input devices, the latch stage's input devices and its NMOS
+  cross-coupled devices are 1.29 µm wide, its PMOS ones 3.38 µm.  The
+  preamp's tail switch and the precharge switches are at the minimum width
+  (0.22 µm), the latch stage's tail switch 0.5 µm.
+- **Preamp.**  The pair's ``Vgs`` is 0.86 V, which leaves 0.79 V across its
+  tail switch.  ``C_P = 1.5 fF`` and ``V_let = 0.86 V``, so ``t₁ = 146 ps``
+  and ``A₁ = 14.6``.
+- **Latch stage.**  ``C_X = 26.3 fF``, most of it the 20 fF load, so
+  ``t₂ = 525 ps`` and ``A₂ = 2.9``.  ``ΔV₀`` is 43 mV, and with
+  ``τ = 90 ps`` regeneration takes ``t₃ = 329 ps``.  The delay is
+  **1.00 ns**, at the bound.
+- **Energy.**  32 fJ for ``P``/``Q``, 328 fJ for the outputs and 23 fJ
+  through the shorted tail: **383 fJ** per decision.
+- **Reset and kickback.**  The reset takes **84 ps**.  The small input
+  devices take only **2.6 fC** from the source.
+- **Offset.**  The input devices match to 16.82 mV.  Referred to the input,
+  the latch stage's input devices add 1.15 mV, its PMOS cross-coupled devices
+  0.68 mV and its NMOS ones 0.39 mV, so the offset is **16.87 mV**.
+
+----
+
 Measuring it in ngspice
 -----------------------
 
@@ -244,6 +402,15 @@ and once after one the other way.
   are the two outputs and, on the four-switch reset, the input pair's drains.
   An NMOS-input StrongARM resets its latch to ``vdd`` and a PMOS-input one to
   ground; a buffer inverts the outputs' rail.
+- **Kickback charge** is an input source's current, summed over an evaluation
+  phase: from the start of the clock's evaluation edge to the start of its
+  reset edge.  The larger of the two inputs' is reported, at the worst of the
+  four decisions.
+
+**A double-tail comparator** is measured the same way.  Its second clock,
+``clkb``, is the first one inverted, on the same edges.  Its reset nodes are
+the two outputs, which rest at the rail opposite the one a StrongARM's do,
+and the input pair's drains.
 
 **The offset** is measured separately, and only when the spec bounds it,
 because it takes a Monte Carlo.  One deck holds
@@ -290,6 +457,8 @@ on each output, and 1 ns bounds on the delay and the reset:
 - **Input common-mode range.**  With 1.0 V across the tail switch at
   ``vcm`` and 0.1 V needed, the input may fall 0.9 V, to **0.75 V**; upwards
   the range reaches 3.3 V.
+- **Kickback.**  An input device's gate oxide is 16.6 fF.  Charged to the
+  1.65 V input, it takes **27.3 fC** per decision.
 - **Offset.**  The input devices match to 5.33 mV, the latch's NMOS to
   13.9 mV and its PMOS to 8.13 mV.  Divided by ``A_v``, the latch adds
   1.63 mV, so the offset is **5.58 mV**, nearly all of it the input pair's.
@@ -302,7 +471,8 @@ The same comparator with ``offset_max_v`` at 3 mV:
   3.49 µm; its PMOS is already wide enough at 6.78 µm.
 - **Cost.**  The extra capacitance raises ``I_peak`` to 97.6 µA and the
   energy to **785 fJ**.  The wider input pair also raises ``A_v`` to 12.9, so
-  the predicted offset is **2.78 mV**, inside the bound.
+  the predicted offset is **2.78 mV**, inside the bound.  The kickback
+  grows with the input devices, to 116 fC.
 
 ----
 
@@ -329,7 +499,27 @@ What it does not model yet
   that level the tail current falls and the decision slows.  The models have
   no delay that depends on the input level, so the predicted range is too
   wide on the tail's side; the prediction-error page reports by how much.
-- **The clock's edge**, kickback onto the inputs and noise (#425–#426).
+- **The current a switch really passes.**  A tail switch is sized to pass the
+  rules' current, but it cannot be narrower than the technology's minimum
+  width, and at small currents a minimum-width switch passes several times
+  more.  The input pair then runs in stronger inversion than its rule says,
+  with less gain per unit of current.  The models read the rules' current.
+- **How long a double-tail's latch stage listens.**  The model lets the
+  latch stage's input devices steer the outputs for the whole of ``t₂``.  In
+  the circuit they steer only while ``P``/``Q`` cross the narrow band of
+  levels in which they let go.  When the preamp is fast against the latch
+  stage that band is crossed quickly, ``A₂`` is far below the model's, and
+  the cross-coupled devices on the stage's tail set the offset.  The
+  prediction-error page reports by how much.
+- **The rest of the kickback charge.**  The drain's swing also reaches the
+  gate, through the gate-drain overlap, and after a reset the tail node
+  floats somewhat past the input's level.  Both add charge the oxide term
+  leaves out.
+- **The kickback's height behind a resistance.**  The charge says how far a
+  sampling capacitor steps.  Behind a resistance the disturbance is a pulse
+  whose height follows how fast the clock's edges move the tail node, which
+  the models do not follow.
+- **The clock's edge** and noise (#425).
 
 The prediction-error page (#418) will measure how far these models are from
 ngspice across every comparator.

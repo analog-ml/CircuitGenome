@@ -662,9 +662,9 @@ follower fits:
 Comparator circuits
 -------------------
 
-The third circuit type is the clocked **comparator**, a StrongARM latch.  It
-decides which of its two inputs is higher, once per clock period: ask for it
-with ``synthesize(circuit_type="comparator")`` or
+The third circuit type is the clocked **comparator**: a StrongARM latch, or
+a double-tail comparator.  It decides which of its two inputs is higher, once
+per clock period: ask for it with ``synthesize(circuit_type="comparator")`` or
 ``circuitgenome synthesize --type comparator``.
 
 A StrongARM draws no bias current.  It has two phases:
@@ -682,15 +682,15 @@ mirror image and evaluates while ``clk`` is low.
 
 **Modules.**  The input pair is the op-amp's ``input_pair``, so its polarity
 tags decide every other slot's variant through the polarity filter.
-``comparator_modules.yaml`` adds four categories, and the loader merges it
+``comparator_modules.yaml`` adds five categories, and the loader merges it
 over the op-amp's:
 
 .. literalinclude:: ../../circuitgenome/synthesizer/config/comparator_modules.yaml
    :language: yaml
    :start-after: modules:
 
-**Templates.**  Both templates have the external ports ``clk``, ``inp``,
-``inn``, ``outp``, ``outn``, ``vdd!`` and ``gnd!``:
+**Templates.**  Both StrongARM templates have the external ports ``clk``,
+``inp``, ``inn``, ``outp``, ``outn``, ``vdd!`` and ``gnd!``:
 
 - ``strongarm_comparator`` takes its outputs straight from the latch;
 - ``strongarm_comparator_buffered`` adds an inverter pair between the latch
@@ -705,9 +705,33 @@ device on ``inp`` carries the larger current, so the latch node above it is
 the one that falls.  The unbuffered template takes ``outn`` from that node;
 the buffered one inverts it into ``outp``.
 
-Each template makes eight circuits: two input pairs (plain or degenerated) and
-two resets (outputs only, or outputs and the pair's drains), for each
-polarity:
+Each StrongARM template makes eight circuits: two input pairs (plain or
+degenerated) and two resets (outputs only, or outputs and the pair's drains),
+for each polarity.
+
+**The double-tail comparator** (Schinkel, 2007) splits the StrongARM's one
+stack into two stages, each with a clocked tail of its own.
+
+- **The preamp** is the input pair on its clocked tail, with the reset
+  switches on its drains.  During the reset they precharge the drains to a
+  rail; in a decision the drains fall away from it, each at a rate set by its
+  input.
+- **The latch stage** (``latch_stage``) is a cross-coupled latch with two
+  input devices and a tail switch on the opposite rail.  The input devices'
+  gates are the preamp's drains.  While those are precharged the input
+  devices hold both outputs at their rail; as the drains fall, they let go at
+  slightly different moments, and the latch regenerates the difference.
+
+The latch stage's tail must turn on when the preamp's does, and it is on the
+other rail, so it needs the clock inverted.  The two templates,
+``double_tail_comparator`` and ``double_tail_comparator_buffered``, therefore
+have one more external port, ``clkb``.  Their ``reset`` slot wires only the
+pair's drains, so only the two-switch reset variants fit
+(:ref:`compat-wiring`).  Here the latch node the ``inp`` device controls is
+the one that wins, so the unbuffered template takes ``outp`` from it.
+
+Each double-tail template makes four circuits: two input pairs for each
+polarity.
 
 .. include:: ../topology_counts_comparator.rst
 

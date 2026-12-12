@@ -255,7 +255,7 @@ Designing comparators
 
 A comparator run takes a
 :class:`~circuitgenome.sizer.comparator.models.ComparatorSpec` (``--spec``
-YAML with its fields) and evaluates each StrongARM like an LDO, from its
+YAML with its fields) and evaluates each comparator like an LDO, from its
 synthesized circuit, with one more rejection:
 
 .. code-block:: text
@@ -266,8 +266,8 @@ synthesized circuit, with one more rejection:
         2. bias check  the input pair leaves the tail switch
                        headroom at vcm                              ─► bias✗     if not
         3. simulate    simulate_comparator: four clocked decisions,
-                       delay, energy, reset time; the offset and the
-                       input common-mode range when the spec
+                       delay, energy, reset time, kickback; the offset
+                       and the input common-mode range when the spec
                        bounds them                                  ─► unverif✗  if a spec is unmeasurable
         4. decisions   every decision follows the input's sign      ─► spec✗     if any goes the wrong way
         5. spec gate   every constrained metric meets its target    ─► spec✗     if any target missed

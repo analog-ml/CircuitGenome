@@ -419,6 +419,34 @@ The check is structural: it compares the device gated by the follower's
    ``common_drain_nmos`` for its follower; with the PMOS pass device only the
    first builds, so the template makes 54 circuits, not 108.
 
+.. _compat-wiring:
+
+Unwired-port rule
+-----------------
+
+A template wires a slot's ports by name, and a variant may have a port the
+template does not wire.  The four-switch ``reset`` variants have ``int1`` and
+``int2``, for the input pair's drains; the double-tail comparator's templates
+give their ``reset`` slot only ``out1`` and ``out2``
+(:ref:`synthesizer-comparator`).  The two extra switches would hang between
+the supply and nets nothing else touches.  The circuit would behave exactly
+as the one built from the two-switch variant, so it would be a duplicate
+carrying dead devices.
+
+:func:`~circuitgenome.synthesizer.compatibility.wiring.is_fully_wired` drops
+a combination when one of its variants has a port that a device uses and the
+template leaves unwired.  The check is structural.  It skips the supplies,
+ports declared ``role: optional`` and ports declared ``alias_of`` another
+port, which the synthesizer resolves by its own rules.
+
+.. admonition:: Example
+
+   ``double_tail_comparator`` offers four ``reset`` variants; the two with
+   four switches are dropped, so the template makes 4 circuits, not 8.  Every
+   other template's count is unchanged: the only other combinations the rule
+   catches are single-output loads in fully-differential templates, which
+   the output-cardinality filter already drops.
+
 ----
 
 Per-module API reference
@@ -441,3 +469,4 @@ the sections above; these pages are the API surface (import from the
    ../api/compatibility/tail_current
    ../api/compatibility/ring
    ../api/compatibility/pass_gate
+   ../api/compatibility/wiring

@@ -61,7 +61,7 @@ Supported filter keys for ``synthesize(config)``:
    # LDOs instead of op-amps (see the synthesizer page's "LDO circuits")
    ldos = synthesize(circuit_type="ldo")
 
-   # StrongARM comparators (see the synthesizer page's "Comparator circuits")
+   # StrongARM and double-tail comparators (see the synthesizer page's "Comparator circuits")
    comparators = synthesize(circuit_type="comparator")
 
    # Current-starved ring VCOs (see the synthesizer page's "VCO circuits")
@@ -411,7 +411,8 @@ measured metrics under the same keys (:doc:`../theory/ldo_sizing`, step 7).
 Sizing a comparator
 ~~~~~~~~~~~~~~~~~~~
 
-A StrongARM from ``synthesize(circuit_type="comparator")`` is sized from the
+A StrongARM or a double-tail comparator from
+``synthesize(circuit_type="comparator")`` is sized from the
 synthesized circuit too, from one tail current
 (:doc:`../theory/comparator_sizing`).
 
@@ -433,8 +434,9 @@ synthesized circuit too, from one tail current
                print("  measured:", measured["delay_s"], measured["wrong_decisions"])
 
 ``result.metrics`` holds the predicted ``delay_s``, ``energy_j``, ``reset_s``,
-``offset_sigma_v`` and the two ends of the input common-mode range,
-``input_cm_min_v`` and ``input_cm_max_v``
+``offset_sigma_v``, the two ends of the input common-mode range,
+``input_cm_min_v`` and ``input_cm_max_v``, and the kickback charge
+``kickback_c``
 (:data:`~circuitgenome.sizer.comparator.models.COMPARATOR_METRICS`).  The
 offset is one standard deviation over device mismatch; give the spec an
 ``offset_max_v`` and the sizer widens the input pair and the latch to meet it.

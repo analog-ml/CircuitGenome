@@ -23,6 +23,7 @@ from circuitgenome.sizer.comparator import (
 )
 from circuitgenome.sizer.comparator.sizer import (
     DEGENERATION,
+    I_PEAK_RANGE,
     LATCH_OFFSET_SHARE,
     PAIR_GM_ID,
     TAIL,
@@ -76,6 +77,7 @@ def _circuit(template, pair, reset):
     ({"offset_max_v": 0.0}, "offset_max_v = 0.0 V must be positive"),
     ({"input_cm_min_v": 1.8}, "range 1.8 V to 1.65 V must hold vcm = 1.65 V"),
     ({"input_cm_max_v": 1.5}, "range 1.65 V to 1.5 V must hold vcm = 1.65 V"),
+    ({"kickback_max_c": 0.0}, "kickback_max_c = 0.0 C must be positive"),
 ])
 def test_an_unworkable_operating_point_is_refused(change, message):
     with pytest.raises(ValueError, match=message):
@@ -99,7 +101,8 @@ def test_every_metric_names_its_spec_field_and_which_way_it_bounds():
         ("delay_s", "delay_max_s", False), ("energy_j", "energy_max_j", False),
         ("reset_s", "reset_max_s", False), ("offset_sigma_v", "offset_max_v", False),
         ("input_cm_min_v", "input_cm_min_v", False),
-        ("input_cm_max_v", "input_cm_max_v", True)]
+        ("input_cm_max_v", "input_cm_max_v", True),
+        ("kickback_c", "kickback_max_c", False)]
     assert {m.spec_field for m in COMPARATOR_METRICS} <= fields
 
 
@@ -130,6 +133,13 @@ def test_the_bisection_finds_the_smallest_current_fast_enough():
     i_peak = size_comparator(circuit, _tech(), SPEC).transistors[TAIL].ids_a
     assert delay(size_at(circuit, _tech(), SPEC, i_peak)[2], SPEC) <= SPEC.delay_max_s
     assert delay(size_at(circuit, _tech(), SPEC, i_peak * 0.99)[2], SPEC) > SPEC.delay_max_s
+
+
+def test_a_delay_the_smallest_current_meets_gets_the_smallest_current():
+    slow_clock = replace(SPEC, f_clk=100e3, delay_max_s=100e-9, reset_max_s=None)
+    result = size_comparator(_circuit(*FULL_NMOS), _tech(), slow_clock)
+    assert result.transistors[TAIL].ids_a == I_PEAK_RANGE[0]
+    assert result.metrics["delay_s"] <= slow_clock.delay_max_s
 
 
 def test_a_tighter_delay_costs_current_and_energy():
@@ -278,6 +288,40 @@ def test_common_mode_bounds_are_judged_not_sized_to():
     assert bounded.margins["input_cm_max_v"] == pytest.approx(SPEC.vdd - 2.0)
 
 
+# --- the kickback charge ---------------------------------------------------------
+
+def test_the_kickback_is_the_gate_oxides_charge_at_the_inputs_distance_from_the_tails_rail():
+    """W·L·Cox times vcm for an NMOS pair, whose tail is on ground, and times
+    vdd − vcm for a PMOS pair."""
+    low_input = replace(SPEC, vcm=1.2)
+    for pair, reset, dtype, to_rail in (
+            ("differential_pair_nmos", "reset_outputs_and_internal_pmos", "nmos", 1.2),
+            ("differential_pair_pmos", "reset_outputs_and_internal_nmos", "pmos", 2.1)):
+        result = size_comparator(_circuit("strongarm_comparator", pair, reset), _tech(),
+                                 low_input)
+        device = result.transistors["m1_input_pair"]
+        cox = getattr(_tech(), dtype).cox
+        assert result.metrics["kickback_c"] == pytest.approx(
+            device.w_um * device.l_um * cox * to_rail)
+
+
+def test_a_kickback_bound_is_judged_not_sized_to():
+    circuit = _circuit(*FULL_NMOS)
+    free = size_comparator(circuit, _tech(), SPEC)
+    bounded = size_comparator(circuit, _tech(), replace(SPEC, kickback_max_c=20e-15))
+    assert bounded.transistors == free.transistors
+    assert "kickback_c" not in free.margins
+    assert bounded.margins["kickback_c"] == pytest.approx(20e-15 - free.metrics["kickback_c"])
+
+
+def test_an_offset_bound_costs_kickback():
+    """A wider input pair matches better and has more gate to charge."""
+    circuit = _circuit(*FULL_NMOS)
+    loose = size_comparator(circuit, _tech(), SPEC)
+    tight = size_comparator(circuit, _tech(), replace(SPEC, offset_max_v=3e-3))
+    assert tight.metrics["kickback_c"] > loose.metrics["kickback_c"]
+
+
 # --- the timing and offset models ----------------------------------------------
 
 STATE = LatchState(i_peak=100e-6, c_p=10e-15, c_x=30e-15, gm_pair=700e-6, gm_latch=600e-6,
@@ -349,6 +393,9 @@ def test_docs_comparator_sizing_worked_example():
     # The input common-mode range the stack allows.
     assert (TAIL_VDS_MIN, round(m["input_cm_min_v"], 2), m["input_cm_max_v"]) == \
         (0.1, 0.75, 3.3)
+    # The kickback: the input device's gate oxide, charged to vcm.
+    c_ox = t["m1_input_pair"].w_um * t["m1_input_pair"].l_um * _tech().nmos.cox
+    assert (round(c_ox * 1e15, 1), round(m["kickback_c"] * 1e15, 1)) == (16.6, 27.3)
     # The offset, by the rules.
     assert [round(x * 1e3, 2) for x in (
         state.sigma_pair, state.sigma_stack, state.sigma_top, latch_offset_sigma(state),
@@ -368,6 +415,7 @@ def test_docs_comparator_sizing_worked_example():
     assert (round(b[TAIL].ids_a * 1e6, 1), round(bounded.metrics["energy_j"] * 1e15),
             round(integration_gain(b_state), 1),
             round(bounded.metrics["offset_sigma_v"] * 1e3, 2)) == (97.6, 785, 12.9, 2.78)
+    assert round(bounded.metrics["kickback_c"] * 1e15) == 116
 
 
 def test_docs_comparator_sizing_offset_by_the_rules_on_the_benchmark():

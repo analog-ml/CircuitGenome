@@ -6,7 +6,8 @@ Each submodule owns one slot's rule for rejecting variant combinations that
 assemble into a non-functional or duplicate circuit. Two shapes recur:
 
 - **pure filters** (``polarity``, ``output``, ``load_branch``,
-  ``second_stage``, ``compensation``, ``symmetry``, ``pass_gate``) -- an
+  ``second_stage``, ``compensation``, ``symmetry``, ``pass_gate``,
+  ``wiring``) -- an
   ``is_*_compatible`` predicate that drops a combination before it is ever
   assembled.
 - **filter + prune pairs** (``cmfb``, ``tail_current``) -- the filter collapses
@@ -47,6 +48,7 @@ from .tail_current import (
     is_tail_current_compatible,
     prune_tail_current,
 )
+from .wiring import is_fully_wired
 
 __all__ = [
     "CANONICAL_CMFB_VARIANT",
@@ -70,4 +72,5 @@ __all__ = [
     "CANONICAL_TAIL_CURRENT_VARIANT",
     "is_tail_current_compatible",
     "prune_tail_current",
+    "is_fully_wired",
 ]

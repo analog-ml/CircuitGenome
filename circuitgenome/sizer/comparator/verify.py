@@ -1,6 +1,7 @@
-"""Measure a sized StrongARM in ngspice: one clocked transient for the timing
-and the energy, a Monte Carlo of clocked transients for the offset, and a
-search over the input common mode for the range it works in.
+"""Measure a sized StrongARM or double-tail comparator in ngspice: one clocked
+transient for the timing, the energy and the kickback, a Monte Carlo of
+clocked transients for the offset, and a search over the input common mode
+for the range it works in.
 
 The bench clocks the comparator through :data:`DECISIONS` decisions plus a
 first one it discards, which starts from the operating point rather than from
@@ -9,7 +10,8 @@ the middle of a reset, so each sign is decided once after a decision the same
 way and once after one the other way.  A StrongARM that remembers its last
 decision can get either history wrong.  Ideal sources drive the clock
 (:func:`~.waveform.pulse_source`) and the inputs, and ``cl`` loads each
-output.
+output.  A double-tail comparator's second clock, ``clkb``, is the first one
+inverted, with the same edges.
 
 The definitions are the sizer's (:mod:`~.timing`):
 
@@ -25,7 +27,9 @@ The definitions are the sizer's (:mod:`~.timing`):
   node is within 10 % of the rail it resets to, the worst reset: the two
   outputs, and the input pair's drains on the four-switch reset.  An
   NMOS-input StrongARM resets its latch to ``vdd``, a PMOS-input one to
-  ground; an output buffer inverts the outputs' rail.
+  ground; an output buffer inverts the outputs' rail.  A double-tail
+  comparator precharges the input pair's drains to the rail a StrongARM
+  resets to, and its latch outputs rest at the other one.
 * **Input-referred offset.**  Measured only when the spec bounds it
   (``offset_max_v``), since it costs :data:`OFFSET_STEPS` transients of
   :data:`OFFSET_DRAWS` comparators each.  Every copy of the comparator in the
@@ -38,6 +42,10 @@ The definitions are the sizer's (:mod:`~.timing`):
   :data:`DECISIONS` decisions there is right and within ``delay_max_s``.  The
   bench first tries both rails and ``vcm``; from ``vcm`` towards a rail it
   does not work at, a bisection finds where it stops.
+* **Kickback charge.**  The charge an input takes from its source over one
+  evaluation phase: that source's current, summed from the start of the
+  clock's evaluation edge to the start of its reset edge.  The larger of the
+  two inputs', at the worst of the measured decisions.
 """
 from __future__ import annotations
 
@@ -80,15 +88,18 @@ OFFSET_POINTS_PER_PERIOD = 500
 #: halving the bracket from ``vcm``: 8 leave under 1 % of the supply.
 INPUT_CM_STEPS = 8
 
-_NETMAP = {"clk": "clk", "inp": "inp", "inn": "inn", "outp": "outp", "outn": "outn",
-           "vdd!": "vdd", "gnd!": "0"}
+_NETMAP = {"clk": "clk", "clkb": "clkb", "inp": "inp", "inn": "inn", "outp": "outp",
+           "outn": "outn", "vdd!": "vdd", "gnd!": "0"}
+#: A double-tail comparator's second clock port.
+_INVERTED_CLOCK = "clkb"
 _INTERNAL = ("net_int1", "net_int2")
 _OPTIONS = ".options reltol=1e-4\n"
 
 
 def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParams,
                         spec: ComparatorSpec, corner: str | None = None) -> dict:
-    """Measure a sized StrongARM's metrics in ngspice.
+    """Measure a sized StrongARM's or double-tail comparator's metrics in
+    ngspice.
 
     :param netlist_text: the comparator's flat, unsized netlist.
     :param result: its sizing
@@ -111,8 +122,10 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
     nmos_input = any(line.split()[0] == "m1_clocked_tail" and line.split()[3] == "gnd!"
                      for line in body)
     buffered = any(line.split()[0].endswith("_output_buffer") for line in body)
-    resets_internal = any(line.split()[0] == "m3_reset" for line in body)
-    probes = ["v(outp)", "v(outn)", "i(Vsup)"]
+    double_tail = _INVERTED_CLOCK in ports
+    # A double-tail comparator's reset switches are on the input pair's drains.
+    resets_internal = double_tail or any(line.split()[0] == "m3_reset" for line in body)
+    probes = ["v(outp)", "v(outn)", "i(Vsup)", "i(Vinp)", "i(Vinn)"]
     if resets_internal:
         probes += [f"v(xdut.{n})" for n in _INTERNAL]
     table = run(_deck(tech, name, ports, body, spec, nmos_input, probes, corner))
@@ -126,11 +139,12 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
     diff = columns["v(outp)"] - columns["v(outn)"]
 
     period = 1.0 / spec.f_clk
-    latch_rail = spec.vdd if nmos_input else 0.0
+    switch_rail = spec.vdd if nmos_input else 0.0      # where the reset switches pull
+    latch_rail = (spec.vdd - switch_rail) if double_tail else switch_rail
     output_rail = (spec.vdd - latch_rail) if buffered else latch_rail
     reset_nodes = [(columns["v(outp)"], output_rail), (columns["v(outn)"], output_rail)]
     if resets_internal:
-        reset_nodes += [(columns[f"v(xdut.{n})"], latch_rail) for n in _INTERNAL]
+        reset_nodes += [(columns[f"v(xdut.{n})"], switch_rail) for n in _INTERNAL]
 
     delays, wrong = _read_decisions(t, diff, spec)
     resets = [_reset_time(t, reset_nodes, edge + period / 2, edge + period, spec)
@@ -145,6 +159,7 @@ def simulate_comparator(netlist_text: str, result: SizingResult, tech: TechParam
         "offset_sigma_v": None,
         "input_cm_min_v": None,
         "input_cm_max_v": None,
+        "kickback_c": _kickback_charge(t, [columns["i(Vinp)"], columns["i(Vinn)"]], spec),
         "wrong_decisions": wrong,
     }
     notes = []
@@ -199,6 +214,23 @@ def _read_decisions(t: np.ndarray, diff: np.ndarray,
         end = float(np.interp(edge + half_period - spec.t_rise, t, diff))
         wrong += sign * end <= spec.vdd / 2
     return delays, wrong
+
+
+def _kickback_charge(t: np.ndarray, currents: list[np.ndarray],
+                     spec: ComparatorSpec) -> float:
+    """The most charge an input takes from its source over one evaluation phase.
+
+    :param t: the sample times.
+    :param currents: each input source's current at those times, in A.
+    :param spec: the comparator spec.
+    :returns: the charge in C, as a magnitude: the largest, over the inputs
+        and the measured decisions, of an input's current summed from the
+        start of the evaluation edge to the start of the reset edge.
+    """
+    half_period = spec.half_period
+    starts = [edge - spec.t_rise / 2 for edge in _evaluation_edges(spec)]
+    return max(abs(window_average(t, current, start, start + half_period)) * half_period
+               for current in currents for start in starts)
 
 
 def _input_cm_range(works, spec: ComparatorSpec) -> tuple[float | None, float | None,
@@ -262,7 +294,7 @@ def _works_at(tech: TechParams, name: str, ports: list[str], body: list[str],
     step = 1.0 / spec.f_clk / POINTS_PER_PERIOD
     stop = START_S + spec.t_rise + (DECISIONS + 1) / spec.f_clk
     table = run(dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
-                + _supply_and_clock(spec, nmos_input) + copies + _OPTIONS
+                + _supply_and_clock(spec, nmos_input, ports) + copies + _OPTIONS
                 + f".control\ntran {step:g} {stop:g} 0 {step:g}\n"
                 + f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")
     if table is None:
@@ -378,7 +410,7 @@ def _decides_high(tech: TechParams, name: str, ports: list[str], body: list[str]
     step = period / OFFSET_POINTS_PER_PERIOD
     read = START_S + spec.t_rise / 2 + 1.5 * period - spec.t_rise
     table = run(dut(tech, name, body, corner, OFFSET_SEED).replace("__PORTS__", " ".join(ports))
-                + _supply_and_clock(spec, nmos_input) + copies + _OPTIONS
+                + _supply_and_clock(spec, nmos_input, ports) + copies + _OPTIONS
                 + f".control\ntran {step:g} {START_S + spec.t_rise + 2 * period:g} 0 {step:g}\n"
                 + f"wrdata __OUT__ {' '.join(probes)}\n.endc\n.end\n")
     if table is None:
@@ -387,18 +419,25 @@ def _decides_high(tech: TechParams, name: str, ports: list[str], body: list[str]
                      for k in range(len(inputs))])
 
 
-def _supply_and_clock(spec: ComparatorSpec, nmos_input: bool) -> str:
-    """The supply and the clock every comparator bench shares.
+def _supply_and_clock(spec: ComparatorSpec, nmos_input: bool, ports: list[str]) -> str:
+    """The supply and the clocks every comparator bench shares.
 
     :param spec: the comparator spec.
     :param nmos_input: whether the comparator evaluates while ``clk`` is high.
-    :returns: the two source lines; the first evaluation edge starts at
+    :param ports: the comparator's ports; with ``clkb`` among them the
+        inverted clock is driven too.
+    :returns: the source lines; the first evaluation edge starts at
         :data:`START_S`.
     """
     reset_level, evaluate_level = (0.0, spec.vdd) if nmos_input else (spec.vdd, 0.0)
-    return (f"Vsup vdd 0 dc {spec.vdd}\n"
-            + pulse_source("Vclk", "clk", reset_level, evaluate_level, 1.0 / spec.f_clk,
-                           spec.t_rise, START_S) + "\n")
+    period = 1.0 / spec.f_clk
+    sources = (f"Vsup vdd 0 dc {spec.vdd}\n"
+               + pulse_source("Vclk", "clk", reset_level, evaluate_level, period,
+                              spec.t_rise, START_S) + "\n")
+    if _INVERTED_CLOCK in ports:
+        sources += pulse_source("Vclkb", _INVERTED_CLOCK, evaluate_level, reset_level,
+                                period, spec.t_rise, START_S) + "\n"
+    return sources
 
 
 def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
@@ -420,7 +459,7 @@ def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
     step = period / POINTS_PER_PERIOD
     stop = START_S + spec.t_rise + (DECISIONS + 1) * period
     return (dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
-            + _supply_and_clock(spec, nmos_input)
+            + _supply_and_clock(spec, nmos_input, ports)
             + _input_sources(spec, spec.vcm)
             + f"Cp outp 0 {spec.cl}\nCn outn 0 {spec.cl}\n"
             + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n" + _OPTIONS

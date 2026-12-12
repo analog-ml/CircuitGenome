@@ -1,4 +1,4 @@
-"""Size a StrongARM comparator: one current, and every device from it.
+"""Size a clocked comparator: one current, and every device from it.
 
 A StrongARM has one quantity worth solving for: ``I_peak``, the current the
 tail switch passes while the comparator decides.  :func:`size_comparator`
@@ -25,6 +25,18 @@ The rules, for an NMOS-input StrongARM (a PMOS-input one is the mirror image):
 - the reset switches just wide enough to meet the reset bound
   (:data:`RESET_FRACTION` of the clock's half-period without one).
 
+A double-tail comparator is sized the same way, from the preamp's tail
+current, with these rules in place of the pair's, the latch's and the reset
+switches':
+
+- the input pair at gm/Id :data:`PREAMP_GM_ID`;
+- the latch stage's tail current :data:`LATCH_CURRENT_RATIO` times the
+  preamp's, its tail switch wide enough to pass it with
+  :data:`LATCH_TAIL_VDS` across it, and its input and cross-coupled devices
+  at :data:`LATCH_GM_ID` with half of it each;
+- the precharge switches just wide enough to bring the input pair's drains
+  back in :data:`PRECHARGE_SHARE` of the reset bound.
+
 :doc:`/theory/comparator_sizing` explains each rule.
 """
 from __future__ import annotations
@@ -33,12 +45,14 @@ import math
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
-from ..devices.device_model import CURRENT_SOURCE
+from ..devices.device_model import CURRENT_SOURCE, mosfet_params
 from ..devices.gmid_lut import GmIdLut
 from ..devices.gmid_model import GmIdModel
 from ..devices.iv_table import IvTable
 from ..models import SizingResult, TechParams, TransistorSizing, UnsupportedTechError
 from ..opamp.gmid.intent import intent_for_tech
+from . import double_tail
+from .double_tail import DoubleTailState
 from .models import COMPARATOR_METRICS, ComparatorSpec
 from .timing import (
     SETTLE_TO_10_PERCENT,
@@ -78,16 +92,37 @@ I_PEAK_RANGE = (1e-6, 10e-3)
 #: capacitance they add to the nodes they reset.
 _RESET_ROUNDS = 8
 
+#: A double-tail comparator's input pair's gm/Id in 1/V: the table's
+#: strongest inversion.  Its drains swing most of the supply before the latch
+#: stage reads them, so the preamp has gain to spare, and what sets how fast
+#: they fall is the pair's current per unit of its own drain capacitance.
+PREAMP_GM_ID = 6.0
+#: A double-tail comparator's latch-stage tail current, as a multiple of the
+#: preamp's.
+LATCH_CURRENT_RATIO = 1.0
+#: The voltage the latch stage's tail switch is sized to pass its current
+#: at, in V: about what it has across it while the outputs leave their rail.
+LATCH_TAIL_VDS = 0.5
+#: The share of the reset bound a double-tail comparator's precharge switches
+#: may take to bring the input pair's drains back; the rest is for the latch
+#: stage's input devices, which then pull the outputs back.
+PRECHARGE_SHARE = 0.5
+
 TAIL = "m1_clocked_tail"
 PAIR = ("m1_input_pair", "m2_input_pair")
 DEGENERATION_RESISTORS = ("r1_input_pair", "r2_input_pair")
 RESET_OUTPUTS = ("m1_reset", "m2_reset")
 RESET_INTERNAL = ("m3_reset", "m4_reset")
+#: A double-tail comparator's second stage: its slot, tail switch and input
+#: devices.
+LATCH_STAGE = "latch_stage"
+LATCH_STAGE_TAIL = f"mt_{LATCH_STAGE}"
+LATCH_STAGE_INPUTS = (f"mi1_{LATCH_STAGE}", f"mi2_{LATCH_STAGE}")
 
 
 def size_comparator(circuit: SynthesizedCircuit, tech: TechParams,
                     spec: ComparatorSpec) -> SizingResult:
-    """Size a StrongARM comparator to a spec.
+    """Size a StrongARM or double-tail comparator to a spec.
 
     :param circuit: a comparator, as ``synthesize(circuit_type="comparator")``
         builds it.
@@ -108,13 +143,13 @@ def size_comparator(circuit: SynthesizedCircuit, tech: TechParams,
         raise UnsupportedTechError(
             f"Comparator sizing needs a gm/Id table, an I–V table and mismatch "
             f"coefficients; technology '{tech.name}' lacks one.")
-    sizer = _Sizer(circuit, tech, spec)
+    sizer = _sizer_for(circuit, tech, spec)
     headroom = sizer.tail_vds(I_PEAK_RANGE[0])
     if headroom < TAIL_VDS_MIN:
         return SizingResult(
             transistors={}, resistors={}, capacitors={}, metrics={}, margins={},
             solver_status="GMID", bias_feasible=False,
-            warnings=[f"the input pair's Vgs at gm/Id {PAIR_GM_ID:g} leaves "
+            warnings=[f"the input pair's Vgs at gm/Id {sizer.pair_gm_id:g} leaves "
                       f"{headroom * 1e3:.0f} mV across the tail switch at "
                       f"vcm = {spec.vcm} V, under the {TAIL_VDS_MIN * 1e3:.0f} mV it needs"])
     low, high = I_PEAK_RANGE
@@ -122,30 +157,50 @@ def size_comparator(circuit: SynthesizedCircuit, tech: TechParams,
         raise ValueError(
             f"No tail current up to {high * 1e3:g} mA meets the {spec.delay_max_s * 1e12:.0f} ps "
             f"delay: the fastest is {sizer.delay(high) * 1e12:.0f} ps.")
-    if sizer.delay(low) > spec.delay_max_s:
-        while high / low > 1.001:
-            mid = math.sqrt(low * high)
-            low, high = (low, mid) if sizer.delay(mid) <= spec.delay_max_s else (mid, high)
+    if sizer.delay(low) <= spec.delay_max_s:
+        return sizer.result(low)
+    while high / low > 1.001:
+        mid = math.sqrt(low * high)
+        low, high = (low, mid) if sizer.delay(mid) <= spec.delay_max_s else (mid, high)
     return sizer.result(high)
 
 
 def size_at(circuit: SynthesizedCircuit, tech: TechParams, spec: ComparatorSpec,
-            i_peak: float) -> tuple[dict[str, TransistorSizing], dict[str, float], LatchState]:
-    """Size every device of a StrongARM for one tail current.
+            i_peak: float) -> tuple[dict[str, TransistorSizing], dict[str, float],
+                                    LatchState | DoubleTailState]:
+    """Size every device of a comparator for one tail current.
 
     :param circuit: the comparator.
     :param tech: the technology.
     :param spec: the comparator spec.
-    :param i_peak: the tail current while deciding, in A.
+    :param i_peak: the tail current while deciding, in A; a double-tail
+        comparator's preamp tail current.
     :returns: ``(transistors, resistors, state)``: each device's sizing, the
         degeneration resistors' values and what the timing models read.
     :raises ValueError: when the buffer alone takes the whole reset bound.
     """
-    return _Sizer(circuit, tech, spec).size(i_peak)
+    return _sizer_for(circuit, tech, spec).size(i_peak)
+
+
+def _sizer_for(circuit: SynthesizedCircuit, tech: TechParams,
+               spec: ComparatorSpec) -> "_Sizer":
+    """The rules for a comparator's kind.
+
+    :param circuit: the comparator.
+    :param tech: the technology.
+    :param spec: the comparator spec.
+    :returns: the double-tail rules for a circuit with a latch stage, the
+        StrongARM's otherwise.
+    """
+    kind = _DoubleTailSizer if LATCH_STAGE in circuit.variant_map else _Sizer
+    return kind(circuit, tech, spec)
 
 
 class _Sizer:
-    """The fixed rules for one comparator, technology and spec."""
+    """The fixed rules for one StrongARM, technology and spec."""
+
+    #: The input pair's gm/Id in 1/V.
+    pair_gm_id = PAIR_GM_ID
 
     def __init__(self, circuit: SynthesizedCircuit, tech: TechParams, spec: ComparatorSpec):
         """Read the circuit's structure and load the two tables.
@@ -211,17 +266,20 @@ class _Sizer:
         """The degeneration resistor in Ω, or 0 for a plain pair."""
         if not self.degenerated:
             return 0.0
-        return DEGENERATION / (PAIR_GM_ID * i_peak / 2.0)
+        return DEGENERATION / (self.pair_gm_id * i_peak / 2.0)
+
+    def _input_to_rail(self) -> float:
+        """The input common mode's distance from the tail's rail, in V."""
+        return self.spec.vcm if self.pair_type == "nmos" else self.spec.vdd - self.spec.vcm
 
     def tail_vds(self, i_peak: float) -> float:
         """The voltage the tail switch has across it, in V: the input's
         distance from the tail's rail, less the pair's ``Vgs`` and the
-        degeneration's drop.  The ``Vgs`` is the pair's at :data:`PAIR_GM_ID`;
+        degeneration's drop.  The ``Vgs`` is the pair's at its rule's gm/Id;
         a pair widened for the offset has a smaller one, so the switch has no
         less than this across it."""
-        to_rail = self.spec.vcm if self.pair_type == "nmos" else self.spec.vdd - self.spec.vcm
-        vgs = self.model.lut.vgs(self.pair_type, PAIR_GM_ID, self.l_um)
-        return to_rail - vgs - (i_peak / 2.0) * self._degeneration(i_peak)
+        vgs = self.model.lut.vgs(self.pair_type, self.pair_gm_id, self.l_um)
+        return self._input_to_rail() - vgs - (i_peak / 2.0) * self._degeneration(i_peak)
 
     def _buffer_current(self) -> float:
         """The output buffer's on-current in A: enough to swing ``cl`` through
@@ -230,6 +288,25 @@ class _Sizer:
         spec = self.spec
         return spec.cl * spec.vdd * max(0.5 / (BUFFER_SHARE * spec.delay_max_s),
                                         0.9 / (BUFFER_SHARE * self.reset_target))
+
+    def _size_buffer(self, t: dict[str, TransistorSizing]) -> tuple[float | None, float]:
+        """Size the output buffer's inverters, when there is a buffer.
+
+        :param t: the sizings so far; the buffer's devices are added to it.
+        :returns: ``(on-current, load)``: the buffer's on-current in A, or
+            ``None`` without a buffer, and the capacitance each latch output
+            drives in F: the buffer's gates, or ``cl`` without one.
+        """
+        if not self.buffer:
+            return None, self.spec.cl
+        spec, l_um = self.spec, self.l_um
+        i_on = self._buffer_current()
+        for ref in self.buffer:
+            dtype = "pmos" if ref.startswith("mp") else "nmos"
+            t[ref] = self._switch(
+                ref, dtype, i_on / self.iv.id_per_w(dtype, l_um, spec.vdd, spec.vdd / 2), i_on)
+        return i_on, sum(self.model.cgs(dtype, t[f"{p}1_output_buffer"].w_um, l_um)
+                         for p, dtype in (("mp", "pmos"), ("mn", "nmos")))
 
     def size(self, i_peak: float):
         """Every device's sizing at ``i_peak``: see :func:`size_at`.
@@ -263,7 +340,7 @@ class _Sizer:
         spec, model, iv, l_um = self.spec, self.model, self.iv, self.l_um
         half = i_peak / 2.0
         pair_w_min, stack_w_min, top_w_min = w_min_um
-        t = {ref: self._device(ref, self.pair_type, half, PAIR_GM_ID, pair_w_min)
+        t = {ref: self._device(ref, self.pair_type, half, self.pair_gm_id, pair_w_min)
              for ref in PAIR}
         t.update({ref: self._device(ref, self.pair_type, half, LATCH_GM_ID, stack_w_min)
                   for ref in self.stack})
@@ -275,16 +352,7 @@ class _Sizer:
         r_degen = self._degeneration(i_peak)
         resistors = {ref: r_degen for ref in DEGENERATION_RESISTORS} if self.degenerated else {}
 
-        i_on = None
-        load = spec.cl
-        if self.buffer:
-            i_on = self._buffer_current()
-            for ref in self.buffer:
-                dtype = "pmos" if ref.startswith("mp") else "nmos"
-                t[ref] = self._switch(ref, dtype,
-                                      i_on / iv.id_per_w(dtype, l_um, spec.vdd, spec.vdd / 2), i_on)
-            load = sum(model.cgs(dtype, t[f"{p}1_output_buffer"].w_um, l_um)
-                       for p, dtype in (("mp", "pmos"), ("mn", "nmos")))
+        i_on, load = self._size_buffer(t)
 
         pair, stack, top = t[PAIR[0]], t[self.stack[0]], t[self.top[0]]
         c_p_fixed = (model.cdb(self.pair_type, pair.w_um) + model.cdb(self.pair_type, stack.w_um)
@@ -332,9 +400,19 @@ class _Sizer:
             sigma_top=self._sigma(self.top_type, top))
         return t, resistors, state
 
+    def _timing(self, state) -> dict[str, float]:
+        """The metrics the timing models predict from a sizing's state.
+
+        :param state: what :meth:`size` returned for the timing models.
+        :returns: the delay, energy, reset time and offset, by metric key.
+        """
+        return {"delay_s": delay(state, self.spec), "energy_j": energy(state, self.spec),
+                "reset_s": reset_time(state, self.spec),
+                "offset_sigma_v": offset_sigma(state)}
+
     def delay(self, i_peak: float) -> float:
         """The predicted delay in s at ``i_peak``."""
-        return delay(self.size(i_peak)[2], self.spec)
+        return self._timing(self.size(i_peak)[2])["delay_s"]
 
     def input_cm_range(self, i_peak: float) -> tuple[float, float]:
         """The input common-mode range the headroom stack allows at ``i_peak``.
@@ -351,15 +429,156 @@ class _Sizer:
             return self.spec.vcm - slack, self.spec.vdd
         return self.spec.vss, self.spec.vcm + slack
 
+    def kickback_charge(self, pair: TransistorSizing) -> float:
+        """The charge an input device's gate takes from its source over one
+        decision: ``W·L·Cox`` times the input's distance from the tail's rail.
+
+        A decision ends with the device's drain and source both at the tail's
+        rail, so its whole channel is formed and its gate oxide holds the
+        input's distance from that rail.  After a reset the device is off and
+        its gate holds almost none.
+
+        :param pair: an input device's sizing.
+        :returns: the charge in C.
+        """
+        cox = mosfet_params(self.tech, self.pair_type).cox
+        return pair.w_um * pair.l_um * cox * self._input_to_rail()
+
     def result(self, i_peak: float) -> SizingResult:
         """The sizing at ``i_peak``, with its predicted metrics and margins."""
         transistors, resistors, state = self.size(i_peak)
         cm_low, cm_high = self.input_cm_range(i_peak)
-        metrics = {"delay_s": delay(state, self.spec), "energy_j": energy(state, self.spec),
-                   "reset_s": reset_time(state, self.spec),
-                   "offset_sigma_v": offset_sigma(state),
-                   "input_cm_min_v": cm_low, "input_cm_max_v": cm_high}
+        metrics = {**self._timing(state),
+                   "input_cm_min_v": cm_low, "input_cm_max_v": cm_high,
+                   "kickback_c": self.kickback_charge(transistors[PAIR[0]])}
         margins = {m.key: m.margin(metrics[m.key], self.spec) for m in COMPARATOR_METRICS
                    if getattr(self.spec, m.spec_field) is not None}
         return SizingResult(transistors=transistors, resistors=resistors, capacitors={},
                             metrics=metrics, margins=margins, solver_status="GMID")
+
+
+class _DoubleTailSizer(_Sizer):
+    """The fixed rules for one double-tail comparator, technology and spec."""
+
+    pair_gm_id = PREAMP_GM_ID
+
+    def __init__(self, circuit: SynthesizedCircuit, tech: TechParams, spec: ComparatorSpec):
+        """Read the circuit's structure and load the two tables.
+
+        :param circuit: the comparator.
+        :param tech: the technology.
+        :param spec: the comparator spec.
+        """
+        super().__init__(circuit, tech, spec)
+        # The cross-coupled devices: on the side the outputs reset to (the
+        # input pair's type), and on the latch stage's tail.
+        rail, tail = ("mn", "mp") if self.pair_type == "nmos" else ("mp", "mn")
+        self.cross_rail = (f"{rail}1_{LATCH_STAGE}", f"{rail}2_{LATCH_STAGE}")
+        self.cross_tail = (f"{tail}1_{LATCH_STAGE}", f"{tail}2_{LATCH_STAGE}")
+
+    def size(self, i_peak: float):
+        """Every device's sizing at ``i_peak``: see :func:`size_at`.
+
+        With an offset bound the devices are sized twice, as a StrongARM's
+        are.  The input pair's mismatch may be ``√(1 − LATCH_OFFSET_SHARE)``
+        of the bound.  The latch stage has the rest of the variance: half for
+        its input devices, and a quarter each for its cross-coupled devices on
+        its tail and on the outputs' reset rail
+        (:func:`~.double_tail.offset_sigma` says how much each counts).
+        """
+        sizing = self._size(i_peak)
+        bound = self.spec.offset_max_v
+        if bound is None:
+            return sizing
+        state = sizing[2]
+        a1 = double_tail.preamp_gain(state, self.spec)
+        pair_sigma = bound * math.sqrt(1.0 - LATCH_OFFSET_SHARE)
+        input_sigma = bound * a1 * math.sqrt(LATCH_OFFSET_SHARE / 2.0)
+        quarter = bound * a1 * math.sqrt(LATCH_OFFSET_SHARE / 4.0)
+        rail_sigma = quarter * double_tail.latch_stage_gain(state)
+        source_sigma = quarter * state.gm_input / state.gm_source
+        pair_rule, other_rule = self.mismatch[self.pair_type], self.mismatch[self.top_type]
+        return self._size(i_peak, (pair_rule.width_for_sigma(pair_sigma, self.l_um),
+                                   pair_rule.width_for_sigma(input_sigma, self.l_um),
+                                   pair_rule.width_for_sigma(rail_sigma, self.l_um),
+                                   other_rule.width_for_sigma(source_sigma, self.l_um)))
+
+    def _size(self, i_peak: float,
+              w_min_um: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)):
+        """Every device's sizing at ``i_peak``, by the fixed rules.
+
+        :param w_min_um: the least widths, in µm, of the input devices, the
+            latch stage's input devices, and its cross-coupled devices on the
+            outputs' reset rail and on its tail.
+        :returns: as :func:`size_at`.
+        """
+        spec, model, iv, l_um = self.spec, self.model, self.iv, self.l_um
+        pair_type, other_type = self.pair_type, self.top_type
+        i_latch = LATCH_CURRENT_RATIO * i_peak
+        half, half_latch = i_peak / 2.0, i_latch / 2.0
+        pair_w_min, input_w_min, rail_w_min, tail_w_min = w_min_um
+        t = {ref: self._device(ref, pair_type, half, self.pair_gm_id, pair_w_min)
+             for ref in PAIR}
+        t.update({ref: self._device(ref, pair_type, half_latch, LATCH_GM_ID, input_w_min)
+                  for ref in LATCH_STAGE_INPUTS})
+        t.update({ref: self._device(ref, pair_type, half_latch, LATCH_GM_ID, rail_w_min)
+                  for ref in self.cross_rail})
+        t.update({ref: self._device(ref, other_type, half_latch, LATCH_GM_ID, tail_w_min)
+                  for ref in self.cross_tail})
+        t[TAIL] = self._switch(TAIL, pair_type,
+                               i_peak / iv.id_per_w(pair_type, l_um, spec.vdd,
+                                                    self.tail_vds(i_peak)), i_peak)
+        t[LATCH_STAGE_TAIL] = self._switch(
+            LATCH_STAGE_TAIL, other_type,
+            i_latch / iv.id_per_w(other_type, l_um, spec.vdd, LATCH_TAIL_VDS), i_latch)
+        r_degen = self._degeneration(i_peak)
+        resistors = {ref: r_degen for ref in DEGENERATION_RESISTORS} if self.degenerated else {}
+        i_on, load = self._size_buffer(t)
+
+        pair, stage_input = t[PAIR[0]], t[LATCH_STAGE_INPUTS[0]]
+        rail, tail = t[self.cross_rail[0]], t[self.cross_tail[0]]
+        c_p_fixed = (model.cdb(pair_type, pair.w_um)
+                     + model.cgg(pair_type, stage_input.w_um, l_um, half_latch))
+        c_x = (model.cdb(pair_type, stage_input.w_um) + model.cdb(pair_type, rail.w_um)
+               + model.cdb(other_type, tail.w_um)
+               + model.cgg(pair_type, rail.w_um, l_um, half_latch)
+               + model.cgg(other_type, tail.w_um, l_um, half_latch) + load)
+        r_w = iv.r_on_w(other_type, l_um, spec.vdd)
+        p_time = PRECHARGE_SHARE * self.reset_target / SETTLE_TO_10_PERCENT
+        w_p = self.tech.width.min
+        for _ in range(_RESET_ROUNDS):
+            w_p = r_w * (c_p_fixed + model.cdb(other_type, w_p)) / p_time
+        for ref in RESET_OUTPUTS:
+            t[ref] = self._switch(ref, other_type, w_p, 0.0)
+        precharge = t[RESET_OUTPUTS[0]]
+
+        gm_pair = model.gm(pair_type, pair.w_um, l_um, half)
+        gm_pair /= 1.0 + gm_pair * r_degen
+        gm_source = model.gm(other_type, tail.w_um, l_um, half_latch)
+        state = DoubleTailState(
+            i_preamp=i_peak, i_latch=i_latch,
+            c_p=c_p_fixed + model.cdb(other_type, precharge.w_um), c_x=c_x,
+            gm_pair=gm_pair,
+            gm_input=model.gm(pair_type, stage_input.w_um, l_um, half_latch),
+            gm_source=gm_source,
+            gm_latch=model.gm(pair_type, rail.w_um, l_um, half_latch) + gm_source,
+            v_let=abs(stage_input.vgs_v), vth_latch=self.vth_stack,
+            r_precharge=r_w / precharge.w_um,
+            r_input=iv.r_on_w(pair_type, l_um, spec.vdd) / stage_input.w_um,
+            buffer_on_current=i_on,
+            sigma_pair=self._sigma(pair_type, pair),
+            sigma_input=self._sigma(pair_type, stage_input),
+            sigma_source=self._sigma(other_type, tail),
+            sigma_rail=self._sigma(pair_type, rail))
+        return t, resistors, state
+
+    def _timing(self, state: DoubleTailState) -> dict[str, float]:
+        """The metrics the double-tail models predict from a sizing's state.
+
+        :param state: what :meth:`size` returned for the timing models.
+        :returns: the delay, energy, reset time and offset, by metric key.
+        """
+        return {"delay_s": double_tail.delay(state, self.spec),
+                "energy_j": double_tail.energy(state, self.spec),
+                "reset_s": double_tail.reset_time(state, self.spec),
+                "offset_sigma_v": double_tail.offset_sigma(state, self.spec)}
