@@ -93,7 +93,7 @@ Generating circuits
    # LDOs: a one-stage error amplifier, a PMOS pass device and a divider
    circuitgenome synthesize --type ldo --output-dir ./ldos/
 
-   # StrongARM comparators, with and without an output buffer
+   # StrongARM and double-tail comparators, with and without an output buffer
    circuitgenome synthesize --type comparator --output-dir ./comparators/
 
    # Current-starved ring VCOs, three and five stages
@@ -446,7 +446,7 @@ so ngspice must be on ``PATH``.
    # LDOs instead of op-amps: every LDO template, to an LDO spec
    circuitgenome design --all --type ldo --spec ldo_spec.yaml --output-dir ldos/
 
-   # StrongARM comparators, to a comparator spec
+   # StrongARM and double-tail comparators, to a comparator spec
    circuitgenome design --all --type comparator --spec comparator_spec.yaml \
        --output-dir comparators/
 

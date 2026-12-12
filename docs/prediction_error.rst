@@ -198,7 +198,7 @@ re-check them when the snapshot is regenerated.
 Comparators
 -----------
 
-The same comparison for the StrongARM comparators (:doc:`theory/comparator_sizing`):
+The same comparison for the comparators, StrongARM and double-tail (:doc:`theory/comparator_sizing`):
 every comparator the synthesizer builds, sized by ``size_comparator`` and
 measured by ``simulate_comparator`` at the comparator benchmark
 (``examples/comparator_specs/spec_gf180.yaml``, #418, with the 10 mV offset
@@ -213,8 +213,11 @@ re-sample with its ``run --type comparator``.
 Key comparator observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``f057dee``, 16 comparators, 14 counted).
+From the run recorded below (commit ``65a596e``, 24 comparators, 22 counted).
 These notes are hand-written; re-check them when the snapshot is regenerated.
+Unless it says otherwise, a note is about the 16 StrongARMs, of which 14
+count; the eight double-tail comparators (#428) have their own notes at the
+end.
 
 * **Two decide the wrong way.**  The plain and the degenerated NMOS-input
   StrongARMs with the two-switch reset get two of the bench's four decisions
@@ -291,7 +294,7 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   worse of the two clock edges.  The height follows how fast each edge moves
   the tail node: the largest, 130–144 mV, are the PMOS-input ones with the
   four-switch reset, at the reset edge.  The models predict the charge only.
-* **The benchmark accepts 3 of 16**, all buffered, in
+* **The benchmark accepts 3 of the 16 StrongARMs**, all buffered, in
   ``design --all --type comparator``; without the offset bound it accepted 8.
   The common-mode bounds reject none: every measured range covers
   1.35–1.95 V.  The kickback bound rejects none on its own: the two that
@@ -304,6 +307,68 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
     two the delay and the energy, and one the energy alone.
   - **Best accepted:** the fastest decides in 432 ps, the most frugal draws
     183 fJ.
+
+* **Double-tail: all eight decide right, and the delay is read within
+  0.58–1.04 times.**  The PMOS-input ones land on their prediction, at
+  1.00–1.04 times; the NMOS-input ones are faster than predicted, at
+  0.58–0.84 times.
+* **Double-tail: the energy is under-predicted as the StrongARMs' is.**
+  They draw 1.55–2.36 times the prediction, 293–680 fJ.
+* **Double-tail: the reset is read short.**  It takes 1.15–3.2 times the
+  prediction, though every one resets in 237–553 ps, inside the 1 ns bound.
+  The precharge switches also bring back the tail node and the input pair's
+  channels, which the model's drain capacitance leaves out.
+* **Double-tail: the offset is right for PMOS inputs and far off for NMOS
+  inputs.**  The PMOS-input ones measure 8.8–11.4 mV, 1.01–1.28 times the
+  prediction.  The NMOS-input ones measure 20.7–43.4 mV against a predicted
+  8.7–8.9 mV, 2.4–4.9 times.
+* **Finding: an NMOS-input double-tail's offset is set by its latch stage's
+  PMOS cross-coupled devices.**  Shifting one device's threshold by 20 mV in
+  ngspice, on the plain unbuffered comparator of each polarity, moved the
+  offset by these fractions of the shift:
+
+  .. list-table::
+     :header-rows: 1
+     :widths: 52 24 24
+
+     * - Device shifted
+       - NMOS input
+       - PMOS input
+     * - A latch-stage input device
+       - 0.22
+       - 0.11
+     * - A cross-coupled device on the latch stage's tail
+       - 1.77
+       - 0.26
+     * - A cross-coupled device on the outputs' reset rail
+       - 0.11
+       - 0.004
+
+  The model has all three at a few hundredths or less.  On the NMOS-input
+  one, the tail-side pair's own 13.8 mV of mismatch, times 1.77, is 24 mV.
+* **Finding: the model needs the currents the switches really pass.**  Both
+  tail switches are at or near the minimum width, where an NMOS switch passes
+  several times the rules' current and a PMOS one less so.  On an NMOS-input
+  double-tail the preamp is therefore fast and the latch stage slow: the
+  input pair's drains cross the band in which the latch stage's input devices
+  let go long before the outputs have risen, so those devices steer the
+  outputs only briefly, and the cross-coupled devices feeding the outputs
+  act all the while.  On a PMOS-input one the strengths are the other way
+  round, and the model's sequence holds.
+* **Double-tail: the common-mode range.**  The NMOS-input ones work lower
+  than predicted, down to 0.71–0.88 V against 0.96–1.05 V, and the two
+  unbuffered ones stop at 2.75–2.87 V, short of ``vdd``.  The two plain
+  PMOS-input ones work only up to 1.65–1.66 V, ``vcm`` itself, against a
+  predicted 2.19 V: their delay is at the bound there, so any slower
+  decision misses it.  The two degenerated PMOS-input ones measure 1.03 ns at
+  ``vcm`` and have no range.
+* **Double-tail: the kickback charge** is read as the StrongARMs' is, at
+  1.11–1.24 times the prediction.
+* **The benchmark accepts none of the eight double-tails.**  All miss the
+  200 fJ energy bound.  The four NMOS-input ones also miss the 10 mV offset;
+  the two plain PMOS-input ones the upper end of the common-mode range; the
+  two degenerated PMOS-input ones the delay and the offset.  The run as a
+  whole accepts 3 of 24.
 
 .. include:: prediction_error/comparator/tables.inc
 
