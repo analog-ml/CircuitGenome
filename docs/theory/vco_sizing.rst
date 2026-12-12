@@ -5,7 +5,7 @@ Sizing a current-starved ring VCO
 predict the oscillation frequency without a simulator?*
 
 This page explains :mod:`circuitgenome.sizer.vco`, planned in issues #420,
-#430, #431 and #432.
+#430, #431, #432 and #459.
 Its entry point, :func:`~circuitgenome.sizer.vco.sizer.size_vco`, sizes a ring
 that ``synthesize(circuit_type="vco")`` built (:ref:`synthesizer-vco`) to a
 :class:`~circuitgenome.sizer.vco.models.VcoSpec`.
@@ -35,11 +35,14 @@ inverters pull up through their own PMOS.
 The frequency and the power
 ---------------------------
 
-:mod:`~circuitgenome.sizer.vco.ring` takes a stage to switch once its output
-has moved half the supply.  Ring node ``k``, with capacitance ``C_k``, charges
-through ``vdd/2`` at the pull-up current and discharges through it at the
-pull-down current, and one period holds one rising and one falling edge on
-every node:
+The sizer reads them in two steps: a closed form the sizing rules can be
+turned around, and then the sized ring followed step by step.
+
+**The closed form** (:mod:`~circuitgenome.sizer.vco.ring`) takes a stage to
+switch once its output has moved half the supply.  Ring node ``k``, with
+capacitance ``C_k``, charges through ``vdd/2`` at the pull-up current and
+discharges through it at the pull-down current, and one period holds one
+rising and one falling edge on every node:
 
     ``T = Σ_k C_k·(vdd/2)·(1/I_fall + 1/I_rise)``,  ``f = 1/T``.
 
@@ -57,6 +60,38 @@ bias branch draws its current throughout:
 
     ``P = f·vdd²·(Σ_k C_k + cl) + vdd·I_bias``.
 
+**What the closed form misses.**  It has a stage switch the moment its input
+crosses half the supply, on one constant current.  A current-starved stage
+does not.  Its inverter and its starving device are in series, on both
+sides.  While the stage's input is somewhere between the rails, the
+inverter's NMOS and PMOS both conduct, so both branches pass current and the
+output only moves on the difference between them.  The pull-down gets its
+full starving current to itself only once the input has come within about a
+threshold of the supply.  So every edge starts late and slowly, and the ring
+runs at about two thirds of the closed form's frequency.  In plumbing terms:
+the tank's drain valve is open, but for the first part of the edge the fill
+valve has not shut yet.
+
+**The followed ring** (:mod:`~circuitgenome.sizer.vco.oscillation`) reads
+the frequency the ring really runs at.  It keeps the voltage of every node
+and moves time forward in small steps
+(:mod:`~circuitgenome.sizer.network.transient`), 200 to a period.  In each
+step every transistor passes the current the I–V table gives it at its
+present gate and drain voltages, and each node's voltage moves by the charge
+it received over its capacitance.  The ring starts with its nodes
+alternately at the two rails, and is followed until its output has crossed
+half the supply six times; the last three periods are read.
+
+- **Frequency**: three periods over the time they took.
+- **Power**: the supply's current averaged over those three periods, times
+  ``vdd``.  It includes the current that flows straight through a stage
+  while both its branches conduct, which the closed form leaves out.
+- **Swing**: the output must come within
+  :data:`~circuitgenome.sizer.vco.oscillation.SWING_BAND` of both rails.  A
+  ring that does not has no frequency.  The model reads a fast ring's swing
+  up to 0.4 V short of ngspice's, so it asks for less than the bench's 10 %:
+  it only has to tell a ring that stays far from a rail.
+
 ----
 
 Sizing
@@ -65,13 +100,20 @@ Sizing
 The sizer targets the frequency at ``vctrl_max``,
 ``f_high_min_hz·(1 +`` :data:`~circuitgenome.sizer.vco.sizer.F_MARGIN` ``)``,
 and reads the frequency at ``vctrl_min`` from the same devices.  The margin is
-a design margin of 70 %: the model reads the frequency high, and on GF180
-rings measure 0.6–0.8 times the prediction (the prediction-error page's
-"VCOs" section, #423).  Sizing that far above the bound lands the measured
-frequency on it; a better model would let the margin shrink.  Currents come
-from the I–V table (:mod:`~circuitgenome.sizer.devices.iv_table`), at the
-device's gate voltage with half the supply across it: the gm/Id table stops
-near 1 V of ``Vgs``, and ``vctrl`` reaches 3 V.
+a design margin of 20 %: the followed ring reads the frequency 1–15 % above
+ngspice on GF180 (the prediction-error page's "VCOs" section), because it
+leaves out the capacitance between a gate and a drain.
+
+The rules below size the devices from the closed form, which can be turned
+around: it says what current a set of node capacitances needs for a
+frequency.  The sized ring is then followed, and the frequency the rules aim
+the closed form at is moved by as much as the followed frequency is off the
+target, until it lands within 1 % of it
+(:data:`~circuitgenome.sizer.vco.sizer.F_TOLERANCE`).  Two or three rounds
+do.  Currents come from the I–V table
+(:mod:`~circuitgenome.sizer.devices.iv_table`), at the device's gate voltage
+with half the supply across it: the gm/Id table stops near 1 V of ``Vgs``,
+and ``vctrl`` reaches 3 V.
 
 - **Inverters.**  Minimum length; each carries
   :data:`~circuitgenome.sizer.vco.sizer.INVERTER_RATIO` times the starving
@@ -96,7 +138,9 @@ near 1 V of ``Vgs``, and ``vctrl`` reaches 3 V.
   has a higher threshold, so the current falls further between the two
   control voltages.  It takes the shortest length on the I–V table's axis
   that keeps ``f_low`` under its ceiling; if none does, it raises
-  ``ValueError``.
+  ``ValueError``.  A length at which the followed ring does not swing rail
+  to rail somewhere in the control range is passed over, and a ring that
+  swings at none of them is a ``ValueError`` too.
 
 **Rejected before SPICE.**  When ``vctrl_min`` is not at least
 :data:`~circuitgenome.sizer.vco.sizer.VTH_MARGIN` above the starving device's
@@ -127,14 +171,16 @@ spec bound:
   (``supply_pushing_max_hz_per_v``).  Ripple on the supply becomes wobble in
   the frequency in that proportion.
 
-The sizer predicts all three from the frequency model, read at each of those
+The sizer predicts all three from the followed ring, at each of those
 control voltages and supplies with the devices it sized
 (:func:`~circuitgenome.sizer.vco.sizer.size_vco`).  It does not size to
 their bounds; they are judged like the power bound.
 
-The model has a simple reading of the supply.  Every node swings half the
-supply on a current that hardly changes with it, so a period lasts in
-proportion to ``vdd`` and the frequency falls by about ``f/vdd`` per volt.
+How the supply moves the frequency depends on the pull-up.  On a ring
+starved on both rails every node has further to swing at a higher supply, on
+currents that hardly change with it, so the ring slows by about ``f/vdd``
+per volt.  On an NMOS-only ring the pull-up is the inverters' own PMOS,
+which conducts harder as the supply rises and makes up most of that.
 
 ----
 
@@ -177,6 +223,11 @@ The second term is why a device biased for a lot of ``gm`` per ampere is a
 noisy way to set a current.  The edges are independent, and a period holds
 a rising and a falling one on every node, so the period jitter is the root
 of their sum (:func:`~circuitgenome.sizer.vco.ring.period_jitter`).
+
+That is the jitter of the closed form's ring, which runs faster than the
+real one.  An edge that takes longer gathers noise for longer, so the sizer
+keeps the closed form's jitter as a share of the closed form's own period,
+and reports that share of the followed ring's period.
 
 White noise on every period makes the phase wander as a random walk, which
 reads as phase noise falling 20 dB per decade of offset ``Δf``
@@ -243,37 +294,41 @@ The 3-stage ring starved on both rails, on GF180 at 3.3 V, ``vctrl`` from
 1.0 V to 3.0 V, 10 fF of load, to reach 300 MHz at 3.0 V and stay under 50 MHz
 at 1.0 V:
 
-- **Target.**  300 MHz with the 70 % design margin: 510 MHz.
+- **Target.**  300 MHz with the 20 % design margin: 360 MHz.
 - **Current.**  A minimum-width (0.22 µm) starving NMOS at 0.28 µm passes
-  92.5 µA at 3.0 V: more than a minimum-size ring needs for 510 MHz.  So the
-  starving devices stay at 0.22 µm and the inverters are widened to an NMOS
-  of 4.76 µm and a PMOS of 10.49 µm.  Each ring node is then about 18 fF
-  (54.9 fF in all).
-- **Frequencies.**  510 MHz at 3.0 V, on target.  At 1.0 V the same starving
-  device passes 8.1 µA, so 44.6 MHz, under the 50 MHz ceiling at the shortest
-  length.
-- **Power.**  666 µW at 3.0 V: 361 µW switching the nodes and the load, and
-  305 µW in the bias branch, which carries the full starving current.
-- **Tuning curve.**  The curve climbs 233 MHz per volt on average and
-  **244 MHz/V** at its steepest, with a linearity of **0.80**: it is
+  92.5 µA at 3.0 V: more than a minimum-size ring needs.  So the starving
+  devices stay at 0.22 µm and the inverters are widened to an NMOS of
+  4.885 µm and a PMOS of 10.775 µm.  Each ring node is then about 19 fF
+  (56.4 fF in all).
+- **Frequencies.**  The closed form reads this ring at 497 MHz.  Followed, it
+  runs at **359 MHz**, 0.72 times that and within 1 % of the target.  At
+  1.0 V the same starving device passes 8.1 µA, and the followed ring runs at
+  **27.1 MHz**, under the 50 MHz ceiling at the shortest length; the closed
+  form reads 43.4 MHz there.
+- **Power.**  **764 µW** at 3.0 V: 305 µW in the bias branch, which carries
+  the full starving current, about 260 µW charging the nodes and the load
+  359 million times a second, and the rest, about 200 µW, straight through
+  the stages while both their branches conduct.
+- **Tuning curve.**  The curve climbs 166 MHz per volt on average and
+  **185 MHz/V** at its steepest, with a linearity of **0.64**: it is
   shallowest at the low end, where the starving device is only just on.
-- **Supply.**  ``f/vdd`` is 155 MHz/V; the model, which also sees the
-  starving current rise a little with the supply, predicts **138 MHz/V**.
-- **Jitter.**  On an 18.2 fF node at 92.5 µA the rail's ``kT/C`` alone is
-  94 fs.  The starving NMOS, at 3.0 V on its gate, has a noise conductance of
+- **Supply.**  ``f/vdd`` is 109 MHz/V; the followed ring moves
+  **134 MHz/V**.
+- **Jitter.**  On an 18.7 fF node at 92.5 µA the rail's ``kT/C`` alone is
+  95 fs.  The starving NMOS, at 3.0 V on its gate, has a noise conductance of
   35 µS, which multiplies the variance by 2.2: a falling edge jitters by
-  140 fs.  The PMOS starving device mirrors the same current at a gm/Id of
+  142 fs.  The PMOS starving device mirrors the same current at a gm/Id of
   6, a noise conductance of 382 µS and a factor of 14.6: a rising edge
-  jitters by 359 fs.  Three nodes' six edges add to **670 fs**, 3.4 parts in
-  ten thousand of the period, and to **−102.2 dBc/Hz** at 1 MHz.
+  jitters by 364 fs.  Three nodes' six edges add to 679 fs, 3.4 parts in ten
+  thousand of the closed form's period.  That share of the followed period
+  is **940 fs**, and **−103.9 dBc/Hz** at 1 MHz.
 
-The 5-stage ring of the same cells gets the same three predictions.  ngspice
-measures it at 165 MHz/V, a linearity of 0.73 and 94 MHz per volt of supply.
-Its predicted jitter and phase noise are the 3-stage ring's too, since its
-five nodes hold the same capacitance between them.  Under the bench's
-injected noise it shows about 885 fs of period jitter, 1.32 times the
-prediction, at its measured 335 MHz: 3.0 parts in ten thousand of its
-period, against the predicted 3.4.  Its phase noise is −105.3 dBc/Hz.
+The 5-stage ring of the same cells is predicted at 359 MHz and 28.9 MHz,
+754 µW, 180 MHz/V with a linearity of 0.71, and 101 MHz per volt of supply.
+ngspice measures 350 MHz and 32.5 MHz, 962 µW, 172 MHz/V with a linearity of
+0.73, and 96 MHz per volt of supply.  Under the bench's injected noise it
+shows about 903 fs of period jitter against a predicted 971 fs, and
+−104.6 dBc/Hz against −103.6.
 
 ----
 
@@ -345,10 +400,9 @@ same search over the tail devices' length:
   :data:`~circuitgenome.sizer.vco.sizer.BUFFER_INPUT_SHARE` (a tenth) of a
   half-period.
 
-The model reads the frequency far closer than the current-starved ring's
-does, so the design margin is
-:data:`~circuitgenome.sizer.vco.sizer.DIFF_F_MARGIN` (20 %) rather than
-70 %.
+The model reads the frequency closely enough to size from as it is, without
+following the ring, with a design margin of
+:data:`~circuitgenome.sizer.vco.sizer.DIFF_F_MARGIN` (20 %).
 
 **Jitter.**  A node's noise is a resistor-loaded capacitor's, and the
 differential signal crosses zero at the slope ``I/C``, so one switching's
@@ -379,33 +433,26 @@ does not build up from period to period.
 ngspice measures 370 MHz and 48 MHz at the two ends, 1.03 times the
 predicted top, with 1.64 mW, 167 MHz/V and a linearity of 0.92.  The supply
 moves it 30.5 MHz per volt: three times the prediction, and a third of the
-current-starved ring's 94 MHz/V.
+current-starved ring's 96 MHz/V.
 
 ----
 
 What it does not model yet
 --------------------------
 
-- **The inverter in series.**  A falling edge's current flows through the
-  inverter's NMOS and the starving NMOS in series; the model takes the
-  starving device's current alone, at half the supply across it.
-- **Partial swing.**  The model assumes every node swings rail to rail.  On
-  an NMOS-only ring whose inverters were widened to slow it, the strong PMOS
-  pull-ups can turn a node back up before the starved pull-down has brought it
-  low, and the ring oscillates over part of the supply only.  Then the output
-  inverter may never switch.  The bench reports it: the 3-stage NMOS-only ring
-  sized to this page's example does not oscillate rail to rail at either end
-  of the control range.
-- **The frequency itself**, which it reads high (0.6–0.8 times the measured
-  value on GF180).  The design margin covers it for now.
-- **The supply's effect on the inverters.**  The supply sensitivity the
-  model reads is the starving device's alone.  In the circuit the inverter in
-  series conducts harder as the supply rises, which works against it; the
-  prediction-error page reports how far apart they are.
-- **The jitter in seconds**, which follows the frequency.  The model reads
-  the frequency high, so the period, and with it the jitter in seconds, low.
-  As a fraction of the period it is much closer; the prediction-error page
-  reports both.
+- **The capacitance between a gate and a drain.**  The followed ring puts a
+  gate's capacitance between gate and source.  It reads the frequency 1–15 %
+  above ngspice and the power about a fifth low; the design margin covers
+  the frequency.
+- **The swing's exact size.**  On an NMOS-only ring the strong PMOS pull-ups
+  can turn a node back up before the starved pull-down has brought it low,
+  and the output inverter then swings short of a rail.  The followed ring
+  shows this, but reads the swing up to 0.4 V off, so it only rules out a
+  ring that stays far from a rail: the 3-stage NMOS-only ring, which does
+  not size at any length.  The bench still reports a ring the model lets
+  through and that swings short of its 10 % band.
+- **The edges the jitter model counts.**  The jitter is still the closed
+  form's, scaled to the followed period: one constant current per edge.
 - **Noise the stages share.**  On a ring starved on both rails, the bias
   branch's noise reaches every PMOS starving device at once, so those edges
   do not jitter independently.  The model has none of the bias branch's

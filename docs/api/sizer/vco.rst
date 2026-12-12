@@ -24,12 +24,18 @@ Spec and metrics
 .. automodule:: circuitgenome.sizer.vco.loader
    :members:
 
-Frequency and power
--------------------
+The closed form, the tuning curve and the jitter
+------------------------------------------------
 
 .. automodule:: circuitgenome.sizer.vco.ring
    :members:
    :undoc-members:
+
+The followed ring: frequency and power
+--------------------------------------
+
+.. automodule:: circuitgenome.sizer.vco.oscillation
+   :members:
 
 Differential ring
 -----------------

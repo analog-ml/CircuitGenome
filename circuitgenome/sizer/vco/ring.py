@@ -1,4 +1,12 @@
-"""How fast a sized current-starved ring oscillates, and what it draws.
+"""How fast a sized current-starved ring oscillates, and what it draws: the
+closed form the sizing rules work from, and the readings of a tuning curve
+and of the jitter.
+
+The closed form is a first estimate.  It reads a current-starved ring's
+frequency about half as high again as ngspice does, because it has each
+stage switch on one constant current; the sizer sizes the devices from it,
+and then reads the frequency and the power from the ring followed step by
+step (:mod:`.oscillation`).
 
 A ring of ``N`` inverters oscillates because each stage flips the next and
 the last flips the first.  Each ring node ``k`` swings rail to rail, and a
@@ -57,6 +65,7 @@ from dataclasses import dataclass
 
 from ..devices.thermal_noise import THERMAL_ENERGY_J
 from .models import VcoSpec
+from .oscillation import Oscillation
 
 #: How many control voltages the tuning curve is read at, both ends included.
 TUNING_POINTS = 9
@@ -78,6 +87,8 @@ class RingState:
     :param noise_g_fall: the noise conductance ``γ·gm + gds``, in A/V, of the
         device that sets the pull-down current.
     :param noise_g_rise: the same for the pull-up current.
+    :param followed: what the ring does there when it is followed step by
+        step (:mod:`.oscillation`); ``None`` when it has not been.
     """
     node_caps: tuple[float, ...]
     i_fall: float
@@ -85,6 +96,7 @@ class RingState:
     i_bias: float
     noise_g_fall: float
     noise_g_rise: float
+    followed: Oscillation | None = None
 
 
 def frequency(state: RingState, vdd: float) -> float:

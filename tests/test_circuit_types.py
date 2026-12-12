@@ -310,9 +310,14 @@ def test_a_measured_vco_is_judged_by_the_vco_table():
 
 @ngspice
 def test_a_ring_that_does_not_swing_fails_whatever_its_metrics():
-    outcome = _evaluate_vco(_vco_item(NMOS_ONLY), None, _tech(), VCO_SPEC)
+    """The 3-stage ring starved on both rails stops short of a rail at
+    vctrl_min in ngspice.  The 3-stage NMOS-only ring swings rail to rail at
+    no starving length, and the sizer turns it away before the bench."""
+    outcome = _evaluate_vco(_vco_item(BOTH), None, _tech(), VCO_SPEC)
     assert outcome.stage == "spec_failed"
-    assert outcome.detail == "does not oscillate rail to rail at vctrl = 3 V and 1 V"
+    assert outcome.detail == "does not oscillate rail to rail at vctrl = 1 V"
+    unsized = _evaluate_vco(_vco_item(NMOS_ONLY), None, _tech(), VCO_SPEC)
+    assert unsized.stage == "sizing_failed" and "swing rail to rail" in unsized.detail
 
 
 @ngspice

@@ -8,6 +8,14 @@ has a higher threshold, so the current, and with it the frequency, falls
 further between the two control voltages.  It takes the shortest length on
 the I–V table's axis that keeps ``f_low`` under its ceiling.
 
+The rules size a current-starved ring from a closed form
+(:mod:`~circuitgenome.sizer.vco.ring`) that reads its frequency about half as
+high again as ngspice does.  So the predicted frequency and power are read
+from the sized ring followed step by step (:mod:`.oscillation`), and the
+frequency the rules aim at is corrected until the followed one lands on the
+target.  A ring that does not swing rail to rail when followed has no
+frequency, and its starving length is passed over.
+
 The rules (:func:`size_at`), all from the I–V table at the stated bias:
 
 - the starving NMOS, at the starving length, passes ``I`` at
@@ -50,6 +58,7 @@ search over the tail devices' length, with rules of its own
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
@@ -63,6 +72,7 @@ from ..opamp.gmid.intent import intent_for_tech
 from . import differential
 from .differential import DifferentialRingState
 from .models import VCO_METRICS, VcoSpec
+from .oscillation import FollowedRing
 from .ring import (
     SUPPLY_STEP,
     RingState,
@@ -76,12 +86,14 @@ from .ring import (
 )
 
 #: The design margin the predicted frequency at ``vctrl_max`` is sized above
-#: ``f_high_min_hz`` by.  The ring model reads the frequency high: on GF180
-#: rings measure 0.6–0.8 times the prediction (at worst 0.37), from the
-#: inverter in series with the starving device and the starving device's true
-#: drain voltage (#423).  Sizing 70 % above the bound lands the measured
-#: frequency on it; a better model would let the margin shrink.
-F_MARGIN = 0.7
+#: ``f_high_min_hz`` by.  The followed ring (:mod:`.oscillation`) reads the
+#: frequency 1–15 % high on GF180: it leaves out the capacitance between a
+#: gate and a drain.
+F_MARGIN = 0.2
+#: How close to its target the followed frequency at ``vctrl_max`` must
+#: land, as a fraction of it, and the most rounds the rules' own target is
+#: corrected for it.
+F_TOLERANCE, F_ROUNDS = 0.01, 5
 #: Half the voltage step a device's ``gm`` and ``gds`` are read over on the
 #: I–V table, in V.
 SLOPE_STEP_V = 0.01
@@ -137,7 +149,8 @@ def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> Si
         the shortest length.
     :raises UnsupportedTechError: when ``tech`` lacks either table.
     :raises ValueError: when no starving length keeps the frequency at
-        ``vctrl_min`` under ``f_low_max_hz``.
+        ``vctrl_min`` under ``f_low_max_hz``, or the ring does not swing
+        rail to rail over the control range at any of them.
     """
     if not (getattr(tech, "gmid_lut", None) and getattr(tech, "iv_table", None)):
         raise UnsupportedTechError(
@@ -156,14 +169,24 @@ def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> Si
     for l_um in lengths:
         if spec.vctrl_min < sizer.vth(l_um) + VTH_MARGIN:
             break
-        transistors, f_low, f_high, p = sizer.size(l_um)
+        transistors, f_low_here, f_high, p = sizer.size(l_um)
+        if f_low_here is None or f_high is None:
+            continue        # it does not swing rail to rail at an end of the range
+        f_low = f_low_here
         if spec.f_low_max_hz is None or f_low <= spec.f_low_max_hz:
+            tuning = sizer.tuning(l_um)
+            if tuning is None:
+                continue    # nor somewhere between the ends
             metrics = {"f_low_hz": f_low, "f_high_hz": f_high, "power_w": p,
-                       **sizer.tuning(l_um), **sizer.jitter(l_um)}
+                       **tuning, **sizer.jitter(l_um)}
             margins = {m.key: m.margin(metrics[m.key], spec) for m in VCO_METRICS
                        if getattr(spec, m.spec_field) is not None}
             return SizingResult(transistors=transistors, resistors={}, capacitors={},
                                 metrics=metrics, margins=margins, solver_status="GMID")
+    if f_low is None:
+        raise ValueError(
+            f"At no starving length does the ring swing rail to rail over the whole of "
+            f"vctrl = {spec.vctrl_min} V to {spec.vctrl_max} V.")
     raise ValueError(
         f"No starving length keeps the frequency at vctrl_min = {spec.vctrl_min} V under "
         f"{spec.f_low_max_hz / 1e6:g} MHz: the lowest reached is {f_low / 1e6:.0f} MHz.")
@@ -205,7 +228,12 @@ class _Sizer:
         :param tech: the technology.
         :param spec: the VCO spec.
         """
-        self.tech, self.spec = tech, spec
+        self.circuit, self.tech, self.spec = circuit, tech, spec
+        #: The sizings already worked out, by starving length, and the rings
+        #: already set up to be followed, by their devices' sizes: following
+        #: a ring is the slow part.
+        self._sized: dict[float, tuple] = {}
+        self._followed: dict[tuple, FollowedRing] = {}
         self.model = GmIdModel(tech, GmIdLut(tech.gmid_lut),
                                intent_for_tech(tech.name).role_policy())
         self.iv = IvTable(tech.iv_table)
@@ -254,7 +282,8 @@ class _Sizer:
         :param caps: its node capacitances.
         :param vctrl: the control voltage in V.
         :param vdd: the supply in V.
-        :returns: the ring's state there.
+        :returns: the ring's state there: what the closed form reads, and
+            what the ring does when it is followed.
         """
         starving = transistors["mn1_stage1"]
         i_fall = starving.w_um * self._on("nmos", starving.l_um, vctrl, vdd)
@@ -270,9 +299,15 @@ class _Sizer:
             pull_up = transistors["mp2_stage1"]
             i_rise = pull_up.w_um * self._on("pmos", self.l_min, vdd, vdd)
             noise_rise = pull_up.w_um * self._noise_g_per_w("pmos", self.l_min, vdd, vdd)
-        return RingState(node_caps=caps, i_fall=i_fall, i_rise=i_rise,
-                         i_bias=i_fall if self.starved_both else 0.0,
-                         noise_g_fall=noise_fall, noise_g_rise=noise_rise)
+        state = RingState(node_caps=caps, i_fall=i_fall, i_rise=i_rise,
+                          i_bias=i_fall if self.starved_both else 0.0,
+                          noise_g_fall=noise_fall, noise_g_rise=noise_rise)
+        sizes = tuple((ref, size.w_um, size.l_um) for ref, size in transistors.items())
+        if sizes not in self._followed:
+            self._followed[sizes] = FollowedRing(self.circuit, transistors, self.tech,
+                                                 self.iv, self.spec.cl)
+        return replace(state, followed=self._followed[sizes].oscillate(
+            vctrl, vdd, frequency(state, vdd)))
 
     def _noise_g_per_w(self, dtype: str, l_um: float, vgs: float, vdd: float) -> float:
         """Noise conductance ``γ·gm + gds`` per µm of a device at ``vgs`` with
@@ -299,22 +334,25 @@ class _Sizer:
 
         :param l_um: the starving devices' length in µm.
         :returns: ``kvco_hz_per_v``, ``kvco_linearity`` and
-            ``supply_pushing_hz_per_v``.
+            ``supply_pushing_hz_per_v``; ``None`` when the ring has no
+            frequency at one of those points.
         """
         spec = self.spec
         transistors, high, _ = self.size_states(l_um)
         caps = high.node_caps
 
-        def f(vctrl: float, vdd: float) -> float:
+        def f(vctrl: float, vdd: float) -> float | None:
             return self._frequency(self._state(transistors, caps, vctrl, vdd), vdd)
 
         grid = tuning_grid(spec)
-        kvco, linearity = tuning_gain(grid, [f(v, spec.vdd) for v in grid])
-        pushing = supply_sensitivity(f(spec.vctrl_max, spec.vdd * (1.0 - SUPPLY_STEP)),
-                                     f(spec.vctrl_max, spec.vdd * (1.0 + SUPPLY_STEP)),
-                                     spec.vdd)
+        curve = [f(v, spec.vdd) for v in grid]
+        supplies = [f(spec.vctrl_max, spec.vdd * (1.0 + sign * SUPPLY_STEP))
+                    for sign in (-1.0, 1.0)]
+        if None in curve or None in supplies:
+            return None
+        kvco, linearity = tuning_gain(grid, curve)
         return {"kvco_hz_per_v": kvco, "kvco_linearity": linearity,
-                "supply_pushing_hz_per_v": pushing}
+                "supply_pushing_hz_per_v": supply_sensitivity(*supplies, spec.vdd)}
 
     def jitter(self, l_um: float) -> dict[str, float]:
         """The predicted period jitter and phase noise at ``vctrl_max``, at a
@@ -330,20 +368,24 @@ class _Sizer:
                 "phase_noise_dbc_hz": phase_noise(sigma, self._frequency(high, vdd),
                                                   self.spec.phase_noise_offset_hz)}
 
-    def _frequency(self, state, vdd: float) -> float:
-        """The ring model's frequency in Hz for a state (:func:`~.ring.frequency`)."""
-        return frequency(state, vdd)
+    def _frequency(self, state, vdd: float) -> float | None:
+        """The followed ring's frequency in Hz for a state; ``None`` when it
+        does not swing rail to rail there."""
+        return state.followed.frequency_hz
 
-    def _power(self, state, vdd: float) -> float:
-        """The ring model's power in W for a state (:func:`~.ring.power`)."""
-        return power(state, vdd, self.spec.cl)
+    def _power(self, state, vdd: float) -> float | None:
+        """The followed ring's power in W for a state; ``None`` with no
+        frequency."""
+        return state.followed.power_w
 
     def _period_jitter(self, state, vdd: float) -> float:
-        """The ring model's period jitter in s for a state
-        (:func:`~.ring.period_jitter`)."""
-        return period_jitter(state, vdd)
+        """The period jitter in s for a state: the closed form's
+        (:func:`~.ring.period_jitter`) as a share of the closed form's own
+        period, times the followed ring's period.  An edge that takes longer
+        gathers noise for longer."""
+        return period_jitter(state, vdd) * frequency(state, vdd) / state.followed.frequency_hz
 
-    def _ring(self, l_um: float):
+    def _ring(self, l_um: float, target: float):
         """The starving current, the device widths and the node capacitances
         at a starving length.
 
@@ -354,13 +396,14 @@ class _Sizer:
         widened instead, loading the ring until it slows to the target.
 
         :param l_um: the starving devices' length in µm.
+        :param target: the frequency at ``vctrl_max`` the closed form
+            (:func:`~.ring.frequency`) is to read, in Hz.
         :returns: ``(current in A, starving width, {dtype: inverter width},
             node capacitances)``; the buffer's widths and current are left in
             ``self.w_buffer`` and ``self.i_buffer``.
         """
         spec, model, l_min = self.spec, self.model, self.l_min
         vdd, n = spec.vdd, len(self.stages)
-        target = spec.f_high_min_hz * (1.0 + F_MARGIN)
         self.i_buffer = spec.cl * (vdd / 2) / (BUFFER_SHARE * 0.5 / target)
         self.w_buffer = {d: self._snap(self.i_buffer / self._on(d, l_min, vdd))
                          for d in ("nmos", "pmos")}
@@ -405,10 +448,38 @@ class _Sizer:
                 self._power(high, vdd))
 
     def size_states(self, l_um: float):
-        """Every device's sizing at a starving length: see :func:`size_at`."""
+        """Every device's sizing at a starving length: see :func:`size_at`.
+
+        The rules size the ring for a frequency the closed form reads.  The
+        sized ring is then followed, and the rules' target moved by as much
+        as the followed frequency at ``vctrl_max`` is off ``f_high_min_hz``
+        plus :data:`F_MARGIN`, until it lands within :data:`F_TOLERANCE` of
+        it or :data:`F_ROUNDS` are spent.
+        """
+        if l_um not in self._sized:
+            spec = self.spec
+            goal = target = spec.f_high_min_hz * (1.0 + F_MARGIN)
+            for _ in range(F_ROUNDS):
+                sizing = self._by_the_rules(l_um, target)
+                followed = self._frequency(sizing[1], spec.vdd)
+                if followed is None or abs(followed / goal - 1.0) <= F_TOLERANCE:
+                    break
+                target *= goal / followed
+            self._sized[l_um] = sizing
+        return self._sized[l_um]
+
+    def _by_the_rules(self, l_um: float, target: float):
+        """Every device's sizing at a starving length, for one target of the
+        closed form.
+
+        :param l_um: the starving devices' length in µm.
+        :param target: the frequency at ``vctrl_max`` the closed form is to
+            read, in Hz.
+        :returns: as :func:`size_at`.
+        """
         spec, model, l_min = self.spec, self.model, self.l_min
         vdd = spec.vdd
-        current, w_starve, w_inv, caps = self._ring(l_um)
+        current, w_starve, w_inv, caps = self._ring(l_um, target)
         w_buffer, i_buffer = self.w_buffer, self.i_buffer
 
         t: dict[str, TransistorSizing] = {}

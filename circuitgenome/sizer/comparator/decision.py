@@ -10,14 +10,11 @@ rail first, and the current falls again as the input pair's drains run out of
 voltage.
 
 So the decision delay and the offset are not worked out from one current.
-:class:`Decision` follows the decision itself.  It holds the voltage of every
-node of the comparator, and moves time forward in steps of :data:`STEP_S`.
-In each step every transistor passes the current the I–V table
-(:mod:`~circuitgenome.sizer.devices.iv_table`) gives it at its present gate
-and drain voltages, and each node's voltage moves by the charge it received
-over its capacitance.  Each transistor adds three capacitors to the nodes it
-joins: its gate's ``W·L·Cox`` between gate and source, and a junction's
-between the bulk and each of drain and source.  ``cl`` loads each output.
+:class:`Decision` follows the decision itself, with the sized comparator as a
+:class:`~circuitgenome.sizer.network.transient.Network`: every node's
+voltage is moved forward in steps of :data:`STEP_S`, with every transistor
+passing the current the I–V table gives it at its present gate and drain
+voltages.  ``cl`` loads each output.
 
 A decision is run in two parts:
 
@@ -50,11 +47,8 @@ Three things are read from it:
   input: its *weight*.  The offset is the root sum of squares of every
   transistor's weight times its threshold spread.
 
-The I–V table is taken with the source at the bulk, so a transistor whose
-source is away from its bulk has the body effect's threshold rise added, from
-the technology's ``gamma`` and ``phi``.  The model leaves out the capacitance
-between a gate and a drain, and the change of a capacitance with the voltage
-across it.  :doc:`/theory/comparator_sizing` says what that costs.
+:doc:`/theory/comparator_sizing` says what the model leaves out, and what
+that costs.
 """
 from __future__ import annotations
 
@@ -65,9 +59,10 @@ import numpy as np
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
-from ..devices.device_model import cdb, mosfet_params
+from ..devices.device_model import mosfet_params
 from ..devices.iv_table import IvTable
 from ..models import TechParams, TransistorSizing
+from ..network.transient import Network
 from .models import ComparatorSpec
 
 #: The nets the bench drives: the two rails, the two clocks and the inputs.
@@ -108,74 +103,27 @@ class Decision:
             high (an NMOS-input one) or low.
         """
         self.spec, self.evaluates_high = spec, evaluates_high
-        mosfets = [(ref, dev, mosfet_params(tech, dev.type), transistors[ref])
-                   for ref, dev in circuit.devices if dev.type in ("nmos", "pmos")]
-        self.refs = [ref for ref, *_ in mosfets]
-        driven = (SUPPLY, GROUND, CLOCK, INVERTED_CLOCK, *INPUTS)
-        nets = {net for _, dev in circuit.devices for net in dev.terminals.values()}
-        self.nodes = sorted(nets - set(driven))
-        index = {net: k for k, net in enumerate([*self.nodes, *driven])}
-        n_nets = len(index)
-        self._n_nodes = len(self.nodes)
+        self._network = network = Network(
+            circuit.devices, transistors, resistors, tech, iv,
+            driven=(SUPPLY, GROUND, CLOCK, INVERTED_CLOCK, *INPUTS),
+            loads=dict.fromkeys(OUTPUTS, spec.cl))
+        self.refs, self.nodes, index = network.refs, network.nodes, network.index
+        self._n_nodes = network.n_nodes
         self._outputs = [index[net] for net in OUTPUTS]
-        self._inputs = [index[net] for net in INPUTS]
-
-        def terminal(name: str) -> np.ndarray:
-            return np.array([index[dev.terminals[name]] for _, dev, *_ in mosfets])
-
-        self._drain, self._gate = terminal("d"), terminal("g")
-        self._source, self._bulk = terminal("s"), terminal("b")
-        self._polarity = np.array([1.0 if dev.type == "nmos" else -1.0 for _, dev, *_ in mosfets])
-        self._gamma = np.array([params.gamma for *_, params, _ in mosfets])
-        self._phi = np.array([params.phi for *_, params, _ in mosfets])
-        self._width = np.array([size.w_um for *_, size in mosfets])
-        self._log_id_w = np.stack([iv.log_id_per_w(dev.type, size.l_um)
-                                   for _, dev, _, size in mosfets])
-        self._grid_step = float(iv.vgs_axis[1] - iv.vgs_axis[0])
-        self._grid_last = len(iv.vgs_axis) - 2
-        self._device = np.arange(len(mosfets))
+        # A unit of input moves the two input nets half each, opposite ways.
+        self._input = np.zeros(len(index) - self._n_nodes)
+        self._input[[index[net] - self._n_nodes for net in INPUTS]] = 0.5, -0.5
+        devices = dict(circuit.devices)
         # One threshold's spread, per transistor: a pair's difference has √2 of it.
         self._sigma_vth = np.array([
-            params.mismatch.sigma_delta_vth(size.w_um, size.l_um) / math.sqrt(2.0)
-            for *_, params, size in mosfets])
-
-        # Every capacitor, between the two nets it joins.
-        capacitors = [(index[net], index[GROUND], spec.cl) for net in OUTPUTS]
-        for _, dev, params, size in mosfets:
-            gate, drain, source, bulk = (index[dev.terminals[name]] for name in "gdsb")
-            junction = cdb(params.cdb, size.w_um)
-            capacitors += [(gate, source, size.w_um * size.l_um * params.cox),
-                           (drain, bulk, junction), (source, bulk, junction)]
-        self._capacitance = np.zeros((n_nets, n_nets))
-        for a, b, c in capacitors:
-            self._capacitance[[a, b], [a, b]] += c
-            self._capacitance[[a, b], [b, a]] -= c
-
-        # What a transistor's current, and each of its three slopes, adds to
-        # the nodes: the current leaves the drain's node and enters the
-        # source's.
-        self._to_nodes = np.zeros((len(mosfets), n_nets))
-        self._to_nodes[self._device, self._drain] -= 1.0
-        self._to_nodes[self._device, self._source] += 1.0
-        to_jacobian = np.zeros((3, len(mosfets), n_nets, n_nets))
-        for k, of_terminal in enumerate((self._drain, self._gate, self._source)):
-            to_jacobian[k, self._device, self._drain, of_terminal] -= 1.0
-            to_jacobian[k, self._device, self._source, of_terminal] += 1.0
-        self._to_jacobian = to_jacobian.reshape(3 * len(mosfets), n_nets * n_nets)
-        # The resistors' conductances between the nets they join.
-        self._conductance = np.zeros((n_nets, n_nets))
-        for ref, dev in circuit.devices:
-            if dev.type == "resistor":
-                a, b = index[dev.terminals["t1"]], index[dev.terminals["t2"]]
-                g = 1.0 / resistors[ref]
-                self._conductance[[a, b], [a, b]] += g
-                self._conductance[[a, b], [b, a]] -= g
+            mosfet_params(tech, devices[ref].type).mismatch.sigma_delta_vth(
+                transistors[ref].w_um, transistors[ref].l_um) / math.sqrt(2.0)
+            for ref in self.refs])
 
         # Each node's mirror image on the other side: the nets two twin
         # devices join at the same terminal.  A twin's ref has the other
         # digit: m1/m2, m3/m4.
         twin = {"1": "2", "2": "1", "3": "4", "4": "3"}
-        devices = dict(circuit.devices)
         self._mirror = np.arange(self._n_nodes)
         for ref, dev in circuit.devices:
             other = devices.get(re.sub(r"\d", lambda digit: twin[digit.group()], ref, count=1))
@@ -185,55 +133,6 @@ class Decision:
                         self._mirror[index[net]] = index[other.terminals[name]]
 
         self._nominal: dict | None = None
-
-    # ------------------------------------------------------------ devices --
-
-    def _currents(self, v: np.ndarray):
-        """Every transistor's current and its slopes, at the nets' voltages.
-
-        A transistor conducts either way: the terminal at the lower voltage
-        (the higher one for a PMOS) acts as its source.
-
-        :param v: the nets' voltages.
-        :returns: ``(i, di_dvd, di_dvg, di_dvs, di_dvth)``: the current from
-            the drain net to the source net in A, and its slope against each
-            of the three nets' voltages and against the transistor's own
-            threshold, in A/V.
-        """
-        vd, vg, vs = v[self._drain], v[self._gate], v[self._source]
-        vds = self._polarity * (vd - vs)
-        reverse = vds < 0.0
-        acting_source = np.where(reverse, vd, vs)
-        # The body effect: the threshold rises with the source's distance
-        # from the bulk, ΔVth = γ·(√(2φF + Vsb) − √(2φF)).
-        vsb = np.maximum(self._polarity * (acting_source - v[self._bulk]), 0.0)
-        root = np.sqrt(self._phi + vsb)
-        body_slope = np.where(vsb > 0.0, self._gamma / (2.0 * root), 0.0)
-        vgs = (self._polarity * (vg - acting_source)
-               - self._gamma * (root - np.sqrt(self._phi)))
-        top = self._grid_step * (self._grid_last + 1)
-        fg = np.minimum(np.maximum(vgs, 0.0), top) / self._grid_step
-        fd = np.minimum(np.abs(vds), top) / self._grid_step
-        jg = np.minimum(fg.astype(int), self._grid_last)
-        jd = np.minimum(fd.astype(int), self._grid_last)
-        tg, td = fg - jg, fd - jd
-        grid, device = self._log_id_w, self._device
-        # Between gate steps in log Id/W, between drain steps linearly, as
-        # IvTable.id_per_w reads it.
-        low_slope = grid[device, jg + 1, jd] - grid[device, jg, jd]
-        high_slope = grid[device, jg + 1, jd + 1] - grid[device, jg, jd + 1]
-        low = np.exp(grid[device, jg, jd] + low_slope * tg)
-        high = np.exp(grid[device, jg, jd + 1] + high_slope * tg)
-        scale = self._width / self._grid_step
-        gm = (low * low_slope * (1.0 - td) + high * high_slope * td) * scale
-        gds = (high - low) * scale
-        direction = np.where(reverse, -self._polarity, self._polarity)
-        i = direction * (low * (1.0 - td) + high * td) * self._width
-        # Against the acting source's voltage the gate drive falls twice:
-        # directly, and through the body effect.
-        to_source = gm * (1.0 + body_slope) + gds
-        return (i, np.where(reverse, to_source, gds), np.where(reverse, -gm, gm),
-                np.where(reverse, -gds, -to_source), -direction * gm)
 
     # --------------------------------------------------------------- time --
 
@@ -250,46 +149,6 @@ class Decision:
         return np.array([spec.vdd, spec.vss, level * spec.vdd, (1.0 - level) * spec.vdd,
                          spec.vcm + input_v / 2.0, spec.vcm - input_v / 2.0])
 
-    def _step(self, x: np.ndarray, driven_from: np.ndarray, driven: np.ndarray,
-              step_s: float, moved: np.ndarray | None = None):
-        """Move the nodes one time step forward.
-
-        The step is implicit: the currents are taken at the voltages the
-        step ends at, to first order in how far the voltages move.  That
-        keeps a node with almost no capacitance from overshooting.
-
-        :param x: the nodes' voltages.
-        :param driven_from: the driven nets' voltages at the start of the
-            step.
-        :param driven: the driven nets' voltages at its end.
-        :param step_s: the step's length in s.
-        :param moved: how far a unit disturbance has moved each node so far:
-            one column for the input, then one per transistor's threshold;
-            ``None`` not to follow them.
-        :returns: ``(x, i, moved)``: the nodes' voltages after the step, the
-            transistors' currents at its start, and ``moved`` after it.
-        """
-        n_nodes, n_nets = self._n_nodes, self._conductance.shape[0]
-        v = np.concatenate([x, driven])
-        i, di_dvd, di_dvg, di_dvs, di_dvth = self._currents(v)
-        # The charge a moving driven net pushes through the capacitors on it.
-        pushed = (driven - driven_from) @ self._capacitance[n_nodes:, :n_nodes] / step_s
-        into_nodes = (i @ self._to_nodes - v @ self._conductance)[:n_nodes] - pushed
-        jacobian = (np.concatenate([di_dvd, di_dvg, di_dvs]) @ self._to_jacobian
-                    ).reshape(n_nets, n_nets) - self._conductance
-        system = self._capacitance[:n_nodes, :n_nodes] / step_s - jacobian[:n_nodes, :n_nodes]
-        if moved is None:
-            return x + np.linalg.solve(system, into_nodes), i, None
-        # What each disturbance adds to the nodes' currents: the input
-        # through the two input nets, a threshold through its transistor.
-        inp, inn = self._inputs
-        forcing = np.column_stack([
-            (jacobian[:n_nodes, inp] - jacobian[:n_nodes, inn]) / 2.0,
-            (di_dvth[:, None] * self._to_nodes[:, :n_nodes]).T])
-        steps = np.linalg.solve(
-            system, np.column_stack([into_nodes, jacobian[:n_nodes, :n_nodes] @ moved + forcing]))
-        return x + steps[:, 0], i, moved + steps[:, 1:]
-
     def _reset(self, x: np.ndarray, moved: np.ndarray | None = None):
         """Hold the comparator in reset for half a clock period.
 
@@ -303,7 +162,7 @@ class Decision:
         driven = self._driven(0.0, 0.0)
         elapsed, step_s = 0.0, STEP_S
         while elapsed < self.spec.half_period:
-            x, _, moved = self._step(x, driven, driven, step_s, moved)
+            x, _, moved, _ = self._network.step(x, driven, driven, step_s, moved, self._input)
             if moved is None:
                 x = (x + x[self._mirror]) / 2.0
             elapsed += step_s
@@ -338,7 +197,8 @@ class Decision:
             before = abs(x[outp] - x[outn])
             driven_from = driven
             driven = self._driven(min((elapsed + step_s) / spec.t_rise, 1.0), input_v)
-            x, i, moved = self._step(x, driven_from, driven, step_s, moved)
+            x, i, moved, _ = self._network.step(x, driven_from, driven, step_s, moved,
+                                                self._input)
             elapsed += step_s
             after = abs(x[outp] - x[outn])
             if split_s is None:

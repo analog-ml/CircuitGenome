@@ -51,8 +51,8 @@ def test_a_comparator_that_never_decides_has_no_delay():
     decision = Decision(circuit, transistors, resistors, _tech(), spec, sizer.iv,
                         evaluates_high=True)
     steps = []
-    step = decision._step
-    decision._step = lambda *args: steps.append(args[3]) or step(*args)
+    step = decision._network.step
+    decision._network.step = lambda *args: steps.append(args[3]) or step(*args)
     assert decision.delay() == math.inf
     assert sum(s for s in steps if s == STEP_S) == pytest.approx(GIVE_UP * spec.delay_max_s,
                                                                  rel=0.01)
@@ -144,26 +144,6 @@ def test_the_time_step_is_fine_enough():
         assert (fine.delay(), fine.offset_sigma()) == pytest.approx(reference, rel=0.02)
     finally:
         module.STEP_S = STEP_S
-
-
-def test_the_currents_slopes_are_the_currents_own():
-    """The step is implicit, so it needs each current's slope against its
-    three nets and its threshold: they must match a finite difference."""
-    decision = _decision()
-    rng = np.random.default_rng(0)
-    nets = len(decision.nodes) + 6
-    for _ in range(5):
-        v = rng.uniform(0.3, 3.0, nets) + 0.0123        # off the table's grid lines
-        i, di_dvd, di_dvg, di_dvs, _ = decision._currents(v)
-        for terminal, slope in ((decision._drain, di_dvd), (decision._gate, di_dvg),
-                                (decision._source, di_dvs)):
-            for k in range(len(decision.refs)):
-                if len({decision._drain[k], decision._gate[k], decision._source[k]}) < 3:
-                    continue        # a shared net moves two terminals at once
-                bumped = v.copy()
-                bumped[terminal[k]] += 1e-7
-                assert (decision._currents(bumped)[0][k] - i[k]) / 1e-7 == \
-                    pytest.approx(slope[k], rel=1e-3, abs=1e-9)
 
 
 @pytest.mark.spice

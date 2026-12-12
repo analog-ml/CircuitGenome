@@ -14,7 +14,7 @@ VCO run
   design margin
 * **Sample:** every VCO the synthesizer builds, 100
   at most per template (all 6)
-* **Run:** commit ``598f0da``, ngspice-44.2,
+* **Run:** commit ``93e099b``, ngspice-44.2,
   2026-12-12
 
 Which VCO pairs count
@@ -39,18 +39,18 @@ full swing.  The coverage table counts every circuit-level exclusion:
      - Simulated
    * - ``ring_vco_3``
      - 2
+     - 1
      - 0
      - 0
-     - 0
-     - 2
+     - 1
      - 0
    * - ``ring_vco_5``
      - 2
      - 0
      - 0
      - 0
-     - 0
-     - 2
+     - 1
+     - 1
    * - ``ring_vco_diff_3``
      - 1
      - 0
@@ -67,11 +67,11 @@ full swing.  The coverage table counts every circuit-level exclusion:
      - 1
    * - **All templates**
      - **6**
-     - **0**
+     - **1**
      - **0**
      - **0**
      - **2**
-     - **4**
+     - **3**
 
 VCO summary
 ~~~~~~~~~~~
@@ -92,59 +92,59 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Frequency at vctrl_min <pe-vco-f_low_hz>`
      - %
-     - 4
-     - +11.8
-     - -19.5
-     - +39.9
-     - +49.3
+     - 3
+     - +12.3
+     - +6.9
+     - +16.9
+     - +18.1
    * - :ref:`Frequency at vctrl_max <pe-vco-f_high_hz>`
      - %
-     - 4
-     - -21.1
-     - -33.1
-     - -1.7
-     - -34.3
+     - 3
+     - -2.6
+     - -10.2
+     - +1.6
+     - -12.1
    * - :ref:`Power at vctrl_max <pe-vco-power_w>`
      - %
-     - 4
-     - +36.0
+     - 3
+     - +27.5
      - +27.2
-     - +66.1
-     - +75.4
+     - +27.5
+     - +27.6
    * - :ref:`Tuning gain K_VCO <pe-vco-kvco_hz_per_v>`
      - %
-     - 4
-     - -22.0
-     - -31.4
-     - -5.7
-     - -32.5
+     - 3
+     - -4.3
+     - -13.0
+     - -2.2
+     - -15.2
    * - :ref:`Tuning linearity <pe-vco-kvco_linearity>`
      - ratio
-     - 4
-     - -0.0
-     - -0.1
+     - 3
      - +0.0
-     - -0.1
+     - +0.0
+     - +0.1
+     - +0.1
    * - :ref:`Supply sensitivity <pe-vco-supply_pushing_hz_per_v>`
      - %
-     - 4
-     - +63.4
-     - -72.5
-     - +186.3
+     - 3
+     - +158.7
+     - +28.0
+     - +190.2
      - +198.1
    * - :ref:`Period jitter (1σ) <pe-vco-period_jitter_s>`
      - %
-     - 4
-     - +49.6
-     - +11.7
-     - +68.5
+     - 3
+     - +3.0
+     - -5.0
+     - +55.9
      - +69.1
    * - :ref:`Phase noise <pe-vco-phase_noise_dbc_hz>`
      - dB
-     - 4
-     - -0.8
-     - -2.6
-     - +3.4
+     - 3
+     - -1.0
+     - -1.3
+     - +3.7
      - +4.9
 
 .. _pe-vco-f_low_hz:
@@ -173,11 +173,11 @@ VCO Frequency at vctrl_min (%)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - +9.5
-     - -22.3
-     - +41.3
-     - +49.3
+     - 1
+     - +12.3
+     - +12.3
+     - +12.3
+     - +12.3
    * - ``ring_vco_diff_3``
      - 1
      - +18.1
@@ -191,11 +191,11 @@ VCO Frequency at vctrl_min (%)
      - +5.6
      - +5.6
    * - **All templates**
-     - **4**
-     - **+11.8**
-     - **-19.5**
-     - **+39.9**
-     - **+49.3**
+     - **3**
+     - **+12.3**
+     - **+6.9**
+     - **+16.9**
+     - **+18.1**
 
 .. _pe-vco-f_high_hz:
 
@@ -223,11 +223,11 @@ VCO Frequency at vctrl_max (%)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - -32.3
-     - -33.9
-     - -30.6
-     - -34.3
+     - 1
+     - -2.6
+     - -2.6
+     - -2.6
+     - -2.6
    * - ``ring_vco_diff_3``
      - 1
      - +2.7
@@ -241,11 +241,11 @@ VCO Frequency at vctrl_max (%)
      - -12.1
      - -12.1
    * - **All templates**
-     - **4**
-     - **-21.1**
-     - **-33.1**
-     - **-1.7**
-     - **-34.3**
+     - **3**
+     - **-2.6**
+     - **-10.2**
+     - **+1.6**
+     - **-12.1**
 
 .. _pe-vco-power_w:
 
@@ -273,11 +273,11 @@ VCO Power at vctrl_max (%)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - +59.9
-     - +47.5
-     - +72.3
-     - +75.4
+     - 1
+     - +27.6
+     - +27.6
+     - +27.6
+     - +27.6
    * - ``ring_vco_diff_3``
      - 1
      - +27.1
@@ -291,11 +291,11 @@ VCO Power at vctrl_max (%)
      - +27.5
      - +27.5
    * - **All templates**
-     - **4**
-     - **+36.0**
+     - **3**
+     - **+27.5**
      - **+27.2**
-     - **+66.1**
-     - **+75.4**
+     - **+27.5**
+     - **+27.6**
 
 .. _pe-vco-kvco_hz_per_v:
 
@@ -323,11 +323,11 @@ VCO Tuning gain K_VCO (%)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - -30.7
-     - -32.2
-     - -29.2
-     - -32.5
+     - 1
+     - -4.3
+     - -4.3
+     - -4.3
+     - -4.3
    * - ``ring_vco_diff_3``
      - 1
      - -1.6
@@ -341,11 +341,11 @@ VCO Tuning gain K_VCO (%)
      - -15.2
      - -15.2
    * - **All templates**
-     - **4**
-     - **-22.0**
-     - **-31.4**
-     - **-5.7**
-     - **-32.5**
+     - **3**
+     - **-4.3**
+     - **-13.0**
+     - **-2.2**
+     - **-15.2**
 
 .. _pe-vco-kvco_linearity:
 
@@ -373,11 +373,11 @@ VCO Tuning linearity (ratio)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - -0.1
-     - -0.1
-     - -0.1
-     - -0.1
+     - 1
+     - +0.0
+     - +0.0
+     - +0.0
+     - +0.0
    * - ``ring_vco_diff_3``
      - 1
      - +0.1
@@ -391,11 +391,11 @@ VCO Tuning linearity (ratio)
      - +0.0
      - +0.0
    * - **All templates**
-     - **4**
-     - **-0.0**
-     - **-0.1**
+     - **3**
      - **+0.0**
-     - **-0.1**
+     - **+0.0**
+     - **+0.1**
+     - **+0.1**
 
 .. _pe-vco-supply_pushing_hz_per_v:
 
@@ -423,11 +423,11 @@ VCO Supply sensitivity (%)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - -60.9
-     - -84.1
-     - -37.8
-     - -89.9
+     - 1
+     - -4.7
+     - -4.7
+     - -4.7
+     - -4.7
    * - ``ring_vco_diff_3``
      - 1
      - +198.1
@@ -441,10 +441,10 @@ VCO Supply sensitivity (%)
      - +158.7
      - +158.7
    * - **All templates**
-     - **4**
-     - **+63.4**
-     - **-72.5**
-     - **+186.3**
+     - **3**
+     - **+158.7**
+     - **+28.0**
+     - **+190.2**
      - **+198.1**
 
 .. _pe-vco-period_jitter_s:
@@ -473,11 +473,11 @@ VCO Period jitter (1σ) (%)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - +49.6
-     - +35.6
-     - +63.7
-     - +67.2
+     - 1
+     - -7.0
+     - -7.0
+     - -7.0
+     - -7.0
    * - ``ring_vco_diff_3``
      - 1
      - +69.1
@@ -491,10 +491,10 @@ VCO Period jitter (1σ) (%)
      - +3.0
      - +3.0
    * - **All templates**
-     - **4**
-     - **+49.6**
-     - **+11.7**
-     - **+68.5**
+     - **3**
+     - **+3.0**
+     - **-5.0**
+     - **+55.9**
      - **+69.1**
 
 .. _pe-vco-phase_noise_dbc_hz:
@@ -523,11 +523,11 @@ VCO Phase noise (dB)
      - —
      - —
    * - ``ring_vco_5``
-     - 2
-     - -1.6
-     - -2.8
-     - -0.5
-     - -3.1
+     - 1
+     - -1.0
+     - -1.0
+     - -1.0
+     - -1.0
    * - ``ring_vco_diff_3``
      - 1
      - +4.9
@@ -541,8 +541,8 @@ VCO Phase noise (dB)
      - -1.4
      - -1.4
    * - **All templates**
-     - **4**
-     - **-0.8**
-     - **-2.6**
-     - **+3.4**
+     - **3**
+     - **-1.0**
+     - **-1.3**
+     - **+3.7**
      - **+4.9**
