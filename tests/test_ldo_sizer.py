@@ -9,6 +9,7 @@ the droop.  A buffered template adds a follower in front of the pass gate.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 from functools import cache
 
@@ -47,6 +48,7 @@ from circuitgenome.sizer.ldo.sizer import (
     PM_MAX_STEP,
     PM_MIN_GAIN,
     PM_MODEL_MARGIN_DEG,
+    RAIL_SLACK_V,
     bias_step,
     raise_pays,
 )
@@ -495,6 +497,19 @@ def test_docs_ldo_sizing_sky130_reach():
     for template in ("ldo_one_stage_ea", "ldo_one_stage_ea_buffered", "ldo_two_stage_ea"):
         circuits = synthesize({"topology": template}, circuit_type="ldo")
         feasible[template] = sum(size_ldo(c, tech, spec).bias_feasible for c in circuits)
-    assert feasible == {"ldo_one_stage_ea": 20, "ldo_one_stage_ea_buffered": 4,
-                        "ldo_two_stage_ea": 96}
+    assert feasible == {"ldo_one_stage_ea": 16, "ldo_one_stage_ea_buffered": 4,
+                        "ldo_two_stage_ea": 60}
+
+
+def test_an_ldo_with_a_net_past_a_rail_is_turned_away():
+    """#472: a sky130 PMOS-input pair at a 0.9 V reference whose gate drive
+    would put its tail above the supply."""
+    tech = load_tech("sky130")
+    spec = load_ldo_spec("examples/ldo_specs/spec_sky130.yaml")
+    circuit = _circuit("differential_pair_pmos", "active_load_nmos", "resistor_tail_vdd")
+    result = size_ldo(circuit, tech, spec)
+    assert not result.bias_feasible
+    assert re.fullmatch(r"the net_tail net would sit at 2\.\d\d V, 0\.\d\d V past a rail: "
+                        r"a device on it has no headroom", result.warnings[-1])
+    assert RAIL_SLACK_V == 0.1
 

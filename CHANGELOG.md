@@ -62,6 +62,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 `size_ldo` turns away an LDO whose estimated node levels go past a supply rail ([#475](https://github.com/analog-ml/CircuitGenome/pull/475)).
 - 🐛 `size_ldo` drops a bias-current raise that gains too little phase margin ([#466](https://github.com/analog-ml/CircuitGenome/pull/466)).
 - 🐛 `size_comparator` picks the smallest current, not the largest, when both are fast ([#454](https://github.com/analog-ml/CircuitGenome/pull/454)).
 - 🐛 **Breaking:** `synthesize` puts each topology in its own folder, so none is lost ([#436](https://github.com/analog-ml/CircuitGenome/pull/436)).
