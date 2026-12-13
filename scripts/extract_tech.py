@@ -693,7 +693,7 @@ def inject_gmid_lut_yaml(node: str, npz_name: str) -> None:
 
 
 # Points per axis of the I–V table, from 0 to Vdd inclusive: 0.05 V steps at
-# 3.3 V, fine enough for a switch's small-Vds slope and the square-law bend.
+# 3.3 V (0.027 V at sky130's 1.8 V), fine enough for a switch's small-Vds slope and the square-law bend.
 _IV_POINTS = 67
 # Lengths of the I–V table, log-spaced from L_min to L_max: twice the gm/Id
 # table's, because near threshold the current moves fast with L at short
@@ -712,13 +712,18 @@ def _iv_sweep(model: _Model, dev: str, vdd: float, w_um: float, l_um: float,
     """
     w, l = w_um * _UM, l_um * _UM
     step = float(axis[1] - axis[0])
+    # Each sweep stops half a step past its last point: ngspice adds the step
+    # up, and a step that is not a round number (1.8 V / 66) would otherwise
+    # end a hair short of the rail and drop the last point.
     if dev == "nmos":
         src = f"Vd d 0 0\nVg g 0 0\n{model.inst('nmos', 'd g 0 0', w, l)}\n"
-        sweep = f".dc Vd 0 {vdd} {step:.6e} Vg 0 {vdd} {step:.6e}"
+        stop = vdd + step / 2
+        sweep = f".dc Vd 0 {stop:.6e} {step:.6e} Vg 0 {stop:.6e} {step:.6e}"
     else:
         src = (f"Vs s 0 {vdd}\nVd d 0 {vdd}\nVg g 0 {vdd}\n"
                f"{model.inst('pmos', 'd g s s', w, l)}\n")
-        sweep = f".dc Vd {vdd} 0 {-step:.6e} Vg {vdd} 0 {-step:.6e}"
+        stop = -step / 2
+        sweep = f".dc Vd {vdd} {stop:.6e} {-step:.6e} Vg {vdd} {stop:.6e} {-step:.6e}"
     deck = (f"* iv {dev}\n{model.include}{src}{sweep}\n"
             ".control\nrun\nwrdata __OUT__ i(Vd)\n.endc\n.end\n")
     data = _run_ngspice(deck)

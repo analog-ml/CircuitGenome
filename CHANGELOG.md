@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ Ring VCOs size and measure on sky130, with a 1.8 V benchmark spec ([#470](https://github.com/analog-ml/CircuitGenome/pull/470)).
 - ✨ Comparators report the kickback charge on their inputs, with a spec bound ([#455](https://github.com/analog-ml/CircuitGenome/pull/455)).
 - ✨ Comparators report their input-referred noise, with a spec bound `noise_max_v` ([#461](https://github.com/analog-ml/CircuitGenome/pull/461)).
 - ✨ VCOs report tuning gain, linearity and supply sensitivity, each with a spec bound ([#453](https://github.com/analog-ml/CircuitGenome/pull/453)).
