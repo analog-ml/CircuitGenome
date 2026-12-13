@@ -1,0 +1,23 @@
+# StrongARM comparator benchmark on SKY130 (issue #429): GF180's
+# (spec_gf180.yaml) scaled to the 1.8 V process: a 1 mV input at a 0.9 V
+# common mode, a 100 MHz clock, 5 fF per output.
+#
+# The energy bound scales with the square of the supply: GF180's 200 fJ at
+# 3.3 V becomes 60 fJ at 1.8 V, where the load alone takes cl·vdd² ≈ 16 fJ.
+# The input common-mode window is ±0.15 V about vcm, about GF180's share of
+# the supply (±0.3 V of 3.3 V).  The delay, reset, offset, kickback and noise bounds are
+# GF180's.
+vdd: 1.8
+vcm: 0.9
+overdrive_v: 1.0e-3
+f_clk: 1.0e+8
+t_rise: 1.0e-10
+cl: 5.0e-15
+delay_max_s: 1.0e-9
+energy_max_j: 6.0e-14
+reset_max_s: 1.0e-9
+offset_max_v: 1.0e-2
+input_cm_min_v: 0.75
+input_cm_max_v: 1.05
+kickback_max_c: 2.0e-14
+noise_max_v: 1.0e-3
