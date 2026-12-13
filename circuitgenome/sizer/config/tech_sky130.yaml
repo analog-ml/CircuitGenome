@@ -46,16 +46,28 @@ iv_table: models/sky130_iv.npz   # large-signal I–V table (switches, strong in
 # alone (identical at W = 10/100 µm, L = 0.15/0.5/1.0 µm) and moves ±20 %
 # over |Vdb| = 0.45-1.35 V.  A VCO's followed ring (#433) and every
 # small-signal model that counts a drain's junction capacitance read it.
+# mismatch is measured from the corner library's own mismatch rule
+# (mc_mm_switch=1): 420 diode-connected devices at each of five sizes
+# (W/L = 1/0.15, 2/0.5, 4/1, 10/0.5, 2/2 µm) at a fixed current, and two
+# devices' Vgs differ by a_vt / √(W·L), the mean over the five (each within
+# ±12 % of it).  The library varies vth0, voff and toxe with 1/√(W·L); vth0
+# alone would give 4.7 mV·µm (nmos), so the other two matter.  No width or
+# length offset is fitted.  Only the comparator's offset prediction reads it
+# (#429).
 nmos:
   gamma: 0.4625          # √V   body-effect coefficient γ (issue #106)
   phi: 0.9600            # V    surface potential 2φF
   cox: 8.325e-15         # F/µm² (toxe = 4.148 nm)
   cdb: 1.40e-16          # F/µm  drain junction capacitance per µm of width
+  mismatch:
+    a_vt: 7.3e-3         # V·µm  Pelgrom coefficient of a pair's Vgs difference
 pmos:
   gamma: 0.4859          # √V   body-effect coefficient γ (issue #106)
   phi: 0.8950            # V    surface potential 2φF
   cox: 8.163e-15         # F/µm² (toxe = 4.23 nm)
   cdb: 1.52e-16          # F/µm  drain junction capacitance per µm of width
+  mismatch:
+    a_vt: 10.2e-3        # V·µm  Pelgrom coefficient of a pair's Vgs difference
 
 width:               # bins cover W in [0.36(n)/0.42(p), 100) µm; 0.42 fits both.
   min: 0.42          # max is 99, NOT 100: the model bin wmax=100µm is an

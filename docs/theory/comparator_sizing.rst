@@ -660,6 +660,46 @@ The same comparator with ``offset_max_v`` at 4 mV:
 
 ----
 
+.. _comparator-sky130:
+
+On sky130
+---------
+
+The same sizer runs on SkyWater's 130 nm process, at its 1.8 V core devices
+(``load_tech("sky130")``), with the I–V table the ring VCOs read
+(:ref:`vco-sky130`).  What it adds is the mismatch: two devices' ``Vgs``
+differ by ``a_vt / √(W·L)`` with ``a_vt`` = 7.3 mV·µm for the NMOS and
+10.2 mV·µm for the PMOS.  GF180's coefficients are read off its library's
+mismatch rule, which shifts only the threshold.  sky130's library shifts
+three parameters together: the threshold, the subthreshold offset and the
+oxide thickness.  The threshold alone would give 4.7 mV·µm, so the
+coefficients were measured instead: ngspice with the library's mismatch on,
+420 diode-connected devices at each of five sizes at a fixed current, and
+the spread of their ``Vgs``.
+
+The benchmark, ``examples/comparator_specs/spec_sky130.yaml``, is GF180's
+scaled to 1.8 V: ``vcm`` 0.9 V, a 1 mV input, 5 fF per output, a 1 ns delay
+bound, 60 fJ per decision (GF180's 200 fJ scaled with the square of the
+supply), the input common mode ±0.15 V about ``vcm``.  Over the 16 StrongARMs,
+ngspice measures:
+
+- **delay** 1.14–1.39 times the prediction (GF180: 1.07–1.35);
+- **energy** 1.65–1.84 times (GF180: about twice);
+- **offset** 0.73–1.33 times (GF180: 0.85–1.06);
+- **noise** 0.51–1.06 times.
+
+The benchmark accepts **5 of the 24**: the two plain NMOS-input StrongARMs
+and three of the four buffered NMOS-input ones (GF180's accepts 1).  The
+PMOS-input ones draw too much energy or cannot take the input up to
+1.05 V, and every double-tail comparator is turned away by the sizer: at
+0.9 V the input pair leaves its tail switch too little headroom.
+
+The NMOS-input buffered StrongARM with the two-switch reset decides in
+294 ps against a predicted 218 ps, takes 46.1 fJ against 25.2 fJ, and has an
+offset of 8.79 mV against 8.40 mV.
+
+----
+
 .. _comparator-not-modelled:
 
 What it does not model yet

@@ -209,8 +209,9 @@ The sizer reads its device parameters from a technology YAML, selected with
      - SkyWater **SKY130** open PDK, 1.8 V core
        (``sky130_fd_pr__nfet_01v8``/``__pfet_01v8``).  A foundry PDK like
        GF180MCU, with ``w``/``l`` in microns.  Ships ``models/sky130_gmid.npz``
-       (``tt`` corner) and ``models/sky130_iv.npz``; ring VCOs size and
-       measure on it (:ref:`vco-sky130`).
+       (``tt`` corner) and ``models/sky130_iv.npz``; ring VCOs and
+       comparators size and measure on it (:ref:`vco-sky130`,
+       :ref:`comparator-sky130`).
 
 A PTM node or foundry PDK sizes from its gm/Id LUT (LUT-accurate
 ``gm``/``gds``/``Vdsat`` from the BSIM4 device), while the card-less ``generic``

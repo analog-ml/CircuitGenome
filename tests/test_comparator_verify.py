@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import load_tech
-from circuitgenome.sizer.comparator import COMPARATOR_METRICS, size_comparator
+from circuitgenome.sizer.comparator import COMPARATOR_METRICS, load_comparator_spec, size_comparator
 from circuitgenome.sizer.comparator import verify
 from circuitgenome.sizer.comparator.verify import (
     DECISIONS,
@@ -52,7 +52,9 @@ from circuitgenome.sizer.devices.thermal_noise import (
 )
 from circuitgenome.sizer.spice.noise import mosfets, noise_source, white_noise_current
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
-from circuitgenome.sizer.spice.ngspice import ngspice_available
+from circuitgenome.sizer.models import normalized_margins
+from circuitgenome.sizer.spice import netlist
+from circuitgenome.sizer.spice.ngspice import ngspice_available, run
 from circuitgenome.synthesizer import to_flat_spice
 from tests.test_comparator_sizer import SPEC, _circuit
 
@@ -578,3 +580,55 @@ def test_no_common_mode_range_for_a_comparator_too_slow_at_vcm():
     assert measured["input_cm_min_v"] is None and measured["notes"] == [
         "Input common-mode range not measured: the comparator does not decide right "
         "and in time at vcm"]
+
+
+SKY130 = load_tech("sky130")
+SKY130_SPEC = load_comparator_spec("examples/comparator_specs/spec_sky130.yaml")
+
+
+@pytest.mark.spice
+@spice
+@pytest.mark.parametrize("dtype, w_um, l_um", [("nmos", 2.0, 0.5), ("pmos", 2.0, 0.5)])
+def test_sky130_mismatch_coefficients_match_the_library(dtype, w_um, l_um):
+    """docs/theory/comparator_sizing.rst, "On sky130": with the library's
+    mismatch on, 300 diode-connected devices at one size spread their Vgs as
+    the tech's ``a_vt`` says, within 15 % (the spread of 300 draws is about
+    4 %, and the coefficient is a mean over five sizes)."""
+    count, current = 100, 2e-6 * w_um / l_um * (1.0 if dtype == "nmos" else 0.4)
+    gates = []
+    for seed in (1, 2, 3):
+        lines = [netlist._emit_model(SKY130, mismatch_seed=seed), f"Vdd vdd 0 {SKY130_SPEC.vdd}"]
+        for k in range(count):
+            if dtype == "nmos":
+                lines += [f"I{k} vdd g{k} {current}",
+                          f"X{k} g{k} g{k} 0 0 {SKY130.device_map['nmos']} w={w_um} l={l_um}"]
+            else:
+                lines += [f"I{k} g{k} 0 {current}",
+                          f"X{k} g{k} g{k} vdd vdd {SKY130.device_map['pmos']} w={w_um} l={l_um}"]
+        lines += [".control", "op",
+                  "wrdata __OUT__ " + " ".join(f"v(g{k})" for k in range(count)), ".endc", ".end"]
+        table = run("\n".join(["* sky130 mismatch"] + lines) + "\n")
+        gates.extend(table[0, 1::2])
+    pair_sigma = np.sqrt(2.0) * np.std(gates, ddof=1)
+    params = SKY130.nmos if dtype == "nmos" else SKY130.pmos
+    assert params.mismatch.a_vt == {"nmos": 7.3e-3, "pmos": 10.2e-3}[dtype]
+    assert pair_sigma == pytest.approx(params.mismatch.sigma_delta_vth(w_um, l_um), rel=0.15)
+
+
+@pytest.mark.spice
+@pytest.mark.slow
+@spice
+def test_docs_comparator_sizing_sky130_example():
+    """docs/theory/comparator_sizing.rst, "On sky130": the NMOS-input
+    buffered StrongARM with the two-switch reset on the sky130 benchmark."""
+    circuit = _circuit(*BUFFERED)
+    result = size_comparator(circuit, SKY130, SKY130_SPEC)
+    measured = simulate_comparator(to_flat_spice(circuit, name="circuit_0001"), result,
+                                   SKY130, SKY130_SPEC)
+    p = result.metrics
+    assert (round(p["delay_s"] * 1e12), round(p["energy_j"] * 1e15, 1),
+            round(p["offset_sigma_v"] * 1e3, 2)) == (218, 25.2, 8.40)
+    assert (round(measured["delay_s"] * 1e12), round(measured["energy_j"] * 1e15, 1),
+            round(measured["offset_sigma_v"] * 1e3, 2)) == (294, 46.1, 8.79)
+    assert all(m >= 0 for m in normalized_margins(measured, SKY130_SPEC, COMPARATOR_METRICS).values())
+
