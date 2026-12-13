@@ -3,7 +3,10 @@
 Every bench wraps the sized LDO in the same rig:
 
 - the supply and the bias current (:func:`~circuitgenome.sizer.spice.rig.supply_and_bias`),
-  the bias at the current the sizer chose (``result.ibias_a``);
+  the bias at the current the sizer chose (``result.ibias_a``); an LDO with
+  an input supply of its own (an NMOS pass device's ``vin``) gets a second
+  source there, at ``vdd``, and the first at the error amplifier's rail,
+  ``ea_vdd``;
 - ``vref`` from an ideal source;
 - the load, an ideal current sink, and the output capacitor ``cl`` in series
   with its ``esr``;
@@ -20,14 +23,15 @@ The benches:
   the voltage that comes back on ``fb``.  Read at :data:`LOOP_GAIN_HZ` and
   at every 0 dB crossing, at ``iload_min`` and ``iload_max``; the worse of
   each is reported.
-* **Dropout and line regulation.**  A DC sweep of the supply down from above
+* **Dropout and line regulation.**  A DC sweep of the input supply
+  (:func:`_input_source`) down from above
   ``vdd`` at ``iload_max``.  Line regulation is the slope at ``vdd``;
   dropout is ``vin − vout`` where ``vout`` has fallen 1 % below its value at
   ``vdd``.
 * **Load regulation.**  A DC sweep of the load ±10 % around ``iload_max``.
-* **PSRR.**  The loop closed, 1 V AC on the supply, read at
+* **PSRR.**  The loop closed, 1 V AC on the input supply, read at
   :data:`LOOP_GAIN_HZ`.
-* **Quiescent current.**  The supply current at no external load.
+* **Quiescent current.**  The supplies' current at no external load.
 * **Load-transient droop.**  A transient from the operating point at
   ``iload_min``: the load steps to ``iload_max`` in :data:`LOAD_STEP_EDGE_S`
   and the bench follows ``vout`` for :data:`LOAD_STEP_WINDOWS` times

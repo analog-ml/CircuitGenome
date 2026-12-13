@@ -18,7 +18,8 @@ load current:
   loop gain is minus the voltage that comes back on ``fb``: at DC, and swept
   over frequency for its 0 dB crossings
   (:mod:`~circuitgenome.sizer.network.frequency_response`).
-* **Line regulation.**  The loop closed, ``vdd!`` driven with 1 V: the volts
+* **Line regulation.**  The loop closed, the input supply (:func:`input_supply`:
+  ``vin`` behind an NMOS pass device, ``vdd!`` otherwise) driven with 1 V: the volts
   ``vout`` moves at DC.
 * **Load regulation.**  The loop closed, 1 A drawn out of ``vout``: the volts
   it drops at DC, the output resistance.

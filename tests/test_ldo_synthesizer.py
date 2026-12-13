@@ -136,6 +136,23 @@ def test_feedback_reaches_the_non_inverting_input():
                 devices["r2_feedback_network"].terminals["t1"]} == {"vout", "fb"}
 
 
+# --- the NMOS pass device (#399) ---------------------------------------------
+
+def test_the_nmos_pass_device_follows_from_its_own_supply():
+    """One LDO per one-stage error amplifier: the follower's drain is on vin,
+    its source on vout, its bulk on ground; it does not invert, so fb gates
+    the input device whose drain reaches the pass gate."""
+    circuits = tuple(synthesize({"topology": NMOS_PASS}, circuit_type="ldo"))
+    assert len(circuits) == len(_ldo_circuits()) == 54
+    for circuit in circuits:
+        devices = dict(circuit.devices)
+        assert devices["mn1_pass_device"].terminals == \
+            {"d": "vin", "g": "net_gate", "s": "vout", "b": "gnd!"}
+        assert devices["m2_input_pair"].terminals["g"] == "fb"
+        assert devices["m1_input_pair"].terminals["g"] == "vref"
+        assert circuit.external_ports == ["ibias", "vref", "vout", "vin", "vdd!", "gnd!"]
+
+
 # --- the buffered pass gate (#397) -------------------------------------------
 
 @cache

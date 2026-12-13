@@ -20,7 +20,8 @@ the supply and the load current change.  It is a feedback loop of three
 blocks:
 
 - the **pass device**, a big PMOS between the supply ``vdd`` and ``vout``: a
-  valve whose gate sets how much current flows to the output;
+  valve whose gate sets how much current flows to the output
+  (:ref:`ldo-nmos-pass` says what an NMOS one changes);
 - the **feedback divider**, two resistors that hand the error amplifier the
   fraction ``β = vref / vout`` of the output;
 - the **error amplifier**, an op-amp that compares that fraction
@@ -747,6 +748,83 @@ an NMOS pair into a PMOS mirror with a resistor in the network:
   bench's load takes 100 ns to step, and on 100 pF the output is already
   falling, and the gate with it, while the load is still rising.  The
   prediction is the instant step's, the worst case.
+
+----
+
+.. _ldo-nmos-pass:
+
+The NMOS pass device
+--------------------
+
+``ldo_one_stage_ea_nmos_pass`` (#399) replaces the PMOS valve with an NMOS
+**source follower**: its drain on the input supply, its source on ``vout``.
+The output follows the gate, one ``Vgs`` below it.  Two things follow from
+that.
+
+- **A second rail.**  The gate must sit one ``Vgs`` above ``vout``, and the
+  error amplifier must be able to lift it there.  So the pass device draws
+  from its own input supply, ``vin``, while the error amplifier and the bias
+  run from ``vdd!``, which may be higher.  In the spec, ``vdd`` is the input
+  supply and the optional ``vaux`` the error amplifier's rail
+  (:attr:`~circuitgenome.sizer.ldo.models.LdoSpec.ea_vdd`).  Think of a water
+  tower: the valve's handle must be turned from above the water line.
+- **The other input.**  A follower does not invert: a higher gate means a
+  higher output.  So ``fb`` drives the error amplifier's inverting input,
+  where the PMOS templates use the non-inverting one.
+
+The sizer treats the pass device by its type
+(:func:`~circuitgenome.sizer.ldo.pass_device.pass_device`):
+
+- it is sized to the same dropout budget, as an NMOS;
+- its gate sits at ``vout + Vgs``, the threshold raised by the body effect
+  of its source at ``vout`` over a grounded bulk
+  (:func:`~circuitgenome.sizer.ldo.error_amp.gate_level`).  The gate is
+  lowest at light load and highest at heavy load, the other way round from
+  a PMOS pass device;
+- its gain from gate to output is ``gm / (gm + gmb + g_out)``, a little
+  under one, where a PMOS pass device's is tens.  So the error amplifier
+  must bring nearly all the loop gain itself
+  (:func:`~circuitgenome.sizer.ldo.error_amp.error_amp_spec`);
+- line regulation and PSRR are read on ``vin``, the supply the load current
+  comes from, and the quiescent current counts both supplies.
+
+The loop model needs nothing new: the follower enters the same nodal network
+as any other transistor.
+
+**The benchmark**, ``examples/ldo_specs/spec_gf180_nmos.yaml``: 1.8 V in,
+1.5 V out, the error amplifier on a 3.3 V rail, and GF180's loads, capacitor
+and bounds.  24 of the 54 NMOS-pass LDOs pass the sizer's checks, and none
+meets the spec in ngspice as sized.  With the error amplifier's NMOS pair:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 26 26 26
+
+   * - Load
+     - Loop gain
+     - Phase margin
+     - Quiescent current
+   * - PMOS mirror
+     - 38.2 dB / 37.7 dB
+     - 69.8° / 70.0°
+     - 105 µA / 106 µA
+   * - resistor
+     - 13.6 dB / 12.4 dB
+     - 101.3° / 103.6°
+     - 105 µA / 107 µA
+   * - folded cascode
+     - 75.8 dB / 72.9 dB
+     - 6.7° / 6.6°
+     - 165 µA / 168 µA
+
+(predicted / ngspice).  The model follows the measurement closely.  What
+stops these LDOs is the circuit: a one-stage error amplifier behind a
+follower does not reach the 40 dB loop-gain floor, and the cascode loads
+that would have the gain put their second pole near the crossover, as they
+do in front of a PMOS pass device.  The designer's knob search
+(:ref:`knob-search-ldo`) brings two mirror-load LDOs over the floor, at
+40.4 and 40.6 dB with a 50° and a 48° margin.  A two-stage error amplifier,
+as NMOS-pass LDOs usually have, is not built yet.
 
 ----
 

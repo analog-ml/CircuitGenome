@@ -270,3 +270,23 @@ def test_docs_ldo_sizing_sky130_light_load():
     assert (round((float(measured["net_tail"]) - tail) * 1e3), round(float(measured["net_gate"]), 2),
             round(float(measured["vout"]), 2)) == (44, 1.05, 1.79)
 
+
+@ngspice
+def test_docs_ldo_sizing_nmos_pass_against_the_bench():
+    """docs/theory/ldo_sizing.rst, "The NMOS pass device": three error
+    amplifiers in front of an NMOS follower, predicted and measured."""
+    spec = load_ldo_spec("examples/ldo_specs/spec_gf180_nmos.yaml")
+    folded = ("differential_pair_nmos", "folded_cascode_load_nmos_input_single_output",
+              "current_mirror_tail_nmos")
+    rows = []
+    for variants in (MIRROR_EA, RESISTOR_EA, folded):
+        circuit = _circuit(*variants, "ldo_one_stage_ea_nmos_pass")
+        result = size_ldo(circuit, _tech(), spec)
+        measured = simulate_ldo(to_flat_spice(circuit), result, _tech(), spec)
+        assert measured["notes"] == []
+        rows.append(tuple((round(m["loop_gain_db"], 1), round(m["phase_margin_deg"], 1),
+                           round(m["iq_a"] * 1e6)) for m in (result.metrics, measured)))
+    assert rows == [((38.2, 69.8, 105), (37.7, 70.0, 106)),
+                    ((13.6, 101.3, 105), (12.4, 103.6, 107)),
+                    ((75.8, 6.7, 165), (72.9, 6.6, 168))]
+
