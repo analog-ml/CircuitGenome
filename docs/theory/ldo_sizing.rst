@@ -341,7 +341,7 @@ loop opened (:func:`~circuitgenome.sizer.ldo.loop.loop_readings`): how far the
 gate moves per volt on the opened input and per ampere drawn out of the gate,
 and the capacitance on the gate.
 
-On the benchmark, sized to a 45° phase margin, the gate moves 366 mV between
+On the benchmark, sized to a 45° phase margin, the gate moves 362 mV between
 the two loads and carries about 1.3 pF:
 
 .. list-table::
@@ -359,20 +359,20 @@ the two loads and carries about 1.3 pF:
      - 113.6 µS
      - 80
      - 7.9 mV
-     - 6.9 mV
-     - **11.0 mV**
+     - 6.8 mV
+     - **10.9 mV**
      - 9.7 mV
    * - resistor load
      - 33.7 µS
      - 3.1
-     - 14.5 mV
-     - 180 mV
-     - **177 mV**
+     - 14.4 mV
+     - 170 mV
+     - **175 mV**
      - 187 mV
 
 The series resistance adds 0.5 mV to each.  The mirror-load amplifier wins
 the race in 1.6 µs.  The resistor-load amplifier has a gain of only 3, so
-its output simply settles 0.18 V low: the same weakness that gives it
+its output simply settles 0.17 V low: the same weakness that gives it
 38 dB of loop gain.
 
 The sizer does not size to ``droop_max_v``; the bound is judged like the
@@ -523,7 +523,7 @@ checks, all PMOS-input (the telescopic loads still fall short at the top).
      - Buffered (PMOS input)
    * - Predicted phase margin
      - 6.6°
-     - 39.2°
+     - 39.1°
    * - ngspice
      - 6.3°
      - 38°
@@ -648,14 +648,14 @@ the second stage's bandwidth would allow more.  The first stage's ``gm`` is
 ``3.77 kHz / 3 = 1.26 kHz``, which makes ``C`` 75.9 pF.
 
 ngspice measures a 70.6° margin against the predicted 72.2°, and 101.2 dB of
-loop gain against 103.2 dB.
+loop gain against 103.3 dB.
 
 **The load step.**  The resistor also changes how the gate is moved when the
 load steps (:mod:`~circuitgenome.sizer.ldo.load_step`).  The first stage's
 current through ``R`` shifts the gate at once, by ``K·β`` volts for each volt
-the output has fallen.  The gate has 0.366 V to travel, so the output dips
-``0.366 V / (100·0.667) = 5.5 mV``, plus 0.5 mV across the capacitor's series
-resistance: 6.0 mV predicted, 6.0 mV measured.
+the output has fallen.  The gate has 0.362 V to travel, so the output dips
+``0.362 V / (100·0.667) = 5.4 mV``, plus 0.5 mV across the capacitor's series
+resistance: 5.9 mV predicted, 6.0 mV measured.
 
 **The cost.**  The capacitor is large for an on-chip part, because the zero
 has to sit under a light-load crossover of a few kHz.  A larger ``K`` shrinks
@@ -743,8 +743,8 @@ an NMOS pair into a PMOS mirror with a resistor in the network:
   at ``iload_min``, three times above it, and at 56.9 MHz at ``iload_max``.
 - **Margin.**  73.5° predicted at ``iload_min`` and 96.0° at ``iload_max``,
   with 64.9 dB of loop gain.  ngspice measures 74.9° and 64.1 dB.
-- **Droop.**  The gate travels 0.366 V; the gate's own capacitance adds
-  13 mV, so 380 mV predicted.  ngspice measures 323 mV, 0.85 times: the
+- **Droop.**  The gate travels 0.362 V; the gate's own capacitance adds
+  13 mV, so 376 mV predicted.  ngspice measures 323 mV, 0.86 times: the
   bench's load takes 100 ns to step, and on 100 pF the output is already
   falling, and the gate with it, while the load is still rising.  The
   prediction is the instant step's, the worst case.
@@ -814,7 +814,7 @@ meets the spec in ngspice as sized.  With the error amplifier's NMOS pair:
      - 105 µA / 107 µA
    * - folded cascode
      - 75.8 dB / 72.9 dB
-     - 6.7° / 6.6°
+     - 6.8° / 6.6°
      - 165 µA / 168 µA
 
 (predicted / ngspice).  The model follows the measurement closely.  What
@@ -835,10 +835,10 @@ pole, ``gm_pass / (2π·cl)``, so the loop still crosses at
 ``K·β·gm_pass / (2π·cl)``.  On the benchmark 144 of the 162 pass the
 sizer's checks, and **65 meet the spec**.  With a resistor in series with
 the compensation capacitor the model reads the phase margin within 0.2° at
-the median (1.3° under to 0.6° over), the loop gain 2.5 dB high and the droop
-and quiescent current within 2 %.  The NMOS pair into a PMOS mirror, with a
+the median (1.3° under to 0.6° over), the loop gain 2.5 dB high, the droop
+10 % low and the quiescent current within 2 %.  The NMOS pair into a PMOS mirror, with a
 PMOS second stage and a nulling resistor, is predicted at 73.1°, 72.2 dB,
-5.2 mV and 165 µA; ngspice measures 72.9°, 69.5 dB, 5.3 mV and 168 µA.
+4.8 mV and 165 µA; ngspice measures 72.9°, 69.5 dB, 5.3 mV and 168 µA.
 
 ----
 
@@ -847,14 +847,14 @@ PMOS second stage and a nulling resistor, is predicted at 73.1°, 72.2 dB,
 On sky130
 ---------
 
-The LDO sizer reads only the gm/Id table, so it runs on SkyWater's 130 nm
-process as it is (``load_tech("sky130")``).  The benchmark,
+The LDO sizer reads the gm/Id and I–V tables sky130 ships, so it runs on
+SkyWater's 130 nm process as it is (``load_tech("sky130")``).  The benchmark,
 ``examples/ldo_specs/spec_sky130.yaml``, is GF180's scaled to the 1.8 V core
 devices: 1.8 V in, 1.2 V out, a 0.9 V reference, the same loads, capacitor
 and bounds.
 
-- **What reaches ngspice.**  70 of the 270 LDOs with an output capacitor
-  pass the sizer's checks: 10 one-stage and 60 two-stage.  At
+- **What reaches ngspice.**  88 of the 270 LDOs with an output capacitor
+  pass the sizer's checks: 16 one-stage and 72 two-stage.  At
   1.8 V most of the rest cannot bias a cascode tail, or their error
   amplifier cannot swing the pass gate far enough.  The capacitor-less
   template is turned away by the 1 µF capacitor, as on GF180.
@@ -866,6 +866,17 @@ and bounds.
   :data:`~circuitgenome.sizer.ldo.sizer.RAIL_SLACK_V` past a rail (#472).
   In ngspice those LDOs run far from their design point: their phase margin
   was read 30° high at the median.  No GF180 LDO comes near a rail.
+- **The pass gate's light-load level is read from the I–V table** (#476).
+  At ``iload_min`` the pass device runs below threshold, at 37 nA/µm.
+  sky130's PMOS gm/Id table jumps there, between two neighbouring points,
+  from 748 nA/µm to 1.4 nA/µm across a subthreshold hump (the extraction
+  keeps only the branch continuous with strong inversion), and the
+  light-load current falls in that gap: read across it, the gate of the
+  example below sat at 1.52 V, where ngspice puts it at 1.27 V.  Below threshold :func:`~circuitgenome.sizer.ldo.error_amp.gate_level`
+  reads the I–V table instead, at the device's own ``Vds``: 1.28 V.  18 LDOs
+  whose error amplifier reaches 1.45–1.51 V had been turned away for falling
+  short of 1.52 V; all 18 hold their output within 1 mV of 1.2 V in ngspice
+  at both loads.  On GF180 the light-load gate moves by 4 mV.
 - **10 more cannot lift the pass gate to its light-load level**, all with a
   resistor-load error amplifier (#476).  A resistor load turns current into
   voltage, and the current its pair can steer into it is short of the
@@ -873,7 +884,7 @@ and bounds.
   9 mV above its saturation voltage at balance; steered to one side, the
   pair needs more ``Vgs``, the tail node rides higher, and the source goes
   into triode.  The load then lifts the pass gate only to 1.05 V of the
-  1.52 V that turns it down, and in ngspice the output rises to 1.79 V.
+  1.28 V that turns it down, and in ngspice the output rises to 1.79 V.
   The sizer now settles each resistor-loaded error amplifier on the I–V
   table, sweeping its feedback input, and takes the highest level its
   output reaches (:func:`~circuitgenome.sizer.ldo.reach.resistor_load_reach`):
@@ -881,26 +892,30 @@ and bounds.
   light-load gate level is turned away.  Nine of the ten read no phase
   margin in ngspice; the tenth keeps a loop but holds its output at 1.31 V,
   9 % high, which no bench metric reads.  No GF180 LDO is affected.
-- **The phase margin is read high on the two-stage LDOs.**  On the
-  one-stage LDOs it is within 1.5° of ngspice.  On the two-stage ones it is
-  read 1° low to 13° high, 4.5° at the median, where GF180's are within 3°.
-  On the example below, part of it is the same starved tail: the error
-  amplifier's tail source has 52 mV across it, 1.1 times its saturation
-  voltage, and in ngspice delivers 72 % of its current.  The first stage's
-  ``gm`` is that much lower, which pulls the crossover down to where the
-  phase is worse.  Read at that current the model gives 70.0°, not 72.4°,
-  against ngspice's 66.3°; the rest is a phase lag between 30 Hz and 300 Hz
-  that the model does not show.  A realistic gate-drain capacitance for the
-  PMOS pass device moves the prediction by under 2°.
-- **Accepted: 13 of the 270**, in
+- **The two-stage LDOs' first stage is read too strong** (#481).  Their
+  phase margin is read 5.5° low to 10.7° high, 5.3° high at the median,
+  where GF180's are within 3°, and their droop 1.36 times low at the median.
+  On the one-stage LDOs the margin is within 4.2°.  Both come from the
+  first stage's ``gm``: it sets where the loop crosses, and with a resistor
+  in series with the compensation capacitor the droop goes as one over it
+  (step 6).  On the example below, part of it is the same starved tail: the
+  error amplifier's tail source has 53 mV across it, 1.1 times its
+  saturation voltage, and in ngspice delivers 72 % of its current.  Read at
+  that current the model gives 70.0°, not 72.3°, against ngspice's 66.7°.
+  At that current the model still reads the input pair's ``gm`` 14 % high.
+  The pair is 0.46 µm wide, near sky130's minimum, and sky130's models give
+  a device that narrow less ``gm/Id`` than the 10 µm one the tables are
+  measured on.  A realistic gate-drain capacitance for the PMOS
+  pass device moves the prediction by under 2°.
+- **Accepted: 22 of the 270**, in
   ``design --all --type ldo --tech sky130 --spec examples/ldo_specs/spec_sky130.yaml``:
-  one one-stage LDO (an NMOS pair into a PMOS mirror) and 12 two-stage
+  two one-stage LDOs (an NMOS pair into a PMOS mirror) and 20 two-stage
   ones, every one with a series resistor in its compensation.
 
 The two-stage LDO with an NMOS pair into a PMOS mirror, a PMOS second stage
-and a nulling resistor is predicted at 72.4° and 69.8 dB of loop gain, a
-9.8 mV droop and 165 µA; ngspice measures 66.3°, 73.8 dB, 9.1 mV and
-156 µA.  Its dropout is 84 mV against the predicted 240 mV: the
+and a nulling resistor is predicted at 72.3° and 67.7 dB of loop gain, a
+6.4 mV droop and 165 µA; ngspice measures 66.7°, 68.3 dB, 9.7 mV and
+156 µA.  Its dropout is 80 mV against the predicted 240 mV: the
 error amplifier holds the output into triode, as on GF180 (step 7).
 
 ----

@@ -16,7 +16,7 @@ LDO run
   at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of
   ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and
   all 162 of ``ldo_one_stage_ea_capless``)
-* **Run:** commit ``e01d6b1``, ngspice-44.2,
+* **Run:** commit ``52d0e36``, ngspice-44.2,
   2026-12-13
 
 Which LDO pairs count
@@ -149,10 +149,10 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`Load-transient droop <pe-ldo-droop_v>`
      - %
      - 340
-     - -5.1
-     - -31.7
-     - +25.8
-     - +74.5
+     - -5.7
+     - -32.3
+     - +25.9
+     - +76.2
 
 .. _pe-ldo-dropout_v:
 
@@ -237,16 +237,16 @@ LDO DC loop gain (dB)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -1.5
-     - -4.7
+     - -1.6
+     - -4.9
      - -0.0
-     - -5.3
+     - -5.5
    * - ``ldo_one_stage_ea_buffered``
      - 18
-     - -0.4
+     - -0.6
      - -1.0
      - -0.1
-     - -1.3
+     - -1.4
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -261,10 +261,10 @@ LDO DC loop gain (dB)
      - -8.1
    * - ``ldo_two_stage_ea``
      - 138
-     - -1.6
+     - -1.7
      - -3.3
      - -0.7
-     - -3.8
+     - -3.9
    * - ``ldo_two_stage_ea_nmos_pass``
      - 144
      - -1.6
@@ -308,7 +308,7 @@ LDO Phase margin (°)
      - +0.0
      - -1.0
      - +0.1
-     - -1.4
+     - -1.3
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -609,16 +609,16 @@ LDO Load-transient droop (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -14.8
-     - -21.6
-     - +5.1
-     - -22.7
+     - -14.3
+     - -21.2
+     - +6.2
+     - -22.3
    * - ``ldo_one_stage_ea_buffered``
      - 18
-     - +7.0
-     - -53.2
-     - +37.6
-     - -53.6
+     - +8.1
+     - -53.0
+     - +39.0
+     - -53.4
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -627,25 +627,25 @@ LDO Load-transient droop (%)
      - —
    * - ``ldo_one_stage_ea_nmos_pass``
      - 24
-     - -35.2
-     - -37.6
-     - -26.0
-     - -38.3
+     - -36.1
+     - -38.4
+     - -27.6
+     - -39.0
    * - ``ldo_two_stage_ea``
      - 138
-     - -4.3
-     - -22.7
-     - +33.5
-     - +74.5
+     - -3.4
+     - -22.3
+     - +34.8
+     - +76.2
    * - ``ldo_two_stage_ea_nmos_pass``
      - 144
-     - -4.7
-     - -30.7
-     - +20.6
-     - +54.5
+     - -6.6
+     - -31.4
+     - +18.2
+     - +51.4
    * - **All templates**
      - **340**
-     - **-5.1**
-     - **-31.7**
-     - **+25.8**
-     - **+74.5**
+     - **-5.7**
+     - **-32.3**
+     - **+25.9**
+     - **+76.2**

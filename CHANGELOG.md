@@ -65,6 +65,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 `size_ldo` reads the pass gate's light-load level from the I–V table ([#484](https://github.com/analog-ml/CircuitGenome/pull/484)).
 - 🐛 `size_ldo` turns away an LDO whose resistor load cannot lift the gate at light load ([#479](https://github.com/analog-ml/CircuitGenome/pull/479)).
 - 🐛 `size_ldo` turns away an LDO whose estimated node levels go past a supply rail ([#475](https://github.com/analog-ml/CircuitGenome/pull/475)).
 - 🐛 `size_ldo` drops a bias-current raise that gains too little phase margin ([#466](https://github.com/analog-ml/CircuitGenome/pull/466)).

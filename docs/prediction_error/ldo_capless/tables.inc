@@ -12,7 +12,7 @@ Capacitor-less LDO run
   the output, and a 0.45 V droop bound
 * **Sample:** every LDO the synthesizer builds, 200
   at most per template (all 432)
-* **Run:** commit ``e01d6b1``, ngspice-44.2,
+* **Run:** commit ``52d0e36``, ngspice-44.2,
   2026-12-13
 
 Which capacitor-less LDO pairs count
@@ -103,7 +103,7 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - dB
      - 384
      - -1.6
-     - -4.4
+     - -4.5
      - -0.3
      - -236.9
    * - :ref:`Phase margin <pe-ldo-capless-phase_margin_deg>`
@@ -144,10 +144,10 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`Load-transient droop <pe-ldo-capless-droop_v>`
      - %
      - 384
-     - -13.9
-     - -76.5
-     - +415.8
-     - +530.0
+     - -13.0
+     - -76.8
+     - +421.2
+     - +536.5
 
 .. _pe-ldo-capless-dropout_v:
 
@@ -232,22 +232,22 @@ Capacitor-less LDO DC loop gain (dB)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -1.5
-     - -4.7
+     - -1.6
+     - -4.9
      - -0.1
-     - -5.3
+     - -5.5
    * - ``ldo_one_stage_ea_buffered``
      - 14
-     - -0.3
+     - -0.4
      - -1.2
-     - +0.1
-     - -1.3
+     - +0.0
+     - -1.4
    * - ``ldo_one_stage_ea_capless``
      - 48
-     - -1.5
-     - -5.1
-     - +0.1
+     - -1.6
      - -5.3
+     - +0.1
+     - -5.5
    * - ``ldo_one_stage_ea_nmos_pass``
      - 24
      - -5.8
@@ -256,7 +256,7 @@ Capacitor-less LDO DC loop gain (dB)
      - -8.1
    * - ``ldo_two_stage_ea``
      - 138
-     - -1.6
+     - -1.7
      - -3.3
      - -0.7
      - -236.9
@@ -269,7 +269,7 @@ Capacitor-less LDO DC loop gain (dB)
    * - **All templates**
      - **384**
      - **-1.6**
-     - **-4.4**
+     - **-4.5**
      - **-0.3**
      - **-236.9**
 
@@ -604,43 +604,43 @@ Capacitor-less LDO Load-transient droop (%)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
-     - -58.7
-     - -61.5
-     - -52.4
-     - -62.9
+     - -58.5
+     - -61.3
+     - -52.1
+     - -62.7
    * - ``ldo_one_stage_ea_buffered``
      - 14
-     - +39.3
-     - +1.7
-     - +264.4
-     - +266.1
+     - +40.0
+     - +2.4
+     - +266.3
+     - +268.0
    * - ``ldo_one_stage_ea_capless``
      - 48
-     - -10.4
-     - -14.6
-     - -6.0
-     - -15.1
+     - -9.5
+     - -13.7
+     - -5.0
+     - -14.2
    * - ``ldo_one_stage_ea_nmos_pass``
      - 24
-     - -77.9
-     - -78.7
-     - -71.7
+     - -78.1
      - -78.9
+     - -72.1
+     - -79.1
    * - ``ldo_two_stage_ea``
      - 138
-     - +338.2
-     - +71.9
-     - +489.9
-     - +530.0
+     - +342.8
+     - +73.7
+     - +496.0
+     - +536.5
    * - ``ldo_two_stage_ea_nmos_pass``
      - 144
-     - -55.2
-     - -77.1
-     - -46.6
-     - -78.9
+     - -56.2
+     - -77.3
+     - -47.8
+     - -79.1
    * - **All templates**
      - **384**
-     - **-13.9**
-     - **-76.5**
-     - **+415.8**
-     - **+530.0**
+     - **-13.0**
+     - **-76.8**
+     - **+421.2**
+     - **+536.5**

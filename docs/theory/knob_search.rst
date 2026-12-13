@@ -377,7 +377,7 @@ and every pick is measured.
 A worked example, from the LDO benchmark
 (``examples/ldo_specs/spec_gf180.yaml``): the buffered LDO whose error
 amplifier is a PMOS-input folded cascode with a mirror tail.  It has 15
-knobs.  The sizer predicts a 39.2° phase margin at 195 µA, and ngspice
+knobs.  The sizer predicts a 39.1° phase margin at 195 µA, and ngspice
 measures 37.8° and 197.5 µA: it misses the 45° floor.  Its margin does not
 follow the bias current, so the sizer's bias loop leaves the current alone
 and the retarget loop cannot fix it.
