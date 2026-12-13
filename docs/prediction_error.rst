@@ -208,7 +208,7 @@ their own, below.
 * **With** ``--knob-search-budget 10`` **as well it accepts 9.**  The knob
   search (#401) fixes five of the six buffered folded cascodes, four at its
   first pick and one at its second.  They go from 38–40° and 177–218 µA to
-  46–58° and 131–167 µA.  Every accepted pick puts the PMOS mirror at the
+  46–58° and 139–182 µA.  Every accepted pick puts the PMOS mirror at the
   error amplifier's output at nearly the shortest channel, which moves the
   pole at that node up; the loop gain falls from 102–107 dB to 86–96 dB,
   still far above the 40 dB floor.  The sixth, with a degenerated pair and a
