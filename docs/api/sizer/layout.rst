@@ -74,6 +74,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loader.py                load_ldo_spec
    │   ├── pass_device.py           the pass device, saturated at dropout, and the divider
    │   ├── error_amp.py             the error amplifier's op-amp spec, sizing and output window
+   │   ├── reach.py                 how high a resistor-loaded error amplifier lifts its output
    │   ├── buffer.py                the follower between the error amplifier and the pass gate
    │   ├── compensation.py          a two-stage error amplifier's compensation, sized for the loop
    │   ├── loop.py                  the whole loop's nodal equations: DC readings and phase margin
