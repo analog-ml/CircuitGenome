@@ -16,21 +16,33 @@ TECH = load_tech("gf180mcu")
 IV = IvTable(TECH.iv_table)
 
 
-def test_only_gf180_ships_an_iv_table():
+def test_gf180_and_sky130_ship_an_iv_table():
     assert TECH.iv_table.endswith("gf180mcu_iv.npz")
-    assert load_tech("sky130").iv_table is None
+    assert load_tech("sky130").iv_table.endswith("sky130_iv.npz")
+    assert load_tech("ptm45").iv_table is None
 
 
-def test_it_agrees_with_the_gm_id_table_where_both_are_measured():
+def test_the_sky130_table_spans_its_supply():
+    iv = IvTable(load_tech("sky130").iv_table)
+    assert (iv.vgs_axis[0], iv.vgs_axis[-1], len(iv.vgs_axis)) == (0.0, 1.8, 67)
+
+
+@pytest.mark.parametrize("name, half_supply, tolerance",
+                         [("gf180mcu", 1.65, 0.03), ("sky130", 0.9, 0.06)])
+def test_it_agrees_with_the_gm_id_table_where_both_are_measured(name, half_supply, tolerance):
     """At every gm/Id table point, a saturated device at Vds = Vdd/2: the
-    current density at that point's Vgs matches to 3 %."""
-    gmid = GmIdLut(TECH.gmid_lut)
+    current density at that point's Vgs matches to 3 % on GF180.  On sky130
+    the PMOS at L = 0.22 µm, between the I–V table's 0.21 and 0.25 µm, is
+    read up to 6 % high: its current bends more over that step than the
+    table's interpolation between the two follows."""
+    tech = load_tech(name)
+    gmid, iv = GmIdLut(tech.gmid_lut), IvTable(tech.iv_table)
     for dtype in ("nmos", "pmos"):
         for gm_id in gmid.gm_id_axis:
             for l_um in gmid.l_axis:
                 vgs = gmid.vgs(dtype, gm_id, l_um)
-                assert IV.id_per_w(dtype, l_um, vgs, 1.65) == pytest.approx(
-                    gmid.id_per_w(dtype, gm_id, l_um), rel=0.03), (dtype, gm_id, l_um)
+                assert iv.id_per_w(dtype, l_um, vgs, half_supply) == pytest.approx(
+                    gmid.id_per_w(dtype, gm_id, l_um), rel=tolerance), (dtype, gm_id, l_um)
 
 
 def test_a_switch_conducts_more_the_harder_it_is_driven():

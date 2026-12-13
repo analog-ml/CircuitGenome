@@ -115,7 +115,7 @@ def test_every_metric_names_its_spec_field_and_which_way_it_bounds():
 
 def test_it_needs_both_tables():
     with pytest.raises(UnsupportedTechError, match="I–V table"):
-        size_comparator(_circuit(*FULL_NMOS), load_tech("sky130"), SPEC)
+        size_comparator(_circuit(*FULL_NMOS), replace(_tech(), iv_table=None), SPEC)
 
 
 def test_it_needs_mismatch_coefficients():

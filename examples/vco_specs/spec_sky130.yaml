@@ -1,0 +1,28 @@
+# Current-starved ring VCO benchmark on SKY130 (issue #433): 1.8 V, vctrl
+# from 0.8 V to 1.8 V, 10 fF on the output.  GF180's benchmark
+# (spec_gf180.yaml) scaled to the 1.8 V process.
+#
+# The control range starts about 0.25 V above the starving device's
+# threshold, as GF180's does: lower, the ring barely runs and the tuning
+# curve bends too far for any linearity bound.  The ring must reach 500 MHz
+# at vctrl_max and stay under 100 MHz at vctrl_min.  The power bound is
+# 1 mW, about 1.7 times what the rings that meet the frequency draw.
+#
+# The tuning curve's bounds: covering 100–500 MHz over 1 V takes 400 MHz/V
+# on average, so the steepest slope may be 600 MHz/V and the shallowest half
+# the steepest.  The supply may move the frequency by 200 MHz per volt, the
+# same share of the top frequency as on GF180.
+#
+# The phase noise bound is GF180's: -100 dBc/Hz at 1 MHz from the carrier.
+vdd: 1.8
+vctrl_min: 0.8
+vctrl_max: 1.8
+cl: 1.0e-14
+f_high_min_hz: 5.0e+8
+f_low_max_hz: 1.0e+8
+power_max_w: 1.0e-3
+kvco_max_hz_per_v: 6.0e+8
+kvco_linearity_min: 0.5
+supply_pushing_max_hz_per_v: 2.0e+8
+phase_noise_max_dbc_hz: -100.0
+phase_noise_offset_hz: 1.0e+6

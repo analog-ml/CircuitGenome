@@ -16,7 +16,9 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer.spice.ngspice import ngspice_available
-from circuitgenome.sizer.vco import VCO_METRICS, size_vco
+from circuitgenome.sizer import load_tech
+from circuitgenome.sizer.models import normalized_margins
+from circuitgenome.sizer.vco import VCO_METRICS, load_vco_spec, size_vco
 from circuitgenome.sizer.spice.noise import mosfets
 from circuitgenome.sizer.spice.netlist import parse_subckt
 from circuitgenome.sizer.vco.ring import (
@@ -36,7 +38,7 @@ from circuitgenome.sizer.vco.verify import (
     simulate_vco,
 )
 from circuitgenome.synthesizer import to_flat_spice
-from tests.test_vco_sizer import BOTH, BOTH_5, NMOS_ONLY, SPEC, _tech, _vco
+from tests.test_vco_sizer import BOTH, BOTH_5, NMOS_ONLY, NMOS_ONLY_5, SPEC, _tech, _vco
 
 
 def _square(t, f, low, high):
@@ -321,3 +323,42 @@ def test_docs_vco_sizing_jitter_against_the_bench():
     p = result.metrics
     assert (round(p["period_jitter_s"] * 1e15), round(p["f_high_hz"] / 1e6),
             round(p["phase_noise_dbc_hz"], 1)) == (971, 359, -103.6)
+
+
+SKY130_SPEC = load_vco_spec("examples/vco_specs/spec_sky130.yaml")
+
+
+@pytest.mark.spice
+@pytest.mark.slow
+@spice
+def test_docs_vco_sizing_sky130_benchmark():
+    """docs/theory/vco_sizing.rst, "On sky130": each ring's top frequency in
+    ngspice against the followed ring's, and the 5-stage ring starved on both
+    rails, the one that meets the benchmark."""
+    tech = load_tech("sky130")
+    assert (tech.nmos.cdb, tech.pmos.cdb) == (1.40e-16, 1.52e-16)
+    spec = replace(SKY130_SPEC, kvco_max_hz_per_v=None, kvco_linearity_min=None,
+                   supply_pushing_max_hz_per_v=None, phase_noise_max_dbc_hz=None)
+    tops = {}
+    for template, cell in (BOTH, BOTH_5, NMOS_ONLY_5, ("ring_vco_diff_3", "symmetric_load_cell"),
+                           ("ring_vco_diff_4", "symmetric_load_cell")):
+        circuit = _vco(template, cell)
+        result = size_vco(circuit, tech, spec)
+        measured = simulate_vco(to_flat_spice(circuit), result, tech, spec)
+        tops[template, cell] = (round(measured["f_high_hz"] / 1e6),
+                                round(measured["f_high_hz"] / result.metrics["f_high_hz"], 2))
+    assert list(tops.values()) == [(523, 0.87), (521, 0.87), (496, 0.83), (509, 0.85), (374, 0.62)]
+    nmos_only = _vco(*NMOS_ONLY)
+    stalled = simulate_vco(to_flat_spice(nmos_only), size_vco(nmos_only, tech, spec), tech, spec)
+    assert sorted(stalled["not_oscillating"]) == [spec.vctrl_min, spec.vctrl_max]
+
+    circuit = _vco(*BOTH_5)
+    result = size_vco(circuit, tech, SKY130_SPEC)
+    measured = simulate_vco(to_flat_spice(circuit), result, tech, SKY130_SPEC)
+    assert measured["notes"] == []
+    assert (round(measured["power_w"] * 1e6), round(result.metrics["power_w"] * 1e6),
+            round(measured["kvco_hz_per_v"] / 1e6), round(measured["kvco_linearity"], 2),
+            round(measured["supply_pushing_hz_per_v"] / 1e6),
+            round(measured["phase_noise_dbc_hz"], 1)) == (572, 600, 572, 0.58, 106, -100.4)
+    assert all(m >= 0 for m in normalized_margins(measured, SKY130_SPEC, VCO_METRICS).values())
+

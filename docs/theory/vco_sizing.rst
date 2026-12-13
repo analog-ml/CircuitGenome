@@ -437,6 +437,80 @@ current-starved ring's 96 MHz/V.
 
 ----
 
+.. _vco-sky130:
+
+On sky130
+---------
+
+The same sizer runs on SkyWater's 130 nm process, at its 1.8 V core devices
+(``load_tech("sky130")``).  It needs two things the gm/Id table does not
+hold:
+
+- **The I–V table**, ``models/sky130_iv.npz``, from
+  ``scripts/extract_tech.py --iv --node sky130``: the current of a device at
+  every gate and drain voltage, which the followed ring steps through.
+- **The drain junction capacitance**, ``cdb`` in the tech file: 0.140 fF per
+  µm of width for the NMOS and 0.152 fF/µm for the PMOS, read from ngspice
+  at half the supply.  Without it the followed ring sees no junction
+  capacitance on the ring nodes and reads the top frequency 20–27 % high.
+
+The benchmark, ``examples/vco_specs/spec_sky130.yaml``, is GF180's scaled to
+1.8 V: ``vctrl`` from 0.8 V to 1.8 V, 10 fF of load, at least 500 MHz at
+1.8 V and at most 100 MHz at 0.8 V, under 1 mW.  The control range starts
+about 0.25 V above the starving device's threshold, as GF180's does.  Each
+ring is sized to the followed ring's 600 MHz, the target plus the 20 %
+design margin, and ngspice measures:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 16 16 34
+
+   * - Ring
+     - Top frequency
+     - Measured ÷ predicted
+     - Outcome
+   * - 3-stage, both rails
+     - 523 MHz
+     - 0.87
+     - phase noise −97.9 dBc/Hz, over the −100 bound
+   * - 3-stage, NMOS only
+     - —
+     - —
+     - does not swing rail to rail
+   * - 5-stage, both rails
+     - 521 MHz
+     - 0.87
+     - **meets the spec**
+   * - 5-stage, NMOS only
+     - 496 MHz
+     - 0.83
+     - top frequency 1 % short
+   * - 3-stage differential
+     - 509 MHz
+     - 0.85
+     - power, tuning gain, supply and phase noise
+   * - 4-stage differential
+     - 374 MHz
+     - 0.62
+     - top frequency, power, supply and phase noise
+
+So the benchmark accepts 1 of the 6, as on GF180.  The 5-stage ring starved
+on both rails draws 572 µW against a predicted 600 µW, tunes 572 MHz/V at
+its steepest with a linearity of 0.58, moves 106 MHz per volt of supply, and
+shows −100.4 dBc/Hz at 1 MHz.
+
+The model reads the top frequency higher here than on GF180 (0.97–0.98 of
+its prediction on the rings starved on both rails): the 20 % design margin
+is nearly spent, and the NMOS-only ring falls just short.  Adding the gates'
+overlap capacitances, from source and drain, to the followed ring does not
+close the gap: it overshoots, and the re-sized rings then measure 13–17 %
+above their prediction.  The power is read within 5 % on the single-ended
+rings, where GF180's is read about a fifth low.  The differential rings'
+supply sensitivity is read 5–11 times low, against about three times on
+GF180.
+
+----
+
 What it does not model yet
 --------------------------
 

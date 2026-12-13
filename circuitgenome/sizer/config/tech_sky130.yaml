@@ -28,6 +28,7 @@ device_handle:                     # subckt-internal BSIM4 instance (OP reads)
 wl_units: um                       # subckt w=/l= are microns (.option scale=1.0u)
 
 gmid_lut: models/sky130_gmid.npz   # gm/Id LUT (drives sizing)
+iv_table: models/sky130_iv.npz   # large-signal I–V table (switches, strong inversion)
 
 # The gm/Id path sizes off the LUT, so no square-law params are needed
 # (issue #158). mu_cox/lam are omitted (the fit is degenerate at Lmin=0.15um in
@@ -40,14 +41,21 @@ gmid_lut: models/sky130_gmid.npz   # gm/Id LUT (drives sizing)
 # Cgs = (2/3)·W·L·Cox, which places a single-stage OTA's mirror pole (issue
 # #221).  Cross-checked against the LUT's ft-implied Cgg = gm/(2π·ft) —
 # agreement is within ~10% over most of the L axis.
+# cdb (F/µm of width) is ngspice's drain-bulk junction capacitance (capbd) of
+# a saturated nfet_01v8/pfet_01v8 at |Vdb| = 0.9 V (Vdd/2): it scales with W
+# alone (identical at W = 10/100 µm, L = 0.15/0.5/1.0 µm) and moves ±20 %
+# over |Vdb| = 0.45-1.35 V.  A VCO's followed ring (#433) and every
+# small-signal model that counts a drain's junction capacitance read it.
 nmos:
   gamma: 0.4625          # √V   body-effect coefficient γ (issue #106)
   phi: 0.9600            # V    surface potential 2φF
   cox: 8.325e-15         # F/µm² (toxe = 4.148 nm)
+  cdb: 1.40e-16          # F/µm  drain junction capacitance per µm of width
 pmos:
   gamma: 0.4859          # √V   body-effect coefficient γ (issue #106)
   phi: 0.8950            # V    surface potential 2φF
   cox: 8.163e-15         # F/µm² (toxe = 4.23 nm)
+  cdb: 1.52e-16          # F/µm  drain junction capacitance per µm of width
 
 width:               # bins cover W in [0.36(n)/0.42(p), 100) µm; 0.42 fits both.
   min: 0.42          # max is 99, NOT 100: the model bin wmax=100µm is an
