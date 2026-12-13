@@ -617,7 +617,7 @@ files are listed in
 
 **Modules.**  The error amplifier takes its blocks (``input_pair``, ``load``,
 ``tail_current``) from the op-amp's ``opamp_modules.yaml``.
-``ldo_modules.yaml`` adds only the two categories an LDO needs, and the loader
+``ldo_modules.yaml`` adds only the categories an LDO needs, and the loader
 merges it over the op-amp's:
 
 .. literalinclude:: ../../circuitgenome/synthesizer/config/ldo_modules.yaml
@@ -665,9 +665,17 @@ to ``vout``, for an output that has only a small on-chip capacitor.  The
 feedback sign is unchanged.  :ref:`ldo-capless` explains how the network is
 sized.
 
+**NMOS pass device.**  ``ldo_one_stage_ea_nmos_pass`` is ``ldo_one_stage_ea``
+with an NMOS source follower, a ``follower_pass_device`` variant, as the
+pass device (#399).  Its drain sits on ``vin``, a sixth external port: the
+input supply, apart from ``vdd!``, which then powers only the error
+amplifier and the bias and may be higher.  The follower does not invert, so
+``fb`` drives ``in2`` and ``vref`` drives ``in1``.  :ref:`ldo-nmos-pass`
+explains why it needs the second rail.
+
 Every op-amp of the copied template makes exactly one LDO, since
-``pass_device`` and ``feedback_network`` hold one variant each and one
-follower fits; the capacitor-less template makes three, one per compensation
+each pass-device category and ``feedback_network`` hold one variant each and
+one follower fits; the capacitor-less template makes three, one per compensation
 network:
 
 .. include:: ../topology_counts_ldo.rst

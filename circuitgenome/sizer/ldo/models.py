@@ -18,8 +18,11 @@ class LdoSpec:
     """Performance specification for an LDO sizing.
 
     The first eight fields are the operating point; the bounds after them are
-    optional, ``None`` meaning unconstrained.  One rail, ``vdd``, is the input
-    supply (``vin``) for both the error amplifier and the pass device.
+    optional, ``None`` meaning unconstrained.  ``vdd`` is the input supply,
+    the one the pass device draws the load current from.  The error amplifier
+    runs from it too, unless ``vaux`` gives it a higher rail of its own, as
+    an NMOS pass device needs: its gate must sit one ``Vgs`` above ``vout``
+    (#399).
 
     :param vdd: Input supply in V.
     :param vref: Reference voltage in V, the error amplifier's input level.
@@ -47,8 +50,12 @@ class LdoSpec:
     :param droop_max_v: Maximum load-transient droop in V: how far ``vout``
         dips below its level at ``iload_min`` when the load steps to
         ``iload_max``.
+    :param vaux: The error amplifier's own supply in V, above ``vdd``;
+        ``None`` when it runs from ``vdd``.  Only an LDO whose pass device
+        draws from a separate ``vin`` uses it.
     :raises ValueError: when the operating point cannot be regulated: ``vout``
-        not between ``vref`` and ``vdd``, or the load range empty or negative.
+        not between ``vref`` and ``vdd``, the load range empty or negative,
+        or ``vaux`` not above ``vdd``.
     """
     vdd: float
     vref: float
@@ -67,6 +74,7 @@ class LdoSpec:
     iq_max_a: float | None = None
     psrr_min_db: float | None = None
     droop_max_v: float | None = None
+    vaux: float | None = None
 
     def __post_init__(self):
         if not self.vref < self.vout < self.vdd:
@@ -77,11 +85,21 @@ class LdoSpec:
             raise ValueError(
                 f"An LDO needs 0 <= iload_min < iload_max; got "
                 f"{self.iload_min} A and {self.iload_max} A.")
+        if self.vaux is not None and self.vaux <= self.vdd:
+            raise ValueError(
+                f"An LDO's auxiliary rail must be above its input supply; got "
+                f"vaux={self.vaux} V, vdd={self.vdd} V.")
 
     @property
     def vss(self) -> float:
         """The ground rail, 0 V: an LDO here runs from one supply."""
         return 0.0
+
+    @property
+    def ea_vdd(self) -> float:
+        """The error amplifier's supply in V, the level of the ``vdd!`` rail:
+        ``vaux`` when given, else ``vdd``."""
+        return self.vaux if self.vaux is not None else self.vdd
 
     @property
     def feedback_ratio(self) -> float:

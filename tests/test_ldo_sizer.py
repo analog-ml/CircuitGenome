@@ -42,7 +42,7 @@ from circuitgenome.sizer.ldo.error_amp import (
     size_error_amp,
 )
 from circuitgenome.sizer.ldo.load_step import droop
-from circuitgenome.sizer.ldo.loop import loop_readings
+from circuitgenome.sizer.ldo.loop import input_supply, loop_readings
 from circuitgenome.sizer.ldo.sizer import (
     PM_AIM_DEG,
     PM_MAX_STEP,
@@ -58,6 +58,8 @@ from circuitgenome.sizer.ldo.pass_device import (
     at_load,
     gate_capacitance,
     pass_current,
+    pass_device,
+    pass_type,
     size_divider,
     size_pass_device,
 )
@@ -512,4 +514,44 @@ def test_an_ldo_with_a_net_past_a_rail_is_turned_away():
     assert re.fullmatch(r"the net_tail net would sit at 2\.\d\d V, 0\.\d\d V past a rail: "
                         r"a device on it has no headroom", result.warnings[-1])
     assert RAIL_SLACK_V == 0.1
+
+
+# --- the NMOS pass device (#399) ----------------------------------------------
+
+NMOS_SPEC = load_ldo_spec("examples/ldo_specs/spec_gf180_nmos.yaml")
+NMOS_PASS = "ldo_one_stage_ea_nmos_pass"
+
+
+def test_an_auxiliary_rail_must_be_above_the_input_supply():
+    assert (NMOS_SPEC.vdd, NMOS_SPEC.vaux, NMOS_SPEC.ea_vdd) == (1.8, 3.3, 3.3)
+    assert SPEC.vaux is None and SPEC.ea_vdd == SPEC.vdd
+    with pytest.raises(ValueError, match="auxiliary rail must be above"):
+        replace(NMOS_SPEC, vaux=1.5)
+
+
+def test_an_nmos_follower_sits_one_vgs_above_the_output():
+    """Its gate is vout + Vgs, the threshold raised by the body effect, and
+    rises with the load; the error amplifier runs from the auxiliary rail."""
+    model, circuit = _model(), _circuit(*MIRROR_EA, NMOS_PASS)
+    device = pass_device(circuit)
+    assert (device.ref, device.type) == ("mn1_pass_device", "nmos")
+    p = size_pass_device(model, NMOS_SPEC, device=device)
+    assert pass_type(p) == "nmos" and p.vds_sat_v <= VDSAT_FRACTION * NMOS_SPEC.dropout_max_v
+    heavy = at_load(model, p, pass_current(NMOS_SPEC, NMOS_SPEC.iload_max))
+    expected = (NMOS_SPEC.vout + heavy.vgs_v
+                + model.body_vth_shift("nmos", NMOS_SPEC.vout))
+    assert gate_level(model, p, NMOS_SPEC.vdd, NMOS_SPEC.iload_max, NMOS_SPEC) == \
+        pytest.approx(expected)
+    low, high = gate_range(model, p, NMOS_SPEC)
+    assert low < high == pytest.approx(expected)
+    ea = error_amp_spec(model, p, NMOS_SPEC)
+    assert (ea.vdd, ea.vout_level) == (3.3, pytest.approx(expected))
+
+
+def test_an_nmos_pass_ldo_reads_its_line_regulation_on_vin():
+    result = size_ldo(_circuit(*MIRROR_EA, NMOS_PASS), _tech(), NMOS_SPEC)
+    assert result.bias_feasible
+    assert "mn1_pass_device" in result.transistors and PASS_REF not in result.transistors
+    assert input_supply([d for _, d in _circuit(*MIRROR_EA, NMOS_PASS).devices]) == "vin"
+    assert input_supply([d for _, d in _circuit(*MIRROR_EA).devices]) == "vdd!"
 

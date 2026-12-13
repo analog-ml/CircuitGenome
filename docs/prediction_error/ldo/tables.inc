@@ -16,7 +16,7 @@ LDO run
   at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of
   ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and
   all 162 of ``ldo_one_stage_ea_capless``)
-* **Run:** commit ``b6d856a``, ngspice-44.2,
+* **Run:** commit ``549e1ab``, ngspice-44.2,
   2026-12-13
 
 Which LDO pairs count
@@ -55,6 +55,12 @@ own).  The coverage table counts every circuit-level exclusion:
      - 162
      - 0
      - 0
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 54
+     - 0
+     - 30
+     - 0
+     - 24
    * - ``ldo_two_stage_ea``
      - 162
      - 0
@@ -62,11 +68,11 @@ own).  The coverage table counts every circuit-level exclusion:
      - 0
      - 138
    * - **All templates**
-     - **432**
+     - **486**
      - **0**
-     - **260**
+     - **290**
      - **0**
-     - **172**
+     - **196**
 
 LDO summary
 ~~~~~~~~~~~
@@ -87,59 +93,59 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Dropout <pe-ldo-dropout_v>`
      - V
-     - 171
+     - 195
      - -0.198
      - -0.199
-     - +0.868
+     - +0.809
      - +1.490
    * - :ref:`DC loop gain <pe-ldo-loop_gain_db>`
      - dB
-     - 172
+     - 196
      - -1.6
-     - -3.3
+     - -3.8
      - -0.4
-     - -5.3
+     - -8.1
    * - :ref:`Phase margin <pe-ldo-phase_margin_deg>`
      - °
-     - 172
+     - 196
      - -0.5
      - -2.0
-     - +0.7
+     - +0.9
      - -3.6
    * - :ref:`Line regulation <pe-ldo-line_reg_v_per_v>`
      - %
-     - 172
-     - +27.9
-     - -26.2
-     - +2429.4
+     - 196
+     - +37.7
+     - -5.6
+     - +2305.4
      - +2934234.0
    * - :ref:`Load regulation <pe-ldo-load_reg_v_per_a>`
      - %
-     - 172
+     - 196
      - +9.9
-     - -0.9
-     - +33.0
+     - -4.2
+     - +38.9
      - +1009258.2
    * - :ref:`Quiescent current <pe-ldo-iq_a>`
      - %
-     - 172
-     - +2.1
+     - 196
+     - +2.0
      - +0.5
      - +2.9
      - +24.1
    * - :ref:`PSRR <pe-ldo-psrr_db>`
      - dB
-     - 172
-     - -2.1
-     - -23.2
-     - +2.7
+     - 196
+     - -2.7
+     - -22.9
+     - +0.5
      - -47.7
    * - :ref:`Load-transient droop <pe-ldo-droop_v>`
      - %
-     - 172
-     - -4.4
-     - -22.8
-     - +33.3
+     - 196
+     - -5.6
+     - -34.6
+     - +31.6
      - +74.5
 
 .. _pe-ldo-dropout_v:
@@ -179,6 +185,12 @@ LDO Dropout (V)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - -0.114
+     - -0.129
+     - +0.211
+     - +0.298
    * - ``ldo_two_stage_ea``
      - 137
      - -0.198
@@ -186,10 +198,10 @@ LDO Dropout (V)
      - +0.868
      - +1.490
    * - **All templates**
-     - **171**
+     - **195**
      - **-0.198**
      - **-0.199**
-     - **+0.868**
+     - **+0.809**
      - **+1.490**
 
 .. _pe-ldo-loop_gain_db:
@@ -229,6 +241,12 @@ LDO DC loop gain (dB)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - -5.8
+     - -8.0
+     - +0.4
+     - -8.1
    * - ``ldo_two_stage_ea``
      - 138
      - -1.6
@@ -236,11 +254,11 @@ LDO DC loop gain (dB)
      - -0.7
      - -3.8
    * - **All templates**
-     - **172**
+     - **196**
      - **-1.6**
-     - **-3.3**
+     - **-3.8**
      - **-0.4**
-     - **-5.3**
+     - **-8.1**
 
 .. _pe-ldo-phase_margin_deg:
 
@@ -279,6 +297,12 @@ LDO Phase margin (°)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - +0.1
+     - -1.9
+     - +1.5
+     - -2.7
    * - ``ldo_two_stage_ea``
      - 138
      - -0.9
@@ -286,10 +310,10 @@ LDO Phase margin (°)
      - +0.7
      - -2.9
    * - **All templates**
-     - **172**
+     - **196**
      - **-0.5**
      - **-2.0**
-     - **+0.7**
+     - **+0.9**
      - **-3.6**
 
 .. _pe-ldo-line_reg_v_per_v:
@@ -329,6 +353,12 @@ LDO Line regulation (%)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - +103.8
+     - +31.5
+     - +245.3
+     - +250.3
    * - ``ldo_two_stage_ea``
      - 138
      - +50.5
@@ -336,10 +366,10 @@ LDO Line regulation (%)
      - +2433.8
      - +2934234.0
    * - **All templates**
-     - **172**
-     - **+27.9**
-     - **-26.2**
-     - **+2429.4**
+     - **196**
+     - **+37.7**
+     - **-5.6**
+     - **+2305.4**
      - **+2934234.0**
 
 .. _pe-ldo-load_reg_v_per_a:
@@ -379,6 +409,12 @@ LDO Load regulation (%)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - +46.5
+     - -5.7
+     - +148.2
+     - +151.8
    * - ``ldo_two_stage_ea``
      - 138
      - +12.0
@@ -386,10 +422,10 @@ LDO Load regulation (%)
      - +34.8
      - +1009258.2
    * - **All templates**
-     - **172**
+     - **196**
      - **+9.9**
-     - **-0.9**
-     - **+33.0**
+     - **-4.2**
+     - **+38.9**
      - **+1009258.2**
 
 .. _pe-ldo-iq_a:
@@ -429,6 +465,12 @@ LDO Quiescent current (%)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - +1.3
+     - +0.6
+     - +2.1
+     - +8.7
    * - ``ldo_two_stage_ea``
      - 138
      - +2.2
@@ -436,8 +478,8 @@ LDO Quiescent current (%)
      - +2.8
      - +3.9
    * - **All templates**
-     - **172**
-     - **+2.1**
+     - **196**
+     - **+2.0**
      - **+0.5**
      - **+2.9**
      - **+24.1**
@@ -479,6 +521,12 @@ LDO PSRR (dB)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - -5.8
+     - -10.8
+     - -2.4
+     - -10.9
    * - ``ldo_two_stage_ea``
      - 138
      - -3.7
@@ -486,10 +534,10 @@ LDO PSRR (dB)
      - +3.0
      - -47.7
    * - **All templates**
-     - **172**
-     - **-2.1**
-     - **-23.2**
-     - **+2.7**
+     - **196**
+     - **-2.7**
+     - **-22.9**
+     - **+0.5**
      - **-47.7**
 
 .. _pe-ldo-droop_v:
@@ -529,6 +577,12 @@ LDO Load-transient droop (%)
      - —
      - —
      - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 24
+     - -35.2
+     - -37.6
+     - -26.0
+     - -38.3
    * - ``ldo_two_stage_ea``
      - 138
      - -4.3
@@ -536,8 +590,8 @@ LDO Load-transient droop (%)
      - +33.5
      - +74.5
    * - **All templates**
-     - **172**
-     - **-4.4**
-     - **-22.8**
-     - **+33.3**
+     - **196**
+     - **-5.6**
+     - **-34.6**
+     - **+31.6**
      - **+74.5**

@@ -16,5 +16,7 @@
      - 162
    * - ``ldo_one_stage_ea_capless``
      - 162
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 54
    * - **Total**
-     - **432**
+     - **486**

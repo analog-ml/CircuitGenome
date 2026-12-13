@@ -95,7 +95,7 @@ def ldo_knobs(circuit: SynthesizedCircuit, error_amp: ErrorAmp, tech: TechParams
         no knob: the LDO sizer leaves it at the op-amp spec's default.
     """
     # Only the block knobs are kept, and they do not read the spec.
-    opamp_spec = SizingSpec(vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias, cl=spec.cl)
+    opamp_spec = SizingSpec(vdd=spec.ea_vdd, vss=spec.vss, ibias=spec.ibias, cl=spec.cl)
     knobs = [k for k in circuit_knobs(error_amp.fbr, error_amp.topology, tech, opamp_spec)
              if "." in k.name]
     defaults = LdoIntent()
