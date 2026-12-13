@@ -35,6 +35,7 @@ from circuitgenome.synthesizer.models import SynthesizedCircuit, TopologyTemplat
 from circuitgenome.synthesizer.synthesizer import build_circuit
 
 from ..devices.gmid_model import GmIdModel
+from ..devices.iv_table import VTH_CURRENT_DENSITY, load_iv_table
 from ..models import SizingResult, TechParams, TransistorSizing
 from ..network.stacks import stack_bound
 from ..opamp.gmid.intent import GmIdIntent
@@ -91,9 +92,15 @@ def gate_level(model: GmIdModel, pass_sizing: TransistorSizing, vin: float,
     PMOS pass device; ``vout + Vgs`` for an NMOS follower, its threshold
     raised by the body effect of its source at ``vout`` over a grounded bulk.
 
-    Below the gm/Id table's weakest inversion the table's edge is read, which
-    overstates ``|Vgs|``: a PMOS's true gate sits somewhat higher, an NMOS's
-    lower.
+    ``|Vgs|`` comes from the gm/Id table, except below threshold (a current
+    density under :data:`~circuitgenome.sizer.devices.iv_table.VTH_CURRENT_DENSITY`
+    ``/ L``, the pass device at ``iload_min``) when the technology has an
+    I–V table.  There the gm/Id table answers poorly: below its weakest
+    inversion it reads its edge, and on sky130 its PMOS points jump from
+    748 nA/µm to 1.4 nA/µm across a subthreshold hump, so the light-load
+    gate was read 0.24 V off (#476).  The I–V table gives the ``Vgs`` at
+    which the device carries the current at its own ``Vds``, ``vin − vout``
+    (:meth:`~circuitgenome.sizer.devices.iv_table.IvTable.vgs_for`).
 
     :param model: the gm/Id model.
     :param pass_sizing: the pass device's sizing.
@@ -102,10 +109,15 @@ def gate_level(model: GmIdModel, pass_sizing: TransistorSizing, vin: float,
     :param spec: the LDO spec (for the divider's bleed current and ``vout``).
     :returns: the gate level in V.
     """
-    at = at_load(model, pass_sizing, pass_current(spec, iload))
-    if pass_type(pass_sizing) == "nmos":
-        return spec.vout + at.vgs_v + model.body_vth_shift("nmos", spec.vout)
-    return vin - abs(at.vgs_v)
+    dtype, current = pass_type(pass_sizing), pass_current(spec, iload)
+    l_um, id_w = pass_sizing.l_um, current / pass_sizing.w_um
+    if model.tech.iv_table and id_w < VTH_CURRENT_DENSITY / l_um:
+        vgs = load_iv_table(model.tech.iv_table).vgs_for(dtype, l_um, id_w, vin - spec.vout)
+    else:
+        vgs = abs(at_load(model, pass_sizing, current).vgs_v)
+    if dtype == "nmos":
+        return spec.vout + vgs + model.body_vth_shift("nmos", spec.vout)
+    return vin - vgs
 
 
 def gate_range(model: GmIdModel, pass_sizing: TransistorSizing,

@@ -228,7 +228,7 @@ def test_docs_knob_search_ldo_example():
     # The netlist seeds the pool; the designer names this LDO circuit_0007.
     start, text = size_ldo(circuit, _tech(), spec), to_flat_spice(circuit, name="circuit_0007")
     assert (round(start.metrics["phase_margin_deg"], 1),
-            round(start.metrics["iq_a"] * 1e6, 1)) == (39.2, 195.0)
+            round(start.metrics["iq_a"] * 1e6, 1)) == (39.1, 195.0)
     search = knob_search_ldo(circuit, _tech(), spec, text, start,
                              simulate_ldo(text, start, _tech(), spec), 10)
     first, miss, pick = search.trace

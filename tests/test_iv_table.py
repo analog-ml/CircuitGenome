@@ -61,6 +61,15 @@ def test_threshold_is_where_the_device_turns_on():
             dtype, 0.28, vth + 0.4, 3.3)
 
 
+@pytest.mark.parametrize("dtype", ["nmos", "pmos"])
+def test_vgs_for_turns_id_per_w_round(dtype):
+    """Asked for the current it reads at a bias, it gives back that bias's
+    ``Vgs``, from deep below threshold to well above it."""
+    for vgs in (0.2, 0.5, 0.9, 2.0):
+        current = IV.id_per_w(dtype, 0.28, vgs, 1.5)
+        assert IV.vgs_for(dtype, 0.28, current, 1.5) == pytest.approx(vgs, abs=1e-6)
+
+
 def test_reads_clamp_to_the_table():
     assert IV.id_per_w("nmos", 0.1, 5.0, 5.0) == IV.id_per_w("nmos", 0.28, 3.3, 3.3)
 

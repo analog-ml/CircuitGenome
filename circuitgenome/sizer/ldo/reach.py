@@ -22,13 +22,11 @@ passes none.
 """
 from __future__ import annotations
 
-from functools import cache
-
 import numpy as np
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
 
-from ..devices.iv_table import IvTable
+from ..devices.iv_table import load_iv_table
 from ..models import TechParams, TransistorSizing
 from ..network.transient import Network
 from .buffer import EA_OUTPUT
@@ -50,16 +48,6 @@ STEP_LIMIT_V = 0.1
 #: How far past a rail, in V, a settled level counts as unphysical: the
 #: settling has not found the circuit's state.
 RAIL_SLACK_V = 0.05
-
-
-@cache
-def _iv_table(path: str) -> IvTable:
-    """The technology's I–V table, read once.
-
-    :param path: the table's file.
-    :returns: the table.
-    """
-    return IvTable(path)
 
 
 def _settle(network: Network, driven: np.ndarray, start: np.ndarray,
@@ -116,7 +104,7 @@ def resistor_load_reach(circuit: SynthesizedCircuit,
     held = {"vdd!": spec.ea_vdd, "gnd!": 0.0, VREF: spec.vref, "ibias": abs(reference.vgs_v)}
     driven = [net for net in ("vdd!", "gnd!", VREF, "ibias", FB)
               if net in nets or net in ("vdd!", "gnd!")]
-    network = Network(kept, transistors, resistors, tech, _iv_table(tech.iv_table), driven, {})
+    network = Network(kept, transistors, resistors, tech, load_iv_table(tech.iv_table), driven, {})
     start, levels = np.full(network.n_nodes, spec.ea_vdd / 2), []
     for fb in np.linspace(0.0, spec.feedback_ratio * spec.vdd, FB_POINTS):
         x = _settle(network, np.array([{**held, FB: fb}[net] for net in driven]), start,

@@ -252,9 +252,9 @@ def test_docs_ldo_sizing_two_stage_example():
                for iload, at in ((spec.iload_min, light), (spec.iload_max, heavy))]
     assert [round(m, 1) for m in margins] == [72.2, 101.7]
     swing = gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec) - gate
-    assert (round(swing, 3), round(swing / (gain * spec.feedback_ratio) * 1e3, 1)) == (0.366, 5.5)
+    assert (round(swing, 3), round(swing / (gain * spec.feedback_ratio) * 1e3, 1)) == (0.362, 5.4)
     assert (round(sizing.metrics["loop_gain_db"], 1), round(sizing.metrics["phase_margin_deg"], 1),
-            round(sizing.metrics["droop_v"] * 1e3, 1)) == (103.2, 72.2, 6.0)
+            round(sizing.metrics["droop_v"] * 1e3, 1)) == (103.3, 72.2, 5.9)
 
     text = to_flat_spice(circuit)
     measured = simulate_ldo(text, sizing, _tech(), spec)
