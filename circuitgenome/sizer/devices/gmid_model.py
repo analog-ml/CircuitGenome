@@ -149,6 +149,29 @@ class GmIdModel:
             return self.cgs(dtype, w_um, l_um)
         return gm_id * abs(ids) / (2.0 * math.pi * ft)
 
+    def gate_caps(self, dtype: str, w_um: float, l_um: float,
+                  ids: float) -> tuple[float, float]:
+        """The gate's capacitance to the source and to the drain, as a small
+        signal sees them.
+
+        Read from the table's AC-measured grids, which include the overlap
+        capacitances (:meth:`~.gmid_lut.GmIdLut.gate_caps_per_w`).  A table
+        without them gives the older estimate: :meth:`cgs`, and for the
+        drain what :meth:`cgg` has over it.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: the device's width in µm.
+        :param l_um: its length in µm.
+        :param ids: its drain current in A.
+        :returns: ``(Cgs, Cgd)`` in F; ``Cgs`` is to the source and the bulk
+            together.
+        """
+        per_w = self.lut.gate_caps_per_w(dtype, self._gm_id_at(dtype, w_um, l_um, ids), l_um)
+        if per_w is None:
+            cgs = self.cgs(dtype, w_um, l_um)
+            return cgs, max(self.cgg(dtype, w_um, l_um, ids) - cgs, 0.0)
+        return per_w[0] * w_um, per_w[1] * w_um
+
     def cdb(self, dtype, w_um):
         """``W·cdb`` from the tech's ``cdb`` (:func:`~.device_model.cdb`)."""
         return cdb(mosfet_params(self.tech, dtype).cdb, w_um)

@@ -73,6 +73,7 @@ from .pass_device import (
     PASS_REF,
     VDSAT_FRACTION,
     at_load,
+    gate_capacitance,
     pass_current,
     size_divider,
     size_pass_device,
@@ -91,13 +92,14 @@ PM_MIN_GAIN = 0.5
 PM_AIM_DEG = 1.0
 
 #: The design margin the predicted phase margin must clear the spec by, in
-#: degrees.  The model reads the LDO loop's margin about 4° above ngspice at
-#: heavy load (mirror-load error amplifiers on the GF180 benchmark, #392):
-#: its ``Cgd = Cgg − Cgs`` estimate understates the pass device's Miller
-#: capacitance.  The loop therefore sizes to ``phase_margin_min_deg`` plus
-#: this, so the *measured* margin meets the spec; a real ``Cgd`` in the gm/Id
-#: table would let it shrink.
-PM_MODEL_MARGIN_DEG = 5.0
+#: degrees.  With the gate capacitances the table measures by AC (#459) the
+#: model reads the LDO loop's margin within 1.5° of ngspice on most of the
+#: GF180 benchmark, and 3.7° above it on one LDO, which the designer's
+#: retarget loop then brings in.  Before, with the intrinsic gate capacitance
+#: alone, it read 4–8° above and the margin was 5°.  The loop sizes to
+#: ``phase_margin_min_deg`` plus this, so the *measured* margin meets the
+#: spec.
+PM_MODEL_MARGIN_DEG = 2.0
 
 
 @dataclass(frozen=True)
@@ -342,7 +344,7 @@ def _compensate(circuit, model, transistors, resistors, capacitors, spec, intent
             gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     except np.linalg.LinAlgError:
         return
-    c_gate = model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a)
+    c_gate = gate_capacitance(model, pass_sizing)
     if across_pass:
         resistor, capacitor = size_pass_compensation(
             spec, gm, c_gate, clamped_gm(model, "pmos", light),
@@ -419,8 +421,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
                     if heavy["line_v_per_v"] else None),
         "iq_a": power / spec.vdd + extra if power is not None else None,
         "droop_v": (_droop(circuit, spec, gate_swing, heavy, resistors, capacitors,
-                           model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um,
-                                     pass_sizing.ids_a))
+                           gate_capacitance(model, pass_sizing))
                     if heavy["ea_gm"] else None),
     }
     return {k: v for k, v in metrics.items() if v is not None}

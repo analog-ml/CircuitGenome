@@ -27,7 +27,7 @@ from circuitgenome.sizer.ldo.error_amp import gate_level, recognize_error_amp
 from circuitgenome.sizer.ldo.knob_search import ldo_knobs
 from circuitgenome.sizer.ldo.load_step import coupled_droop
 from circuitgenome.sizer.ldo.loop import loop_readings, node_drive
-from circuitgenome.sizer.ldo.pass_device import PASS_REF, at_load, pass_current
+from circuitgenome.sizer.ldo.pass_device import PASS_REF, at_load, gate_capacitance, pass_current
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import synthesize, to_flat_spice
 from tests.test_ldo_sizer import MIRROR_EA, SPEC, _model, _tech
@@ -175,34 +175,34 @@ def test_docs_ldo_sizing_capless_example():
     gate = gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec)
     gm_ea, _, _ = node_drive(circuit, model, {**sizing.transistors, PASS_REF: heavy},
                              sizing.resistors, spec, gate)
-    c_gate = model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a)
+    c_gate = gate_capacitance(model, pass_sizing)
     gm_light, gm_heavy = clamped_gm(model, "pmos", light), clamped_gm(model, "pmos", heavy)
     assert (round(gm_ea * 1e6, 1), round(c_gate * 1e12, 2), round(gm_light * 1e3, 3),
-            round(gm_heavy * 1e3, 1)) == (59.9, 0.97, 0.356, 37.5)
+            round(gm_heavy * 1e3, 1)) == (59.9, 1.29, 0.356, 37.5)
     resistor, cap = sizing.resistors[R_REF], sizing.capacitors[C_REF]
-    assert (round(cap * 1e12, 1), round(resistor), round(1 / gm_light)) == (34.9, 2812, 2812)
+    assert (round(cap * 1e12, 1), round(resistor), round(1 / gm_light)) == (35.3, 2812, 2812)
 
     def second_pole(gm_pass):
         return gm_pass * cap / (2 * math.pi * (c_gate * spec.cl + cap * (c_gate + spec.cl)))
 
     crossover = gm_ea * spec.feedback_ratio / (2 * math.pi * cap)
     assert (round(crossover / 1e3), round(second_pole(gm_light) / 1e3),
-            round(second_pole(gm_heavy) / 1e6, 1)) == (182, 546, 57.6)
+            round(second_pole(gm_heavy) / 1e6, 1)) == (180, 539, 56.9)
     margins = [loop_readings(circuit, model, {**sizing.transistors, PASS_REF: at},
                              sizing.resistors, spec,
                              gate_level(model, pass_sizing, spec.vdd, iload, spec),
                              sizing.capacitors)["phase_margin_deg"]
                for iload, at in ((spec.iload_min, light), (spec.iload_max, heavy))]
-    assert [round(m, 1) for m in margins] == [73.4, 96.0]
+    assert [round(m, 1) for m in margins] == [73.5, 96.0]
     swing = gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec) - gate
-    assert (round(swing, 3), round(swing * c_gate / cap * 1e3)) == (0.366, 10)
+    assert (round(swing, 3), round(swing * c_gate / cap * 1e3)) == (0.366, 13)
     assert (round(sizing.metrics["loop_gain_db"], 1), round(sizing.metrics["phase_margin_deg"], 1),
-            round(sizing.metrics["droop_v"] * 1e3)) == (64.9, 73.4, 376)
+            round(sizing.metrics["droop_v"] * 1e3)) == (64.9, 73.5, 380)
 
     measured = simulate_ldo(to_flat_spice(circuit), sizing, _tech(), spec)
     assert (round(measured["loop_gain_db"], 1), round(measured["phase_margin_deg"], 1),
-            round(measured["droop_v"] * 1e3)) == (64.1, 74.9, 322)
-    assert round(322 / 376, 2) == 0.86
+            round(measured["droop_v"] * 1e3)) == (64.1, 74.9, 323)
+    assert round(323 / 380, 2) == 0.85
     # The plain LDO with the same error amplifier, on the same 100 pF.
     plain = _one_stage(*MIRROR_EA)
     unstable = simulate_ldo(to_flat_spice(plain), size_ldo(plain, _tech(), spec), _tech(), spec)

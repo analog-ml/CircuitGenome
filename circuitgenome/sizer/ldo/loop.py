@@ -4,9 +4,9 @@ Every MOSFET of the LDO -- error amplifier, bias generator and pass device --
 enters :class:`~circuitgenome.sizer.network.nodal.Network` at its own bias
 point, ``(gm, gds, gmb)`` read from the gm/Id table at the ``Vds``/``Vsb``
 the quiescent node levels give it, with its capacitances: ``Cgs``, ``Cgd``
-and ``Cdb``.  The device model has no ``Cgd``, so it is taken as
-``Cgg − Cgs``, the gate capacitance the table measured less the channel's
-share.  Every resistor and sized capacitor (a two-stage error amplifier's
+and ``Cdb``.  ``Cgs`` and ``Cgd`` are the table's AC-measured gate
+capacitances, overlaps included
+(:meth:`~circuitgenome.sizer.devices.gmid_model.GmIdModel.gate_caps`).  Every resistor and sized capacitor (a two-stage error amplifier's
 compensation) enters at its value, and the output capacitor ``cl``
 with its ``esr`` in series.  The load is an ideal current sink, so it adds
 nothing to the small-signal network.  :func:`loop_readings` solves it at one
@@ -118,8 +118,8 @@ def _small_signal(devices: list[Device], model: GmIdModel,
         vds, vsb = device_bias(d, levels)
         sd = SizedDevice(model, d, s)
         gmb = sd.gmb(vsb or 0.0) if d.terminals.get("b") != d.terminals.get("s") else 0.0
-        params[d.ref] = (clamped_gm(model, d.type, s), sd.gds(vds), gmb,
-                         sd.cgs, max(sd.cgg - sd.cgs, 0.0), sd.cdb)
+        cgs, cgd = model.gate_caps(d.type, s.w_um, s.l_um, s.ids_a)
+        params[d.ref] = (clamped_gm(model, d.type, s), sd.gds(vds), gmb, cgs, cgd, sd.cdb)
     return params
 
 

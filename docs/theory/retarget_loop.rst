@@ -287,7 +287,7 @@ from the phase-margin target, so a raised target raises it.
 A worked example, from the LDO benchmark
 (``examples/ldo_specs/spec_gf180.yaml``): the unbuffered LDO whose error
 amplifier has a degenerated NMOS pair, a mirror load and a resistor tail.
-The sizer predicts 50° at a 31.1 µA bias, and ngspice measures 41.7° against
+The sizer predicts 47.6° at a 36.5 µA bias, and ngspice measures 44.0° against
 the 45° floor.
 
 .. list-table::
@@ -300,19 +300,15 @@ the 45° floor.
      - Outcome
    * - 0
      - 45.0°
-     - 41.7°
+     - 44.0°
      - missed
    * - 1
-     - 45 + (45.9 − 41.7) = 49.2°
-     - 44.9°
-     - missed, closer
-   * - 2
-     - 49.2 + (45.9 − 44.9) = 50.2°
-     - 46.2°
+     - 45 + (45.9 − 44.0) = 46.9°
+     - 46.5°
      - met
 
-The wanted value is 45.9°, the floor plus the 2 % guard band.  Round 2's
-sizing runs the error amplifier at 39.7 µA.
+The wanted value is 45.9°, the floor plus the 2 % guard band.  Round 1's
+sizing runs the error amplifier at 40.2 µA.
 ``tests/test_ldo_retarget.py::test_docs_retarget_loop_ldo_example`` runs this
 example in ngspice.
 

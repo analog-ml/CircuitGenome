@@ -150,19 +150,18 @@ def _benchmark():
 @spice
 def test_docs_retarget_loop_ldo_example():
     """``docs/theory/retarget_loop.rst``: the benchmark LDO that measures
-    41.7° against a 45° floor is asked for 49.2°, then 50.2°, and measures
-    44.9° and 46.2°; its bias current goes from 31.1 µA to 39.7 µA."""
+    44.0° against a 45° floor is asked for 46.9°, and measures 46.5°; its
+    bias current goes from 36.5 µA to 40.2 µA."""
     spec, circuit = _benchmark(), _circuit(*NEAR_MISS)
     start = size_ldo(circuit, _tech(), spec)
     text = to_flat_spice(circuit)
     loop = retarget_ldo(circuit, _tech(), spec, text, start,
                         simulate_ldo(text, start, _tech(), spec), 3)
-    assert (loop.stop, loop.round) == ("met", 2)
-    assert [round(r.targets["phase_margin_min_deg"], 1) for r in loop.trace] == \
-        [45.0, 49.2, 50.2]
-    assert [round(r.measured["phase_margin_deg"], 1) for r in loop.trace] == \
-        [41.7, 44.9, 46.2]
-    assert [round(s.ibias_a * 1e6, 1) for s in (start, loop.sizing)] == [31.1, 39.7]
+    assert (loop.stop, loop.round) == ("met", 1)
+    assert [round(r.targets["phase_margin_min_deg"], 1) for r in loop.trace] == [45.0, 46.9]
+    assert [round(r.measured["phase_margin_deg"], 1) for r in loop.trace] == [44.0, 46.5]
+    assert round(start.metrics["phase_margin_deg"], 1) == 47.6
+    assert [round(s.ibias_a * 1e6, 1) for s in (start, loop.sizing)] == [36.5, 40.2]
     assert round(45.0 * (1 + GUARD_BAND), 1) == 45.9
 
 
@@ -174,5 +173,5 @@ def test_the_designer_accepts_an_ldo_only_after_retargeting():
     first = _evaluate_ldo(item, None, _tech(), spec)
     assert first.stage == "spec_failed" and first.detail == "missed spec(s): phase_margin_deg"
     retargeted = _evaluate_ldo(item, None, _tech(), spec, retarget_rounds=3)
-    assert (retargeted.stage, retargeted.retarget_rounds) == ("accepted", 2)
+    assert (retargeted.stage, retargeted.retarget_rounds) == ("accepted", 1)
     assert retargeted.ibias_a > spec.ibias

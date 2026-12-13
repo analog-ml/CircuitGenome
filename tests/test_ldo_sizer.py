@@ -54,6 +54,7 @@ from circuitgenome.sizer.ldo.pass_device import (
     PASS_REF,
     VDSAT_FRACTION,
     at_load,
+    gate_capacitance,
     pass_current,
     size_divider,
     size_pass_device,
@@ -155,8 +156,7 @@ def test_error_amp_spec_sits_between_vref_and_the_pass_gate():
     ea = error_amp_spec(model, pass_sizing, SPEC)
     assert ea.vcm == SPEC.vref
     assert ea.vout_level == pytest.approx(SPEC.vdd - abs(pass_sizing.vgs_v))
-    assert ea.cl == pytest.approx(model.cgg("pmos", pass_sizing.w_um, pass_sizing.l_um,
-                                            pass_sizing.ids_a))
+    assert ea.cl == gate_capacitance(model, pass_sizing)
     assert ea.output_swing_max_v == gate_range(model, pass_sizing, SPEC)[1]
     # The error amplifier makes up what the pass device and divider lack.
     assert 0 < ea.gain_min_db < SPEC.loop_gain_min_db
@@ -195,7 +195,7 @@ def test_bias_step_is_the_two_pole_ratio_aimed_past_the_target():
     assert bias_step({"phase_margin_deg": 40.0}, spec) == pytest.approx(
         tan(50.0) / tan(90.0 - target - PM_AIM_DEG))
     assert bias_step({"phase_margin_deg": -10.0}, spec) == PM_MAX_STEP
-    assert bias_step({"phase_margin_deg": 47.0}, spec) is not None   # inside the margin
+    assert bias_step({"phase_margin_deg": 46.0}, spec) is not None   # inside the margin
     assert bias_step({"phase_margin_deg": target}, spec) is None
     assert bias_step({"phase_margin_deg": 40.0}, SPEC) is None      # unconstrained
 
@@ -256,7 +256,7 @@ def test_loop_leaves_a_met_margin_alone():
 #: Numbers docs/theory/ldo_sizing.rst quotes for the buffer: the follower's
 #: gate capacitance in fF, and the predicted phase margin of the cascode
 #: error amplifier without a buffer (NMOS input) and with one (PMOS input).
-DOCS_FOLLOWER_GATE_FF, DOCS_BUFFER_MARGINS = 11, (7.6, 45.4)
+DOCS_FOLLOWER_GATE_FF, DOCS_BUFFER_MARGINS = 14, (6.6, 39.2)
 
 
 def test_the_follower_runs_at_a_share_of_the_bias_current():
@@ -286,7 +286,7 @@ def test_behind_a_buffer_the_error_amp_drives_the_follower_one_vgs_lower():
     follower = size_follower(model, SPEC.ibias)
     shift = abs(follower.vgs_v)
     plain, buffered = error_amp_spec(model, p, SPEC), error_amp_spec(model, p, SPEC, follower)
-    assert buffered.cl == model.cgg("pmos", follower.w_um, follower.l_um, follower.ids_a)
+    assert buffered.cl == gate_capacitance(model, follower)
     assert buffered.cl < plain.cl / 50
     assert buffered.vout_level == pytest.approx(plain.vout_level - shift)
     assert buffered.output_swing_max_v == pytest.approx(plain.output_swing_max_v - shift)
@@ -345,10 +345,8 @@ def test_docs_ldo_sizing_buffer_example():
     follower = size_follower(model, SPEC.ibias)
     assert (round(follower.ids_a * 1e6), round(abs(follower.vgs_v), 2)) == (10, 0.78)
     assert tuple(round(v, 2) for v in output_range(model, p, SPEC, follower)) == (0.37, 1.94)
-    plain_load = model.cgg("pmos", p.w_um, p.l_um, p.ids_a)
-    assert (round(plain_load * 1e12, 2),
-            round(model.cgg("pmos", follower.w_um, follower.l_um, follower.ids_a) * 1e15)) == \
-        (0.97, DOCS_FOLLOWER_GATE_FF)
+    assert (round(gate_capacitance(model, p) * 1e12, 2),
+            round(gate_capacitance(model, follower) * 1e15)) == (1.29, DOCS_FOLLOWER_GATE_FF)
     nmos_cascode = ("differential_pair_nmos", "folded_cascode_load_nmos_input_single_output",
                     "current_mirror_tail_nmos")
     margins = (size_ldo(_circuit(*nmos_cascode), _tech(), SPEC).metrics["phase_margin_deg"],
@@ -424,8 +422,8 @@ def test_docs_ldo_sizing_load_step_example():
             round(delta_i * t_star / spec.cl * 1e3, 1),
             float(f"{swing / (drive * r['ea_out_ohm']) * 1e3:.2g}"),
             float(f"{result.metrics['droop_v'] * 1e3:.3g}"), round(t_star * 1e6, 1))
-    assert rows[MIRROR_EA] == (366, 1.0, 96.5, 80.0, 7.5, 6.9, 10.6, 1.5)
-    assert rows[RESISTOR_EA][:7] == (366, 1.0, 33.7, 3.1, 12.6, 180.0, 177.0)
+    assert rows[MIRROR_EA] == (366, 1.3, 113.6, 80.0, 7.9, 6.9, 11.0, 1.6)
+    assert rows[RESISTOR_EA][:7] == (366, 1.3, 33.7, 3.1, 14.5, 180.0, 177.0)
     assert round(delta_i * spec.esr * 1e3, 1) == 0.5
 
 
@@ -444,7 +442,7 @@ def test_docs_ldo_sizing_worked_example():
         {"r1_feedback_network": 120, "r2_feedback_network": 240}
     ea = error_amp_spec(model, p, SPEC)
     assert (round(ea.vout_level, 3), round(ea.cl * 1e12, 2), round(ea.gain_min_db, 1)) == \
-        (2.355, 0.97, 9.8)
+        (2.355, 1.29, 9.8)
     gm = model.gm("pmos", p.w_um, p.l_um, p.ids_a)
     g_out = model.gds("pmos", p.w_um, p.l_um, p.ids_a, vds=SPEC.vdd - SPEC.vout) \
         + SPEC.i_bleed / SPEC.vout
@@ -463,22 +461,24 @@ def test_docs_ldo_sizing_worked_example():
 def test_docs_ldo_sizing_phase_margin_example():
     """The phase-margin numbers the page quotes for the benchmark."""
     model, p = _model(), size_pass_device(_model(), SPEC)
-    cgd = model.cgg("pmos", p.w_um, p.l_um, p.ids_a) - model.cgs("pmos", p.w_um, p.l_um)
-    assert round(cgd * 1e12, 1) == 0.1
+    cgs, cgd = model.gate_caps("pmos", p.w_um, p.l_um, p.ids_a)
+    assert (round(cgs * 1e12, 2), round(cgd * 1e12, 2)) == (1.15, 0.14)
+    intrinsic = model.cgg("pmos", p.w_um, p.l_um, p.ids_a)
+    assert round(intrinsic * 1e12, 2) == 0.97
     folded = ("differential_pair_nmos", "folded_cascode_load_nmos_input_single_output",
               "current_mirror_tail_nmos")
     at_spec_bias = {v: round(size_ldo(_circuit(*v), _tech(), SPEC).metrics["phase_margin_deg"], 1)
                     for v in (RESISTOR_EA, MIRROR_EA, folded)}
-    assert at_spec_bias == {RESISTOR_EA: 90.6, MIRROR_EA: 40.7, folded: 7.6}
+    assert at_spec_bias == {RESISTOR_EA: 90.5, MIRROR_EA: 35.8, folded: 6.6}
     spec = replace(SPEC, phase_margin_min_deg=45)
     mirror = size_ldo(_circuit(*MIRROR_EA), _tech(), spec)
     assert (round(mirror.ibias_a * 1e6, 1), round(mirror.metrics["phase_margin_deg"], 1)) == \
-        (32.3, 50.1)
-    # The cascode's first raise, four times the current, gains 7° of the 20°
+        (38.0, 47.6)
+    # The cascode's first raise, four times the current, gains 6° of the 18°
     # the estimate promised, so the loop leaves the current where it was.
     cascode = size_ldo(_circuit(*folded), _tech(), spec)
     assert cascode.ibias_a == SPEC.ibias
     raised = size_ldo(_circuit(*folded), _tech(), replace(SPEC, ibias=4 * SPEC.ibias))
-    assert round(raised.metrics["phase_margin_deg"] - 7.6) == 7
-    promised = 90.0 - math.degrees(math.atan(math.tan(math.radians(90.0 - 7.6)) / PM_MAX_STEP))
-    assert (PM_MAX_STEP, round(promised - 7.6), PM_MIN_GAIN) == (4.0, 20, 0.5)
+    assert round(raised.metrics["phase_margin_deg"] - 6.6) == 6
+    promised = 90.0 - math.degrees(math.atan(math.tan(math.radians(90.0 - 6.6)) / PM_MAX_STEP))
+    assert (PM_MAX_STEP, round(promised - 6.6), PM_MIN_GAIN) == (4.0, 18, 0.5)

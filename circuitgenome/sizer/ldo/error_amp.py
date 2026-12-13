@@ -41,7 +41,7 @@ from ..opamp.gmid.intent import GmIdIntent
 from ..opamp.models import SizingSpec
 from ..opamp.sizer import size_circuit
 from .models import LdoSpec
-from .pass_device import at_load, pass_current
+from .pass_device import at_load, gate_capacitance, pass_current
 
 #: The error amplifier's output net in its op-amp netlist, and the slot whose
 #: devices are its input pair.
@@ -169,7 +169,7 @@ def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing, spec: LdoSpe
             spec.feedback_ratio * pass_gain)
     return SizingSpec(
         vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias,
-        cl=model.cgg("pmos", driven.w_um, driven.l_um, driven.ids_a),
+        cl=gate_capacitance(model, driven),
         gain_min_db=gain_min_db,
         output_swing_max_v=output_range(model, pass_sizing, spec, follower)[1],
         vcm_v=spec.vref,

@@ -109,7 +109,7 @@ into the op-amp spec it is sized to:
        **2.355 V** for the benchmark.  An op-amp in a unity-feedback bench
        would sit at its inputs' level instead.
    * - ``cl``
-     - The pass device's gate capacitance, **0.97 pF**.
+     - The pass device's gate capacitance, **1.29 pF**: ``Cgs + Cgd`` below.
    * - ``gain_min_db``
      - The gain the pass device and the divider do not give.  The loop gain
        is ``T = A_ea · β · A_pass``; at ``iload_max`` the pass device's gain
@@ -195,12 +195,17 @@ Step 5: the phase margin, and the bias current that sets it
 
 **The capacitances.**  For the phase margin the same network gets every
 transistor's capacitances and the output capacitor, ``cl`` in series with
-its ``esr``.  The device model has ``Cgs`` (⅔·W·L·Cox) and ``Cdb``, and the
-gate capacitance the gm/Id table measured, ``Cgg = gm/(2π·fT)``, but no
-``Cgd``.  The network takes ``Cgd = Cgg − Cgs``, what the table measured
-beyond the channel's share.  For the pass device that is small, about
-0.1 pF on 1,050 µm, but the pass device's own gain (48 at 5 mA) multiplies
-it at the gate (the Miller effect), so it sets the pole there.
+its ``esr``.  ``Cdb`` is the device model's junction capacitance.  ``Cgs``
+and ``Cgd`` are read from the gm/Id table, which measures them by driving a
+small AC signal on each terminal of the PDK's device
+(:meth:`~circuitgenome.sizer.devices.gmid_model.GmIdModel.gate_caps`).  They
+include the *overlaps*: the strips where the gate lies over the source and
+the drain, which make about half of a short device's gate capacitance.  The
+table's ``fT`` comes from the channel's charge alone and leaves them out:
+for the pass device it gives 0.97 pF, where the AC reading gives
+``Cgs`` = 1.15 pF and ``Cgd`` = 0.14 pF.  ``Cgd`` is small, but the pass
+device's own gain (48 at 5 mA) multiplies it at the gate (the Miller
+effect), so it sets the pole there.
 
 **The reading.**  The opened loop is swept over frequency and its 0 dB
 crossings found
@@ -226,13 +231,13 @@ lowest.  On the benchmark at the spec's 20 µA bias:
      - Phase margin at 5 mA
      - Why
    * - resistor load
-     - **90.6°**
+     - **90.5°**
      - low output resistance: ``p_g`` far above ``ω_u``
    * - PMOS mirror load
-     - **40.7°**
+     - **35.8°**
      - ``p_g`` near ``ω_u``
    * - folded cascode
-     - **7.6°**
+     - **6.6°**
      - high output resistance: ``p_g`` far below ``ω_u``
 
 **The bias current.**  Raising the error amplifier's gain-bandwidth at a
@@ -249,12 +254,13 @@ error amplifier again, for up to
 :data:`~circuitgenome.sizer.ldo.sizer.PM_ROUNDS` rounds.  The rules:
 
 - the target is the spec's floor plus a **design margin**,
-  :data:`~circuitgenome.sizer.ldo.sizer.PM_MODEL_MARGIN_DEG` (5°).  The model
-  reads the loop's margin about 4° above ngspice at heavy load (step 7 and the
-  :doc:`prediction-error page <../prediction_error>`), so the sizer aims the
-  *predicted* margin that much higher and the *measured* one meets the spec.
-  Where the model reads more than 5° high, the designer's retarget loop can
-  raise the floor by the measured shortfall (:ref:`retarget-loop-ldo`);
+  :data:`~circuitgenome.sizer.ldo.sizer.PM_MODEL_MARGIN_DEG` (2°).  The model
+  reads the loop's margin within about 1.5° of ngspice on most of the
+  benchmark (the :doc:`prediction-error page <../prediction_error>`), so the
+  sizer aims the *predicted* margin that much higher and the *measured* one
+  meets the spec.  Where the model reads more than 2° high, the designer's
+  retarget loop can raise the floor by the measured shortfall
+  (:ref:`retarget-loop-ldo`);
 - each raise aims :data:`~circuitgenome.sizer.ldo.sizer.PM_AIM_DEG` past the
   target, because the two-pole estimate undershoots;
 - each round raises at most
@@ -272,12 +278,12 @@ error amplifier again, for up to
 The current it settles on is the result's ``ibias_a``, the current a
 testbench must bias the circuit at.  On the benchmark with a 45° floor:
 
-- the **mirror-load** error amplifier goes from 20 µA to **32.3 µA**, and its
-  predicted margin from 40.7° to **50.1°**; ngspice measures **45.4°**, so it
+- the **mirror-load** error amplifier goes from 20 µA to **38.0 µA**, and its
+  predicted margin from 35.8° to **47.6°**; ngspice measures **48.8°**, so it
   meets the 45° floor;
 - a **cascode** error amplifier cannot be compensated this way.  A higher
   current also lowers its gain: the first raise, to four times the current,
-  gains 7° where the estimate promised 20°, so the loop gives it up and
+  gains 6° where the estimate promised 18°, so the loop gives it up and
   leaves the bias at 20 µA.  It needs a buffer in front of the pass gate
   (:ref:`ldo-buffered-pass-gate`).
 
@@ -335,7 +341,7 @@ gate moves per volt on the opened input and per ampere drawn out of the gate,
 and the capacitance on the gate.
 
 On the benchmark, sized to a 45° phase margin, the gate moves 366 mV between
-the two loads and carries about 1 pF:
+the two loads and carries about 1.3 pF:
 
 .. list-table::
    :header-rows: 1
@@ -349,22 +355,22 @@ the two loads and carries about 1 pF:
      - Predicted
      - ngspice
    * - PMOS mirror load
-     - 96.5 µS
+     - 113.6 µS
      - 80
-     - 7.5 mV
+     - 7.9 mV
      - 6.9 mV
-     - **10.6 mV**
-     - 10.2 mV
+     - **11.0 mV**
+     - 9.7 mV
    * - resistor load
      - 33.7 µS
      - 3.1
-     - 12.6 mV
-     - 176 mV
+     - 14.5 mV
+     - 180 mV
      - **177 mV**
      - 187 mV
 
 The series resistance adds 0.5 mV to each.  The mirror-load amplifier wins
-the race in 1.5 µs.  The resistor-load amplifier has a gain of only 3, so
+the race in 1.6 µs.  The resistor-load amplifier has a gain of only 3, so
 its output simply settles 0.18 V low: the same weakness that gives it
 38 dB of loop gain.
 
@@ -431,7 +437,7 @@ loop.  The AC reading has no such limit.
 holds them, for the resistor-load and the mirror-load error amplifier:
 
 - the loop gain and PSRR within 2 dB;
-- the phase margin within 5°;
+- the phase margin within 2°;
 - line and load regulation within 30 %;
 - the quiescent current within 5 %;
 - the load-transient droop within 25 %.
@@ -443,7 +449,7 @@ that real dropout depends on the error amplifier instead:
 - the **mirror-load** error amplifier pulls the pass gate far down as the
   supply falls.  The pass device goes into triode with a large overdrive, a
   switch of about 13 Ω at 5 mA, and the output holds within 1 % down to
-  **66 mV** of dropout;
+  **65 mV** of dropout;
 - the **resistor-load** error amplifier, with only 38 dB of loop gain, lets
   ``vout`` drift with the supply (0.017 V/V), so the output is already 1 %
   low at about **0.6 V**.
@@ -492,8 +498,8 @@ On the benchmark at the 20 µA bias the follower carries 10 µA with a
 **What changes for the error amplifier**
 (:func:`~circuitgenome.sizer.ldo.error_amp.error_amp_spec`):
 
-- it drives the follower's gate, 11 fF, instead of the pass device's
-  0.97 pF;
+- it drives the follower's gate, 14 fF, instead of the pass device's
+  1.29 pF;
 - its output must reach 0.37–1.94 V instead of the pass gate's 1.16–2.72 V
   (:func:`~circuitgenome.sizer.ldo.error_amp.output_range`).
 
@@ -515,15 +521,14 @@ checks, all PMOS-input (the telescopic loads still fall short at the top).
      - Unbuffered (NMOS input)
      - Buffered (PMOS input)
    * - Predicted phase margin
-     - 7.6°
-     - 45.4°
+     - 6.6°
+     - 39.2°
    * - ngspice
      - 6.3°
      - 38°
 
 Behind the buffer ngspice also measures 107 dB of loop gain and a 0.9 mV
-droop.  The model reads the margin 8° high there, more than the sizer's 5°
-design margin covers.
+droop.  The model reads the margin 1° high there.
 
 **Why it stops near 40°.**  The follower removes the pole at the pass gate
 but the error amplifier's output is still a high-resistance node, now with
@@ -541,8 +546,8 @@ the follower's gm/Id and current ratio and the error amplifier's design
 intent are the sizer's own choices, held in
 :class:`~circuitgenome.sizer.ldo.sizer.LdoIntent`.  The designer's knob
 search tries other settings of them on an LDO that misses its spec.  On the
-benchmark it brings this cascode from 38° to 46° with shorter
-error-amplifier channels and a smaller follower (:ref:`knob-search-ldo`).
+benchmark it brings this cascode from 38° to 46.5° with a shorter output
+mirror and a lower bias current (:ref:`knob-search-ldo`).
 
 ----
 
@@ -569,8 +574,8 @@ with a Miller capacitor across its second stage, which turns it into an
 integrator.  The LDO's loop already holds one integrator: the pass device
 filling the output capacitor.  Two integrators in a row give a phase lag of
 180°, so the loop rings or oscillates.  With the network the op-amp sizer
-picks for the amplifier alone, 20.8 kΩ and 0.24 pF on the benchmark, ngspice
-measures a 13.4° margin.
+picks for the amplifier alone, 20.8 kΩ and 0.32 pF on the benchmark, ngspice
+measures an 11.9° margin.
 
 Think of filling a bath from a tap you turn with a slow motor.  The water
 level lags the tap (one integrator), and the tap lags your command (a
@@ -634,7 +639,7 @@ common-source second stage:
      - 398 kHz
    * - Predicted phase margin
      - 72.2°
-     - 102.2°
+     - 101.7°
 
 The ESR zero is at 1.59 MHz, and a quarter of it is 398 kHz, so ``K`` is 100;
 the second stage's bandwidth would allow more.  The first stage's ``gm`` is
@@ -730,15 +735,15 @@ benchmark with 100 pF, no series resistance and a 0.45 V droop bound), for
 an NMOS pair into a PMOS mirror with a resistor in the network:
 
 - **The loop.**  The error amplifier's ``gm`` is 59.9 µS, the pass gate
-  holds 0.97 pF, and the pass device's ``gm`` is 0.356 mS at ``iload_min``
-  and 37.5 mS at ``iload_max``.  The rule gives ``C = 34.9 pF``, and the
+  holds 1.29 pF, and the pass device's ``gm`` is 0.356 mS at ``iload_min``
+  and 37.5 mS at ``iload_max``.  The rule gives ``C = 35.3 pF``, and the
   resistor is ``1/0.356 mS = 2812 Ω``.
-- **Poles.**  The crossover is at 182 kHz.  The second pole is at 546 kHz
-  at ``iload_min``, three times above it, and at 57.6 MHz at ``iload_max``.
-- **Margin.**  73.4° predicted at ``iload_min`` and 96.0° at ``iload_max``,
+- **Poles.**  The crossover is at 180 kHz.  The second pole is at 539 kHz
+  at ``iload_min``, three times above it, and at 56.9 MHz at ``iload_max``.
+- **Margin.**  73.5° predicted at ``iload_min`` and 96.0° at ``iload_max``,
   with 64.9 dB of loop gain.  ngspice measures 74.9° and 64.1 dB.
 - **Droop.**  The gate travels 0.366 V; the gate's own capacitance adds
-  10 mV, so 376 mV predicted.  ngspice measures 322 mV, 0.86 times: the
+  13 mV, so 380 mV predicted.  ngspice measures 323 mV, 0.85 times: the
   bench's load takes 100 ns to step, and on 100 pF the output is already
   falling, and the gate with it, while the load is still rising.  The
   prediction is the instant step's, the worst case.
@@ -756,9 +761,3 @@ What it does not model yet
   settling time, and it does not see the ringing of a loop with little phase
   margin.  It reads the pass gate's light-load level at the gm/Id table's
   edge (step 3), which understates how far the gate has to move.
-- **Cgd.**  ``Cgg − Cgs`` is an estimate.  On the mirror-load error amplifier
-  the predicted margin at 5 mA runs about 4° above ngspice's, the side a
-  too-small Miller capacitance errs on, and the sizer carries a 5° design
-  margin for it.  A real ``Cgd`` in the gm/Id table, measured from the PDK's
-  models, would close the gap and let the margin shrink (the
-  :doc:`prediction-error page <../prediction_error>`, LDO section).

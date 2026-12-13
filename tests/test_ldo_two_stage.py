@@ -235,7 +235,7 @@ def test_docs_ldo_sizing_two_stage_example():
     gm1, _, c_mid = node_drive(circuit, model, {**sizing.transistors, PASS_REF: heavy},
                                sizing.resistors, spec, gate)
     gm2 = second_stage_gm(circuit, model, sizing.transistors)
-    assert (round(gm1 * 1e6, 1), round(gm2 * 1e6), round(c_mid * 1e15, 1)) == (59.9, 240, 25.7)
+    assert (round(gm1 * 1e6, 1), round(gm2 * 1e6), round(c_mid * 1e15, 1)) == (59.9, 240, 31.2)
     per_gain = [_per_gain(spec, clamped_gm(model, "pmos", at)) for at in (light, heavy)]
     assert (round(per_gain[0], 1), round(per_gain[1])) == (37.7, 3983)
     esr_zero = 1 / (2 * math.pi * spec.esr * spec.cl)
@@ -250,7 +250,7 @@ def test_docs_ldo_sizing_two_stage_example():
                              gate_level(model, pass_sizing, spec.vdd, iload, spec),
                              sizing.capacitors)["phase_margin_deg"]
                for iload, at in ((spec.iload_min, light), (spec.iload_max, heavy))]
-    assert [round(m, 1) for m in margins] == [72.2, 102.2]
+    assert [round(m, 1) for m in margins] == [72.2, 101.7]
     swing = gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec) - gate
     assert (round(swing, 3), round(swing / (gain * spec.feedback_ratio) * 1e3, 1)) == (0.366, 5.5)
     assert (round(sizing.metrics["loop_gain_db"], 1), round(sizing.metrics["phase_margin_deg"], 1),
@@ -264,10 +264,10 @@ def test_docs_ldo_sizing_two_stage_example():
     own = size_error_amp(recognize_error_amp(circuit), _tech(),
                          error_amp_spec(model, pass_sizing, spec))
     assert (round(own.resistors[R_REF] / 1e3, 1), round(own.capacitors[C_REF] * 1e12, 2)) == \
-        (20.8, 0.24)
+        (20.8, 0.32)
     as_op_amp = replace(sizing, resistors={**sizing.resistors, **own.resistors},
                         capacitors=dict(own.capacitors))
-    assert round(simulate_ldo(text, as_op_amp, _tech(), spec)["phase_margin_deg"], 1) == 13.4
+    assert round(simulate_ldo(text, as_op_amp, _tech(), spec)["phase_margin_deg"], 1) == 11.9
 
 
 @pytest.mark.spice

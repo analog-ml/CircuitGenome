@@ -75,6 +75,19 @@ def size_pass_device(model: GmIdModel, spec: LdoSpec, l_mult: float = 1.0,
     return replace(sizing, fingers=math.ceil(w_um / tech.width.max - 1e-9))
 
 
+def gate_capacitance(model: GmIdModel, sizing: TransistorSizing) -> float:
+    """The capacitance a PMOS's gate puts on the node that drives it: the
+    pass gate's, or the pass-gate follower's.
+
+    :param model: the gm/Id model.
+    :param sizing: the device's sizing.
+    :returns: its gate's capacitance to the source and to the drain together
+        (:meth:`~circuitgenome.sizer.devices.gmid_model.GmIdModel.gate_caps`),
+        in F.
+    """
+    return sum(model.gate_caps("pmos", sizing.w_um, sizing.l_um, sizing.ids_a))
+
+
 def at_load(model: GmIdModel, sizing: TransistorSizing, current: float) -> TransistorSizing:
     """The pass device's sizing read at another current: same geometry, its
     ``Vgs`` and ``Vdsat`` taken from the table there.
