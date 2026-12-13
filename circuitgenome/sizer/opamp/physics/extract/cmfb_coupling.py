@@ -44,7 +44,8 @@ def cmfb_coupling(view: CircuitView, mosfets: list[Device], model, sizing,
 
     :param view: the circuit's structural view; its ``cmfb`` slot is read.
     :param mosfets: every MOSFET of the circuit.
-    :param model: the device model, read for ``gm``, ``gds`` and ``cgg``.
+    :param model: the device model, read for ``gm``, ``gds`` and each gate's
+        capacitance (:attr:`~.device_model.SizedDevice.gate_cap`).
     :param sizing: each device's sizing by ref.
     :param resistor_ohms: sized resistor values by ref.
     :returns: ``(gm_c in A/V, pole in Hz)``, the pole ``None`` when the
@@ -80,7 +81,7 @@ def cmfb_coupling(view: CircuitView, mosfets: list[Device], model, sizing,
         sd = SizedDevice(model, d, sizing[d.ref])
         dn, gn, sn = (d.terminals.get(t) for t in "dgs")
         net.mosfet(dn, gn, sn, sd.gm, sd.gds())
-        net.cap(gn, None, sd.cgg)
+        net.cap(gn, None, sd.gate_cap)
     for r in resistors:
         ohms = resistor_ohms.get(r.ref, 0.0)
         if ohms <= 0:              # unsized: the sense net follows the outputs
@@ -93,7 +94,7 @@ def cmfb_coupling(view: CircuitView, mosfets: list[Device], model, sizing,
         return None
     out = loads[0].terminals.get("g")
     for d in loads:
-        net.cap(out, None, SizedDevice(model, d, sizing[d.ref]).cgg)
+        net.cap(out, None, SizedDevice(model, d, sizing[d.ref]).gate_cap)
     try:
         v_out = net.solve(({o: 1.0 for o in _FD_OUTPUTS},))[net.named[out], 0]
     except np.linalg.LinAlgError:

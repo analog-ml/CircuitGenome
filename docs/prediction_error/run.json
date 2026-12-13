@@ -1,9 +1,0 @@
-{
-  "tech": "gf180mcu",
-  "spec": "docs/prediction_error/spec.yaml",
-  "n_per_template": 100,
-  "seed": 0,
-  "commit": "8073930",
-  "ngspice": "ngspice-44.2",
-  "date": "2026-12-03"
-}

@@ -96,6 +96,13 @@ class DeviceModel(Protocol):
         """
         ...
 
+    def gate_caps(self, dtype: str, w_um: float, l_um: float,
+                  ids: float) -> tuple[float, float]:
+        """The gate's capacitance to the source and to the drain in F, as a
+        small signal sees them: ``(Cgs, Cgd)``, overlaps included where the
+        backend measures them."""
+        ...
+
     def cdb(self, dtype: str, w_um: float) -> float:
         """Drain junction capacitance in F, or ``0.0`` when the tech has no
         ``cdb`` (see :func:`~.device_model.cdb`)."""
@@ -226,10 +233,12 @@ class SizedDevice:
         return self.model.cgs(self.device.type, self.sizing.w_um, self.sizing.l_um)
 
     @property
-    def cgg(self) -> float:
-        """Total gate capacitance in F at the device's inversion level."""
+    def gate_cap(self) -> float:
+        """The gate's whole capacitance in F as a small signal sees it, to the
+        source and the drain together, overlaps included
+        (:meth:`DeviceModel.gate_caps`)."""
         s = self.sizing
-        return self.model.cgg(self.device.type, s.w_um, s.l_um, s.ids_a)
+        return sum(self.model.gate_caps(self.device.type, s.w_um, s.l_um, s.ids_a))
 
     @property
     def cdb(self) -> float:
@@ -265,7 +274,8 @@ def node_cap_at(model: DeviceModel, dtype: str, s: TransistorSizing,
     :param s: the device's sizing as it stands.
     :param c_node: the node's capacitance in F at that sizing.
     :param gate_cap: the device's gate capacitance in F at a width in µm: the
-        same reading ``c_node`` was built from (``cgs`` or ``cgg``).
+        same reading ``c_node`` was built from (``cgs`` or the summed
+        :meth:`DeviceModel.gate_caps`).
     :param capped: keep the width at or under the widest single device;
         ``False`` for a device the geometry builds from parallel fingers.
     :returns: a function from gm in A/V to the node's capacitance in F.

@@ -246,8 +246,10 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
     signal device drains into its mirror instead).  Behind a buffer the last
     gain stage's output is the follower's gate.
 
-    A gate is read at its inversion level, which a weak-inversion second
-    stage needs, unless the compensation scheme keeps the ``Cox`` estimate
+    A gate is read as a small signal sees it, to the source and the drain
+    together, overlaps included (:attr:`~.device_model.SizedDevice.gate_cap`):
+    a weak-inversion second stage carries far less than the ``Cox`` estimate.
+    A compensation scheme can keep the ``Cox`` estimate instead
     (:attr:`~.compensation.CompensationRules.gate_caps_from_cox`).
 
     :param first_out: the first stage's output net.
@@ -258,7 +260,8 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
     :param sizing: ref -> the device's solved sizing.
     :param model: the device model.
     :param gate_caps_from_cox: read each gate as ``(2/3)·W·L·Cox``
-        (``model.cgs``) instead of at its inversion level (``model.cgg``).
+        (``model.cgs``) instead of its AC-measured capacitance
+        (:attr:`~.device_model.SizedDevice.gate_cap`).
     :returns: one capacitance in F per gain stage, input pair first; ``0.0``
         throughout a single-stage amplifier.
     """
@@ -273,7 +276,7 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
                    and not (terminal == "g" and d is follower))
 
     def gate(sd: SizedDevice) -> float:
-        return sd.cgs if gate_caps_from_cox else sd.cgg
+        return sd.cgs if gate_caps_from_cox else sd.gate_cap
 
     def cdb(sd: SizedDevice) -> float:
         return sd.cdb
