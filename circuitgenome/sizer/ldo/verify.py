@@ -38,16 +38,19 @@ The benches:
   ``cl·vout/Δiload``, the time the step alone would take to empty the output
   capacitor.  The droop is how far ``vout`` dips below its level before the
   step.
+* **Output error.**  The operating point at ``iload_min`` and at
+  ``iload_max``: how far ``vout`` sits from its target (#482).
 """
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 
 from ..models import SizingResult, TechParams
 from ..spice.netlist import dut, inject_sizes, parse_subckt
-from ..spice.ngspice import run
+from ..spice.ngspice import run, run_capture
 from ..spice.rig import iref_sink, supply_and_bias
 from ..spice.waveform import pulse_source
 from .models import LDO_METRICS, LdoSpec
@@ -192,6 +195,25 @@ def _supply_sweep(tech, name, ports, body, spec, ibias, corner) -> tuple[float |
     return line, float(x - target)
 
 
+def _vout_error(tech, name, ports, body, spec, ibias, corner) -> float | None:
+    """How far ``vout`` sits from its target at DC, the worse of
+    ``iload_min`` and ``iload_max``.
+
+    :returns: ``max |vout − spec.vout|`` in V, ``None`` when a run fails
+        or settles ``vout`` outside ground and ``vdd``: ngspice's dead state,
+        which the output cannot physically reach.
+    """
+    errors = []
+    for iload in (spec.iload_min, spec.iload_max):
+        out = run_capture(_deck(tech, name, ports, body, spec, ibias, iload,
+                                "op\nprint v(vout)", corner))
+        found = re.search(r"v\(vout\)\s*=\s*([-\d.e+]+)", out or "")
+        if found is None or not 0.0 <= float(found.group(1)) <= spec.vdd:
+            return None
+        errors.append(abs(float(found.group(1)) - spec.vout))
+    return max(errors)
+
+
 def _load_sweep(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """Load regulation from a DC sweep of the load ±10 % around ``iload_max``.
 
@@ -288,6 +310,7 @@ def simulate_ldo(netlist_text: str, result: SizingResult, tech: TechParams,
         "iq_a": _iq(*args, corner),
         "psrr_db": _psrr(*args, corner),
         "droop_v": _load_step(*args, corner),
+        "vout_error_v": _vout_error(*args, corner),
     }
     labels = {m.key: m.label for m in LDO_METRICS}
     measured["notes"] = [f"{labels[k]} not measured" for k, v in measured.items()

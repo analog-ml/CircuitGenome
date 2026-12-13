@@ -10,6 +10,9 @@
 # gate travels the 0.37 V between its two levels, and the output has to fall
 # about as far to move it there (docs/theory/ldo_sizing.rst).  The other
 # bounds are the LDO benchmark's.
+#
+# vout_error_max_v is how far vout may sit from 1.8 V at DC, at either load
+# (#482): 1 %, a common LDO accuracy figure, the reference's own error aside.
 vdd: 3.3
 vref: 1.2
 vout: 1.8
@@ -26,3 +29,4 @@ load_reg_max_v_per_a: 2
 iq_max_a: 2.0e-4
 psrr_min_db: 40
 droop_max_v: 0.45
+vout_error_max_v: 0.018

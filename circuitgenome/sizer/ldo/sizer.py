@@ -68,7 +68,7 @@ from .error_amp import (
 )
 from .load_step import coupled_droop, droop
 from .loop import loop_readings, node_drive, quiescent_levels, to_db
-from .reach import resistor_load_reach
+from .reach import output_error, resistor_load_reach
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import (
     VDSAT_FRACTION,
@@ -175,7 +175,9 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
         has it: a search that sizes one LDO many times recognises it once.
     :returns: every device's sizing and the predicted metrics, keyed by
         :data:`~.models.LDO_METRICS`, with ``ibias_a`` the bias current of
-        the last round that was kept.  ``solver_status`` and the error amplifier's
+        the last round that was kept.  The output error is predicted only
+        for an LDO that passes the checks, and only where its error
+        amplifier settles on the I–V table (:func:`~.reach.output_error`).  ``solver_status`` and the error amplifier's
         warnings are the op-amp sizer's; ``bias_feasible`` is ``False`` when
         the error amplifier cannot bias or cannot reach the pass gate's
         levels (a resistor load's reach is settled on the I–V table,
@@ -207,6 +209,8 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
                           raised.metrics.get("phase_margin_deg"), step):
             break
         result = raised
+    if result.bias_feasible:
+        _add_output_error(circuit, tech, model, spec, result)
     pm, target = result.metrics.get("phase_margin_deg"), spec.phase_margin_min_deg
     if pm is not None and target is not None and pm < target + PM_MODEL_MARGIN_DEG:
         result.warnings.append(
@@ -273,6 +277,30 @@ def raise_pays(pm_before: float, pm_after: float | None, step: float) -> bool:
         return pm_after > pm_before
     promised = 90.0 - math.degrees(math.atan(math.tan(math.radians(90.0 - pm_before)) / step))
     return pm_after - pm_before >= PM_MIN_GAIN * (promised - pm_before)
+
+
+def _add_output_error(circuit, tech, model, spec, result) -> None:
+    """Predict how far the closed loop holds ``vout`` from its target
+    (:func:`~.reach.output_error`) and add it, with its margin, to the
+    result.  It is predicted once, after the bias loop: the loop does not
+    steer on it, and it settles the error amplifier on the I–V table.
+
+    :param circuit: the LDO circuit.
+    :param tech: the technology.
+    :param model: the gm/Id model.
+    :param spec: the LDO spec.
+    :param result: the LDO's sizing, changed in place.
+    """
+    pass_sizing = result.transistors[pass_device(circuit).ref]
+    levels = [gate_level(model, pass_sizing, spec.vdd, iload, spec)
+              for iload in (spec.iload_min, spec.iload_max)]
+    error = output_error(circuit, result.transistors, result.resistors, spec, tech, levels)
+    if error is None:
+        return
+    result.metrics["vout_error_v"] = error
+    if spec.vout_error_max_v is not None:
+        metric = next(m for m in LDO_METRICS if m.key == "vout_error_v")
+        result.margins["vout_error_v"] = metric.margin(error, spec)
 
 
 def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,

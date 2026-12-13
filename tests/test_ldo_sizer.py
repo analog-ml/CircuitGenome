@@ -43,7 +43,7 @@ from circuitgenome.sizer.ldo.error_amp import (
 )
 from circuitgenome.sizer.ldo.load_step import droop
 from circuitgenome.sizer.ldo.loop import input_supply, loop_readings
-from circuitgenome.sizer.ldo.reach import resistor_load_reach
+from circuitgenome.sizer.ldo.reach import output_error, resistor_load_reach
 from circuitgenome.sizer.ldo.sizer import (
     PM_AIM_DEG,
     PM_MAX_STEP,
@@ -502,6 +502,24 @@ def test_docs_ldo_sizing_sky130_reach():
         feasible[template] = sum(size_ldo(c, tech, spec).bias_feasible for c in circuits)
     assert feasible == {"ldo_one_stage_ea": 16, "ldo_one_stage_ea_buffered": 0,
                         "ldo_two_stage_ea": 72}
+
+
+def test_the_output_error_follows_the_first_stages_gain():
+    """A resistor load's gain of a few leaves the output far from its
+    target; a mirror load's holds it within millivolts (#482)."""
+    resistor = size_ldo(_circuit(*RESISTOR_EA), _tech(), SPEC)
+    mirror = size_ldo(_circuit(*MIRROR_EA), _tech(), SPEC)
+    assert (round(resistor.metrics["vout_error_v"] * 1e3), round(mirror.metrics["vout_error_v"] * 1e3, 1)) \
+        == (151, 7.5)
+    assert "vout_error_v" not in mirror.margins
+    bounded = size_ldo(_circuit(*MIRROR_EA), _tech(), replace(SPEC, vout_error_max_v=0.018))
+    assert bounded.margins["vout_error_v"] == pytest.approx(0.018 - mirror.metrics["vout_error_v"])
+
+
+def test_the_output_error_needs_an_iv_table():
+    result = size_ldo(_circuit(*MIRROR_EA), _tech(), SPEC)
+    assert output_error(_circuit(*MIRROR_EA), result.transistors, result.resistors, SPEC,
+                        replace(_tech(), iv_table=None), [1.0, 2.0]) is None
 
 
 def test_an_ldo_with_a_net_past_a_rail_is_turned_away():
