@@ -43,6 +43,13 @@ FB_POINTS = 25
 STEP_S, STEP_GROWTH, STEP_MAX_S, MAX_STEPS = 1e-9, 1.5, 1e-3, 300
 #: How far, in V, no node may move in a step for the circuit to have settled.
 SETTLED_V = 1e-7
+#: The most a node may move in one step, in V.  A step is a linearised
+#: solve; on a stack of cascodes a long one overshoots far past the rails,
+#: and the limit lets it walk there instead.
+STEP_LIMIT_V = 0.1
+#: How far past a rail, in V, a settled level counts as unphysical: the
+#: settling has not found the circuit's state.
+RAIL_SLACK_V = 0.05
 
 
 @cache
@@ -55,22 +62,26 @@ def _iv_table(path: str) -> IvTable:
     return IvTable(path)
 
 
-def _settle(network: Network, driven: np.ndarray, start: np.ndarray) -> np.ndarray:
+def _settle(network: Network, driven: np.ndarray, start: np.ndarray,
+            top_v: float) -> np.ndarray | None:
     """Step the network until no node moves any more.
 
     :param network: the circuit.
     :param driven: the driven nets' levels in V, held throughout.
     :param start: the nodes' levels to start from, in V.
-    :returns: the nodes' settled levels in V.
+    :param top_v: the upper rail in V; the lower is 0 V.
+    :returns: the nodes' settled levels in V; ``None`` when they do not
+        settle within :data:`MAX_STEPS`, or settle past a rail.
     """
     x, step_s = start.copy(), STEP_S
     for _ in range(MAX_STEPS):
-        moved = network.step(x, driven, driven, step_s).x
-        settled = float(np.max(np.abs(moved - x))) < SETTLED_V
-        x, step_s = moved, min(step_s * STEP_GROWTH, STEP_MAX_S)
-        if settled:
-            break
-    return x
+        move = np.clip(network.step(x, driven, driven, step_s).x - x,
+                       -STEP_LIMIT_V, STEP_LIMIT_V)
+        x, step_s = x + move, min(step_s * STEP_GROWTH, STEP_MAX_S)
+        if float(np.max(np.abs(move))) < SETTLED_V:
+            inside = (x > -RAIL_SLACK_V) & (x < top_v + RAIL_SLACK_V)
+            return x if bool(np.all(inside)) else None
+    return None
 
 
 def resistor_load_reach(circuit: SynthesizedCircuit,
@@ -87,7 +98,8 @@ def resistor_load_reach(circuit: SynthesizedCircuit,
     :param tech: the technology; it needs an I–V table.
     :returns: the level in V; ``None`` when the check does not apply: no
         I–V table, an NMOS pass device (its output follows the gate, which
-        a held ``fb`` would ignore), or an output with no load resistor on it.
+        a held ``fb`` would ignore), an output with no load resistor on it,
+        or a circuit that settles at no feedback level (:func:`_settle`).
     """
     pass_dev = pass_device(circuit)
     devices = [d for _, d in circuit.devices]
@@ -105,8 +117,11 @@ def resistor_load_reach(circuit: SynthesizedCircuit,
     driven = [net for net in ("vdd!", "gnd!", VREF, "ibias", FB)
               if net in nets or net in ("vdd!", "gnd!")]
     network = Network(kept, transistors, resistors, tech, _iv_table(tech.iv_table), driven, {})
-    x, highest = np.full(network.n_nodes, spec.ea_vdd / 2), -np.inf
+    start, levels = np.full(network.n_nodes, spec.ea_vdd / 2), []
     for fb in np.linspace(0.0, spec.feedback_ratio * spec.vdd, FB_POINTS):
-        x = _settle(network, np.array([{**held, FB: fb}[net] for net in driven]), x)
-        highest = max(highest, float(x[network.nodes.index(output)]))
-    return highest
+        x = _settle(network, np.array([{**held, FB: fb}[net] for net in driven]), start,
+                    spec.ea_vdd)
+        if x is not None:
+            start = x
+            levels.append(float(x[network.nodes.index(output)]))
+    return max(levels) if levels else None
