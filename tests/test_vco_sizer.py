@@ -110,7 +110,7 @@ def test_the_metrics_bound_the_tuning_range_the_power_and_the_tuning_curve():
 
 def test_it_needs_both_tables():
     with pytest.raises(UnsupportedTechError, match="I–V table"):
-        size_vco(_vco(*BOTH), load_tech("sky130"), SPEC)
+        size_vco(_vco(*BOTH), replace(_tech(), iv_table=None), SPEC)
 
 
 def test_every_vco_reaches_its_target_and_stays_under_its_ceiling():
