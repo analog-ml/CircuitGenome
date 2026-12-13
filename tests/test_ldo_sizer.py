@@ -43,6 +43,7 @@ from circuitgenome.sizer.ldo.error_amp import (
 )
 from circuitgenome.sizer.ldo.load_step import droop
 from circuitgenome.sizer.ldo.loop import input_supply, loop_readings
+from circuitgenome.sizer.ldo.reach import resistor_load_reach
 from circuitgenome.sizer.ldo.sizer import (
     PM_AIM_DEG,
     PM_MAX_STEP,
@@ -499,7 +500,7 @@ def test_docs_ldo_sizing_sky130_reach():
     for template in ("ldo_one_stage_ea", "ldo_one_stage_ea_buffered", "ldo_two_stage_ea"):
         circuits = synthesize({"topology": template}, circuit_type="ldo")
         feasible[template] = sum(size_ldo(c, tech, spec).bias_feasible for c in circuits)
-    assert feasible == {"ldo_one_stage_ea": 16, "ldo_one_stage_ea_buffered": 4,
+    assert feasible == {"ldo_one_stage_ea": 10, "ldo_one_stage_ea_buffered": 0,
                         "ldo_two_stage_ea": 60}
 
 
@@ -554,4 +555,22 @@ def test_an_nmos_pass_ldo_reads_its_line_regulation_on_vin():
     assert "mn1_pass_device" in result.transistors and PASS_REF not in result.transistors
     assert input_supply([d for _, d in _circuit(*MIRROR_EA, NMOS_PASS).devices]) == "vin"
     assert input_supply([d for _, d in _circuit(*MIRROR_EA).devices]) == "vdd!"
+
+
+def test_the_resistor_load_reach_applies_only_where_it_can_be_settled():
+    """#476: a PMOS pass device behind a resistor load, on a technology with an
+    I–V table.  A GF180 resistor load lifts its output to the rail."""
+    resistor = _circuit(*RESISTOR_EA)
+    result = size_ldo(resistor, _tech(), SPEC)
+    assert round(resistor_load_reach(resistor, result.transistors, result.resistors, SPEC,
+                                     _tech()), 2) == 3.3
+    mirror = _circuit(*MIRROR_EA)
+    result = size_ldo(mirror, _tech(), SPEC)
+    assert resistor_load_reach(mirror, result.transistors, result.resistors, SPEC, _tech()) is None
+    nmos = _circuit(*RESISTOR_EA, NMOS_PASS)
+    result = size_ldo(nmos, _tech(), NMOS_SPEC)
+    assert resistor_load_reach(nmos, result.transistors, result.resistors, NMOS_SPEC,
+                               _tech()) is None
+    assert resistor_load_reach(resistor, result.transistors, result.resistors, SPEC,
+                               replace(_tech(), iv_table=None)) is None
 

@@ -68,6 +68,7 @@ from .error_amp import (
 )
 from .load_step import coupled_droop, droop
 from .loop import loop_readings, node_drive, quiescent_levels, to_db
+from .reach import resistor_load_reach
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import (
     VDSAT_FRACTION,
@@ -177,7 +178,9 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
         the last round that was kept.  ``solver_status`` and the error amplifier's
         warnings are the op-amp sizer's; ``bias_feasible`` is ``False`` when
         the error amplifier cannot bias or cannot reach the pass gate's
-        levels, or a net would sit past a rail (:data:`RAIL_SLACK_V`).  A
+        levels (a resistor load's reach is settled on the I–V table,
+        :func:`~.reach.resistor_load_reach`), or a net would sit past a rail
+        (:data:`RAIL_SLACK_V`).  A
         phase margin still short at the end is a warning.
     :raises UnsupportedTechError: when ``tech`` has no gm/Id table.
     :raises ValueError: when the dropout bound is below what the technology
@@ -302,9 +305,12 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
     if ea_result.transistors:
         _compensate(circuit, model, transistors, resistors, capacitors, spec, intent)
     warnings = [f"error amplifier: {w}" for w in ea_result.warnings]
-    misses = swing_misses(output_window(error_amp.circuit, ea_result.transistors,
-                                        ea_spec),
-                          output_range(model, pass_sizing, spec, follower))
+    low, high = output_window(error_amp.circuit, ea_result.transistors, ea_spec)
+    reach = (resistor_load_reach(circuit, transistors, resistors, spec, tech)
+             if ea_result.transistors else None)
+    if reach is not None:
+        high = reach if high is None else min(high, reach)
+    misses = swing_misses((low, high), output_range(model, pass_sizing, spec, follower))
     misses += _compensation_misses(circuit, capacitors, spec)
     if ea_result.transistors:
         misses += _level_misses(circuit, model, transistors, resistors, spec)

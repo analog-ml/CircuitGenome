@@ -37,6 +37,10 @@ Error amplifier
    :members:
    :undoc-members:
 
+.. automodule:: circuitgenome.sizer.ldo.reach
+   :members:
+   :undoc-members:
+
 Pass-gate buffer
 ----------------
 
