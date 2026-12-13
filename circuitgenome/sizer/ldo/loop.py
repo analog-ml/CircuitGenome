@@ -57,6 +57,9 @@ from .models import LdoSpec
 #: The LDO template's nets: the reference input, the feedback node, the
 #: output and the pass gate.
 VREF, FB, VOUT, GATE = "vref", "fb", "vout", "net_gate"
+#: The input supply an NMOS pass device draws from, apart from the error
+#: amplifier's rail ``vdd!`` (#399).
+VIN = "vin"
 #: The first stage's output in a two-stage error amplifier: the second
 #: stage's input, where the compensation network starts.
 FIRST_STAGE_OUTPUT = "net_mid"
@@ -89,8 +92,9 @@ def quiescent_levels(circuit: SynthesizedCircuit, model: GmIdModel,
         (:func:`~circuitgenome.sizer.network.node_levels.estimate_node_levels`).
     """
     devices = [d for _, d in circuit.devices]
-    pinned = {net: rail_level(net, spec.vdd, spec.vss) for net in RAILS}
-    pinned.update({VREF: spec.vref, FB: spec.vref, VOUT: spec.vout, GATE: gate_v})
+    pinned = {net: rail_level(net, spec.ea_vdd, spec.vss) for net in RAILS}
+    pinned.update({VREF: spec.vref, FB: spec.vref, VOUT: spec.vout, GATE: gate_v,
+                   VIN: spec.vdd})
     if FOLLOWER_REF in sizing:
         pinned[EA_OUTPUT] = gate_v - abs(sizing[FOLLOWER_REF].vgs_v)
     return estimate_node_levels(
@@ -123,6 +127,17 @@ def _small_signal(devices: list[Device], model: GmIdModel,
     return params
 
 
+def input_supply(devices: list[Device]) -> str:
+    """The net of the supply the pass device draws the load current from:
+    :data:`VIN` when the LDO has one apart from the error amplifier's rail,
+    ``vdd!`` otherwise.
+
+    :param devices: the LDO's devices.
+    :returns: the net's name.
+    """
+    return VIN if any(VIN in d.terminals.values() for d in devices) else "vdd!"
+
+
 def drive_node(devices: list[Device]) -> str:
     """The net where the error amplifier's speed is set: its first stage's
     output in a two-stage amplifier, the follower's input behind a pass-gate
@@ -151,7 +166,7 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
     :returns: the network; the rails, ``vref`` and the three test nets are
         held.
     """
-    held = set(RAILS) | {VREF, _OPENED_INPUT, _TEST_CURRENT, _EA_OUTPUT_CURRENT}
+    held = set(RAILS) | {VREF, VIN, _OPENED_INPUT, _TEST_CURRENT, _EA_OUTPUT_CURRENT}
     net = Network()
     for name in sorted({n for d in devices for n in d.terminals.values()} - held):
         net.node(name)
@@ -260,7 +275,7 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
         amplifier's compensation, when it has one.
     :returns: ``loop_gain`` (V/V at DC, positive for negative feedback),
         ``phase_margin_deg`` and ``crossover_hz`` (:func:`_phase_margin`),
-        ``line_v_per_v`` (``|Δvout/Δvdd|``), ``zout_ohm``
+        ``line_v_per_v`` (``|Δvout/Δvin|`` on the :func:`input_supply`), ``zout_ohm``
         (``|Δvout/Δiload|``), and the error amplifier's drive of its
         :func:`drive_node`: ``ea_gm`` (A/V from its opened input to the
         node), ``ea_out_ohm`` (the resistance at the node), ``ea_out_cap_f``
@@ -289,7 +304,8 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
     try:
         closed = _network(devices, params, resistor_ohms, capacitor_f or {}, spec,
                           opened=False)
-        line, zout = closed.solve(({"vdd!": 1.0}, {_TEST_CURRENT: 1.0}))[closed.named[VOUT]]
+        line, zout = closed.solve(({input_supply(devices): 1.0},
+                                   {_TEST_CURRENT: 1.0}))[closed.named[VOUT]]
         out["line_v_per_v"], out["zout_ohm"] = abs(float(line)), abs(float(zout))
     except np.linalg.LinAlgError:
         pass

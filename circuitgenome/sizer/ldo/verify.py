@@ -72,7 +72,8 @@ LOAD_STEP_WINDOWS = 5.0
 _BREAK_L_H, _INJECT_C_F = 1e12, 1e3
 
 #: The LDO's ports as the rig names its nets.
-_NETMAP = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vdd!": "vdd", "gnd!": "0"}
+_NETMAP = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vin": "vin", "vdd!": "vdd",
+           "gnd!": "0"}
 
 _OPTIONS = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
 
@@ -92,13 +93,17 @@ def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
     :param iload: the load current in A.
     :param control: the ``.control`` block's commands.
     :param corner: the PDK corner; ``None`` for the nominal one.
-    :param supply_ac: ride 1 V AC on the supply.
+    :param supply_ac: ride 1 V AC on the supply the pass device draws from
+        (:func:`_input_source`).
     :param load_source: the load's source line, in place of the DC sink at
         ``iload``; it must be named ``Iload`` and sink from ``vout``.
     :returns: the deck text.
     """
+    split = "vin" in ports        # the pass device has an input supply of its own
     return (dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
-            + supply_and_bias(spec.vdd, ibias, supply_ac, sink=iref_sink(body))
+            + supply_and_bias(spec.ea_vdd, ibias, supply_ac and not split,
+                              sink=iref_sink(body))
+            + (f"Vin vin 0 dc {spec.vdd}{' ac 1' if supply_ac else ''}\n" if split else "")
             + f"Vref vref 0 dc {spec.vref}\n"
             + (load_source or f"Iload vout 0 dc {iload}") + "\n"
             + (f"Cl vout cl_esr {spec.cl}\nResr cl_esr 0 {spec.esr}\n" if spec.esr > 0
@@ -106,6 +111,17 @@ def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
             + f".nodeset v(vout)={spec.vout} v(xdut.fb)={spec.vref}\n" + _OPTIONS
             + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n"
             + f".control\n{control}\n.endc\n.end\n")
+
+
+def _input_source(ports: list[str]) -> str:
+    """The source of the supply the pass device draws from: ``Vin`` when the
+    LDO has an input supply apart from the error amplifier's rail, ``Vsup``
+    otherwise.
+
+    :param ports: the LDO subcircuit's ports.
+    :returns: the source's name in the deck.
+    """
+    return "Vin" if "vin" in ports else "Vsup"
 
 
 def _opened(body: list[str]) -> list[str]:
@@ -154,7 +170,7 @@ def _supply_sweep(tech, name, ports, body, spec, ibias, corner) -> tuple[float |
         run fails or the output never falls 1 % within the sweep.
     """
     step = 5e-3
-    control = (f"dc Vsup {spec.vdd + 0.1} {spec.vout - 0.2} {-step}\n"
+    control = (f"dc {_input_source(ports)} {spec.vdd + 0.1} {spec.vout - 0.2} {-step}\n"
                "wrdata __OUT__ v(vout)")
     table = run(_deck(tech, name, ports, body, spec, ibias, spec.iload_max, control, corner))
     if table is None:
@@ -201,13 +217,15 @@ def _psrr(tech, name, ports, body, spec, ibias, corner) -> float | None:
 def _iq(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """The supply current at no external load.
 
-    :returns: ``|I(vdd)|`` in A, ``None`` when the run fails.
+    :returns: ``|I(vdd)|``, plus ``|I(vin)|`` on an LDO with an input
+        supply of its own, in A; ``None`` when the run fails.
     """
-    control = "op\nwrdata __OUT__ i(Vsup)"
+    sources = ["Vsup", "Vin"] if "vin" in ports else ["Vsup"]
+    control = "op\nwrdata __OUT__ " + " ".join(f"i({s})" for s in sources)
     table = run(_deck(tech, name, ports, body, spec, ibias, 0.0, control, corner))
     if table is None:
         return None
-    return abs(float(table[0, -1]))
+    return sum(abs(float(i)) for i in table[0, 1::2])
 
 
 def _load_step(tech, name, ports, body, spec, ibias, corner) -> float | None:

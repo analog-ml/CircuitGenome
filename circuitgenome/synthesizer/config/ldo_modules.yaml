@@ -7,6 +7,11 @@
 #   pass_device:      gate, out, vdd
 #                       - gate : driven by the error amplifier's output
 #                       - out  : the regulated output, vout
+#   follower_pass_device: gate, out, vin, gnd
+#                       - gate : driven by the error amplifier's output
+#                       - out  : the regulated output, vout
+#                       - vin  : the input supply it draws from, apart from the
+#                                error amplifier's higher rail vdd! (#399)
 #   feedback_network: top, fb, gnd
 #                       - top  : the regulated output, vout
 #                       - fb   : the divided-down output the error amplifier
@@ -27,6 +32,22 @@ modules:
       - {name: vdd,  role: supply}
     devices:
       - {ref: mp1, type: pmos, d: out, g: gate, s: vdd, b: vdd}
+
+  # An NMOS source follower: its drain on the input supply vin, its source
+  # on the output.  It regulates down to a dropout of one Vdsat like the PMOS,
+  # but its gate must sit one Vgs above vout, so the error amplifier runs from
+  # a higher rail (vdd!).  It does not invert, so the error amplifier's
+  # inverting input takes fb.  Its bulk is on ground, as in a p-substrate.
+  - name: nmos_source_follower_pass
+    category: follower_pass_device
+    display_name: "NMOS Source-Follower Pass Device"
+    ports:
+      - {name: gate, role: input}
+      - {name: out,  role: output}
+      - {name: vin,  role: input}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: vin, g: gate, s: out, b: gnd}
 
   # ── FEEDBACK NETWORK ────────────────────────────────────────────────────
   # Sets vout = vref·(1 + R1/R2).  Its current is also a minimum load.

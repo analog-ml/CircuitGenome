@@ -38,6 +38,7 @@ LDO = "ldo_one_stage_ea"
 BUFFERED = "ldo_one_stage_ea_buffered"
 TWO_STAGE = "ldo_two_stage_ea"
 CAPLESS = "ldo_one_stage_ea_capless"
+NMOS_PASS = "ldo_one_stage_ea_nmos_pass"
 
 #: Supply, reference and divider of the hand-sized test LDO: vout = 1.8 V.
 VDD, VREF, R1, R2 = 3.3, 1.2, 100e3, 200e3
@@ -89,8 +90,9 @@ def test_unknown_circuit_type_is_refused():
 
 def test_ldo_modules_add_their_categories_to_the_op_amp_pool():
     modules, topologies = load_circuit_type("ldo")
-    assert [t.name for t in topologies] == [LDO, BUFFERED, TWO_STAGE, CAPLESS]
+    assert [t.name for t in topologies] == [LDO, BUFFERED, TWO_STAGE, CAPLESS, NMOS_PASS]
     assert [v.name for v in modules["pass_device"]] == ["pmos_common_source_pass"]
+    assert [v.name for v in modules["follower_pass_device"]] == ["nmos_source_follower_pass"]
     assert [v.name for v in modules["feedback_network"]] == ["resistor_divider"]
     assert [v.name for v in modules["input_pair"]] == \
         [v.name for v in load_modules()["input_pair"]]

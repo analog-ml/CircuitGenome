@@ -41,7 +41,7 @@ from ..opamp.gmid.intent import GmIdIntent
 from ..opamp.models import SizingSpec
 from ..opamp.sizer import size_circuit
 from .models import LdoSpec
-from .pass_device import at_load, gate_capacitance, pass_current
+from .pass_device import at_load, gate_capacitance, pass_current, pass_type
 
 #: The error amplifier's output net in its op-amp netlist, and the slot whose
 #: devices are its input pair.
@@ -87,19 +87,24 @@ def equivalent_opamp(circuit: SynthesizedCircuit) -> tuple[TopologyTemplate, Syn
 
 def gate_level(model: GmIdModel, pass_sizing: TransistorSizing, vin: float,
                iload: float, spec: LdoSpec) -> float:
-    """The pass gate's level at a supply and a load: ``vin − |Vgs|``.
+    """The pass gate's level at a supply and a load: ``vin − |Vgs|`` for a
+    PMOS pass device; ``vout + Vgs`` for an NMOS follower, its threshold
+    raised by the body effect of its source at ``vout`` over a grounded bulk.
 
     Below the gm/Id table's weakest inversion the table's edge is read, which
-    overstates ``|Vgs|``: the true gate sits somewhat higher.
+    overstates ``|Vgs|``: a PMOS's true gate sits somewhat higher, an NMOS's
+    lower.
 
     :param model: the gm/Id model.
     :param pass_sizing: the pass device's sizing.
-    :param vin: the supply in V.
+    :param vin: the supply in V; an NMOS follower's gate does not depend on it.
     :param iload: the load current in A.
-    :param spec: the LDO spec (for the divider's bleed current).
+    :param spec: the LDO spec (for the divider's bleed current and ``vout``).
     :returns: the gate level in V.
     """
     at = at_load(model, pass_sizing, pass_current(spec, iload))
+    if pass_type(pass_sizing) == "nmos":
+        return spec.vout + at.vgs_v + model.body_vth_shift("nmos", spec.vout)
     return vin - abs(at.vgs_v)
 
 
@@ -110,13 +115,16 @@ def gate_range(model: GmIdModel, pass_sizing: TransistorSizing,
     :param model: the gm/Id model.
     :param pass_sizing: the pass device's sizing.
     :param spec: the LDO spec.
-    :returns: ``(low, high)``: fully on at ``iload_max`` and the lowest
-        supply, ``vout + dropout_max_v`` (``vdd`` without a dropout bound);
-        nearly off at ``iload_min`` and ``vdd``.
+    :returns: ``(low, high)``.  A PMOS pass device: fully on at
+        ``iload_max`` and the lowest supply, ``vout + dropout_max_v``
+        (``vdd`` without a dropout bound); nearly off at ``iload_min`` and
+        ``vdd``.  An NMOS follower the other way round: nearly off at
+        ``iload_min``, fully on at ``iload_max``.
     """
     vin_low = spec.vdd if spec.dropout_max_v is None else spec.vout + spec.dropout_max_v
-    return (gate_level(model, pass_sizing, vin_low, spec.iload_max, spec),
-            gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec))
+    on = gate_level(model, pass_sizing, vin_low, spec.iload_max, spec)
+    off = gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec)
+    return (off, on) if pass_type(pass_sizing) == "nmos" else (on, off)
 
 
 def output_range(model: GmIdModel, pass_sizing: TransistorSizing, spec: LdoSpec,
@@ -140,10 +148,13 @@ def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing, spec: LdoSpe
                    follower: TransistorSizing | None = None) -> SizingSpec:
     """The op-amp spec the error amplifier is sized to.
 
-    Its inputs sit at ``vref`` and its output at the pass gate's level at
-    ``iload_max``.  It drives the pass device's gate capacitance.  Its gain
-    must make up the loop gain the pass device and the divider do not give,
-    ``T = A_ea·β·A_pass`` at ``iload_max``, the worse load.  Its output must
+    It runs from the error amplifier's rail (``spec.ea_vdd``).  Its inputs
+    sit at ``vref`` and its output at the pass gate's level at ``iload_max``.
+    It drives the pass device's gate capacitance.  Its gain must make up the
+    loop gain the pass device and the divider do not give,
+    ``T = A_ea·β·A_pass`` at ``iload_max``, the worse load: a PMOS pass
+    device's ``gm`` over the output's conductance, an NMOS follower's
+    ``gm/(gm + gmb + g_out)``, under one.  Its output must
     reach the top of :func:`output_range`, which the op-amp sizer turns into a
     bound on the load devices' ``Vdsat``.
 
@@ -158,22 +169,25 @@ def error_amp_spec(model: GmIdModel, pass_sizing: TransistorSizing, spec: LdoSpe
     :returns: the op-amp spec.
     """
     w, l, ids = pass_sizing.w_um, pass_sizing.l_um, pass_sizing.ids_a
+    dtype = pass_type(pass_sizing)
     driven = follower if follower is not None else pass_sizing
     shift = abs(follower.vgs_v) if follower is not None else 0.0
     gain_min_db = None
     if spec.loop_gain_min_db is not None:
-        g_out = (model.gds("pmos", w, l, ids, vds=spec.vdd - spec.vout)
+        g_out = (model.gds(dtype, w, l, ids, vds=spec.vdd - spec.vout)
                  + spec.i_bleed / spec.vout)
-        pass_gain = model.gm("pmos", w, l, ids) / g_out
+        gm = model.gm(dtype, w, l, ids)
+        pass_gain = (gm / (gm + model.gmb(dtype, w, l, ids, spec.vout) + g_out)
+                     if dtype == "nmos" else gm / g_out)
         gain_min_db = spec.loop_gain_min_db - 20.0 * math.log10(
             spec.feedback_ratio * pass_gain)
     return SizingSpec(
-        vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias,
+        vdd=spec.ea_vdd, vss=spec.vss, ibias=spec.ibias,
         cl=gate_capacitance(model, driven),
         gain_min_db=gain_min_db,
         output_swing_max_v=output_range(model, pass_sizing, spec, follower)[1],
         vcm_v=spec.vref,
-        vout_level_v=spec.vdd - abs(pass_sizing.vgs_v) - shift)
+        vout_level_v=gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec) - shift)
 
 
 def recognize_error_amp(circuit: SynthesizedCircuit) -> ErrorAmp:

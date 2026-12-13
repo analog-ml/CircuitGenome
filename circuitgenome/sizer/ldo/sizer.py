@@ -70,11 +70,12 @@ from .load_step import coupled_droop, droop
 from .loop import loop_readings, node_drive, quiescent_levels, to_db
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import (
-    PASS_REF,
     VDSAT_FRACTION,
     at_load,
     gate_capacitance,
     pass_current,
+    pass_device,
+    pass_type,
     size_divider,
     size_pass_device,
 )
@@ -190,7 +191,7 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
     model = GmIdModel(tech, GmIdLut(tech.gmid_lut),
                       (intent.error_amp or intent_for_tech(tech.name)).role_policy())
     pass_sizing = size_pass_device(model, spec, intent.pass_device_l_mult,
-                                   intent.pass_device_vdsat_fraction)
+                                   intent.pass_device_vdsat_fraction, pass_device(circuit))
     result = _size_at(circuit, tech, model, spec, spec.ibias, pass_sizing, error_amp,
                       intent)
     for _ in range(PM_ROUNDS):
@@ -291,7 +292,7 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
                 if has_buffer(circuit) else None)
     ea_spec = error_amp_spec(model, pass_sizing, biased, follower)
     ea_result = size_error_amp(error_amp, tech, ea_spec, intent.error_amp)
-    transistors = {**ea_result.transistors, PASS_REF: pass_sizing}
+    transistors = {**ea_result.transistors, pass_sizing.ref: pass_sizing}
     if follower is not None and ea_result.transistors:
         transistors[follower.ref] = follower
         transistors.update(size_buffer_bias(model, transistors[REFERENCE_REF], ibias,
@@ -344,24 +345,25 @@ def _compensate(circuit, model, transistors, resistors, capacitors, spec, intent
     across_pass = compensates_pass_device(circuit)
     if capacitor_ref is None or (resistor_ref is None and not across_pass):
         return
-    pass_sizing = transistors[PASS_REF]
+    pass_sizing = transistors[pass_device(circuit).ref]
+    dtype = pass_type(pass_sizing)
     light, heavy = (at_load(model, pass_sizing, pass_current(spec, iload))
                     for iload in (spec.iload_min, spec.iload_max))
     try:
         gm, _, c_node = node_drive(
-            circuit, model, {**transistors, PASS_REF: heavy}, resistors, spec,
+            circuit, model, {**transistors, pass_sizing.ref: heavy}, resistors, spec,
             gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     except np.linalg.LinAlgError:
         return
     c_gate = gate_capacitance(model, pass_sizing)
     if across_pass:
         resistor, capacitor = size_pass_compensation(
-            spec, gm, c_gate, clamped_gm(model, "pmos", light),
+            spec, gm, c_gate, clamped_gm(model, dtype, light),
             intent.compensation_pass_crossover_ratio)
     else:
         resistor, capacitor = size_compensation(
             spec, gm, second_stage_gm(circuit, model, transistors), c_node, c_gate,
-            clamped_gm(model, "pmos", light), clamped_gm(model, "pmos", heavy),
+            clamped_gm(model, dtype, light), clamped_gm(model, dtype, heavy),
             intent.compensation_zero_ratio, intent.compensation_esr_zero_fraction)
     capacitors[capacitor_ref] = capacitor
     if resistor_ref is not None:
@@ -384,15 +386,15 @@ def _level_misses(circuit, model, transistors, resistors, spec) -> list[str]:
     :param spec: the LDO spec.
     :returns: the reason for the net furthest out, or nothing.
     """
-    pass_sizing = transistors[PASS_REF]
+    pass_sizing = transistors[pass_device(circuit).ref]
     worst = (RAIL_SLACK_V, None, None)
     for iload in (spec.iload_min, spec.iload_max):
         levels = quiescent_levels(
-            circuit, model, {**transistors, PASS_REF: at_load(model, pass_sizing,
-                                                              pass_current(spec, iload))},
+            circuit, model, {**transistors, pass_sizing.ref: at_load(
+                model, pass_sizing, pass_current(spec, iload))},
             resistors, spec, gate_level(model, pass_sizing, spec.vdd, iload, spec))
         for net, level in levels.items():
-            past = max(spec.vss - level, level - spec.vdd)
+            past = max(spec.vss - level, level - spec.ea_vdd)
             if past > worst[0]:
                 worst = (past, net, level)
     past, net, level = worst
@@ -439,12 +441,12 @@ def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
         The quiescent current is the error amplifier's, the divider's bleed
         and, on a buffered template, the buffer's.
     """
-    pass_sizing = transistors[PASS_REF]
+    pass_sizing = transistors[pass_device(circuit).ref]
     readings = {}
     for iload in (spec.iload_min, spec.iload_max):
         at = at_load(model, pass_sizing, pass_current(spec, iload))
         readings[iload] = loop_readings(
-            circuit, model, {**transistors, PASS_REF: at}, resistors, spec,
+            circuit, model, {**transistors, pass_sizing.ref: at}, resistors, spec,
             gate_level(model, pass_sizing, spec.vdd, iload, spec), capacitors)
     gains = [r["loop_gain"] for r in readings.values()]
     margins = [r["phase_margin_deg"] for r in readings.values()]
@@ -452,8 +454,8 @@ def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
     power = ea_result.metrics.get("power_w")
     extra = spec.i_bleed + (buffer_current(spec.ibias, intent.buffer_current_ratio)
                             if has_buffer(circuit) else 0.0)
-    gate_swing = (gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec)
-                  - gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
+    gate_swing = abs(gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec)
+                     - gate_level(model, pass_sizing, spec.vdd, spec.iload_max, spec))
     metrics = {
         "dropout_v": abs(pass_sizing.vds_sat_v),
         "loop_gain_db": to_db(min(gains)) if None not in gains else None,
@@ -462,7 +464,7 @@ def _predicted_metrics(circuit, model, transistors, resistors, capacitors, spec,
         "load_reg_v_per_a": heavy["zout_ohm"],
         "psrr_db": (-20.0 * math.log10(heavy["line_v_per_v"])
                     if heavy["line_v_per_v"] else None),
-        "iq_a": power / spec.vdd + extra if power is not None else None,
+        "iq_a": power / spec.ea_vdd + extra if power is not None else None,
         "droop_v": (_droop(circuit, spec, gate_swing, heavy, resistors, capacitors,
                            gate_capacitance(model, pass_sizing))
                     if heavy["ea_gm"] else None),
