@@ -111,7 +111,7 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``e01d6b1``, 648 LDOs, 340 simulated: 16
+From the run recorded below (commit ``52d0e36``, 648 LDOs, 340 simulated: 16
 with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
 138 with a two-stage error amplifier, and with an NMOS pass device 24 behind
 a one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written;
@@ -180,26 +180,26 @@ their own, below.
   loads' 29–38 dB of loop gain lets the output drift with the supply, so it
   is 1 % low at 0.6–1.45 V.  A prediction from the error amplifier's output
   window and the loop gain would follow the measurement.
-* **The load-transient droop is predicted within 23 % without a buffer.**
-  Every unbuffered LDO measures 0.77–1.11 times its predicted droop, over
+* **The load-transient droop is predicted within 22 % without a buffer.**
+  Every unbuffered LDO measures 0.78–1.12 times its predicted droop, over
   droops from 9 mV to 0.52 V.  The mirror and cascode loads dip 9–12 mV and
   recover: the race for the pass gate sets their droop.  The resistor loads,
   with an error-amplifier gain of 1–3, settle 0.19–0.52 V low and miss the
-  50 mV bound: holding the gate sets theirs.  The mirror loads read 11–13 %
-  and the cascode loads 18–23 % under the prediction, the side a pass gate
+  50 mV bound: holding the gate sets theirs.  The mirror loads read 10–12 %
+  and the cascode loads 17–22 % under the prediction, the side a pass gate
   that starts further off than the gm/Id table's edge would err on.
 * **Behind a buffer the droop model is rougher.**  It takes the follower as
   instant.  The buffered mirror loads dip 14–16 mV, 1.3–1.4 times the
   prediction, the follower's own delay.  The buffered cascodes dip about
   1 mV, half the 1.9–2.2 mV predicted: at that size the capacitor's series
-  resistance, 0.5 mV, is most of it.  The resistor loads stay within 12 %.
+  resistance, 0.5 mV, is most of it.  The resistor loads stay within 13 %.
 * **The droop does not see the phase margin.**  The unbuffered cascode loads
   dip little, at 9–12 mV, with a measured margin of 5–6°: they ring after
   the dip, which a droop bound alone does not catch.  The phase-margin floor
   rejects them.
 * **Loop gain, regulation and quiescent current follow the measurement
   closely**: loop gain within about 1 dB except on the unbuffered cascode
-  loads, which the model over-predicts by 2–5 dB; PSRR within 1 dB and
+  loads, which the model over-predicts by 2–5.5 dB; PSRR within 1 dB and
   quiescent current within 1.8 % at the median.  The buffered cascodes are
   the exception for PSRR: they measure 6–12 dB under their 86–101 dB
   prediction.
@@ -240,13 +240,13 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   resistor have no zero to place and measure 1–26°, 1.2° at the median.  The
   model reads their margin within 2.7° as well, so the sizer knows: it
   warns, and the 45° floor rejects all but the knob search's one find.
-* **The droop is predicted within 9 % where the resistor sets it.**  With a
+* **The droop is predicted within 8 % where the resistor sets it.**  With a
   series resistor the gate moves at once, and the dip is the gate's swing
-  over the amplifier's flat gain: 0.91–1.07 times the prediction on 72 of
+  over the amplifier's flat gain: 0.92–1.08 times the prediction on 72 of
   the 92, at 5.5–6.4 mV.  The other 20 have a resistor-load first stage and
-  dip 7.8–11.7 mV, 1.25–1.75 times the prediction.  Without the resistor
+  dip 7.8–11.7 mV, 1.26–1.76 times the prediction.  Without the resistor
   the first stage has to charge the capacitor, and the model reads that
-  race 0.74–1.09 times (0.78 at the median).
+  race 0.75–1.09 times (0.79 at the median).
 * **PSRR is read high on telescopic first stages.**  They measure 7–48 dB
   under their prediction.  The mirror, resistor and folded-cascode first
   stages are between 15 dB under and 8 dB over.
@@ -272,7 +272,7 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   144 of the 162 reach SPICE.  With a series resistor in the compensation
   they measure 72–75°, and the model reads the margin within 0.3° at the
   median (0.5° under to 1.0° over), the loop gain 1.6 dB high and the droop
-  0.93–1.26 times; behind a plain Miller capacitor the margin is 2–87°, read
+  0.91–1.23 times; behind a plain Miller capacitor the margin is 2–87°, read
   within 0.1° at the median.  Line regulation is read about 1.7 times low.
   The benchmark accepts **60 of the 162**, and **111** with
   ``--retarget-rounds 3 --knob-search-budget 10`` (15 after retargeting,
@@ -294,7 +294,7 @@ re-sample with its ``run --type ldo-capless``.
 Key capacitor-less LDO observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``e01d6b1``, 648 LDOs, 388 simulated: 48
+From the run recorded below (commit ``52d0e36``, 648 LDOs, 388 simulated: 48
 capacitor-less, 138 with a two-stage error amplifier, 16 one-stage without a
 pass-gate buffer, 18 with one, and with an NMOS pass device 24 behind a
 one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written; re-check
@@ -305,10 +305,10 @@ them when the snapshot is regenerated.
   swing the pass gate high enough, and 24 a cascode tail with no headroom.
 * **The compensation rule holds the margin at 68–84°, and the model reads it
   within 3.2°.**  The 48 measure between 0.6° and 3.2° over their
-  prediction, 1.8° at the median.  Their loop gain, 29–97 dB, reads 1.5 dB
-  under at the median and at most 5.3 dB under.
+  prediction, 1.8° at the median.  Their loop gain, 29–97 dB, reads 1.6 dB
+  under at the median and at most 5.5 dB under.
 * **The droop is the pass gate's swing, as predicted.**  They dip
-  322–415 mV, 0.85–0.98 times the prediction (0.90 at the median).  The
+  322–415 mV, 0.86–0.99 times the prediction (0.91 at the median).  The
   prediction is an instant step's; the bench's load takes 100 ns to step,
   and on 100 pF the output is already falling while it does.
 * **The benchmark accepts 24 of the 162**, in
@@ -341,7 +341,7 @@ them when the snapshot is regenerated.
   - **Two-stage:** the compensation rule still holds the margin on the 91
     networks with a resistor the bench can read, at 52–68°, but every one of
     the 138 misses the droop.
-    They dip 0.87 V or more, 1.2–6.3 times the prediction: the model has the
+    They dip 0.87 V or more, 1.3–6.4 times the prediction: the model has the
     resistor move the gate at once, and on 100 pF the output has fallen
     before the second stage can.
 

@@ -241,11 +241,35 @@ def test_docs_ldo_sizing_sky130_example():
     p = result.metrics
     assert (round(p["phase_margin_deg"], 1), round(p["loop_gain_db"], 1),
             round(p["droop_v"] * 1e3, 1), round(p["iq_a"] * 1e6), round(p["dropout_v"] * 1e3)) == \
-        (72.4, 69.8, 9.8, 165, 240)
+        (72.3, 67.7, 6.4, 165, 240)
     assert (round(measured["phase_margin_deg"], 1), round(measured["loop_gain_db"], 1),
             round(measured["droop_v"] * 1e3, 1), round(measured["iq_a"] * 1e6),
-            round(measured["dropout_v"] * 1e3)) == (66.3, 73.8, 9.1, 156, 84)
+            round(measured["dropout_v"] * 1e3)) == (66.7, 68.3, 9.7, 156, 80)
     assert all(m >= 0 for m in normalized_margins(measured, spec, LDO_METRICS).values())
+
+
+@ngspice
+def test_docs_ldo_sizing_sky130_light_load_gate():
+    """docs/theory/ldo_sizing.rst, "On sky130": the pass gate's light-load
+    level on the two-stage example.  Read from the gm/Id table it is 0.24 V
+    off, across the PMOS table's subthreshold hump; read from the I–V table
+    it is within 10 mV of ngspice (#476)."""
+    tech, spec = load_tech("sky130"), load_ldo_spec("examples/ldo_specs/spec_sky130.yaml")
+    circuit = two_stage(*TWO_STAGE_MIRROR, WITH_RESISTOR)
+    result = size_ldo(circuit, tech, spec)
+    model = GmIdModel(tech, GmIdLut(tech.gmid_lut), intent_for_tech(tech.name).role_policy())
+    p = result.transistors[PASS_REF]
+    hump = [model.lut.id_per_w("pmos", gm_id, p.l_um) * 1e9 for gm_id in (15.0, 15.5)]
+    light_density = pass_current(spec, spec.iload_min) / p.w_um * 1e9
+    assert (round(hump[0]), round(light_density), round(hump[1], 1)) == (748, 37, 1.4)
+    from_gm_id_table = spec.vdd - abs(at_load(model, p, pass_current(spec, spec.iload_min)).vgs_v)
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    out = run_capture(verify._deck(tech, name, ports, inject_sizes(body, result), spec,
+                                   result.ibias_a, spec.iload_min, "op\nprint v(xdut.net_gate)",
+                                   None))
+    measured = float(re.search(r"v\(xdut\.net_gate\) = ([-\d.e+]+)", out).group(1))
+    assert (round(from_gm_id_table, 2), round(gate_level(model, p, spec.vdd, spec.iload_min, spec), 2),
+            round(measured, 2)) == (1.52, 1.28, 1.27)
 
 
 @ngspice
@@ -259,7 +283,7 @@ def test_docs_ldo_sizing_sky130_light_load():
     result = size_ldo(circuit, tech, spec)
     assert not result.bias_feasible
     assert result.warnings[-1] == ("the error amplifier's output reaches only 1.05 V, below the "
-                                   "1.52 V that turns the pass device down to iload_min")
+                                   "1.28 V that turns the pass device down to iload_min")
     reach = resistor_load_reach(circuit, result.transistors, result.resistors, spec, tech)
     model = GmIdModel(tech, GmIdLut(tech.gmid_lut), intent_for_tech(tech.name).role_policy())
     p = result.transistors[PASS_REF]
@@ -268,7 +292,7 @@ def test_docs_ldo_sizing_sky130_light_load():
     tail = quiescent_levels(circuit, model, light, result.resistors, spec, gate)["net_tail"]
     tail_sat = abs(result.transistors["m1_tail_current"].vds_sat_v)
     assert (round((spec.vdd - tail - tail_sat) * 1e3), round(gate, 2), round(reach, 2)) == \
-        (9, 1.52, 1.05)
+        (9, 1.28, 1.05)
     name, ports, body = parse_subckt(to_flat_spice(circuit))
     body = inject_sizes(body, result)
     out = run_capture(verify._deck(tech, name, ports, body, spec, result.ibias_a,
@@ -296,14 +320,15 @@ def test_docs_ldo_sizing_nmos_pass_against_the_bench():
                            round(m["iq_a"] * 1e6)) for m in (result.metrics, measured)))
     assert rows == [((38.2, 69.8, 105), (37.7, 70.0, 106)),
                     ((13.6, 101.3, 105), (12.4, 103.6, 107)),
-                    ((75.8, 6.7, 165), (72.9, 6.6, 168))]
+                    ((75.8, 6.8, 165), (72.9, 6.6, 168))]
 
 
 @ngspice
 def test_docs_ldo_sizing_sky130_starved_tail():
     """docs/theory/ldo_sizing.rst, "On sky130": the worked two-stage LDO's
-    tail source has 52 mV across it and delivers 72 % of its current; read at
-    that current, the model's phase margin falls from 72.4° to 70.0°."""
+    tail source has 53 mV across it and delivers 72 % of its current; read at
+    that current, the model's phase margin falls from 72.3° to 70.0°, and the
+    0.46 µm-wide input pair's gm is still read 14 % high (#481)."""
     tech, spec = load_tech("sky130"), load_ldo_spec("examples/ldo_specs/spec_sky130.yaml")
     circuit = two_stage(*TWO_STAGE_MIRROR, WITH_RESISTOR)
     result = size_ldo(circuit, tech, spec)
@@ -311,13 +336,15 @@ def test_docs_ldo_sizing_sky130_starved_tail():
     name, ports, body = parse_subckt(to_flat_spice(circuit))
     body = inject_sizes(body, result)
     probes = [f"{dev_prefix(tech, 'm2_tail_current', 'nmos')}[vds]",
-              *(f"{dev_prefix(tech, ref, 'nmos')}[id]" for ref in pair)]
+              *(f"{dev_prefix(tech, ref, 'nmos')}[id]" for ref in pair),
+              f"{dev_prefix(tech, pair[0], 'nmos')}[gm]"]
     out = run_capture(verify._deck(tech, name, ports, body, spec, result.ibias_a,
                                    spec.iload_max, "op\nprint " + " ".join(probes), None))
-    values = [float(v) for v in re.findall(r"= ([-\d.e+]+)", out)][-3:]
+    values = [float(v) for v in re.findall(r"= ([-\d.e+]+)", out)][-4:]
+    gm_measured = values.pop()
     delivered = sum(abs(i) * result.transistors[ref].fingers
                     for ref, i in zip(pair, values[1:])) / tail.ids_a
-    assert (round(values[0] * 1e3), round(delivered, 2)) == (52, 0.72)
+    assert (round(values[0] * 1e3), round(delivered, 2)) == (53, 0.72)
     model = GmIdModel(tech, GmIdLut(tech.gmid_lut), intent_for_tech(tech.name).role_policy())
     devices = dict(circuit.devices)
     p = result.transistors[PASS_REF]
@@ -332,7 +359,11 @@ def test_docs_ldo_sizing_sky130_starved_tail():
         margins.append(loop_readings(circuit, model, sizing, result.resistors, spec,
                                      gate_level(model, p, spec.vdd, iload, spec),
                                      result.capacitors)["phase_margin_deg"])
-    assert (round(result.metrics["phase_margin_deg"], 1), round(min(margins), 1)) == (72.4, 70.0)
+    assert (round(result.metrics["phase_margin_deg"], 1), round(min(margins), 1)) == (72.3, 70.0)
+    m1 = result.transistors[pair[0]]
+    pair_current = abs(values[1])
+    gm_read = model.lut.gm_id_from_idw("nmos", pair_current / m1.w_um * m1.fingers, m1.l_um) * pair_current
+    assert (round(m1.w_um / m1.fingers, 2), round(gm_read / gm_measured, 2)) == (0.46, 1.14)
 
 
 @ngspice
@@ -351,6 +382,6 @@ def test_docs_ldo_sizing_two_stage_nmos_pass_against_the_bench():
     rows = [(round(m["phase_margin_deg"], 1), round(m["loop_gain_db"], 1),
              round(m["droop_v"] * 1e3, 1), round(m["iq_a"] * 1e6))
             for m in (result.metrics, measured)]
-    assert rows == [(73.1, 72.2, 5.2, 165), (72.9, 69.5, 5.3, 168)]
+    assert rows == [(73.1, 72.2, 4.8, 165), (72.9, 69.5, 5.3, 168)]
     assert all(m >= 0 for m in normalized_margins(measured, spec, LDO_METRICS).values())
 

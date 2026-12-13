@@ -160,7 +160,7 @@ def test_error_amp_spec_sits_between_vref_and_the_pass_gate():
     pass_sizing = size_pass_device(model, SPEC)
     ea = error_amp_spec(model, pass_sizing, SPEC)
     assert ea.vcm == SPEC.vref
-    assert ea.vout_level == pytest.approx(SPEC.vdd - abs(pass_sizing.vgs_v))
+    assert ea.vout_level == gate_level(model, pass_sizing, SPEC.vdd, SPEC.iload_max, SPEC)
     assert ea.cl == gate_capacitance(model, pass_sizing)
     assert ea.output_swing_max_v == gate_range(model, pass_sizing, SPEC)[1]
     # The error amplifier makes up what the pass device and divider lack.
@@ -261,7 +261,7 @@ def test_loop_leaves_a_met_margin_alone():
 #: Numbers docs/theory/ldo_sizing.rst quotes for the buffer: the follower's
 #: gate capacitance in fF, and the predicted phase margin of the cascode
 #: error amplifier without a buffer (NMOS input) and with one (PMOS input).
-DOCS_FOLLOWER_GATE_FF, DOCS_BUFFER_MARGINS = 14, (6.6, 39.2)
+DOCS_FOLLOWER_GATE_FF, DOCS_BUFFER_MARGINS = 14, (6.6, 39.1)
 
 
 def test_the_follower_runs_at_a_share_of_the_bias_current():
@@ -427,8 +427,8 @@ def test_docs_ldo_sizing_load_step_example():
             round(delta_i * t_star / spec.cl * 1e3, 1),
             float(f"{swing / (drive * r['ea_out_ohm']) * 1e3:.2g}"),
             float(f"{result.metrics['droop_v'] * 1e3:.3g}"), round(t_star * 1e6, 1))
-    assert rows[MIRROR_EA] == (366, 1.3, 113.6, 80.0, 7.9, 6.9, 11.0, 1.6)
-    assert rows[RESISTOR_EA][:7] == (366, 1.3, 33.7, 3.1, 14.5, 180.0, 177.0)
+    assert rows[MIRROR_EA] == (362, 1.3, 113.6, 80.0, 7.9, 6.8, 10.9, 1.6)
+    assert rows[RESISTOR_EA][:7] == (362, 1.3, 33.7, 3.1, 14.4, 170.0, 175.0)
     assert round(delta_i * spec.esr * 1e3, 1) == 0.5
 
 
@@ -500,8 +500,8 @@ def test_docs_ldo_sizing_sky130_reach():
     for template in ("ldo_one_stage_ea", "ldo_one_stage_ea_buffered", "ldo_two_stage_ea"):
         circuits = synthesize({"topology": template}, circuit_type="ldo")
         feasible[template] = sum(size_ldo(c, tech, spec).bias_feasible for c in circuits)
-    assert feasible == {"ldo_one_stage_ea": 10, "ldo_one_stage_ea_buffered": 0,
-                        "ldo_two_stage_ea": 60}
+    assert feasible == {"ldo_one_stage_ea": 16, "ldo_one_stage_ea_buffered": 0,
+                        "ldo_two_stage_ea": 72}
 
 
 def test_an_ldo_with_a_net_past_a_rail_is_turned_away():

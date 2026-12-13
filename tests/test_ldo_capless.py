@@ -195,9 +195,9 @@ def test_docs_ldo_sizing_capless_example():
                for iload, at in ((spec.iload_min, light), (spec.iload_max, heavy))]
     assert [round(m, 1) for m in margins] == [73.5, 96.0]
     swing = gate_level(model, pass_sizing, spec.vdd, spec.iload_min, spec) - gate
-    assert (round(swing, 3), round(swing * c_gate / cap * 1e3)) == (0.366, 13)
+    assert (round(swing, 3), round(swing * c_gate / cap * 1e3)) == (0.362, 13)
     assert (round(sizing.metrics["loop_gain_db"], 1), round(sizing.metrics["phase_margin_deg"], 1),
-            round(sizing.metrics["droop_v"] * 1e3)) == (64.9, 73.5, 380)
+            round(sizing.metrics["droop_v"] * 1e3)) == (64.9, 73.5, 376)
 
     measured = simulate_ldo(to_flat_spice(circuit), sizing, _tech(), spec)
     assert (round(measured["loop_gain_db"], 1), round(measured["phase_margin_deg"], 1),

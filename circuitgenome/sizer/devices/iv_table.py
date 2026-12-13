@@ -22,6 +22,7 @@ current through the threshold voltage, not only as ``1/L``.
 """
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +36,20 @@ VTH_CURRENT_DENSITY = 1e-7
 #: A floor under ``Id/W`` (A/µm) before taking its log: at ``Vds = 0`` the
 #: table holds zero current.
 _FLOOR = 1e-30
+
+#: How many times :meth:`IvTable.vgs_for` halves the gate range: about
+#: 0.1 µV of a 3.3 V range.
+_HALVINGS = 45
+
+
+@cache
+def load_iv_table(path: str) -> "IvTable":
+    """A technology's I–V table, read once per file.
+
+    :param path: the table file, as the tech YAML names it.
+    :returns: the table.
+    """
+    return IvTable(path)
 
 
 def _bracket(axis: np.ndarray, x: float) -> tuple[int, float]:
@@ -108,6 +123,26 @@ class IvTable:
         """
         vds = float(self.vds_axis[1])
         return vds / self.id_per_w(dtype, l_um, vgs, vds)
+
+    def vgs_for(self, dtype: str, l_um: float, id_per_w: float, vds: float) -> float:
+        """The gate-source voltage at which a device carries a current, at a
+        drain voltage: :meth:`id_per_w` turned round.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :param id_per_w: ``|Id|/W`` in A/µm.
+        :param vds: drain-source voltage magnitude in V.
+        :returns: ``|Vgs|`` in V, found by halving the table's gate range
+            (the current rises with ``Vgs``); clamped to the table.
+        """
+        low, high = float(self.vgs_axis[0]), float(self.vgs_axis[-1])
+        for _ in range(_HALVINGS):
+            mid = 0.5 * (low + high)
+            if self.id_per_w(dtype, l_um, mid, vds) < id_per_w:
+                low = mid
+            else:
+                high = mid
+        return 0.5 * (low + high)
 
     def vth(self, dtype: str, l_um: float) -> float:
         """Threshold voltage: the ``|Vgs|`` at which ``Id/W`` reaches

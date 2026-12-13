@@ -3,7 +3,7 @@
   "spec": "examples/ldo_specs/spec_gf180_capless.yaml",
   "n_per_template": 200,
   "seed": 0,
-  "commit": "e01d6b1",
+  "commit": "52d0e36",
   "ngspice": "ngspice-44.2",
   "date": "2026-12-13"
 }
