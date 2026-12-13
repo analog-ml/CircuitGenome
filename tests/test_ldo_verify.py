@@ -33,7 +33,7 @@ from circuitgenome.sizer.ldo.verify import (
 )
 from circuitgenome.sizer.spice.netlist import dev_prefix, inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run, run_capture
-from circuitgenome.synthesizer import to_flat_spice
+from circuitgenome.synthesizer import synthesize, to_flat_spice
 from tests.test_ldo_two_stage import MIRROR as TWO_STAGE_MIRROR
 from tests.test_ldo_two_stage import WITH_RESISTOR
 from tests.test_ldo_two_stage import _circuit as two_stage
@@ -333,4 +333,24 @@ def test_docs_ldo_sizing_sky130_starved_tail():
                                      gate_level(model, p, spec.vdd, iload, spec),
                                      result.capacitors)["phase_margin_deg"])
     assert (round(result.metrics["phase_margin_deg"], 1), round(min(margins), 1)) == (72.4, 70.0)
+
+
+@ngspice
+def test_docs_ldo_sizing_two_stage_nmos_pass_against_the_bench():
+    """docs/theory/ldo_sizing.rst, "The NMOS pass device": the two-stage
+    error amplifier in front of the follower (#478)."""
+    spec = load_ldo_spec("examples/ldo_specs/spec_gf180_nmos.yaml")
+    slots = ("input_pair", "load", "tail_current", "second_stage", "compensation")
+    circuit = next(c for c in synthesize({"topology": "ldo_two_stage_ea_nmos_pass"},
+                                         circuit_type="ldo")
+                   if tuple(c.variant_map[s].name for s in slots)
+                   == (*TWO_STAGE_MIRROR, WITH_RESISTOR))
+    result = size_ldo(circuit, _tech(), spec)
+    measured = simulate_ldo(to_flat_spice(circuit), result, _tech(), spec)
+    assert measured["notes"] == []
+    rows = [(round(m["phase_margin_deg"], 1), round(m["loop_gain_db"], 1),
+             round(m["droop_v"] * 1e3, 1), round(m["iq_a"] * 1e6))
+            for m in (result.metrics, measured)]
+    assert rows == [(73.1, 72.2, 5.2, 165), (72.9, 69.5, 5.3, 168)]
+    assert all(m >= 0 for m in normalized_margins(measured, spec, LDO_METRICS).values())
 

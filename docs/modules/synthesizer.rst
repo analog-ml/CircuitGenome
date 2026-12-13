@@ -671,7 +671,10 @@ pass device (#399).  Its drain sits on ``vin``, a sixth external port: the
 input supply, apart from ``vdd!``, which then powers only the error
 amplifier and the bias and may be higher.  The follower does not invert, so
 ``fb`` drives ``in2`` and ``vref`` drives ``in1``.  :ref:`ldo-nmos-pass`
-explains why it needs the second rail.
+explains why it needs the second rail.  ``ldo_two_stage_ea_nmos_pass``
+(#478) puts ``ldo_two_stage_ea``'s error amplifier in front of the same
+follower; its second stage inverts once more, so there ``fb`` drives
+``in1``.
 
 Every op-amp of the copied template makes exactly one LDO, since
 each pass-device category and ``feedback_network`` hold one variant each and

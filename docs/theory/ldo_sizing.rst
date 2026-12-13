@@ -823,8 +823,22 @@ follower does not reach the 40 dB loop-gain floor, and the cascode loads
 that would have the gain put their second pole near the crossover, as they
 do in front of a PMOS pass device.  The designer's knob search
 (:ref:`knob-search-ldo`) brings two mirror-load LDOs over the floor, at
-40.4 and 40.6 dB with a 50° and a 48° margin.  A two-stage error amplifier,
-as NMOS-pass LDOs usually have, is not built yet.
+40.4 and 40.6 dB with a 50° and a 48° margin.
+
+**A two-stage error amplifier** brings the gain the follower cannot, as
+NMOS-pass LDOs usually have.  ``ldo_two_stage_ea_nmos_pass`` (#478) is
+``ldo_two_stage_ea`` in front of the follower.  Its second stage inverts and
+the follower does not, so ``fb`` drives the non-inverting input again.  The
+compensation rule of :ref:`ldo-two-stage-error-amp` holds as it is: above
+the zero the error amplifier's flat gain ``K`` meets the follower's output
+pole, ``gm_pass / (2π·cl)``, so the loop still crosses at
+``K·β·gm_pass / (2π·cl)``.  On the benchmark 144 of the 162 pass the
+sizer's checks, and **65 meet the spec**.  With a resistor in series with
+the compensation capacitor the model reads the phase margin within 0.2° at
+the median (1.3° under to 0.6° over), the loop gain 2.5 dB high and the droop
+and quiescent current within 2 %.  The NMOS pair into a PMOS mirror, with a
+PMOS second stage and a nulling resistor, is predicted at 73.1°, 72.2 dB,
+5.2 mV and 165 µA; ngspice measures 72.9°, 69.5 dB, 5.3 mV and 168 µA.
 
 ----
 
