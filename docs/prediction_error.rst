@@ -111,9 +111,10 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``549e1ab``, 486 LDOs, 196 simulated: 16
+From the run recorded below (commit ``e01d6b1``, 648 LDOs, 340 simulated: 16
 with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
-138 with a two-stage error amplifier and 24 with an NMOS pass device).  These notes are hand-written;
+138 with a two-stage error amplifier, and with an NMOS pass device 24 behind
+a one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written;
 re-check them when the snapshot is regenerated.  The first group is about the
 two one-stage templates, the second about the two-stage one (#398).  The 162
 capacitor-less LDOs (#396) never reach SPICE at this benchmark: its 1 µF
@@ -267,7 +268,16 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   None is accepted, with or without the searches: the follower's gain is
   under one, and a one-stage error amplifier does not make up the 40 dB of
   loop gain (:ref:`ldo-nmos-pass`).
-* **All five templates together: 50 of 486, and 77 with both searches.**
+* **A two-stage error amplifier makes the NMOS pass device work** (#478).
+  144 of the 162 reach SPICE.  With a series resistor in the compensation
+  they measure 72–75°, and the model reads the margin within 0.3° at the
+  median (0.5° under to 1.0° over), the loop gain 1.6 dB high and the droop
+  0.93–1.26 times; behind a plain Miller capacitor the margin is 2–87°, read
+  within 0.1° at the median.  Line regulation is read about 1.7 times low.
+  The benchmark accepts **60 of the 162**, and **111** with
+  ``--retarget-rounds 3 --knob-search-budget 10`` (15 after retargeting,
+  36 after the knob search).
+* **All six templates together: 110 of 648, and 188 with both searches.**
 
 .. include:: prediction_error/ldo/tables.inc
 
@@ -284,9 +294,10 @@ re-sample with its ``run --type ldo-capless``.
 Key capacitor-less LDO observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``549e1ab``, 486 LDOs, 244 simulated: 48
+From the run recorded below (commit ``e01d6b1``, 648 LDOs, 388 simulated: 48
 capacitor-less, 138 with a two-stage error amplifier, 16 one-stage without a
-pass-gate buffer, 18 with one and 24 with an NMOS pass device).  These notes are hand-written; re-check
+pass-gate buffer, 18 with one, and with an NMOS pass device 24 behind a
+one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written; re-check
 them when the snapshot is regenerated.
 
 * **114 of the 162 capacitor-less LDOs never reach SPICE**, for the plain
@@ -308,9 +319,17 @@ them when the snapshot is regenerated.
   other 24 that reach SPICE, the 12 resistor loads miss the loop gain and
   what follows from it, and the 12 folded cascodes miss only the dropout, at
   0.38–0.45 V.
+* **The NMOS pass device behind a two-stage error amplifier works on 100 pF
+  too** (#478): it accepts **54 of the 162**, and 96 with the searches.  A
+  follower drives the output from a low resistance, ``1/gm``, so the
+  output's pole stays fast on a small capacitor, and the error amplifier's
+  compensation sets the loop.  With a series resistor they measure
+  105–118°, read 1.0° high at the median, and dip 0.19–0.29 V, under the
+  0.45 V bound.
 * **No other template is stable or quick enough on 100 pF.**  None of the
-  other 324 LDOs is accepted; the 24 with an NMOS pass device that reach
-  SPICE miss the loop gain, the phase margin or both.
+  other 324 LDOs is accepted; the 24 with an NMOS pass device behind a
+  one-stage error amplifier that reach SPICE miss the loop gain, the phase
+  margin or both.
 
   - **One-stage, no buffer:** the 16 that reach SPICE measure a margin
     between 2° and 65°, and 13 miss the 45° floor.  On this small capacitor

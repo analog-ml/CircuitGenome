@@ -39,6 +39,7 @@ BUFFERED = "ldo_one_stage_ea_buffered"
 TWO_STAGE = "ldo_two_stage_ea"
 CAPLESS = "ldo_one_stage_ea_capless"
 NMOS_PASS = "ldo_one_stage_ea_nmos_pass"
+TWO_STAGE_NMOS_PASS = "ldo_two_stage_ea_nmos_pass"
 
 #: Supply, reference and divider of the hand-sized test LDO: vout = 1.8 V.
 VDD, VREF, R1, R2 = 3.3, 1.2, 100e3, 200e3
@@ -90,7 +91,8 @@ def test_unknown_circuit_type_is_refused():
 
 def test_ldo_modules_add_their_categories_to_the_op_amp_pool():
     modules, topologies = load_circuit_type("ldo")
-    assert [t.name for t in topologies] == [LDO, BUFFERED, TWO_STAGE, CAPLESS, NMOS_PASS]
+    assert [t.name for t in topologies] == [LDO, BUFFERED, TWO_STAGE, CAPLESS, NMOS_PASS,
+                                            TWO_STAGE_NMOS_PASS]
     assert [v.name for v in modules["pass_device"]] == ["pmos_common_source_pass"]
     assert [v.name for v in modules["follower_pass_device"]] == ["nmos_source_follower_pass"]
     assert [v.name for v in modules["feedback_network"]] == ["resistor_divider"]
@@ -150,6 +152,20 @@ def test_the_nmos_pass_device_follows_from_its_own_supply():
             {"d": "vin", "g": "net_gate", "s": "vout", "b": "gnd!"}
         assert devices["m2_input_pair"].terminals["g"] == "fb"
         assert devices["m1_input_pair"].terminals["g"] == "vref"
+        assert circuit.external_ports == ["ibias", "vref", "vout", "vin", "vdd!", "gnd!"]
+
+
+def test_a_two_stage_error_amp_drives_the_nmos_follower_from_its_other_input():
+    """#478: the second stage inverts and the follower does not, so fb drives
+    in1, as in the one-stage PMOS templates; one LDO per two-stage op-amp."""
+    circuits = tuple(synthesize({"topology": TWO_STAGE_NMOS_PASS}, circuit_type="ldo"))
+    assert len(circuits) == 162
+    for circuit in circuits:
+        devices = dict(circuit.devices)
+        assert devices["mn1_pass_device"].terminals == \
+            {"d": "vin", "g": "net_gate", "s": "vout", "b": "gnd!"}
+        assert devices["m1_input_pair"].terminals["g"] == "fb"
+        assert devices["m2_input_pair"].terminals["g"] == "vref"
         assert circuit.external_ports == ["ibias", "vref", "vout", "vin", "vdd!", "gnd!"]
 
 

@@ -18,5 +18,7 @@
      - 162
    * - ``ldo_one_stage_ea_nmos_pass``
      - 54
+   * - ``ldo_two_stage_ea_nmos_pass``
+     - 162
    * - **Total**
-     - **486**
+     - **648**
