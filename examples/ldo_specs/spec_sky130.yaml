@@ -1,0 +1,23 @@
+# LDO benchmark on SKY130 (issue #400): GF180's (spec_gf180.yaml) scaled to
+# the 1.8 V process: 1.8 V in, 1.2 V out, 10 µA–5 mA, a 1 µF output capacitor.
+#
+# The reference sits at half the supply, 0.9 V, so an input pair of either
+# polarity has room above and below it; at 0.6 V only 8 one-stage LDOs pass
+# the sizer's checks, at 0.9 V 20.  The output keeps GF180's share of the
+# supply (1.8 of 3.3 V, here 1.2 of 1.8 V), and every bound is GF180's.
+vdd: 1.8
+vref: 0.9
+vout: 1.2
+iload_min: 1.0e-5
+iload_max: 5.0e-3
+cl: 1.0e-6
+esr: 0.1
+ibias: 2.0e-5
+dropout_max_v: 0.3
+phase_margin_min_deg: 45
+loop_gain_min_db: 40
+line_reg_max_v_per_v: 0.01
+load_reg_max_v_per_a: 2
+iq_max_a: 2.0e-4
+psrr_min_db: 40
+droop_max_v: 0.05

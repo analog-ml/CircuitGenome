@@ -750,6 +750,43 @@ an NMOS pair into a PMOS mirror with a resistor in the network:
 
 ----
 
+.. _ldo-sky130:
+
+On sky130
+---------
+
+The LDO sizer reads only the gm/Id table, so it runs on SkyWater's 130 nm
+process as it is (``load_tech("sky130")``).  The benchmark,
+``examples/ldo_specs/spec_sky130.yaml``, is GF180's scaled to the 1.8 V core
+devices: 1.8 V in, 1.2 V out, a 0.9 V reference, the same loads, capacitor
+and bounds.
+
+- **What reaches ngspice.**  120 of the 270 LDOs with an output capacitor
+  pass the sizer's checks: 20 one-stage, 4 buffered and 96 two-stage.  At
+  1.8 V most of the rest cannot bias a cascode tail, or their error
+  amplifier cannot swing the pass gate far enough.  The capacitor-less
+  template is turned away by the 1 µF capacitor, as on GF180.
+- **Nine LDOs do not regulate in ngspice**, all with a resistor-load error
+  amplifier, eight of them PMOS-input.  The sizer predicts a working loop;
+  the bench reads no phase margin.
+- **The phase margin is read high on sky130.**  On the one-stage
+  NMOS-input LDOs it is within 1.5° of ngspice.  On the PMOS-input ones it
+  is read up to 33° high, and on the two-stage LDOs up to 43° high (6° at
+  the median).  A realistic gate-drain capacitance for the PMOS pass
+  device does not explain it: it moves the prediction by under 2° (#472).
+- **Accepted: 13 of the 270**, in
+  ``design --all --type ldo --tech sky130 --spec examples/ldo_specs/spec_sky130.yaml``:
+  one one-stage LDO (an NMOS pair into a PMOS mirror) and 12 two-stage
+  ones, every one with a series resistor in its compensation.
+
+The two-stage LDO with an NMOS pair into a PMOS mirror, a PMOS second stage
+and a nulling resistor is predicted at 72.4° and 69.8 dB of loop gain, a
+9.8 mV droop and 165 µA; ngspice measures 66.3°, 73.8 dB, 9.1 mV and
+156 µA.  Its dropout is 84 mV against the predicted 240 mV: the
+error amplifier holds the output into triode, as on GF180 (step 7).
+
+----
+
 What it does not model yet
 --------------------------
 

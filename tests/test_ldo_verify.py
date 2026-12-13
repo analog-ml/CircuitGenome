@@ -12,7 +12,9 @@ from functools import cache
 import numpy as np
 import pytest
 
-from circuitgenome.sizer.ldo import size_ldo
+from circuitgenome.sizer import load_tech
+from circuitgenome.sizer.ldo import LDO_METRICS, load_ldo_spec, size_ldo
+from circuitgenome.sizer.models import normalized_margins
 from circuitgenome.sizer.ldo import verify
 from circuitgenome.sizer.ldo.verify import (
     DROPOUT_DROP,
@@ -23,6 +25,9 @@ from circuitgenome.sizer.ldo.verify import (
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run
 from circuitgenome.synthesizer import to_flat_spice
+from tests.test_ldo_two_stage import MIRROR as TWO_STAGE_MIRROR
+from tests.test_ldo_two_stage import WITH_RESISTOR
+from tests.test_ldo_two_stage import _circuit as two_stage
 from tests.test_ldo_sizer import (
     BUFFERED,
     MIRROR_EA,
@@ -212,3 +217,24 @@ def test_docs_ldo_sizing_buffered_cascode_against_the_bench():
     unbuffered = simulate_ldo(to_flat_spice(plain), size_ldo(plain, _tech(), SPEC),
                               _tech(), SPEC)
     assert round(unbuffered["phase_margin_deg"], 1) == 6.3
+
+
+@ngspice
+def test_docs_ldo_sizing_sky130_example():
+    """docs/theory/ldo_sizing.rst, "On sky130": the two-stage LDO with an
+    NMOS pair into a PMOS mirror, a PMOS second stage and a nulling resistor,
+    on the sky130 benchmark."""
+    tech, spec = load_tech("sky130"), load_ldo_spec("examples/ldo_specs/spec_sky130.yaml")
+    assert (spec.vdd, spec.vref, spec.vout) == (1.8, 0.9, 1.2)
+    circuit = two_stage(*TWO_STAGE_MIRROR, WITH_RESISTOR)
+    result = size_ldo(circuit, tech, spec)
+    measured = simulate_ldo(to_flat_spice(circuit), result, tech, spec)
+    p = result.metrics
+    assert (round(p["phase_margin_deg"], 1), round(p["loop_gain_db"], 1),
+            round(p["droop_v"] * 1e3, 1), round(p["iq_a"] * 1e6), round(p["dropout_v"] * 1e3)) == \
+        (72.4, 69.8, 9.8, 165, 240)
+    assert (round(measured["phase_margin_deg"], 1), round(measured["loop_gain_db"], 1),
+            round(measured["droop_v"] * 1e3, 1), round(measured["iq_a"] * 1e6),
+            round(measured["dropout_v"] * 1e3)) == (66.3, 73.8, 9.1, 156, 84)
+    assert all(m >= 0 for m in normalized_margins(measured, spec, LDO_METRICS).values())
+
