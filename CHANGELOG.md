@@ -53,6 +53,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ The op-amp model reads each gate's AC-measured capacitance, as the LDO does ([#474](https://github.com/analog-ml/CircuitGenome/pull/474)).
 - ✨ Comparator delay and offset follow the currents the sized switches really pass ([#465](https://github.com/analog-ml/CircuitGenome/pull/465)).
 - ✨ Ring VCO frequency and power are read from the sized ring followed step by step ([#467](https://github.com/analog-ml/CircuitGenome/pull/467)).
 - ✨ LDO phase margin reads real gate capacitances, overlaps included; design margin 2° ([#468](https://github.com/analog-ml/CircuitGenome/pull/468)).

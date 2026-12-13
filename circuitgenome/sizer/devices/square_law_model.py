@@ -142,6 +142,18 @@ class SquareLawModel:
         """:meth:`cgs`: the square law carries no inversion level."""
         return self.cgs(dtype, w_um, l_um)
 
+    def gate_caps(self, dtype, w_um, l_um, ids):
+        """``(cgs, 0.0)``: the square law has no separate gate-drain
+        capacitance.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: the device's width in µm.
+        :param l_um: its length in µm.
+        :param ids: its drain current in A (unused).
+        :returns: ``(Cgs, Cgd)`` in F.
+        """
+        return self.cgs(dtype, w_um, l_um), 0.0
+
     def cdb(self, dtype, w_um):
         """``W·cdb`` from the tech's ``cdb`` (:func:`~.device_model.cdb`)."""
         return cdb(mosfet_params(self.tech, dtype).cdb, w_um)

@@ -23,7 +23,7 @@ docstring.
 Key observations
 ----------------
 
-From the run recorded below (commit ``8073930``, 1,254 circuits, 942
+From the run recorded below (commit ``3622e05``, 1,254 circuits, 942
 simulated).  These notes are hand-written; re-check them when the snapshot is
 regenerated.
 
@@ -39,32 +39,36 @@ regenerated.
   (#289), and 278 three-stage designs sat above a stale 150 dB open-loop
   bench ceiling that now follows each design's GBW (#292).
 * **Gain lands within ~3 dB (median) on every template** (pooled −0.7 dB,
-  p10 −5.2 dB).  One-stage designs moved from −3.1 to −1.4 dB once their
+  p10 −4.8 dB).  One-stage designs moved from −3.1 to −1.4 dB once their
   resistor loads were biased at the input common mode (#288).  Buffered
   single-ended templates still read 2–3 dB low, and the buffered RNMC
   templates keep a tail to −11…−12 dB.
-* **GBW is within 3.5–7 % (median) on every template** (pooled −5 %).  The
+* **GBW is within 3–7 % (median) on every template** (pooled −5 %).  The
+  5 % does not come from the gate capacitances: reading each gate's
+  AC-measured ``Cgs``, overlaps included, in place of the intrinsic one from
+  ``fT``, and a two-stage amplifier's second-stage ``Cgd`` across ``Cc``,
+  moves no template's median by more than 0.3 points (#469).  The
   one-stage tail is gone (p10 −8 %, worst −15 %; was −65 % and −92 %): it was
   the resistor-loaded designs' broken bias (#288).  42 single-ended designs
   with a resistor first-stage load now read the other way, measuring 10–25 %
   above the prediction; half of them are newly counted (#289).
 * **Phase margin is within ±1.5° (median) on every multi-stage template**
-  (pooled 0.0°, p10–p90 −2.2…+1.5°).  One-stage designs read 2.7° low.
+  (pooled 0.0°, p10–p90 −2.1…+1.5°).  One-stage designs read 2.8° low.
   Fully-differential RNMC designs now read both halves together through the
-  CMFB (#331): their medians move to +1.1° buffered and −0.1° unbuffered
-  (were +1.4° and +0.8°), and their worst from +4.1° to +2.1°.  Three
-  newly counted unbuffered NMC designs (#292) are predicted at 43–49° but
-  measure 95–96° (worst +51°).
-* **Slew rate is within ±5 % (median) on 10 of 13 templates** (pooled +2 %,
-  p90 +11 %, worst +50 %; was +13 % and +70 %).  The bench now resolves fast
+  CMFB (#331): their medians are +1.2° buffered and 0.0° unbuffered (were
+  +1.4° and +0.8° before it), and their worst +2.1°.  Six unbuffered NMC
+  designs, counted since #292, are predicted at 40–48° but measure 95–96°
+  (worst +55°).
+* **Slew rate is within ±5 % (median) on 10 of 13 templates** (pooled +3 %,
+  p90 +11 %, worst +48 %; was +13 % and +70 %).  The bench now resolves fast
   edges and gives no slew rate to an output that oscillates after the step —
   5 unbuffered NMC designs (#295).  The misses — two-stage and unbuffered NMC
-  single-ended at +8 % and +12 %, unbuffered RNMC single-ended at −6 % — come
+  single-ended at +9 % and +12 %, unbuffered RNMC single-ended at −5 % — come
   from multi-phase large-signal edges rather than a missing current limit.
   One-stage resistor-loaded designs now read up to ~30 % low (p10 −27 %),
   likely the current the load resistor itself draws during the edge.
-* **Power is within 1–3 % (median) on every template** (pooled +1.7 %,
-  p10–p90 +0.5…+3.7 %, worst +5.3 %; was −24 %).  The prediction now sums
+* **Power is within 1.5–3.5 % (median) on every template** (pooled +2.1 %,
+  p10–p90 +1.1…+3.9 %, worst +5.3 %; was −24 %).  The prediction now sums
   the current leaving the positive rail, as the bench measures it, instead
   of one branch per slot (#291); the off-chip reference current is left out
   of both.
@@ -79,13 +83,13 @@ regenerated.
   single-ended template**, one-stage PSRR+ aside at −3.4 dB (were 16–48 dB
   and 17–27 dB under-predicted).  They now come
   from a DC solve of the whole sized circuit (#294): on the 430 single-ended
-  designs without a telescopic cascode load, CMRR lands at −1.1 dB median
-  (p10–p90 −18…+6 dB) and PSRR+ at −0.8 dB (−5…+4 dB).  The 219 telescopic
+  designs without a telescopic cascode load, CMRR lands at −1.0 dB median
+  (p10–p90 −17…+6 dB) and PSRR+ at −0.7 dB (−5…+4 dB).  The 219 telescopic
   designs are deliberately kept on the old closed form, which under-predicts
-  them (+39 dB CMRR, +41 dB PSRR+ median) — the solve cannot see the ~1 mV
+  them (+40 dB CMRR, +41 dB PSRR+ median) — the solve cannot see the ~1 mV
   drain imbalance that sets their floor and would over-predict them instead.
 * **Fully-differential CMRR and PSRR stay under-predicted** by 27–34 dB and
-  12–22 dB (median).  The bench reports the worst of eight PDK mismatch
+  12–23 dB (median).  The bench reports the worst of eight PDK mismatch
   draws (#261); the model has no mismatch term, and the technology files
   carry no mismatch coefficients to build one from.
 

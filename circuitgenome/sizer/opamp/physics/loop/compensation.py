@@ -97,8 +97,8 @@ class CompensationRules:
         inner loop needs.  Reversed nested Miller keeps it: its inner loop
         wraps the second stage, and gf180 SPICE rings without the floor.
     :param gate_caps_from_cox: read the gate capacitance on each stage's
-        output node as ``(2/3)·W·L·Cox`` (``model.cgs``) instead of at the
-        device's inversion level (``model.cgg``).  Reversed nested Miller
+        output node as ``(2/3)·W·L·Cox`` (``model.cgs``) instead of its
+        AC-measured capacitance to its source (``SizedDevice.gate_caps``).  Reversed nested Miller
         keeps the ``Cox`` estimate its compensation sizing was validated
         against (#266-#270).
     :param inner_pair_search: plan gm2, ``Cc2`` and gm3 with the search that

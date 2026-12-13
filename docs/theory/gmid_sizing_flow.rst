@@ -530,7 +530,9 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    raises ``gm1`` to the least that meets GBW at the real 0 dB crossing, then
    ``gm2`` to the least that meets the phase margin (the closed form misses
    the bare Miller cap's right-half-plane zero and the first-stage node's
-   gate capacitance, which it reads at the device's inversion level), and
+   gate capacitance, which it reads as the gm/Id table measured it by AC,
+   overlap included, with the second stage's gate-drain capacitance added to
+   ``Cc``), and
    Phases 4a–4b re-run; a re-size that breaks a sound bias is undone.
 
    On a ``*_buffered_*`` template one more check joins the verdict after the
