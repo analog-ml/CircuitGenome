@@ -64,6 +64,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 `size_ldo` turns away an LDO whose resistor load cannot lift the gate at light load ([#479](https://github.com/analog-ml/CircuitGenome/pull/479)).
 - 🐛 `size_ldo` turns away an LDO whose estimated node levels go past a supply rail ([#475](https://github.com/analog-ml/CircuitGenome/pull/475)).
 - 🐛 `size_ldo` drops a bias-current raise that gains too little phase margin ([#466](https://github.com/analog-ml/CircuitGenome/pull/466)).
 - 🐛 `size_comparator` picks the smallest current, not the largest, when both are fast ([#454](https://github.com/analog-ml/CircuitGenome/pull/454)).

@@ -839,8 +839,8 @@ process as it is (``load_tech("sky130")``).  The benchmark,
 devices: 1.8 V in, 1.2 V out, a 0.9 V reference, the same loads, capacitor
 and bounds.
 
-- **What reaches ngspice.**  80 of the 270 LDOs with an output capacitor
-  pass the sizer's checks: 16 one-stage, 4 buffered and 60 two-stage.  At
+- **What reaches ngspice.**  70 of the 270 LDOs with an output capacitor
+  pass the sizer's checks: 10 one-stage and 60 two-stage.  At
   1.8 V most of the rest cannot bias a cascode tail, or their error
   amplifier cannot swing the pass gate far enough.  The capacitor-less
   template is turned away by the 1 µF capacitor, as on GF180.
@@ -852,19 +852,32 @@ and bounds.
   :data:`~circuitgenome.sizer.ldo.sizer.RAIL_SLACK_V` past a rail (#472).
   In ngspice those LDOs run far from their design point: their phase margin
   was read 30° high at the median.  No GF180 LDO comes near a rail.
-- **Nine LDOs do not regulate at light load in ngspice**, all with a
-  resistor-load error amplifier, eight of them PMOS-input.  On the one
-  examined, the sizer leaves the tail current source 9 mV above its
-  saturation voltage; in ngspice the tail node rides 44 mV higher, the
-  source goes into triode and passes about 60 % of its current, and the
-  resistor load can then lift the pass gate only to 1.05 V of the 1.52 V
-  that turns it down.  The output rises to 1.79 V.  The sizer predicts a
-  working loop; the bench reads no phase margin.
+- **10 more cannot lift the pass gate to its light-load level**, all with a
+  resistor-load error amplifier (#476).  A resistor load turns current into
+  voltage, and the current its pair can steer into it is short of the
+  tail's.  On the one examined, the sizer leaves the tail current source
+  9 mV above its saturation voltage at balance; steered to one side, the
+  pair needs more ``Vgs``, the tail node rides higher, and the source goes
+  into triode.  The load then lifts the pass gate only to 1.05 V of the
+  1.52 V that turns it down, and in ngspice the output rises to 1.79 V.
+  The sizer now settles each resistor-loaded error amplifier on the I–V
+  table, sweeping its feedback input, and takes the highest level its
+  output reaches (:func:`~circuitgenome.sizer.ldo.reach.resistor_load_reach`):
+  1.05 V here, as ngspice.  An LDO whose output falls short of the
+  light-load gate level is turned away.  Nine of the ten read no phase
+  margin in ngspice; the tenth keeps a loop but holds its output at 1.31 V,
+  9 % high, which no bench metric reads.  No GF180 LDO is affected.
 - **The phase margin is read high on the two-stage LDOs.**  On the
   one-stage LDOs it is within 1.5° of ngspice.  On the two-stage ones it is
   read 1° low to 13° high, 4.5° at the median, where GF180's are within 3°.
-  A realistic gate-drain capacitance for the PMOS pass device moves the
-  prediction by under 2°.
+  On the example below, part of it is the same starved tail: the error
+  amplifier's tail source has 52 mV across it, 1.1 times its saturation
+  voltage, and in ngspice delivers 72 % of its current.  The first stage's
+  ``gm`` is that much lower, which pulls the crossover down to where the
+  phase is worse.  Read at that current the model gives 70.0°, not 72.4°,
+  against ngspice's 66.3°; the rest is a phase lag between 30 Hz and 300 Hz
+  that the model does not show.  A realistic gate-drain capacitance for the
+  PMOS pass device moves the prediction by under 2°.
 - **Accepted: 13 of the 270**, in
   ``design --all --type ldo --tech sky130 --spec examples/ldo_specs/spec_sky130.yaml``:
   one one-stage LDO (an NMOS pair into a PMOS mirror) and 12 two-stage
@@ -881,6 +894,13 @@ error amplifier holds the output into triode, as on GF180 (step 7).
 What it does not model yet
 --------------------------
 
+- **The reach of an NMOS pass device's error amplifier.**  The settled
+  reach (:func:`~circuitgenome.sizer.ldo.reach.resistor_load_reach`) holds
+  the feedback input, which a PMOS pass device allows: its output cannot
+  rise above the input supply.  An NMOS follower's output follows its gate,
+  so the feedback moves with it.  On GF180 one resistor-loaded NMOS-pass LDO
+  holds its output at 1.96 V at light load, 9 % high, and the sizer does not
+  see it.
 - **The error amplifier's bias between loads.**  Only the pass device is read
   at each load.  The error amplifier keeps the currents the op-amp sizer gave
   it, and its output sits where the pass gate needs it.
