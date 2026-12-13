@@ -6,6 +6,7 @@ sizer raises to meet a 45° phase margin).
 """
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from functools import cache
 
@@ -13,7 +14,13 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import load_tech
+from circuitgenome.sizer.devices.gmid_lut import GmIdLut
+from circuitgenome.sizer.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.ldo import LDO_METRICS, load_ldo_spec, size_ldo
+from circuitgenome.sizer.ldo.error_amp import gate_level
+from circuitgenome.sizer.ldo.loop import quiescent_levels
+from circuitgenome.sizer.ldo.pass_device import PASS_REF, at_load, pass_current
+from circuitgenome.sizer.opamp.gmid.intent import intent_for_tech
 from circuitgenome.sizer.models import normalized_margins
 from circuitgenome.sizer.ldo import verify
 from circuitgenome.sizer.ldo.verify import (
@@ -23,7 +30,7 @@ from circuitgenome.sizer.ldo.verify import (
     simulate_ldo,
 )
 from circuitgenome.sizer.spice.netlist import inject_sizes, parse_subckt
-from circuitgenome.sizer.spice.ngspice import ngspice_available, run
+from circuitgenome.sizer.spice.ngspice import ngspice_available, run, run_capture
 from circuitgenome.synthesizer import to_flat_spice
 from tests.test_ldo_two_stage import MIRROR as TWO_STAGE_MIRROR
 from tests.test_ldo_two_stage import WITH_RESISTOR
@@ -237,4 +244,29 @@ def test_docs_ldo_sizing_sky130_example():
             round(measured["droop_v"] * 1e3, 1), round(measured["iq_a"] * 1e6),
             round(measured["dropout_v"] * 1e3)) == (66.3, 73.8, 9.1, 156, 84)
     assert all(m >= 0 for m in normalized_margins(measured, spec, LDO_METRICS).values())
+
+
+@ngspice
+def test_docs_ldo_sizing_sky130_light_load():
+    """docs/theory/ldo_sizing.rst, "On sky130": the PMOS-input LDO with a
+    resistor load and a mirror tail does not regulate at light load."""
+    tech, spec = load_tech("sky130"), load_ldo_spec("examples/ldo_specs/spec_sky130.yaml")
+    circuit = _circuit("differential_pair_pmos", "resistor_load_gnd", "current_mirror_tail_pmos")
+    result = size_ldo(circuit, tech, spec)
+    assert result.bias_feasible
+    model = GmIdModel(tech, GmIdLut(tech.gmid_lut), intent_for_tech(tech.name).role_policy())
+    p = result.transistors[PASS_REF]
+    light = {**result.transistors, PASS_REF: at_load(model, p, pass_current(spec, spec.iload_min))}
+    gate = gate_level(model, p, spec.vdd, spec.iload_min, spec)
+    tail = quiescent_levels(circuit, model, light, result.resistors, spec, gate)["net_tail"]
+    tail_sat = abs(result.transistors["m1_tail_current"].vds_sat_v)
+    assert (round((spec.vdd - tail - tail_sat) * 1e3), round(gate, 2)) == (9, 1.52)
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    body = inject_sizes(body, result)
+    out = run_capture(verify._deck(tech, name, ports, body, spec, result.ibias_a,
+                                   spec.iload_min, "op\nprint v(xdut.net_tail) v(xdut.net_gate) v(vout)",
+                                   None))
+    measured = dict(re.findall(r"v\((?:xdut\.)?(\w+)\) = ([-\d.e+]+)", out))
+    assert (round((float(measured["net_tail"]) - tail) * 1e3), round(float(measured["net_gate"]), 2),
+            round(float(measured["vout"]), 2)) == (44, 1.05, 1.79)
 

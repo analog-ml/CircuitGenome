@@ -67,7 +67,7 @@ from .error_amp import (
     swing_misses,
 )
 from .load_step import coupled_droop, droop
-from .loop import loop_readings, node_drive, to_db
+from .loop import loop_readings, node_drive, quiescent_levels, to_db
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import (
     PASS_REF,
@@ -90,6 +90,12 @@ PM_MIN_GAIN = 0.5
 #: How far past the target a raise aims, in degrees: the two-pole estimate
 #: undershoots, so a raise aimed at the target itself creeps up on it.
 PM_AIM_DEG = 1.0
+
+#: How far past a rail, in V, a net's estimated quiescent level may sit.
+#: The estimate is first-order and reads a few tens of mV past a rail where a
+#: device sits right at it; a net further out has a device with no headroom,
+#: which ngspice then runs far from its design point (#472).
+RAIL_SLACK_V = 0.1
 
 #: The design margin the predicted phase margin must clear the spec by, in
 #: degrees.  With the gate capacitances the table measures by AC (#459) the
@@ -170,7 +176,8 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
         the last round that was kept.  ``solver_status`` and the error amplifier's
         warnings are the op-amp sizer's; ``bias_feasible`` is ``False`` when
         the error amplifier cannot bias or cannot reach the pass gate's
-        levels.  A phase margin still short at the end is a warning.
+        levels, or a net would sit past a rail (:data:`RAIL_SLACK_V`).  A
+        phase margin still short at the end is a warning.
     :raises UnsupportedTechError: when ``tech`` has no gm/Id table.
     :raises ValueError: when the dropout bound is below what the technology
         reaches (:func:`~.pass_device.size_pass_device`).
@@ -298,6 +305,8 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
                                         ea_spec),
                           output_range(model, pass_sizing, spec, follower))
     misses += _compensation_misses(circuit, capacitors, spec)
+    if ea_result.transistors:
+        misses += _level_misses(circuit, model, transistors, resistors, spec)
     warnings += misses
     metrics = _predicted_metrics(circuit, model, transistors, resistors, capacitors,
                                  biased, ea_result, intent) if ea_result.transistors else {}
@@ -357,6 +366,40 @@ def _compensate(circuit, model, transistors, resistors, capacitors, spec, intent
     capacitors[capacitor_ref] = capacitor
     if resistor_ref is not None:
         resistors[resistor_ref] = resistor
+
+
+def _level_misses(circuit, model, transistors, resistors, spec) -> list[str]:
+    """Why the sized LDO cannot sit at its design point: a net whose
+    estimated quiescent level, at either load, lies more than
+    :data:`RAIL_SLACK_V` past a rail.
+
+    A PMOS input pair that needs more gate drive than the supply leaves above
+    ``vref``, for one, would put its tail above ``vdd``.
+
+    :param circuit: the LDO circuit.
+    :param model: the gm/Id model.
+    :param transistors: every MOSFET's sizing, the pass device's at
+        ``iload_max``.
+    :param resistors: every sized resistor's value by ref.
+    :param spec: the LDO spec.
+    :returns: the reason for the net furthest out, or nothing.
+    """
+    pass_sizing = transistors[PASS_REF]
+    worst = (RAIL_SLACK_V, None, None)
+    for iload in (spec.iload_min, spec.iload_max):
+        levels = quiescent_levels(
+            circuit, model, {**transistors, PASS_REF: at_load(model, pass_sizing,
+                                                              pass_current(spec, iload))},
+            resistors, spec, gate_level(model, pass_sizing, spec.vdd, iload, spec))
+        for net, level in levels.items():
+            past = max(spec.vss - level, level - spec.vdd)
+            if past > worst[0]:
+                worst = (past, net, level)
+    past, net, level = worst
+    if net is None:
+        return []
+    return [f"the {net} net would sit at {level:.2f} V, {past:.2f} V past a rail: "
+            f"a device on it has no headroom"]
 
 
 def _compensation_misses(circuit, capacitors, spec) -> list[str]:
