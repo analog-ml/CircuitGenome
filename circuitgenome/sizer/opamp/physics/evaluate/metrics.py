@@ -56,7 +56,9 @@ def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
     :param chain: The stage chain; a three-stage one when ``cc2_f`` is given.
     :param gm1_loop: The input pair's transconductance as the loop sees it,
         in A/V.
-    :param cc_f: Outer compensation cap in F.
+    :param cc_f: Outer compensation cap in F; on a two-stage chain the
+        second stage's gate-drain capacitance is added to it
+        (:attr:`~.stage_chain.StageChain.miller_cgd_f`).
     :param cc2_f: Inner compensation cap in F, ``None`` on a two-stage chain.
     :param cl_f: Load capacitance in F.
     :returns: ``(GBW in Hz, phase margin in °)``; either is ``None`` when the
@@ -64,6 +66,8 @@ def open_loop_gbw_pm(chain: StageChain, gm1_loop: float, cc_f: float,
     """
     rules = chain.compensation
     caps_f = (cc_f, cc2_f)[:len(rules.loop.cap_nodes)]
+    if len(caps_f) == 1:           # the second stage's Cgd sits across Cc
+        caps_f = (cc_f + chain.miller_cgd_f,)
     loop = rules.solve(Amplifier(
         stages=_loop_stages(chain, gm1_loop, len(caps_f) + 1), caps_f=caps_f,
         cl_f=cl_f, mirror_pole_hz=chain.mirror_pole_hz,

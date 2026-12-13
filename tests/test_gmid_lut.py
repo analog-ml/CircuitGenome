@@ -310,7 +310,7 @@ def test_sized_device_reads_the_model_at_the_solved_size():
     assert sd.gm == model.gm(*args)
     assert sd.gds() == model.gds(*args) and sd.gds(0.3) == model.gds(*args, vds=0.3)
     assert sd.gmb(0.4) == model.gmb(*args, 0.4)
-    assert sd.cgs == model.cgs("pmos", 12.0, 1.0) and sd.cgg == model.cgg(*args)
+    assert sd.cgs == model.cgs("pmos", 12.0, 1.0) and sd.gate_caps == model.gate_caps(*args)
     assert sd.cdb == model.cdb("pmos", 12.0)
     assert sized(model, {"m1": s}, device) == sd
     assert sized(model, {}, device) is None

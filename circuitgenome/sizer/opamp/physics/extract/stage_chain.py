@@ -135,6 +135,10 @@ class StageChain:
         ``cgs`` and output pole.
     :param buffer_ids: bias current in A of a source-follower output stage,
         which alone charges ``CL`` behind it; ``None`` without one.
+    :param miller_cgd_f: on a two-stage chain, the second stage's
+        gate-to-drain capacitance in F (:func:`_miller_cgd`).  It joins the
+        same two nodes as ``Cc``, the first stage's output and the second's,
+        so the open-loop model adds it to ``Cc``; ``0.0`` otherwise.
     """
     # The gain stages
     stages: tuple[Stage, ...]
@@ -149,6 +153,7 @@ class StageChain:
     # The follower behind the last gain stage
     output_buffer: Buffer | None = None
     buffer_ids: float | None = None
+    miller_cgd_f: float = 0.0
 
     @property
     def compensation(self) -> CompensationRules:
@@ -246,10 +251,12 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
     signal device drains into its mirror instead).  Behind a buffer the last
     gain stage's output is the follower's gate.
 
-    A gate is read as a small signal sees it, to the source and the drain
-    together, overlaps included (:attr:`~.device_model.SizedDevice.gate_cap`):
-    a weak-inversion second stage carries far less than the ``Cox`` estimate.
-    A compensation scheme can keep the ``Cox`` estimate instead
+    A gate is read as its capacitance to its source, as a small signal sees
+    it, overlap included (:attr:`~.device_model.SizedDevice.gate_caps`): a
+    weak-inversion second stage carries far less than the ``Cox`` estimate.
+    Its capacitance to its drain is not on the node to ground; on a two-stage
+    chain it sits across ``Cc`` (:attr:`StageChain.miller_cgd_f`).  A
+    compensation scheme can keep the ``Cox`` estimate instead
     (:attr:`~.compensation.CompensationRules.gate_caps_from_cox`).
 
     :param first_out: the first stage's output net.
@@ -260,8 +267,8 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
     :param sizing: ref -> the device's solved sizing.
     :param model: the device model.
     :param gate_caps_from_cox: read each gate as ``(2/3)·W·L·Cox``
-        (``model.cgs``) instead of its AC-measured capacitance
-        (:attr:`~.device_model.SizedDevice.gate_cap`).
+        (``model.cgs``) instead of its AC-measured capacitance to its source
+        (:attr:`~.device_model.SizedDevice.gate_caps`).
     :returns: one capacitance in F per gain stage, input pair first; ``0.0``
         throughout a single-stage amplifier.
     """
@@ -276,7 +283,7 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
                    and not (terminal == "g" and d is follower))
 
     def gate(sd: SizedDevice) -> float:
-        return sd.cgs if gate_caps_from_cox else sd.gate_cap
+        return sd.cgs if gate_caps_from_cox else sd.gate_caps[0]
 
     def cdb(sd: SizedDevice) -> float:
         return sd.cdb
@@ -285,6 +292,24 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
     last = follower.terminals.get("g") if follower else None
     return (cap_on(first_out, "g", gate), *(cap_on(n, "g", gate) for n in inner),
             cap_on(last, "g", gate) + cap_on(last, "d", cdb))
+
+
+def _miller_cgd(signal_devs: list[Device | None], model: DeviceModel,
+                sizing: dict[str, TransistorSizing]) -> float:
+    """The second stage's gate-to-drain capacitance on a two-stage chain
+    (:attr:`StageChain.miller_cgd_f`).
+
+    :param signal_devs: each later gain stage's signal device.
+    :param model: the device model.
+    :param sizing: ref -> the device's solved sizing.
+    :returns: its AC-measured ``Cgd`` in F, overlap included
+        (:attr:`~.device_model.SizedDevice.gate_caps`); ``0.0`` on a chain of
+        another length or with the device unsized.
+    """
+    if len(signal_devs) != 1:
+        return 0.0
+    sd = sized(model, sizing, signal_devs[0]) if signal_devs[0] is not None else None
+    return sd.gate_caps[1] if sd is not None else 0.0
 
 
 def _comp_resistors(view: CircuitView,
@@ -520,4 +545,5 @@ def build_stage_chain(
             mosfets, model, sizing),
         output_buffer=_output_buffer(follower, follower_bias, model, sizing, spec),
         buffer_ids=_sized_ids(follower, sizing) if follower is not None else None,
+        miller_cgd_f=_miller_cgd(signal_devs, model, sizing),
     )

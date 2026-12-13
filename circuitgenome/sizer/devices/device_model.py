@@ -233,12 +233,12 @@ class SizedDevice:
         return self.model.cgs(self.device.type, self.sizing.w_um, self.sizing.l_um)
 
     @property
-    def gate_cap(self) -> float:
-        """The gate's whole capacitance in F as a small signal sees it, to the
-        source and the drain together, overlaps included
+    def gate_caps(self) -> tuple[float, float]:
+        """The gate's capacitance in F to the source and to the drain, as a
+        small signal sees them, overlaps included
         (:meth:`DeviceModel.gate_caps`)."""
         s = self.sizing
-        return sum(self.model.gate_caps(self.device.type, s.w_um, s.l_um, s.ids_a))
+        return self.model.gate_caps(self.device.type, s.w_um, s.l_um, s.ids_a)
 
     @property
     def cdb(self) -> float:
@@ -274,7 +274,7 @@ def node_cap_at(model: DeviceModel, dtype: str, s: TransistorSizing,
     :param s: the device's sizing as it stands.
     :param c_node: the node's capacitance in F at that sizing.
     :param gate_cap: the device's gate capacitance in F at a width in µm: the
-        same reading ``c_node`` was built from (``cgs`` or the summed
+        same reading ``c_node`` was built from (``cgs``, or ``Cgs`` of
         :meth:`DeviceModel.gate_caps`).
     :param capped: keep the width at or under the widest single device;
         ``False`` for a device the geometry builds from parallel fingers.

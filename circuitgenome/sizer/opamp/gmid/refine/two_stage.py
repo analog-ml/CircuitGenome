@@ -69,7 +69,7 @@ def refine_two_stage_plan(
     # joins wide_refs).
     c1_at = node_cap_at(
         model, dev.type, s, chain.stages[0].node_cap_f,
-        lambda w_um: sum(model.gate_caps(dev.type, w_um, s.l_um, s.ids_a)), capped=False)
+        lambda w_um: model.gate_caps(dev.type, w_um, s.l_um, s.ids_a)[0], capped=False)
 
     ip = sized_signal_device(view.all_transistors, sizing, {"input_pair"})
     gm1_max = 0.0 if ip is None else widest_gm(model, ip[0].type, ip[1])
