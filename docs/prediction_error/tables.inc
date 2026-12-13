@@ -15,7 +15,7 @@ Run
 * **Sample:** 100 circuits per template, drawn at
   random (seed 0) from each template's full enumeration;
   a smaller template is taken whole
-* **Run:** commit ``2346397``, ngspice-44.2,
+* **Run:** commit ``3622e05``, ngspice-44.2,
   2026-12-13
 
 Which pairs count
@@ -198,17 +198,17 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`GBW <pe-gbw_hz>`
      - %
      - 942
-     - -5.2
+     - -5.1
      - -9.9
-     - -1.4
+     - -1.2
      - +25.1
    * - :ref:`Phase margin <pe-phase_margin_deg>`
      - °
      - 930
-     - +0.1
+     - +0.0
      - -2.1
      - +1.5
-     - +57.3
+     - +55.3
    * - :ref:`Slew rate <pe-slew_rate_vps>`
      - %
      - 933
@@ -247,9 +247,9 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`PSRR+ <pe-psrr_db>`
      - dB
      - 942
-     - +4.3
+     - +4.4
      - -5.0
-     - +44.0
+     - +43.3
      - +64.4
 
 .. _pe-gain_db:
@@ -285,7 +285,7 @@ Open-loop gain (dB)
      - -7.2
    * - ``two_stage_opamp_buffered_single_ended``
      - 100
-     - -3.0
+     - -2.8
      - -5.5
      - -0.5
      - -6.2
@@ -383,28 +383,28 @@ GBW (%)
      - -14.6
    * - ``two_stage_opamp_buffered_fully_differential``
      - 53
-     - -4.0
-     - -7.4
-     - -1.7
-     - -9.3
+     - -3.9
+     - -7.2
+     - -1.6
+     - -9.1
    * - ``two_stage_opamp_buffered_single_ended``
      - 100
-     - -6.4
-     - -13.6
-     - -2.3
-     - +21.9
+     - -6.1
+     - -13.3
+     - -2.1
+     - +23.2
    * - ``two_stage_opamp_fully_differential``
      - 45
-     - -4.8
-     - -7.9
+     - -4.6
+     - -7.7
      - -1.1
-     - -9.0
+     - -8.7
    * - ``two_stage_opamp_single_ended``
      - 100
-     - -6.1
-     - -11.4
-     - -1.8
-     - +23.6
+     - -6.0
+     - -11.2
+     - -1.4
+     - +24.9
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
      - 48
      - -4.1
@@ -420,15 +420,15 @@ GBW (%)
    * - ``three_stage_opamp_nmc_fully_differential``
      - 50
      - -5.0
-     - -7.6
+     - -7.5
      - -1.5
      - -8.9
    * - ``three_stage_opamp_nmc_single_ended``
      - 98
      - -6.1
      - -11.9
-     - -1.6
-     - -20.5
+     - -1.5
+     - -20.3
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 45
      - -3.7
@@ -455,9 +455,9 @@ GBW (%)
      - +25.1
    * - **All templates**
      - **942**
-     - **-5.2**
+     - **-5.1**
      - **-9.9**
-     - **-1.4**
+     - **-1.2**
      - **+25.1**
 
 .. _pe-phase_margin_deg:
@@ -489,26 +489,26 @@ Phase margin (°)
      - 53
      - +0.6
      - -0.2
-     - +1.5
-     - +2.6
+     - +1.4
+     - +2.5
    * - ``two_stage_opamp_buffered_single_ended``
      - 100
-     - -0.0
+     - -0.2
      - -1.7
-     - +1.4
-     - +4.0
+     - +1.3
+     - +3.9
    * - ``two_stage_opamp_fully_differential``
      - 45
-     - +0.0
-     - -1.6
-     - +0.8
-     - -3.0
+     - -0.0
+     - -1.7
+     - +0.7
+     - -3.2
    * - ``two_stage_opamp_single_ended``
      - 100
-     - -0.6
-     - -2.5
-     - +0.9
-     - -3.6
+     - -0.7
+     - -2.6
+     - +0.8
+     - -3.8
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
      - 48
      - +1.2
@@ -520,19 +520,19 @@ Phase margin (°)
      - +0.8
      - -0.4
      - +3.0
-     - +4.7
+     - +4.6
    * - ``three_stage_opamp_nmc_fully_differential``
      - 50
-     - -0.3
+     - -0.4
      - -1.6
-     - +0.4
-     - -1.8
+     - +0.2
+     - -1.9
    * - ``three_stage_opamp_nmc_single_ended``
      - 98
      - -0.6
      - -2.2
      - +1.3
-     - +57.3
+     - +55.3
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 45
      - +1.2
@@ -559,10 +559,10 @@ Phase margin (°)
      - -6.1
    * - **All templates**
      - **930**
-     - **+0.1**
+     - **+0.0**
      - **-2.1**
      - **+1.5**
-     - **+57.3**
+     - **+55.3**
 
 .. _pe-slew_rate_vps:
 
@@ -1013,8 +1013,8 @@ CMRR (dB)
      - +49.0
    * - ``two_stage_opamp_buffered_single_ended``
      - 100
-     - +1.2
-     - -15.3
+     - +1.0
+     - -15.6
      - +68.9
      - +120.2
    * - ``two_stage_opamp_fully_differential``
@@ -1111,13 +1111,13 @@ PSRR+ (dB)
      - -18.9
    * - ``two_stage_opamp_buffered_fully_differential``
      - 53
-     - +20.0
+     - +19.0
      - -7.6
      - +29.4
      - +30.4
    * - ``two_stage_opamp_buffered_single_ended``
      - 100
-     - +2.0
+     - +2.1
      - -3.3
      - +63.1
      - +64.4
@@ -1183,7 +1183,7 @@ PSRR+ (dB)
      - +54.8
    * - **All templates**
      - **942**
-     - **+4.3**
+     - **+4.4**
      - **-5.0**
-     - **+44.0**
+     - **+43.3**
      - **+64.4**

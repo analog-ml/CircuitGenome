@@ -23,7 +23,7 @@ docstring.
 Key observations
 ----------------
 
-From the run recorded below (commit ``2346397``, 1,254 circuits, 942
+From the run recorded below (commit ``3622e05``, 1,254 circuits, 942
 simulated).  These notes are hand-written; re-check them when the snapshot is
 regenerated.
 
@@ -44,20 +44,21 @@ regenerated.
   single-ended templates still read 2–3 dB low, and the buffered RNMC
   templates keep a tail to −11…−12 dB.
 * **GBW is within 3–7 % (median) on every template** (pooled −5 %).  The
-  5 % does not come from the gate capacitances: reading each gate's AC-measured
-  ``Cgs + Cgd``, overlaps included, in place of the intrinsic one from
-  ``fT`` moves no template's median by more than 0.1 point (#469).  The
+  5 % does not come from the gate capacitances: reading each gate's
+  AC-measured ``Cgs``, overlaps included, in place of the intrinsic one from
+  ``fT``, and a two-stage amplifier's second-stage ``Cgd`` across ``Cc``,
+  moves no template's median by more than 0.3 points (#469).  The
   one-stage tail is gone (p10 −8 %, worst −15 %; was −65 % and −92 %): it was
   the resistor-loaded designs' broken bias (#288).  42 single-ended designs
   with a resistor first-stage load now read the other way, measuring 10–25 %
   above the prediction; half of them are newly counted (#289).
 * **Phase margin is within ±1.5° (median) on every multi-stage template**
-  (pooled +0.1°, p10–p90 −2.1…+1.5°).  One-stage designs read 2.8° low.
+  (pooled 0.0°, p10–p90 −2.1…+1.5°).  One-stage designs read 2.8° low.
   Fully-differential RNMC designs now read both halves together through the
   CMFB (#331): their medians are +1.2° buffered and 0.0° unbuffered (were
   +1.4° and +0.8° before it), and their worst +2.1°.  Six unbuffered NMC
-  designs, counted since #292, are predicted at 38–45° but measure 95–96°
-  (worst +57°).
+  designs, counted since #292, are predicted at 40–48° but measure 95–96°
+  (worst +55°).
 * **Slew rate is within ±5 % (median) on 10 of 13 templates** (pooled +3 %,
   p90 +11 %, worst +48 %; was +13 % and +70 %).  The bench now resolves fast
   edges and gives no slew rate to an output that oscillates after the step —
