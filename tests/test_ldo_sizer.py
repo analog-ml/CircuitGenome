@@ -482,3 +482,19 @@ def test_docs_ldo_sizing_phase_margin_example():
     assert round(raised.metrics["phase_margin_deg"] - 6.6) == 6
     promised = 90.0 - math.degrees(math.atan(math.tan(math.radians(90.0 - 6.6)) / PM_MAX_STEP))
     assert (PM_MAX_STEP, round(promised - 6.6), PM_MIN_GAIN) == (4.0, 18, 0.5)
+
+
+@pytest.mark.slow
+def test_docs_ldo_sizing_sky130_reach():
+    """docs/theory/ldo_sizing.rst, "On sky130": how many LDOs of each
+    template with an output capacitor pass the sizer's checks on the sky130
+    benchmark."""
+    tech = load_tech("sky130")
+    spec = load_ldo_spec("examples/ldo_specs/spec_sky130.yaml")
+    feasible = {}
+    for template in ("ldo_one_stage_ea", "ldo_one_stage_ea_buffered", "ldo_two_stage_ea"):
+        circuits = synthesize({"topology": template}, circuit_type="ldo")
+        feasible[template] = sum(size_ldo(c, tech, spec).bias_feasible for c in circuits)
+    assert feasible == {"ldo_one_stage_ea": 20, "ldo_one_stage_ea_buffered": 4,
+                        "ldo_two_stage_ea": 96}
+
