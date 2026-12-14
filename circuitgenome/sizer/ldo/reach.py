@@ -1,5 +1,6 @@
 """The error amplifier at DC, settled on the I–V table: how high a
-resistor load can lift its output, and where the closed loop holds ``vout``.
+resistor load can lift its output, where the closed loop holds ``vout``,
+and down to what supply.
 
 A resistor load turns current into voltage: the error amplifier's output can
 rise only as far as the current its input pair steers into the load allows.
@@ -29,8 +30,17 @@ output.  A resistor load's gain is a few, so the output can sit 10 % off its
 target.  The function halves the feedback range until the settled pass gate
 sits at its level for the load: that ``fb``, over the divider's ratio, is
 the output's DC level.
+
+:func:`dropout` repeats it at lower supplies (#483), with the pass gate's
+level read from the I–V table at the pass device's own ``Vds``, and halves
+the supply range to find where the output leaves its 1 % band, as the
+bench does.  The band can break either way: the pass device runs out of
+drive and the output falls, or the error amplifier runs out of headroom on
+its falling rail and the output rises.
 """
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import numpy as np
 
@@ -43,15 +53,21 @@ from .buffer import EA_OUTPUT
 from .loop import FB, GATE, VREF
 from .models import LdoSpec
 from .pass_device import pass_device
+from .verify import DROPOUT_DROP
 
 #: How many feedback levels the sweep settles the error amplifier at.
 FB_POINTS = 25
-#: How many times :func:`output_error` halves the feedback range: to about
-#: 1 µV of a 2.2 V range.
-HALVINGS = 22
+#: How many times :func:`_closed_loop_output` halves the feedback range: to
+#: about 10 µV of a 2.2 V range.
+HALVINGS = 18
+#: How many times :func:`dropout` halves the supply range: to about 6 mV of
+#: the benchmark's 1.5 V.
+SUPPLY_HALVINGS = 8
+#: The least headroom :func:`dropout` tries, in V above the output.
+SUPPLY_FLOOR_V = 5e-3
 #: The first time step of a settling, in s, how much each step grows it,
 #: the longest step, and the most steps a settling takes.
-STEP_S, STEP_GROWTH, STEP_MAX_S, MAX_STEPS = 1e-9, 1.5, 1e-3, 300
+STEP_S, STEP_GROWTH, STEP_MAX_S, MAX_STEPS = 1e-9, 1.5, 1.0, 300
 #: How far, in V, no node may move in a step for the circuit to have settled.
 SETTLED_V = 1e-7
 #: The most a node may move in one step, in V.  A step is a linearised
@@ -109,7 +125,8 @@ def resistor_load_reach(circuit: SynthesizedCircuit,
                             and output in d.terminals.values() for d in devices)
     if not getattr(tech, "iv_table", None) or pass_dev.type != "pmos" or not has_load_resistor:
         return None
-    network, levels_at = _error_amp_network(circuit, transistors, resistors, spec, tech)
+    network, levels_at = _error_amp_network(circuit, transistors, resistors, tech,
+                                            spec.ea_vdd, spec.vdd, spec.vref)
     start, levels = np.full(network.n_nodes, spec.ea_vdd / 2), []
     for fb in np.linspace(0.0, spec.feedback_ratio * spec.vdd, FB_POINTS):
         x = _settle(network, levels_at(fb), start, spec.ea_vdd)
@@ -138,33 +155,117 @@ def output_error(circuit: SynthesizedCircuit, transistors: dict[str, TransistorS
     """
     if not getattr(tech, "iv_table", None):
         return None
-    network, levels_at = _error_amp_network(circuit, transistors, resistors, spec, tech)
-    gate = network.nodes.index(GATE)
-
-    def settled_gate(fb: float, start: np.ndarray) -> tuple[float | None, np.ndarray]:
-        x = _settle(network, levels_at(fb), start, spec.ea_vdd)
-        return (None, start) if x is None else (float(x[gate]), x)
-
-    errors, start = [], np.full(network.n_nodes, spec.ea_vdd / 2)
-    for target in gate_levels:
-        low, high = 0.0, spec.feedback_ratio * spec.vdd
-        (at_low, x_low), (at_high, _) = settled_gate(low, start), settled_gate(high, start)
-        if at_low is None or at_high is None or (at_low - target) * (at_high - target) > 0:
+    network, levels_at = _error_amp_network(circuit, transistors, resistors, tech,
+                                            spec.ea_vdd, spec.vdd, spec.vref)
+    errors = []
+    for gate in gate_levels:
+        level = _closed_loop_output(network, levels_at, gate, spec.ea_vdd, spec.vdd,
+                                    spec.feedback_ratio)
+        if level is None:
             return None
-        for _ in range(HALVINGS):
-            middle = 0.5 * (low + high)
-            at_middle, x = settled_gate(middle, x_low)
-            if at_middle is None:
-                return None
-            if (at_middle - target) * (at_low - target) > 0:
-                low, at_low, x_low = middle, at_middle, x
-            else:
-                high = middle
-        errors.append(abs(0.5 * (low + high) / spec.feedback_ratio - spec.vout))
+        errors.append(abs(level - spec.vout))
     return max(errors)
 
 
-def _error_amp_network(circuit, transistors, resistors, spec, tech):
+def dropout(circuit: SynthesizedCircuit, transistors: dict[str, TransistorSizing],
+            resistors: dict[str, float], spec: LdoSpec, tech: TechParams,
+            gate_at: Callable[[float, float], float]) -> float | None:
+    """The dropout at ``iload_max``, as the bench reads it: ``vin − vout``
+    at the lowest supply at which the closed loop still holds ``vout``
+    within :data:`~.verify.DROPOUT_DROP` of its level at ``vdd``.
+
+    The supply the pass device draws from is lowered, and the error
+    amplifier's rail with it unless the LDO gives the pass device an input
+    supply of its own (``vin``).  Two things end the regulation: the pass
+    gate's level moves past what the error amplifier can reach, or the
+    error amplifier runs out of headroom on its falling rail and lets the
+    output move (#483).
+
+    :param circuit: the LDO circuit.
+    :param transistors: every MOSFET's sizing.
+    :param resistors: every resistor's value in Ω by ref.
+    :param spec: the LDO spec.
+    :param tech: the technology; it needs an I–V table.
+    :param gate_at: ``gate_at(vin, vout)`` is the pass gate's level, in V,
+        that carries ``iload_max`` from supply ``vin`` into output ``vout``.
+    :returns: the dropout in V; ``None`` when the technology has no I–V
+        table or the loop does not settle at ``vdd``
+        (:func:`_closed_loop_output`).
+    """
+    if not getattr(tech, "iv_table", None):
+        return None
+    own_input = any("vin" in d.terminals.values() for _, d in circuit.devices)
+
+    def output_at(vin: float, vout: float) -> float | None:
+        rail = spec.ea_vdd if own_input else vin
+        network, levels_at = _error_amp_network(circuit, transistors, resistors, tech, rail,
+                                                vin, spec.vref)
+        return _closed_loop_output(network, levels_at, gate_at(vin, vout), rail, vin,
+                                   spec.feedback_ratio)
+
+    nominal = output_at(spec.vdd, spec.vout)
+    if nominal is None:
+        return None
+
+    def held(level: float | None) -> bool:
+        return level is not None and abs(level - nominal) <= DROPOUT_DROP * nominal
+
+    low, high = nominal + SUPPLY_FLOOR_V, spec.vdd
+    level_at_high = output_at(high, nominal)
+    if not held(level_at_high):
+        return None
+    if held(output_at(low, nominal)):
+        return low - nominal
+    for _ in range(SUPPLY_HALVINGS):
+        middle = 0.5 * (low + high)
+        level = output_at(middle, nominal)
+        if held(level):
+            high, level_at_high = middle, level
+        else:
+            low = middle
+    return high - level_at_high
+
+
+def _closed_loop_output(network: Network, levels_at: Callable[[float], np.ndarray],
+                        gate: float, top_v: float, vin: float,
+                        feedback_ratio: float) -> float | None:
+    """The output's DC level at which the error amplifier holds the pass gate
+    at ``gate``: the feedback level that settles the gate there, halved down
+    to within :data:`HALVINGS`, over the divider's ratio.
+
+    :param network: the error amplifier (:func:`_error_amp_network`).
+    :param levels_at: its driven nets' levels for a feedback level.
+    :param gate: the pass gate's level in V.
+    :param top_v: the upper rail in V.
+    :param vin: the supply the divider's output can reach at most, in V.
+    :param feedback_ratio: the divider's ratio.
+    :returns: the output's level in V; ``None`` when the circuit does not
+        settle (:func:`_settle`) or no feedback level brings the gate there.
+    """
+    node = network.nodes.index(GATE)
+
+    def settled_gate(fb: float, start: np.ndarray) -> tuple[float | None, np.ndarray]:
+        x = _settle(network, levels_at(fb), start, top_v)
+        return (None, start) if x is None else (float(x[node]), x)
+
+    start = np.full(network.n_nodes, top_v / 2)
+    low, high = 0.0, feedback_ratio * vin
+    (at_low, x_low), (at_high, _) = settled_gate(low, start), settled_gate(high, start)
+    if at_low is None or at_high is None or (at_low - gate) * (at_high - gate) > 0:
+        return None
+    for _ in range(HALVINGS):
+        middle = 0.5 * (low + high)
+        at_middle, x = settled_gate(middle, x_low)
+        if at_middle is None:
+            return None
+        if (at_middle - gate) * (at_low - gate) > 0:
+            low, at_low, x_low = middle, at_middle, x
+        else:
+            high = middle
+    return 0.5 * (low + high) / feedback_ratio
+
+
+def _error_amp_network(circuit, transistors, resistors, tech, ea_vdd, vin, vref):
     """The LDO's error amplifier, and any buffer, as a network to settle:
     every device but the pass device, the divider and the compensation, with
     the supplies, ``vref``, the bias pin, ``fb`` and any ``vin`` driven.
@@ -172,8 +273,10 @@ def _error_amp_network(circuit, transistors, resistors, spec, tech):
     :param circuit: the LDO circuit.
     :param transistors: every MOSFET's sizing.
     :param resistors: every resistor's value in Ω by ref.
-    :param spec: the LDO spec.
     :param tech: the technology, with an I–V table.
+    :param ea_vdd: the error amplifier's rail in V.
+    :param vin: the pass device's supply in V.
+    :param vref: the reference in V.
     :returns: ``(network, levels_at)``: ``levels_at(fb)`` gives the driven
         nets' levels in V with the feedback input at ``fb``.
     """
@@ -183,8 +286,7 @@ def _error_amp_network(circuit, transistors, resistors, spec, tech):
             and d.type in ("nmos", "pmos", "resistor")]
     nets = {net for _, d in kept for net in d.terminals.values()}
     reference = next(s for ref, s in transistors.items() if ref.startswith("mnref"))
-    held = {"vdd!": spec.ea_vdd, "gnd!": 0.0, VREF: spec.vref, "ibias": abs(reference.vgs_v),
-            "vin": spec.vdd}
+    held = {"vdd!": ea_vdd, "gnd!": 0.0, VREF: vref, "ibias": abs(reference.vgs_v), "vin": vin}
     driven = [net for net in ("vdd!", "gnd!", VREF, "ibias", FB, "vin")
               if net in nets or net in ("vdd!", "gnd!")]
     network = Network(kept, transistors, resistors, tech, load_iv_table(tech.iv_table), driven, {})

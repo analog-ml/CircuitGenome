@@ -141,8 +141,10 @@ def test_every_bench_measures(variants):
 
 @ngspice
 @pytest.mark.parametrize("variants", [RESISTOR_EA, MIRROR_EA], ids=["resistor", "mirror"])
-def test_dropout_is_where_the_output_falls_one_percent(variants):
-    """At ``vin = vout + dropout`` the output sits 1 % below its value at ``vdd``."""
+def test_dropout_is_where_the_output_leaves_its_band(variants):
+    """At ``vin = vout + dropout`` the output sits on the edge of its 1 % band
+    around its value at ``vdd``: here the lower edge, as the pass device runs
+    out of drive."""
     circuit, result, measured = _sized(variants)
     name, ports, body = parse_subckt(to_flat_spice(circuit))
     body = inject_sizes(body, result)
@@ -160,12 +162,7 @@ def test_dropout_is_where_the_output_falls_one_percent(variants):
 @ngspice
 @pytest.mark.parametrize("variants", [RESISTOR_EA, MIRROR_EA], ids=["resistor", "mirror"])
 def test_predictions_match_the_benches(variants):
-    """The sizer's predictions against the measurement, metric by metric.
-
-    Dropout is left out: the prediction is the pass device's Vdsat at the
-    design point, while a strong error amplifier pulls the gate far lower at
-    dropout and regulates into triode (#392).
-    """
+    """The sizer's predictions against the measurement, metric by metric."""
     _, result, measured = _sized(variants)
     predicted = result.metrics
     assert predicted["loop_gain_db"] == pytest.approx(measured["loop_gain_db"], abs=2.0)
@@ -175,19 +172,22 @@ def test_predictions_match_the_benches(variants):
         assert predicted[key] == pytest.approx(measured[key], rel=0.3), key
     assert predicted["iq_a"] == pytest.approx(measured["iq_a"], rel=0.05)
     assert predicted["droop_v"] == pytest.approx(measured["droop_v"], rel=0.25)
+    assert predicted["dropout_v"] == pytest.approx(measured["dropout_v"], abs=0.02)
 
 
 @ngspice
 def test_docs_ldo_sizing_dropout_against_the_bench():
     """Step 7 of docs/theory/ldo_sizing.rst: the mirror-load error amplifier
-    holds the output to 65 mV, below the predicted 236 mV, a 13 Ω switch at
-    5 mA; the resistor-load one, at 38 dB of loop gain and 0.017 V/V of line
-    regulation, is 1 % low by about 0.6 V."""
+    holds the output to 65 mV, predicted 80 mV, well below the pass device's
+    236 mV ``Vdsat``: a 13 Ω switch at 5 mA; the resistor-load one, at 38 dB
+    of loop gain and 0.017 V/V of line regulation, is 1 % low by about
+    0.6 V, as predicted."""
     mirror, resistor = _sized(MIRROR_EA), _sized(RESISTOR_EA)
     assert round(mirror[2]["dropout_v"] * 1e3) == 65
     assert round(mirror[2]["dropout_v"] / SPEC.iload_max) == 13
-    assert round(mirror[1].metrics["dropout_v"] * 1e3) == 236
-    assert round(resistor[2]["dropout_v"], 1) == 0.6
+    assert round(mirror[1].metrics["dropout_v"] * 1e3) == 80
+    assert round(abs(mirror[1].transistors[PASS_REF].vds_sat_v) * 1e3) == 236
+    assert round(resistor[2]["dropout_v"], 1) == round(resistor[1].metrics["dropout_v"], 1) == 0.6
     assert round(resistor[2]["line_reg_v_per_v"], 3) == 0.017
     assert round(resistor[1].metrics["loop_gain_db"]) == 39 and \
         round(resistor[2]["loop_gain_db"]) == 38
@@ -241,11 +241,35 @@ def test_docs_ldo_sizing_sky130_example():
     p = result.metrics
     assert (round(p["phase_margin_deg"], 1), round(p["loop_gain_db"], 1),
             round(p["droop_v"] * 1e3, 1), round(p["iq_a"] * 1e6), round(p["dropout_v"] * 1e3)) == \
-        (72.3, 67.7, 6.4, 165, 240)
+        (72.3, 67.7, 6.4, 165, 188)
     assert (round(measured["phase_margin_deg"], 1), round(measured["loop_gain_db"], 1),
             round(measured["droop_v"] * 1e3, 1), round(measured["iq_a"] * 1e6),
-            round(measured["dropout_v"] * 1e3)) == (66.7, 68.3, 9.7, 156, 80)
+            round(measured["dropout_v"] * 1e3)) == (66.7, 68.3, 9.7, 156, 172)
     assert all(m >= 0 for m in normalized_margins(measured, spec, LDO_METRICS).values())
+
+
+@ngspice
+def test_docs_ldo_sizing_dropout_where_the_error_amp_runs_out():
+    """docs/theory/ldo_sizing.rst, "The buffered pass gate": as the one supply
+    falls, the PMOS-input folded cascode loses its headroom before the pass
+    device runs out of drive, and the output rises out of its band (#483)."""
+    circuit = _circuit(*PMOS_CASCODE_EA, BUFFERED)
+    spec = load_ldo_spec("examples/ldo_specs/spec_gf180.yaml")
+    result = size_ldo(circuit, _tech(), spec)
+    measured = simulate_ldo(to_flat_spice(circuit), result, _tech(), spec)
+    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    body = inject_sizes(body, result)
+
+    def vout(vdd):
+        deck = verify._deck(_tech(), name, ports, body, replace(spec, vdd=vdd),
+                            result.ibias_a, spec.iload_max, "op\nwrdata __OUT__ v(vout)", None)
+        return float(run(deck)[0, -1])
+
+    nominal = vout(spec.vdd)
+    edge = (1 + DROPOUT_DROP) * nominal
+    assert vout(edge + measured["dropout_v"]) == pytest.approx(edge, abs=1e-3)
+    assert (round(result.metrics["dropout_v"] * 1e3), round(measured["dropout_v"] * 1e3)) == \
+        (589, 646)
 
 
 @ngspice
@@ -264,7 +288,7 @@ def test_docs_ldo_sizing_output_error_against_the_bench():
         rows.append((round(result.metrics["vout_error_v"] * 1e3, 1),
                      round(measured["vout_error_v"] * 1e3, 1)))
     assert spec.vout_error_max_v == 0.018
-    assert rows == [(2.7, 3.1), (179.9, 164.4)]
+    assert rows == [(2.7, 3.1), (180.0, 164.4)]
 
 
 @ngspice
