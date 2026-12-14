@@ -949,8 +949,8 @@ and bounds.
   At that current the model still reads the input pair's ``gm`` 14 % high.
   The pair is 0.46 µm wide, near sky130's minimum, and sky130's models give
   a device that narrow less ``gm/Id`` than the 10 µm one the tables are
-  measured on.  A realistic gate-drain capacitance for the PMOS
-  pass device moves the prediction by under 2°.
+  measured on.  Neither is modelled (see below).  A realistic gate-drain
+  capacitance for the PMOS pass device moves the prediction by under 2°.
 - **Accepted: 20 of the 270**, in
   ``design --all --type ldo --tech sky130 --spec examples/ldo_specs/spec_sky130.yaml``,
   all two-stage, every one with a series resistor in its compensation.  The
@@ -970,6 +970,19 @@ the output rises out of its band.
 What it does not model yet
 --------------------------
 
+- **A device narrower than the tables' own** (#481).  The gm/Id and I–V
+  tables are measured on a 10 µm-wide device, and every device is read
+  from them per µm of width.  The PDKs' models change with width: near its
+  minimum width a sky130 NMOS has several percent less ``gm/Id`` at the
+  same current per µm, and a GF180 device a few percent more or less,
+  depending on its width and length.  On sky130's two-stage LDOs, whose
+  input pairs are that narrow, it reads the first stage too strong, and
+  the phase margin high and the droop low ("On sky130").  Correcting it
+  means tables at several widths, for every circuit type.
+- **A current source starved of headroom.**  Every device carries the
+  current the sizer gave it.  A tail source left near its saturation
+  voltage delivers less (72 % on sky130's two-stage example), and the
+  first stage's ``gm`` with it.
 - **The reach of an NMOS pass device's error amplifier.**  The settled
   reach (:func:`~circuitgenome.sizer.ldo.reach.resistor_load_reach`) holds
   the feedback input, which a PMOS pass device allows: its output cannot
