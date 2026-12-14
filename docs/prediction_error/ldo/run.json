@@ -3,7 +3,7 @@
   "spec": "examples/ldo_specs/spec_gf180.yaml",
   "n_per_template": 200,
   "seed": 0,
-  "commit": "45f3d20",
+  "commit": "6aeeecc",
   "ngspice": "ngspice-44.2",
-  "date": "2026-12-13"
+  "date": "2026-12-14"
 }

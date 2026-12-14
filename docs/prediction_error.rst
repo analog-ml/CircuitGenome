@@ -111,7 +111,7 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``45f3d20``, 648 LDOs, 340 simulated: 16
+From the run recorded below (commit ``6aeeecc``, 648 LDOs, 340 simulated: 16
 with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
 138 with a two-stage error amplifier, and with an NMOS pass device 24 behind
 a one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written;
@@ -171,15 +171,20 @@ their own, below.
   has to correct all of it.  Their dropout reading, 0.69–0.94 V, is the same
   effect: the output is 1 % low long before the pass device runs out of
   headroom.
-* **The predicted dropout misses in both directions.**  It is the pass
-  device's ``Vdsat`` at the design point, 236 mV on every LDO.  An error
-  amplifier whose output swings low (the mirror and telescopic loads, and
-  every buffered cascode at 114 mV) pulls the pass gate far down and holds
-  the output into triode: 63–67 mV measured without a buffer.  An unbuffered
-  folded cascode's output cannot go as low: 0.38–0.46 V.  The resistor
-  loads' 29–38 dB of loop gain lets the output drift with the supply, so it
-  is 1 % low at 0.6–1.45 V.  A prediction from the error amplifier's output
-  window and the loop gain would follow the measurement.
+* **The predicted dropout follows the bench** (#483).  The sizer now
+  settles the error amplifier at lowered supplies and finds where the output
+  leaves its 1 % band (:func:`~circuitgenome.sizer.ldo.reach.dropout`); it
+  used to give the pass device's ``Vdsat``, 236 mV on every LDO.  Without a
+  buffer, the mirror and telescopic loads pull the pass gate far down and
+  hold the output into triode: 64–67 mV measured, read within 3 mV (one,
+  which does not settle, keeps the ``Vdsat``).  An unbuffered folded
+  cascode's output cannot go as low: 0.38–0.45 V, read 0.12–0.13 V low.  The
+  resistor loads' 29–38 dB of loop gain lets the output drift with the
+  supply, so it is 1 % low at 0.60–1.45 V, read within 0.19 V.  The
+  buffered mirror and cascode loads, PMOS-input, run their input pair out of
+  headroom on the falling supply first: 0.65–0.94 V of dropout, read
+  33–124 mV low.  The bench caught only a falling output before, and read
+  the buffered cascodes at 114 mV.
 * **The load-transient droop is predicted within 22 % without a buffer.**
   Every unbuffered LDO measures 0.78–1.12 times its predicted droop, over
   droops from 9 mV to 0.52 V.  The mirror and cascode loads dip 9–12 mV and
@@ -210,20 +215,16 @@ their own, below.
   phase-margin target (#401), at 46.5°.  The loop also runs on the 14
   cascode loads that miss the margin and fixes none: their margin does not
   follow the bias current.
-* **With** ``--knob-search-budget 10`` **as well it accepts 9.**  The knob
-  search (#401) fixes five of the six buffered folded cascodes, four at its
-  first pick and one at its second.  They go from 38–40° and 177–218 µA to
-  46–58° and 139–182 µA.  Every accepted pick puts the PMOS mirror at the
-  error amplifier's output at nearly the shortest channel, which moves the
-  pole at that node up; the loop gain falls from 102–107 dB to 86–96 dB,
-  still far above the 40 dB floor.  The sixth, with a degenerated pair and a
-  cascode tail, still misses the margin and the current after its 9 bench
-  sets.
-* **The other 24 misses are out of the knobs' reach.**  The search gives up
-  on each before any bench set: the best forecast in its pool is a worst
-  margin of −0.6 or lower, against −0.25 to go on.  They are the 10 resistor
-  loads (loop gain), the 6 buffered mirror loads (PSRR and line regulation)
-  and the 8 unbuffered cascode loads, whose margin is 5–6°.
+* **With** ``--knob-search-budget 10`` **as well it still accepts 4.**  The
+  knob search used to fix five of the six buffered folded cascodes, from
+  38–40° to 46–58°, but all six also miss the dropout: their PMOS input pair
+  runs out of headroom as the one supply falls, at 0.65–0.83 V, which the
+  bench used to miss (#483).  No knob moves it that far.
+* **The other misses are out of the knobs' reach.**  They are the 10
+  resistor loads (loop gain and the output error), the 6 buffered mirror
+  loads (PSRR, line regulation, the output error and the dropout), the 6
+  buffered folded cascodes (the dropout) and the 8 unbuffered cascode loads,
+  whose margin is 5–6° (the 4 folded ones miss the dropout too).
 
 The two-stage error amplifier (``ldo_two_stage_ea``):
 
@@ -250,17 +251,19 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
 * **PSRR is read high on telescopic first stages.**  They measure 7–48 dB
   under their prediction.  The mirror, resistor and folded-cascode first
   stages are between 15 dB under and 8 dB over.
-* **A PMOS-input error amplifier runs out of headroom before the pass
-  device.**  Its pair needs the supply well above the 1.2 V reference, so as
-  the supply falls the amplifier stops first: these LDOs read a dropout of
-  0.68–1.73 V and miss the 0.3 V bound.  The NMOS-input ones hold the output
-  into the pass device's triode region and read 0.04 V.
+* **A PMOS-input folded cascode or resistor load runs out of headroom
+  before the pass device.**  Its pair needs the supply well above the 1.2 V
+  reference, so as the supply falls the amplifier stops first: these LDOs
+  read a dropout of 0.68–1.34 V and miss the 0.3 V bound, and the sizer
+  reads it within 86 mV.  The mirror and telescopic loads, of either input,
+  hold the output into the pass device's triode region and read 0.04 V,
+  predicted within 3 mV.
 * **The benchmark accepts 40 of the 162**, every one with a series resistor,
   and **60 with** ``--retarget-rounds 3 --knob-search-budget 10``.  The
-  resistor-load first stages miss the output-error bound (#482).  20 LDOs
-  missed only the quiescent-current bound, and the knob search finds 20,
-  each on its first pick.  The retarget loop finds none: a two-stage LDO
-  that misses does not miss a target the sizer steers on by a small gap.
+  resistor-load first stages miss the output-error bound (#482).  The knob
+  search finds 20, 19 of them at its first pick.  The retarget loop finds
+  none: a two-stage LDO that misses does not miss a target the sizer steers
+  on by a small gap.
 * **The NMOS pass device (#399) runs here from one supply.**  This benchmark
   has no auxiliary rail, so its error amplifier shares the 3.3 V supply with
   the pass device; 24 of the 54 reach SPICE.  Their phase margin is read
@@ -285,14 +288,13 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   bound; so do the 6 buffered NMOS-mirror ones, at 32–39 mV.  The other 252
   sit within 10 mV.  A resistor load's gain is a few, so the error
   amplifier's inputs part by tens of millivolts to put the pass gate where
-  it must be.  The sizer reads the level on 246 of the 340
+  it must be.  The sizer reads the level on 335 of the 340
   (:func:`~circuitgenome.sizer.ldo.reach.output_error`): within 1.2 mV on
   the mirror and cascode loads, within 3.2 mV on the buffered mirrors, and
   the resistor loads measure 0.76–1.16 times the prediction, except behind
   a one-stage amplifier and an NMOS pass device, where it reads 2 of 6,
-  55–90 mV high.  The other 90 it cannot read are cascode loads that do not
-  settle on the I–V table; they measure within 1.5 mV.
-* **All six templates together: 83 of 648, and 144 with both searches.**
+  55–90 mV high.  One cascode load does not settle on the I–V table.
+* **All six templates together: 83 of 648, and 139 with both searches.**
 
 .. include:: prediction_error/ldo/tables.inc
 
@@ -309,7 +311,7 @@ re-sample with its ``run --type ldo-capless``.
 Key capacitor-less LDO observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``45f3d20``, 648 LDOs, 388 simulated: 48
+From the run recorded below (commit ``6aeeecc``, 648 LDOs, 388 simulated: 48
 capacitor-less, 138 with a two-stage error amplifier, 16 one-stage without a
 pass-gate buffer, 18 with one, and with an NMOS pass device 24 behind a
 one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written; re-check

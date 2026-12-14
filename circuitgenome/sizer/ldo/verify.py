@@ -26,8 +26,10 @@ The benches:
 * **Dropout and line regulation.**  A DC sweep of the input supply
   (:func:`_input_source`) down from above
   ``vdd`` at ``iload_max``.  Line regulation is the slope at ``vdd``;
-  dropout is ``vin − vout`` where ``vout`` has fallen 1 % below its value at
-  ``vdd``.
+  dropout is ``vin − vout`` where ``vout`` leaves the band 1 % either side
+  of its value at ``vdd``: it falls when the pass device runs out of
+  drive, and rises when the error amplifier runs out of headroom on the
+  falling supply and drives the pass gate to its rail (#483).
 * **Load regulation.**  A DC sweep of the load ±10 % around ``iload_max``.
 * **PSRR.**  The loop closed, 1 V AC on the input supply, read at
   :data:`LOOP_GAIN_HZ`.
@@ -59,8 +61,8 @@ from .models import LDO_METRICS, LdoSpec
 #: in Hz: below every LDO's dominant pole.
 LOOP_GAIN_HZ = 1e-3
 
-#: How far below its value at ``vdd`` the output may fall before the supply
-#: counts as at dropout: 1 %.
+#: How far from its value at ``vdd``, either way, the output may move before
+#: the supply counts as at dropout: 1 %.
 DROPOUT_DROP = 0.01
 
 #: The load step's rise time in s.  Against a large output capacitor it is
@@ -174,7 +176,7 @@ def _supply_sweep(tech, name, ports, body, spec, ibias, corner) -> tuple[float |
     """Line regulation and dropout from a DC sweep of the supply at ``iload_max``.
 
     :returns: ``(line regulation in V/V, dropout in V)``; ``None`` when the
-        run fails or the output never falls 1 % within the sweep.
+        run fails or the output never leaves its 1 % band within the sweep.
     """
     step = 5e-3
     control = (f"dc {_input_source(ports)} {spec.vdd + 0.1} {spec.vout - 0.2} {-step}\n"
@@ -186,11 +188,11 @@ def _supply_sweep(tech, name, ports, body, spec, ibias, corner) -> tuple[float |
     at = lambda v: float(np.interp(v, vin, vout))              # noqa: E731
     line = abs(at(spec.vdd + 0.1) - at(spec.vdd - 0.1)) / 0.2
     nominal = at(spec.vdd)
-    low = np.nonzero(vout < (1.0 - DROPOUT_DROP) * nominal)[0]
-    if not len(low) or low[-1] + 1 >= len(vin):
+    outside = np.nonzero(np.abs(vout - nominal) > DROPOUT_DROP * nominal)[0]
+    if not len(outside) or outside[-1] + 1 >= len(vin):
         return line, None
-    i = low[-1]                                                # last point below the line
-    target = (1.0 - DROPOUT_DROP) * nominal
+    i = outside[-1]                                            # last point out of the band
+    target = (1.0 + np.sign(vout[i] - nominal) * DROPOUT_DROP) * nominal
     x = vin[i] + (target - vout[i]) * (vin[i + 1] - vin[i]) / (vout[i + 1] - vout[i])
     return line, float(x - target)
 

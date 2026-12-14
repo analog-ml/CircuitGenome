@@ -17,8 +17,8 @@ LDO run
   at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of
   ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and
   all 162 of ``ldo_one_stage_ea_capless``)
-* **Run:** commit ``45f3d20``, ngspice-44.2,
-  2026-12-13
+* **Run:** commit ``6aeeecc``, ngspice-44.2,
+  2026-12-14
 
 Which LDO pairs count
 ~~~~~~~~~~~~~~~~~~~~~
@@ -100,11 +100,11 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Dropout <pe-ldo-dropout_v>`
      - V
-     - 339
-     - -0.150
-     - -0.199
-     - +0.562
-     - +1.490
+     - 329
+     - -0.003
+     - -0.014
+     - +0.074
+     - -0.502
    * - :ref:`DC loop gain <pe-ldo-loop_gain_db>`
      - dB
      - 340
@@ -156,10 +156,10 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - +76.2
    * - :ref:`Output error <pe-ldo-vout_error_v>`
      - V
-     - 246
-     - +0.000
-     - -0.021
-     - +0.003
+     - 335
+     - -0.000
+     - -0.016
+     - +0.001
      - -0.090
 
 .. _pe-ldo-dropout_v:
@@ -183,16 +183,16 @@ LDO Dropout (V)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
+     - +0.002
      - -0.011
-     - -0.172
-     - +0.694
-     - +1.209
+     - +0.134
+     - +0.192
    * - ``ldo_one_stage_ea_buffered``
-     - 18
-     - +0.499
-     - -0.123
-     - +1.252
-     - +1.274
+     - 14
+     - +0.051
+     - -0.005
+     - +0.097
+     - +0.124
    * - ``ldo_one_stage_ea_capless``
      - 0
      - —
@@ -201,28 +201,28 @@ LDO Dropout (V)
      - —
    * - ``ldo_one_stage_ea_nmos_pass``
      - 24
-     - -0.114
-     - -0.129
-     - +0.211
-     - +0.298
+     - -0.013
+     - -0.236
+     - -0.006
+     - -0.502
    * - ``ldo_two_stage_ea``
-     - 137
-     - -0.198
-     - -0.199
-     - +0.868
-     - +1.490
+     - 131
+     - -0.001
+     - -0.003
+     - +0.084
+     - +0.101
    * - ``ldo_two_stage_ea_nmos_pass``
      - 144
-     - -0.150
-     - -0.151
-     - -0.120
-     - -0.153
+     - -0.006
+     - -0.012
+     - -0.002
+     - -0.033
    * - **All templates**
-     - **339**
-     - **-0.150**
-     - **-0.199**
-     - **+0.562**
-     - **+1.490**
+     - **329**
+     - **-0.003**
+     - **-0.014**
+     - **+0.074**
+     - **-0.502**
 
 .. _pe-ldo-loop_gain_db:
 
@@ -678,15 +678,15 @@ LDO Output error (V)
      - p90
      - Worst
    * - ``ldo_one_stage_ea``
-     - 10
-     - +0.001
+     - 15
+     - +0.000
      - -0.000
-     - +0.025
+     - +0.018
      - +0.032
    * - ``ldo_one_stage_ea_buffered``
-     - 12
-     - +0.001
-     - -0.042
+     - 18
+     - +0.000
+     - -0.034
      - +0.003
      - -0.044
    * - ``ldo_one_stage_ea_capless``
@@ -702,20 +702,20 @@ LDO Output error (V)
      - -0.000
      - -0.090
    * - ``ldo_two_stage_ea``
-     - 96
-     - +0.000
-     - -0.022
-     - +0.006
+     - 138
+     - -0.000
+     - -0.021
+     - +0.001
      - -0.033
    * - ``ldo_two_stage_ea_nmos_pass``
-     - 108
-     - +0.000
-     - -0.018
-     - +0.003
+     - 144
+     - -0.000
+     - -0.015
+     - +0.001
      - -0.023
    * - **All templates**
-     - **246**
-     - **+0.000**
-     - **-0.021**
-     - **+0.003**
+     - **335**
+     - **-0.000**
+     - **-0.016**
+     - **+0.001**
      - **-0.090**

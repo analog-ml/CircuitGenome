@@ -87,7 +87,8 @@ def equivalent_opamp(circuit: SynthesizedCircuit) -> tuple[TopologyTemplate, Syn
 
 
 def gate_level(model: GmIdModel, pass_sizing: TransistorSizing, vin: float,
-               iload: float, spec: LdoSpec) -> float:
+               iload: float, spec: LdoSpec, vout: float | None = None,
+               large_signal: bool = False) -> float:
     """The pass gate's level at a supply and a load: ``vin − |Vgs|`` for a
     PMOS pass device; ``vout + Vgs`` for an NMOS follower, its threshold
     raised by the body effect of its source at ``vout`` over a grounded bulk.
@@ -104,19 +105,24 @@ def gate_level(model: GmIdModel, pass_sizing: TransistorSizing, vin: float,
 
     :param model: the gm/Id model.
     :param pass_sizing: the pass device's sizing.
-    :param vin: the supply in V; an NMOS follower's gate does not depend on it.
+    :param vin: the supply in V; with ``vout`` it sets the device's ``Vds``.
     :param iload: the load current in A.
     :param spec: the LDO spec (for the divider's bleed current and ``vout``).
+    :param vout: the output's level in V; ``spec.vout`` when ``None``.
+    :param large_signal: read the I–V table at every current, not only below
+        threshold: near dropout the pass device leaves saturation, where the
+        gm/Id table does not hold it.
     :returns: the gate level in V.
     """
+    vout = spec.vout if vout is None else vout
     dtype, current = pass_type(pass_sizing), pass_current(spec, iload)
     l_um, id_w = pass_sizing.l_um, current / pass_sizing.w_um
-    if model.tech.iv_table and id_w < VTH_CURRENT_DENSITY / l_um:
-        vgs = load_iv_table(model.tech.iv_table).vgs_for(dtype, l_um, id_w, vin - spec.vout)
+    if model.tech.iv_table and (large_signal or id_w < VTH_CURRENT_DENSITY / l_um):
+        vgs = load_iv_table(model.tech.iv_table).vgs_for(dtype, l_um, id_w, vin - vout)
     else:
         vgs = abs(at_load(model, pass_sizing, current).vgs_v)
     if dtype == "nmos":
-        return spec.vout + vgs + model.body_vth_shift("nmos", spec.vout)
+        return vout + vgs + model.body_vth_shift("nmos", vout)
     return vin - vgs
 
 
