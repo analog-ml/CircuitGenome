@@ -215,20 +215,16 @@ their own, below.
   phase-margin target (#401), at 46.5°.  The loop also runs on the 14
   cascode loads that miss the margin and fixes none: their margin does not
   follow the bias current.
-* **With** ``--knob-search-budget 10`` **as well it accepts 9.**  The knob
-  search (#401) fixes five of the six buffered folded cascodes, four at its
-  first pick and one at its second.  They go from 38–40° and 177–218 µA to
-  46–58° and 139–182 µA.  Every accepted pick puts the PMOS mirror at the
-  error amplifier's output at nearly the shortest channel, which moves the
-  pole at that node up; the loop gain falls from 102–107 dB to 86–96 dB,
-  still far above the 40 dB floor.  The sixth, with a degenerated pair and a
-  cascode tail, still misses the margin and the current after its 9 bench
-  sets.
-* **The other 24 misses are out of the knobs' reach.**  The search gives up
-  on each before any bench set: the best forecast in its pool is a worst
-  margin of −0.6 or lower, against −0.25 to go on.  They are the 10 resistor
-  loads (loop gain), the 6 buffered mirror loads (PSRR and line regulation)
-  and the 8 unbuffered cascode loads, whose margin is 5–6°.
+* **With** ``--knob-search-budget 10`` **as well it still accepts 4.**  The
+  knob search used to fix five of the six buffered folded cascodes, from
+  38–40° to 46–58°, but all six also miss the dropout: their PMOS input pair
+  runs out of headroom as the one supply falls, at 0.65–0.83 V, which the
+  bench used to miss (#483).  No knob moves it that far.
+* **The other misses are out of the knobs' reach.**  They are the 10
+  resistor loads (loop gain and the output error), the 6 buffered mirror
+  loads (PSRR, line regulation, the output error and the dropout), the 6
+  buffered folded cascodes (the dropout) and the 8 unbuffered cascode loads,
+  whose margin is 5–6° (the 4 folded ones miss the dropout too).
 
 The two-stage error amplifier (``ldo_two_stage_ea``):
 
@@ -264,10 +260,10 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   predicted within 3 mV.
 * **The benchmark accepts 40 of the 162**, every one with a series resistor,
   and **60 with** ``--retarget-rounds 3 --knob-search-budget 10``.  The
-  resistor-load first stages miss the output-error bound (#482).  20 LDOs
-  missed only the quiescent-current bound, and the knob search finds 20,
-  each on its first pick.  The retarget loop finds none: a two-stage LDO
-  that misses does not miss a target the sizer steers on by a small gap.
+  resistor-load first stages miss the output-error bound (#482).  The knob
+  search finds 20, 19 of them at its first pick.  The retarget loop finds
+  none: a two-stage LDO that misses does not miss a target the sizer steers
+  on by a small gap.
 * **The NMOS pass device (#399) runs here from one supply.**  This benchmark
   has no auxiliary rail, so its error amplifier shares the 3.3 V supply with
   the pass device; 24 of the 54 reach SPICE.  Their phase margin is read
@@ -298,7 +294,7 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   the resistor loads measure 0.76–1.16 times the prediction, except behind
   a one-stage amplifier and an NMOS pass device, where it reads 2 of 6,
   55–90 mV high.  One cascode load does not settle on the I–V table.
-* **All six templates together: 83 of 648, and 144 with both searches.**
+* **All six templates together: 83 of 648, and 139 with both searches.**
 
 .. include:: prediction_error/ldo/tables.inc
 
