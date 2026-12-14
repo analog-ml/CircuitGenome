@@ -127,9 +127,10 @@ a range, :func:`~circuitgenome.sizer.ldo.error_amp.gate_range`:
   ``vout + dropout_max_v``: 2.1 − 0.945 = **1.16 V**;
 - up to *nearly off*, ``vdd − |Vgs|`` at ``iload_min``: **2.72 V**.
 
-Below the gm/Id table's weakest inversion (the pass device at 15 µA) the
-table's edge is read, which overstates ``|Vgs|``; the true "off" level sits a
-little higher still.
+Below threshold (the pass device at 15 µA) the gm/Id table answers poorly,
+so the "off" level is read from the technology's I–V table instead, at the
+pass device's own ``Vds``
+(:func:`~circuitgenome.sizer.ldo.error_amp.gate_level`, #476).
 
 The one-stage op-amp sizer does not check this.
 :func:`~circuitgenome.sizer.ldo.error_amp.output_window` walks each stack of
@@ -186,6 +187,30 @@ sink, so it adds nothing to the small-signal network.  It is solved at
    * - Quiescent current
      - The error amplifier's and bias generator's supply current (the op-amp
        sizer's power over ``vdd``) plus the divider's bleed.
+   * - Output error
+     - How far the closed loop holds ``vout`` from its target, the worse of
+       the two loads: below.
+
+**The output's DC level** (#482).  The readings above take the loop as
+holding ``fb`` at ``vref``.  It holds ``fb`` where the error amplifier puts
+the pass gate at its level for the load, and that is ``vref`` only when the
+amplifier's output rests at that level with its inputs equal.  Where it
+rests elsewhere, the inputs part by the difference over the first stage's
+gain, and the divider multiplies that at the output: a second stage does not
+help, since the difference sits at the first stage's output.
+:func:`~circuitgenome.sizer.ldo.reach.output_error` finds the real level.  It
+settles the error amplifier, and any buffer, on the I–V table with ``fb``
+held, halves the feedback range until the pass gate sits at its level, and
+reads ``vout = fb / β``.  The farther of the two loads from the target is
+the output error, which ``vout_error_max_v`` bounds (1 % on the benchmarks).
+The sizer predicts it once, after the bias loop, for an LDO that passes its
+checks.  A cascode-loaded error amplifier often does not settle there and
+gets no reading; on GF180 those measure within 2 mV.
+
+The two-stage LDO with a PMOS mirror (the example of
+:ref:`ldo-two-stage-error-amp`) is predicted 2.7 mV off and measures
+3.1 mV.  With a resistor load in its first stage, a gain of about 3, it is
+predicted 179.9 mV off and measures 164.4 mV, 9 % of the output.
 
 Step 7 below compares these with what ngspice measures.
 
@@ -428,6 +453,9 @@ them.
        times ``cl·vout/Δiload``, the time the step alone would take to empty
        the output capacitor (1.8 ms on the benchmark).  The droop is how far
        ``vout`` dips below its level before the step.
+   * - Output error
+     - The operating point at ``iload_min`` and at ``iload_max``: how far
+       ``vout`` sits from its target.
 
 An earlier check stepped the opened loop's input by ±0.1 mV to read its DC
 gain.  That only works while the output's swing stays small: a cascode error
@@ -833,7 +861,8 @@ compensation rule of :ref:`ldo-two-stage-error-amp` holds as it is: above
 the zero the error amplifier's flat gain ``K`` meets the follower's output
 pole, ``gm_pass / (2π·cl)``, so the loop still crosses at
 ``K·β·gm_pass / (2π·cl)``.  On the benchmark 144 of the 162 pass the
-sizer's checks, and **65 meet the spec**.  With a resistor in series with
+sizer's checks, and **40 meet the spec**; the 25 more with a resistor-load
+first stage hold the output too far off its target (#482).  With a resistor in series with
 the compensation capacitor the model reads the phase margin within 0.2° at
 the median (1.3° under to 0.6° over), the loop gain 2.5 dB high, the droop
 10 % low and the quiescent current within 2 %.  The NMOS pair into a PMOS mirror, with a
@@ -907,10 +936,12 @@ and bounds.
   a device that narrow less ``gm/Id`` than the 10 µm one the tables are
   measured on.  A realistic gate-drain capacitance for the PMOS
   pass device moves the prediction by under 2°.
-- **Accepted: 22 of the 270**, in
-  ``design --all --type ldo --tech sky130 --spec examples/ldo_specs/spec_sky130.yaml``:
-  two one-stage LDOs (an NMOS pair into a PMOS mirror) and 20 two-stage
-  ones, every one with a series resistor in its compensation.
+- **Accepted: 20 of the 270**, in
+  ``design --all --type ldo --tech sky130 --spec examples/ldo_specs/spec_sky130.yaml``,
+  all two-stage, every one with a series resistor in its compensation.  The
+  two one-stage LDOs that meet every other bound (an NMOS pair into a PMOS
+  mirror) hold the output further off its target than the 12 mV (1 %) bound:
+  one stage has too little gain on sky130 (#482).
 
 The two-stage LDO with an NMOS pair into a PMOS mirror, a PMOS second stage
 and a nulling resistor is predicted at 72.3° and 67.7 dB of loop gain, a
@@ -936,5 +967,4 @@ What it does not model yet
 - **The load step beyond its first dip.**  The droop model is a pair of
   estimates joined at the ends, not a simulation of the step: it gives no
   settling time, and it does not see the ringing of a loop with little phase
-  margin.  It reads the pass gate's light-load level at the gm/Id table's
-  edge (step 3), which understates how far the gate has to move.
+  margin.

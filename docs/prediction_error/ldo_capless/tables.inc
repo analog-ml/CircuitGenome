@@ -12,7 +12,7 @@ Capacitor-less LDO run
   the output, and a 0.45 V droop bound
 * **Sample:** every LDO the synthesizer builds, 200
   at most per template (all 432)
-* **Run:** commit ``52d0e36``, ngspice-44.2,
+* **Run:** commit ``45f3d20``, ngspice-44.2,
   2026-12-13
 
 Which capacitor-less LDO pairs count
@@ -148,6 +148,13 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -76.8
      - +421.2
      - +536.5
+   * - :ref:`Output error <pe-ldo-capless-vout_error_v>`
+     - V
+     - 271
+     - +0.000
+     - -0.018
+     - +0.003
+     - -0.090
 
 .. _pe-ldo-capless-dropout_v:
 
@@ -644,3 +651,65 @@ Capacitor-less LDO Load-transient droop (%)
      - **-76.8**
      - **+421.2**
      - **+536.5**
+
+.. _pe-ldo-capless-vout_error_v:
+
+Capacitor-less LDO Output error (V)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/ldo_capless/vout_error_v.svg
+   :alt: Box plot of the output error prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ldo_one_stage_ea``
+     - 10
+     - +0.001
+     - -0.000
+     - +0.025
+     - +0.032
+   * - ``ldo_one_stage_ea_buffered``
+     - 8
+     - -0.017
+     - -0.044
+     - +0.002
+     - -0.044
+   * - ``ldo_one_stage_ea_capless``
+     - 30
+     - +0.001
+     - -0.000
+     - +0.025
+     - +0.032
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 20
+     - -0.001
+     - -0.006
+     - -0.000
+     - -0.090
+   * - ``ldo_two_stage_ea``
+     - 95
+     - +0.000
+     - -0.022
+     - +0.006
+     - -0.033
+   * - ``ldo_two_stage_ea_nmos_pass``
+     - 108
+     - +0.000
+     - -0.018
+     - +0.003
+     - -0.023
+   * - **All templates**
+     - **271**
+     - **+0.000**
+     - **-0.018**
+     - **+0.003**
+     - **-0.090**

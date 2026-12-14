@@ -111,7 +111,7 @@ and re-sample with its ``run --type ldo``.
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``52d0e36``, 648 LDOs, 340 simulated: 16
+From the run recorded below (commit ``45f3d20``, 648 LDOs, 340 simulated: 16
 with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
 138 with a two-stage error amplifier, and with an NMOS pass device 24 behind
 a one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written;
@@ -255,10 +255,11 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   the supply falls the amplifier stops first: these LDOs read a dropout of
   0.68–1.73 V and miss the 0.3 V bound.  The NMOS-input ones hold the output
   into the pass device's triode region and read 0.04 V.
-* **The benchmark accepts 47 of the 162**, every one with a series resistor,
-  and **68 with** ``--retarget-rounds 3 --knob-search-budget 10``.  The knob
-  search finds all 21 on its first pick; 20 of them missed only the
-  quiescent-current bound.  The retarget loop finds none: a two-stage LDO
+* **The benchmark accepts 40 of the 162**, every one with a series resistor,
+  and **60 with** ``--retarget-rounds 3 --knob-search-budget 10``.  The
+  resistor-load first stages miss the output-error bound (#482).  20 LDOs
+  missed only the quiescent-current bound, and the knob search finds 20,
+  each on its first pick.  The retarget loop finds none: a two-stage LDO
   that misses does not miss a target the sizer steers on by a small gap.
 * **The NMOS pass device (#399) runs here from one supply.**  This benchmark
   has no auxiliary rail, so its error amplifier shares the 3.3 V supply with
@@ -274,10 +275,24 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   median (0.5° under to 1.0° over), the loop gain 1.6 dB high and the droop
   0.91–1.23 times; behind a plain Miller capacitor the margin is 2–87°, read
   within 0.1° at the median.  Line regulation is read about 1.7 times low.
-  The benchmark accepts **60 of the 162**, and **111** with
-  ``--retarget-rounds 3 --knob-search-budget 10`` (15 after retargeting,
-  36 after the knob search).
-* **All six templates together: 110 of 648, and 188 with both searches.**
+  The benchmark accepts **40 of the 162**, and **75** with
+  ``--retarget-rounds 3 --knob-search-budget 10`` (35 after the knob
+  search, none after retargeting); the 20 more with a resistor-load first
+  stage miss the output-error bound (#482).
+* **The output's DC level sets the resistor loads apart** (#482).  Each of
+  the 82 LDOs with a resistor-load error amplifier holds the output
+  45–345 mV off its 1.8 V target, 2.5–19 %, and misses the 18 mV (1 %)
+  bound; so do the 6 buffered NMOS-mirror ones, at 32–39 mV.  The other 252
+  sit within 10 mV.  A resistor load's gain is a few, so the error
+  amplifier's inputs part by tens of millivolts to put the pass gate where
+  it must be.  The sizer reads the level on 246 of the 340
+  (:func:`~circuitgenome.sizer.ldo.reach.output_error`): within 1.2 mV on
+  the mirror and cascode loads, within 3.2 mV on the buffered mirrors, and
+  the resistor loads measure 0.76–1.16 times the prediction, except behind
+  a one-stage amplifier and an NMOS pass device, where it reads 2 of 6,
+  55–90 mV high.  The other 90 it cannot read are cascode loads that do not
+  settle on the I–V table; they measure within 1.5 mV.
+* **All six templates together: 83 of 648, and 144 with both searches.**
 
 .. include:: prediction_error/ldo/tables.inc
 
@@ -294,7 +309,7 @@ re-sample with its ``run --type ldo-capless``.
 Key capacitor-less LDO observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``52d0e36``, 648 LDOs, 388 simulated: 48
+From the run recorded below (commit ``45f3d20``, 648 LDOs, 388 simulated: 48
 capacitor-less, 138 with a two-stage error amplifier, 16 one-stage without a
 pass-gate buffer, 18 with one, and with an NMOS pass device 24 behind a
 one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written; re-check
@@ -320,7 +335,8 @@ them when the snapshot is regenerated.
   what follows from it, and the 12 folded cascodes miss only the dropout, at
   0.38–0.45 V.
 * **The NMOS pass device behind a two-stage error amplifier works on 100 pF
-  too** (#478): it accepts **54 of the 162**, and 96 with the searches.  A
+  too** (#478): it accepts **40 of the 162**, and 72 with the searches
+  (the resistor-load first stages miss the output-error bound, #482).  A
   follower drives the output from a low resistance, ``1/gm``, so the
   output's pole stays fast on a small capacitor, and the error amplifier's
   compensation sets the loop.  With a series resistor they measure
