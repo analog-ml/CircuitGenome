@@ -159,11 +159,11 @@ def output_error(circuit: SynthesizedCircuit, transistors: dict[str, TransistorS
                                             spec.ea_vdd, spec.vdd, spec.vref)
     errors = []
     for gate in gate_levels:
-        level = _closed_loop_output(network, levels_at, gate, spec.ea_vdd, spec.vdd,
+        found = _closed_loop_output(network, levels_at, gate, spec.ea_vdd, spec.vdd,
                                     spec.feedback_ratio)
-        if level is None:
+        if found is None:
             return None
-        errors.append(abs(level - spec.vout))
+        errors.append(abs(found[0] - spec.vout))
     return max(errors)
 
 
@@ -177,9 +177,19 @@ def dropout(circuit: SynthesizedCircuit, transistors: dict[str, TransistorSizing
     The supply the pass device draws from is lowered, and the error
     amplifier's rail with it unless the LDO gives the pass device an input
     supply of its own (``vin``).  Two things end the regulation: the pass
-    gate's level moves past what the error amplifier can reach, or the
-    error amplifier runs out of headroom on its falling rail and lets the
-    output move (#483).
+    gate's level moves past what the error amplifier can reach, and the
+    output falls; or the error amplifier runs out of headroom on its
+    falling rail, and the output rises (#483).
+
+    The loop holds the output in its band at a supply when the pass gate's
+    level lies between the gate levels the error amplifier settles at with
+    ``fb`` at the band's two edges: the gate moves one way with ``fb``.  So
+    each supply takes two settlings, and the supply range is halved
+    :data:`SUPPLY_HALVINGS` times.  Past that supply the pass gate is at its
+    limit and the output follows the supply down, or the error amplifier has
+    given up and it rises, so the bench finds it leaving the band about as
+    far below that supply as it sat below it: the dropout is that supply
+    less the output's level at ``vdd``.
 
     :param circuit: the LDO circuit.
     :param transistors: every MOSFET's sizing.
@@ -196,39 +206,56 @@ def dropout(circuit: SynthesizedCircuit, transistors: dict[str, TransistorSizing
         return None
     own_input = any("vin" in d.terminals.values() for _, d in circuit.devices)
 
-    def output_at(vin: float, vout: float) -> float | None:
+    def network_at(vin: float):
         rail = spec.ea_vdd if own_input else vin
-        network, levels_at = _error_amp_network(circuit, transistors, resistors, tech, rail,
-                                                vin, spec.vref)
-        return _closed_loop_output(network, levels_at, gate_at(vin, vout), rail, vin,
-                                   spec.feedback_ratio)
+        return (*_error_amp_network(circuit, transistors, resistors, tech, rail, vin,
+                                    spec.vref), rail)
 
-    nominal = output_at(spec.vdd, spec.vout)
-    if nominal is None:
+    network, levels_at, rail = network_at(spec.vdd)
+    found = _closed_loop_output(network, levels_at, gate_at(spec.vdd, spec.vout), rail,
+                                spec.vdd, spec.feedback_ratio)
+    if found is None:
         return None
+    nominal, settled = found
+    band = DROPOUT_DROP * nominal
+    edges = (spec.feedback_ratio * (nominal - band), spec.feedback_ratio * (nominal + band))
 
-    def held(level: float | None) -> bool:
-        return level is not None and abs(level - nominal) <= DROPOUT_DROP * nominal
+    starts = [settled, settled]
+
+    def misses(vin: float) -> tuple[float, float] | None:
+        """How far the settled gate sits from its level, with ``fb`` at the
+        band's lower and upper edge, each settling from where the last one
+        at that edge ended; ``None`` when either does not settle."""
+        network, levels_at, rail = network_at(vin)
+        gate, node, found = gate_at(vin, nominal), network.nodes.index(GATE), []
+        for k, fb in enumerate(edges):
+            x = _settle(network, levels_at(fb), starts[k], rail)
+            if x is None:
+                return None
+            starts[k] = x
+            found.append(float(x[node]) - gate)
+        return found[0], found[1]
+
+    def held(miss: tuple[float, float] | None) -> bool:
+        return miss is not None and miss[0] * miss[1] <= 0
 
     low, high = nominal + SUPPLY_FLOOR_V, spec.vdd
-    level_at_high = output_at(high, nominal)
-    if not held(level_at_high):
+    if not held(misses(high)):
         return None
-    if held(output_at(low, nominal)):
+    if held(misses(low)):
         return low - nominal
     for _ in range(SUPPLY_HALVINGS):
         middle = 0.5 * (low + high)
-        level = output_at(middle, nominal)
-        if held(level):
-            high, level_at_high = middle, level
+        if held(misses(middle)):
+            high = middle
         else:
             low = middle
-    return high - level_at_high
+    return high - nominal
 
 
 def _closed_loop_output(network: Network, levels_at: Callable[[float], np.ndarray],
                         gate: float, top_v: float, vin: float,
-                        feedback_ratio: float) -> float | None:
+                        feedback_ratio: float) -> tuple[float, np.ndarray] | None:
     """The output's DC level at which the error amplifier holds the pass gate
     at ``gate``: the feedback level that settles the gate there, halved down
     to within :data:`HALVINGS`, over the divider's ratio.
@@ -239,8 +266,9 @@ def _closed_loop_output(network: Network, levels_at: Callable[[float], np.ndarra
     :param top_v: the upper rail in V.
     :param vin: the supply the divider's output can reach at most, in V.
     :param feedback_ratio: the divider's ratio.
-    :returns: the output's level in V; ``None`` when the circuit does not
-        settle (:func:`_settle`) or no feedback level brings the gate there.
+    :returns: the output's level in V and the nodes' settled levels there;
+        ``None`` when the circuit does not settle (:func:`_settle`) or no
+        feedback level brings the gate there.
     """
     node = network.nodes.index(GATE)
 
@@ -262,7 +290,7 @@ def _closed_loop_output(network: Network, levels_at: Callable[[float], np.ndarra
             low, at_low, x_low = middle, at_middle, x
         else:
             high = middle
-    return 0.5 * (low + high) / feedback_ratio
+    return 0.5 * (low + high) / feedback_ratio, x_low
 
 
 def _error_amp_network(circuit, transistors, resistors, tech, ea_vdd, vin, vref):
