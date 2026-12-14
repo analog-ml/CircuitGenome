@@ -107,9 +107,9 @@ COLUMNS = (["template", "index", "variants", "outcome", "detail",
             "open_loop_measurable", "seconds"]
            + [f"pred_{k}" for k in METRICS] + [f"meas_{k}" for k in METRICS])
 
-# The LDO's metrics, as _ERROR_FORMS: dropout in volts; regulation,
-# quiescent current and droop, which span decades across error amplifiers,
-# relative.
+# The LDO's metrics, as _ERROR_FORMS: dropout and output error in volts;
+# regulation, quiescent current and droop, which span decades across error
+# amplifiers, relative.
 _LDO_ERROR_FORMS: dict[str, tuple[str, str]] = {
     "dropout_v": ("V", "abs"),
     "loop_gain_db": ("dB", "abs"),
@@ -119,6 +119,7 @@ _LDO_ERROR_FORMS: dict[str, tuple[str, str]] = {
     "iq_a": ("%", "rel"),
     "psrr_db": ("dB", "abs"),
     "droop_v": ("%", "rel"),
+    "vout_error_v": ("V", "abs"),
 }
 
 # The outcomes an LDO row can have: the LDO has no SPICE .op gate of its own.
@@ -606,7 +607,8 @@ def _ldo_intro(info: dict) -> list[str]:
         "  nominal corner)",
         f"* **Spec:** ``{info['spec']}``, the LDO benchmark (#392): 3.3 V in,",
         "  1.8 V out, 10 µA–5 mA, a 45° phase-margin floor, a 50 mV droop",
-        "  bound (#395), sized by ``size_ldo`` with its bias-current loop,",
+        "  bound (#395), an 18 mV (1 %) output-error bound (#482), sized by",
+        "  ``size_ldo`` with its bias-current loop,",
         "  its 5° design margin and, for a two-stage error amplifier, its",
         "  compensation rule (#398)",
         f"* **Sample:** every LDO the synthesizer builds, {info['n_per_template']}",

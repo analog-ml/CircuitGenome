@@ -5,6 +5,9 @@
 # polarity has room above and below it; at 0.6 V only 8 one-stage LDOs pass
 # the sizer's checks, at 0.9 V 20.  The output keeps GF180's share of the
 # supply (1.8 of 3.3 V, here 1.2 of 1.8 V), and every bound is GF180's.
+#
+# vout_error_max_v is how far vout may sit from 1.2 V at DC, at either load
+# (#482): 1 %, a common LDO accuracy figure, the reference's own error aside.
 vdd: 1.8
 vref: 0.9
 vout: 1.2
@@ -21,3 +24,4 @@ load_reg_max_v_per_a: 2
 iq_max_a: 2.0e-4
 psrr_min_db: 40
 droop_max_v: 0.05
+vout_error_max_v: 0.012

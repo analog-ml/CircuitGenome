@@ -249,6 +249,25 @@ def test_docs_ldo_sizing_sky130_example():
 
 
 @ngspice
+def test_docs_ldo_sizing_output_error_against_the_bench():
+    """docs/theory/ldo_sizing.rst, "The output's DC level": the two-stage LDO
+    with a PMOS mirror and with a resistor load in its first stage, predicted
+    and measured on the LDO benchmark (#482)."""
+    spec = load_ldo_spec("examples/ldo_specs/spec_gf180.yaml")
+    resistor_load = ("differential_pair_nmos", "resistor_load_vdd", "current_mirror_tail_nmos",
+                     "common_source_pmos")
+    rows = []
+    for variants in (TWO_STAGE_MIRROR, resistor_load):
+        circuit = two_stage(*variants, WITH_RESISTOR)
+        result = size_ldo(circuit, _tech(), spec)
+        measured = simulate_ldo(to_flat_spice(circuit), result, _tech(), spec)
+        rows.append((round(result.metrics["vout_error_v"] * 1e3, 1),
+                     round(measured["vout_error_v"] * 1e3, 1)))
+    assert spec.vout_error_max_v == 0.018
+    assert rows == [(2.7, 3.1), (179.9, 164.4)]
+
+
+@ngspice
 def test_docs_ldo_sizing_sky130_light_load_gate():
     """docs/theory/ldo_sizing.rst, "On sky130": the pass gate's light-load
     level on the two-stage example.  Read from the gm/Id table it is 0.24 V

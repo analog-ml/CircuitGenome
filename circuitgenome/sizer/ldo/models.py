@@ -50,6 +50,8 @@ class LdoSpec:
     :param droop_max_v: Maximum load-transient droop in V: how far ``vout``
         dips below its level at ``iload_min`` when the load steps to
         ``iload_max``.
+    :param vout_error_max_v: Maximum output error in V: how far ``vout`` may
+        sit from its target at DC, at either load.
     :param vaux: The error amplifier's own supply in V, above ``vdd``;
         ``None`` when it runs from ``vdd``.  Only an LDO whose pass device
         draws from a separate ``vin`` uses it.
@@ -74,6 +76,7 @@ class LdoSpec:
     iq_max_a: float | None = None
     psrr_min_db: float | None = None
     droop_max_v: float | None = None
+    vout_error_max_v: float | None = None
     vaux: float | None = None
 
     def __post_init__(self):
@@ -109,8 +112,8 @@ class LdoSpec:
 
 
 #: The LDO's metrics, in the order a report lists them.  Dropout, regulation,
-#: quiescent current and droop are ceilings; loop gain, phase margin and PSRR
-#: are floors.  The sizer steers on the dropout, the loop gain, the phase
+#: quiescent current, droop and output error are ceilings; loop gain, phase
+#: margin and PSRR are floors.  The sizer steers on the dropout, the loop gain, the phase
 #: margin and the quiescent current, so those four have a retarget scale.
 LDO_METRICS: tuple[MetricDef, ...] = (
     MetricDef("dropout_v", "Dropout", "dropout_max_v", False, "mV", 1e3,
@@ -128,6 +131,7 @@ LDO_METRICS: tuple[MetricDef, ...] = (
     MetricDef("psrr_db", "PSRR", "psrr_min_db", True, "dB"),
     MetricDef("droop_v", "Load-transient droop", "droop_max_v", False, "mV", 1e3,
               error_scale="log"),
+    MetricDef("vout_error_v", "Output error", "vout_error_max_v", False, "mV", 1e3),
 )
 
 #: The best-point criteria a design run ranks accepted LDOs by: the metric and

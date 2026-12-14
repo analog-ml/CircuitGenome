@@ -9,14 +9,15 @@ LDO run
   nominal corner)
 * **Spec:** ``examples/ldo_specs/spec_gf180.yaml``, the LDO benchmark (#392): 3.3 V in,
   1.8 V out, 10 µA–5 mA, a 45° phase-margin floor, a 50 mV droop
-  bound (#395), sized by ``size_ldo`` with its bias-current loop,
+  bound (#395), an 18 mV (1 %) output-error bound (#482), sized by
+  ``size_ldo`` with its bias-current loop,
   its 5° design margin and, for a two-stage error amplifier, its
   compensation rule (#398)
 * **Sample:** every LDO the synthesizer builds, 200
   at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of
   ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and
   all 162 of ``ldo_one_stage_ea_capless``)
-* **Run:** commit ``52d0e36``, ngspice-44.2,
+* **Run:** commit ``45f3d20``, ngspice-44.2,
   2026-12-13
 
 Which LDO pairs count
@@ -153,6 +154,13 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - -32.3
      - +25.9
      - +76.2
+   * - :ref:`Output error <pe-ldo-vout_error_v>`
+     - V
+     - 246
+     - +0.000
+     - -0.021
+     - +0.003
+     - -0.090
 
 .. _pe-ldo-dropout_v:
 
@@ -649,3 +657,65 @@ LDO Load-transient droop (%)
      - **-32.3**
      - **+25.9**
      - **+76.2**
+
+.. _pe-ldo-vout_error_v:
+
+LDO Output error (V)
+~~~~~~~~~~~~~~~~~~~~
+
+.. image:: prediction_error/ldo/vout_error_v.svg
+   :alt: Box plot of the output error prediction error per template
+   :width: 100%
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 10 12 12 12 14
+
+   * - Template
+     - n
+     - Median
+     - p10
+     - p90
+     - Worst
+   * - ``ldo_one_stage_ea``
+     - 10
+     - +0.001
+     - -0.000
+     - +0.025
+     - +0.032
+   * - ``ldo_one_stage_ea_buffered``
+     - 12
+     - +0.001
+     - -0.042
+     - +0.003
+     - -0.044
+   * - ``ldo_one_stage_ea_capless``
+     - 0
+     - —
+     - —
+     - —
+     - —
+   * - ``ldo_one_stage_ea_nmos_pass``
+     - 20
+     - -0.001
+     - -0.006
+     - -0.000
+     - -0.090
+   * - ``ldo_two_stage_ea``
+     - 96
+     - +0.000
+     - -0.022
+     - +0.006
+     - -0.033
+   * - ``ldo_two_stage_ea_nmos_pass``
+     - 108
+     - +0.000
+     - -0.018
+     - +0.003
+     - -0.023
+   * - **All templates**
+     - **246**
+     - **+0.000**
+     - **-0.021**
+     - **+0.003**
+     - **-0.090**

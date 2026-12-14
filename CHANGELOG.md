@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ LDOs report how far the output sits from its target, and the benchmarks bound it ([#485](https://github.com/analog-ml/CircuitGenome/pull/485)).
 - ✨ `ldo_two_stage_ea_nmos_pass`: an NMOS-pass LDO with a two-stage error amplifier ([#480](https://github.com/analog-ml/CircuitGenome/pull/480)).
 - ✨ `ldo_one_stage_ea_nmos_pass`: an LDO with an NMOS pass device and a second rail ([#477](https://github.com/analog-ml/CircuitGenome/pull/477)).
 - ✨ LDOs size and measure on sky130, with a 1.8 V benchmark spec ([#473](https://github.com/analog-ml/CircuitGenome/pull/473)).

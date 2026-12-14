@@ -1,3 +1,5 @@
+# vout_error_max_v is how far vout may sit from 1.5 V at DC, at either load
+# (#482): 1 %, a common LDO accuracy figure, the reference's own error aside.
 vdd: 1.8
 vaux: 3.3
 vref: 1.2
@@ -15,3 +17,4 @@ load_reg_max_v_per_a: 2
 iq_max_a: 2.0e-4
 psrr_min_db: 40
 droop_max_v: 0.05
+vout_error_max_v: 0.015
