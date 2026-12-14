@@ -40,7 +40,7 @@ from circuitgenome.sizer.models import worst_margin  # noqa: E402
 from circuitgenome.sizer.opamp import knob_search as opamp_knob_search  # noqa: E402
 from circuitgenome.sizer.opamp.knob_search import KnobSearchResult  # noqa: E402
 from circuitgenome.sizer.spice.ngspice import ngspice_available  # noqa: E402
-from circuitgenome.synthesizer import to_flat_spice  # noqa: E402
+from circuitgenome.synthesizer import synthesize, to_flat_spice  # noqa: E402
 from tests.test_ldo_retarget import NEAR_MISS  # noqa: E402
 from tests.test_ldo_sizer import (  # noqa: E402
     BUFFERED,
@@ -217,38 +217,44 @@ def test_the_designer_does_not_search_an_ldo_that_already_meets_the_spec(monkeyp
 spice = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
 
 
+#: The knob-search page's example: a PMOS-input, NMOS-mirror first stage with a
+#: resistor tail and a plain Miller capacitor, in front of an NMOS follower.
+DOCS_EXAMPLE = {"input_pair": "differential_pair_pmos", "load": "active_load_nmos",
+                "tail_current": "resistor_tail_vdd", "compensation": "miller_cap",
+                "second_stage": "common_source_nmos"}
+
+
 @pytest.mark.spice
 @spice
 def test_docs_knob_search_ldo_example():
-    """``docs/theory/knob_search.rst``: the buffered folded-cascode LDO that
-    measures 37.8° and 197.5 µA meets the spec at the search's second pick,
-    with 46.5° and 147.3 µA."""
+    """``docs/theory/knob_search.rst``: the two-stage NMOS-pass LDO behind a
+    plain Miller capacitor that measures 16.1° meets the spec at the
+    search's third pick, with 70.1° and 199.5 µA."""
     spec = load_ldo_spec("examples/ldo_specs/spec_gf180.yaml")
-    circuit = _circuit(*PMOS_CASCODE_EA, BUFFERED)
-    # The netlist seeds the pool; the designer names this LDO circuit_0007.
-    start, text = size_ldo(circuit, _tech(), spec), to_flat_spice(circuit, name="circuit_0007")
+    circuit = next(c for c in synthesize({"topology": "ldo_two_stage_ea_nmos_pass"},
+                                         circuit_type="ldo")
+                   if all(c.variant_map[slot].name == name for slot, name in DOCS_EXAMPLE.items()))
+    # The netlist seeds the pool; the designer names this LDO circuit_0016.
+    start, text = size_ldo(circuit, _tech(), spec), to_flat_spice(circuit, name="circuit_0016")
     assert (round(start.metrics["phase_margin_deg"], 1),
-            round(start.metrics["iq_a"] * 1e6, 1)) == (39.1, 195.0)
+            round(start.metrics["iq_a"] * 1e6, 1)) == (15.2, 85.0)
     search = knob_search_ldo(circuit, _tech(), spec, text, start,
                              simulate_ldo(text, start, _tech(), spec), 10)
-    first, miss, pick = search.trace
-    assert len(first.knobs) == 15
-    assert search.screened_out == {"not bias-feasible": 102}
-    assert opamp_knob_search.POOL_SIZE - 102 == 154
-    assert round(first.predicted_margin, 3) == -0.013 > opamp_knob_search.EARLY_GIVE_UP_MARGIN
-    assert opamp_knob_search.EARLY_GIVE_UP_MARGIN == -0.25
-    assert (search.stop, search.round, search.bench_sets) == ("met", 2, 2)
+    first, *_, pick = search.trace
+    assert len(first.knobs) == 9
+    assert search.screened_out == {}
+    assert round(first.predicted_margin, 3) == 0.083 > opamp_knob_search.EARLY_GIVE_UP_MARGIN
+    assert (search.stop, search.round, search.bench_sets) == ("met", 3, 3)
     assert [(round(r.measured["phase_margin_deg"], 1), round(r.measured["iq_a"] * 1e6, 1),
              round(r.measured["loop_gain_db"], 1)) for r in search.trace] == \
-        [(37.8, 197.5, 106.7), (45.1, 208.3, 100.9), (46.5, 147.3, 95.8)]
-    assert {name for name, margin in first.margins.items() if margin < 0} == \
-        {"phase_margin_deg"}
-    assert {name for name, margin in miss.margins.items() if margin < 0} == {"iq_a"}
-    assert spec.iq_max_a == 200e-6
-    # The output mirror is the op-amp sizer's ``gain_stage`` block.
-    assert (first.knobs["gain_stage.l_mult"], round(pick.knobs["gain_stage.l_mult"], 2)) == \
-        (2.0, 1.07)
+        [(16.1, 87.0, 67.5), (83.2, 113.4, 35.4), (85.1, 135.5, 30.7), (70.1, 199.5, 43.7)]
+    assert [{name for name, margin in r.margins.items() if margin < 0}
+            for r in search.trace] == \
+        [{"phase_margin_deg"}, {"loop_gain_db"}, {"loop_gain_db"}, set()]
+    assert spec.loop_gain_min_db == 40 and spec.iq_max_a == 200e-6
+    assert {name: (first.knobs[name], round(pick.knobs[name], 2))
+            for name in ("input_stage.l_mult", "gain_stage.l_mult", "stage_load.l_mult")} == \
+        {"input_stage.l_mult": (2.0, 1.18), "gain_stage.l_mult": (2.0, 1.15),
+         "stage_load.l_mult": (4.0, 6.51)}
     assert (round(pick.knobs["ibias"] * 1e6, 1), round(search.sizing.ibias_a * 1e6, 1)) == \
-        (10.2, 14.7)
-    assert round(first.measured["loop_gain_db"] - pick.measured["loop_gain_db"]) == 11
-    assert spec.loop_gain_min_db == 40
+        (25.5, 46.3)

@@ -12,8 +12,8 @@ Capacitor-less LDO run
   the output, and a 0.45 V droop bound
 * **Sample:** every LDO the synthesizer builds, 200
   at most per template (all 432)
-* **Run:** commit ``45f3d20``, ngspice-44.2,
-  2026-12-13
+* **Run:** commit ``6aeeecc``, ngspice-44.2,
+  2026-12-14
 
 Which capacitor-less LDO pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -94,11 +94,11 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Dropout <pe-ldo-capless-dropout_v>`
      - V
-     - 379
-     - -0.150
-     - -0.199
-     - +0.606
-     - +1.490
+     - 369
+     - -0.002
+     - -0.014
+     - +0.084
+     - -0.502
    * - :ref:`DC loop gain <pe-ldo-capless-loop_gain_db>`
      - dB
      - 384
@@ -150,10 +150,10 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - +536.5
    * - :ref:`Output error <pe-ldo-capless-vout_error_v>`
      - V
-     - 271
-     - +0.000
-     - -0.018
-     - +0.003
+     - 374
+     - -0.000
+     - -0.015
+     - +0.002
      - -0.090
 
 .. _pe-ldo-capless-dropout_v:
@@ -177,46 +177,46 @@ Capacitor-less LDO Dropout (V)
      - Worst
    * - ``ldo_one_stage_ea``
      - 16
+     - +0.003
      - -0.010
-     - -0.172
-     - +0.694
-     - +1.209
+     - +0.134
+     - +0.192
    * - ``ldo_one_stage_ea_buffered``
-     - 14
-     - -0.122
-     - -0.124
-     - +1.253
-     - +1.274
+     - 10
+     - +0.039
+     - -0.023
+     - +0.056
+     - +0.090
    * - ``ldo_one_stage_ea_capless``
      - 48
-     - -0.010
-     - -0.172
-     - +0.720
-     - +1.209
+     - +0.003
+     - -0.018
+     - +0.134
+     - +0.192
    * - ``ldo_one_stage_ea_nmos_pass``
      - 24
-     - -0.114
-     - -0.129
-     - +0.211
-     - +0.298
+     - -0.013
+     - -0.236
+     - -0.006
+     - -0.502
    * - ``ldo_two_stage_ea``
-     - 133
-     - -0.198
-     - -0.199
-     - +0.822
-     - +1.490
+     - 127
+     - -0.001
+     - -0.003
+     - +0.084
+     - +0.101
    * - ``ldo_two_stage_ea_nmos_pass``
      - 144
-     - -0.150
-     - -0.151
-     - -0.120
-     - -0.153
+     - -0.006
+     - -0.012
+     - -0.002
+     - -0.033
    * - **All templates**
-     - **379**
-     - **-0.150**
-     - **-0.199**
-     - **+0.606**
-     - **+1.490**
+     - **369**
+     - **-0.002**
+     - **-0.014**
+     - **+0.084**
+     - **-0.502**
 
 .. _pe-ldo-capless-loop_gain_db:
 
@@ -672,22 +672,22 @@ Capacitor-less LDO Output error (V)
      - p90
      - Worst
    * - ``ldo_one_stage_ea``
-     - 10
-     - +0.001
+     - 15
+     - +0.000
      - -0.000
-     - +0.025
+     - +0.018
      - +0.032
    * - ``ldo_one_stage_ea_buffered``
-     - 8
-     - -0.017
-     - -0.044
-     - +0.002
+     - 14
+     - +0.000
+     - -0.039
+     - +0.001
      - -0.044
    * - ``ldo_one_stage_ea_capless``
-     - 30
-     - +0.001
+     - 45
+     - +0.000
      - -0.000
-     - +0.025
+     - +0.024
      - +0.032
    * - ``ldo_one_stage_ea_nmos_pass``
      - 20
@@ -696,20 +696,20 @@ Capacitor-less LDO Output error (V)
      - -0.000
      - -0.090
    * - ``ldo_two_stage_ea``
-     - 95
-     - +0.000
-     - -0.022
-     - +0.006
+     - 136
+     - -0.000
+     - -0.021
+     - +0.001
      - -0.033
    * - ``ldo_two_stage_ea_nmos_pass``
-     - 108
-     - +0.000
-     - -0.018
-     - +0.003
+     - 144
+     - -0.000
+     - -0.015
+     - +0.001
      - -0.023
    * - **All templates**
-     - **271**
-     - **+0.000**
-     - **-0.018**
-     - **+0.003**
+     - **374**
+     - **-0.000**
+     - **-0.015**
+     - **+0.002**
      - **-0.090**

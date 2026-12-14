@@ -67,8 +67,9 @@ For the LDO benchmark (3.3 V in, 1.8 V out, 5 mA, 0.3 V dropout) on GF180:
 - 5.005 mA then needs **1,050 µm**, built as **11 fingers** of at most
   100 µm, with ``Vdsat`` = 236 mV and ``|Vgs|`` = 0.945 V.
 
-The predicted **dropout** is that ``Vdsat``: the gap below which the pass
-device leaves saturation and the loop gain collapses.
+That ``Vdsat`` is the gap below which the pass device leaves saturation and
+the loop gain collapses.  The predicted **dropout** comes later, from the
+whole loop (step 7): a strong error amplifier holds the output well past it.
 
 ----
 
@@ -439,8 +440,8 @@ them.
    * - Dropout, line regulation
      - A DC sweep of the supply down from just above ``vdd``, at
        ``iload_max``.  Line regulation is the slope at ``vdd``; dropout is
-       ``vin − vout`` where ``vout`` has fallen 1 % below its value at
-       ``vdd``.
+       ``vin − vout`` where ``vout`` leaves the band 1 % either side of its
+       value at ``vdd``.
    * - Load regulation
      - A DC sweep of the load ±10 % around ``iload_max``.
    * - PSRR
@@ -471,9 +472,8 @@ holds them, for the resistor-load and the mirror-load error amplifier:
 - the quiescent current within 5 %;
 - the load-transient droop within 25 %.
 
-**Dropout is the exception.**  The predicted dropout is the pass device's
-``Vdsat`` at the design point, 236 mV on the benchmark.  The benches show
-that real dropout depends on the error amplifier instead:
+**Dropout depends on the error amplifier**, not on the pass device's
+``Vdsat`` (236 mV on the benchmark):
 
 - the **mirror-load** error amplifier pulls the pass gate far down as the
   supply falls.  The pass device goes into triode with a large overdrive, a
@@ -484,9 +484,16 @@ that real dropout depends on the error amplifier instead:
   low at about **0.6 V**.
 
 The ``Vdsat`` rule is still the right one for *sizing*: it keeps the loop's
-gain at dropout.  As a *prediction*, the dropout should come from how far the
-error amplifier can pull the gate, and from the loop gain that holds the
-output there.  The prediction-error run (#392) will quantify the gap.
+gain at dropout.  The *prediction* follows the bench
+(:func:`~circuitgenome.sizer.ldo.reach.dropout`, #483).  At a lowered
+supply, and with the error amplifier on it unless the pass device has an
+input supply of its own, it settles the error amplifier on the I–V table
+and finds where the closed loop holds the output, as for the output's DC
+level (step 4).  The pass gate's level there comes from the I–V table at
+the pass device's own ``Vds``, triode included.  Halving the supply range
+finds the lowest supply at which the output stays in its 1 % band: 63 mV
+for the mirror load and 0.6 V for the resistor load.  Where the error
+amplifier does not settle, the prediction stays the ``Vdsat``.
 
 ----
 
@@ -558,6 +565,14 @@ checks, all PMOS-input (the telescopic loads still fall short at the top).
 
 Behind the buffer ngspice also measures 107 dB of loop gain and a 0.9 mV
 droop.  The model reads the margin 1° high there.
+
+**It fails at dropout.**  As the one supply falls toward
+``vout + dropout_max_v``, the PMOS input pair, with its gates at the 1.2 V
+reference, runs out of headroom before the pass device runs out of drive:
+the error amplifier drives its output to the rail, the pass device turns
+fully on, and the output rises out of its band at 2.46 V.  ngspice
+measures a dropout of 646 mV and the sizer predicts 606 mV, both past the
+0.3 V bound (#483).
 
 **Why it stops near 40°.**  The follower removes the pole at the pass gate
 but the error amplifier's output is still a high-resistance node, now with
@@ -946,8 +961,9 @@ and bounds.
 The two-stage LDO with an NMOS pair into a PMOS mirror, a PMOS second stage
 and a nulling resistor is predicted at 72.3° and 67.7 dB of loop gain, a
 6.4 mV droop and 165 µA; ngspice measures 66.7°, 68.3 dB, 9.7 mV and
-156 µA.  Its dropout is 80 mV against the predicted 240 mV: the
-error amplifier holds the output into triode, as on GF180 (step 7).
+156 µA.  Its dropout is 172 mV against the predicted 200 mV: on the
+falling 1.8 V supply its error amplifier runs short of headroom first, and
+the output rises out of its band.
 
 ----
 
