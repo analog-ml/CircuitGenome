@@ -396,7 +396,8 @@ sizing and the predictions.
 
 .. code-block:: bash
 
-   circuitgenome design --all --type bandgap --spec bandgap_spec.yaml --output-dir bandgaps/
+   circuitgenome design --all --type bandgap --spec examples/bandgap_specs/spec_gf180.yaml \
+       --output-dir bandgaps/
 
 Further reading
 ---------------

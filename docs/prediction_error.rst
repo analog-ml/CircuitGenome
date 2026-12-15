@@ -716,3 +716,63 @@ regenerated.
   cutoff alone (11).
 
 .. include:: prediction_error/filter/tables.inc
+
+Bandgap references
+------------------
+
+The same comparison for the bandgap references (:doc:`theory/bandgap_sizing`):
+every bandgap the synthesizer builds, sized by ``size_bandgap`` and measured
+by ``simulate_bandgap`` at the bandgap benchmark
+(``examples/bandgap_specs/spec_gf180.yaml``, #503).  Errors are *measured −
+predicted*: the output error's in volts, the PSRR's in dB and the phase
+margin's in degrees, and the drift's, the line regulation's and the supply
+current's as a percentage of the prediction.  Re-render with ``python
+scripts/gen_prediction_error.py render --type bandgap`` and re-sample with its
+``run --type bandgap``.
+
+Key bandgap observations
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``732ca28``, 30 bandgaps, 24 simulated).
+These notes are hand-written; re-check them when the snapshot is regenerated.
+
+* **Six bandgaps do not start up, and are not measured further.**  All six
+  have a resistor-load op-amp.  Its gain, about 20 dB, cannot hold the loop,
+  so the output never arrives at 1.2 V.  The sizer still predicts metrics for
+  them, since it takes the op-amp as ideal for the output and the drift.
+* **The supply current is read within 3 %**, and within 1.5 % between the
+  10th and 90th percentiles.
+* **The output is read 3 mV high.**  The prediction is the PNP's alone,
+  1.2104 V for every bandgap.  The measured outputs sit up to 4 mV below it,
+  3 mV at the median:
+  the output branch's current source has more voltage across it than the
+  other two, and carries a little less current.
+* **The drift is the PNP's part only.**  Every bandgap is predicted to drift
+  8.7 ppm/°C, the bow the PNP leaves.  The cascode op-amps measure 13 to
+  24 ppm/°C and the plain mirrors 46 to 61.  The rest is the transistors':
+  the op-amp's input error and the sources' currents move with temperature,
+  and the transistor tables hold one temperature.
+* **The line regulation is read within 21 % with an NMOS input pair.**  The
+  18 such bandgaps are predicted at 0.6 to 1.1 mV/V and measured at 0.5 to
+  1.3.  The six with a PMOS pair into a folded cascode are read low: 0.4 to
+  0.6 mV/V predicted, 0.8 to 1.2 measured, and 2.3 and 3.2 for the two on a
+  resistor tail, the worst errors of the run (+789 %, and −19 dB of PSRR).
+  A resistor tail's current follows the supply, which the small-signal
+  network has as a resistor but the planned bias point does not.
+* **The phase margin is read 10° high**, 6° to 14° across the run.  The loop
+  crosses 0 dB at 20 to 30 MHz, where the PNPs' own capacitance adds delay
+  the model lacks.
+* **The benchmark accepts 13 of 30, and the op-amp decides.**  A design run
+  (``design --all --type bandgap``) accepts 5 of the 6 bandgaps with an NMOS
+  pair into a wide-swing telescopic load, 5 of the 6 with an NMOS pair into a
+  folded cascode, 2 of the 6 with a PMOS pair into a folded cascode, and 1 of
+  the 6 with an NMOS pair into a PMOS mirror.  Five mirror bandgaps miss the
+  50 ppm/°C drift bound, five miss the 45° phase margin (one of them the
+  line regulation too) and one misses the line regulation alone.
+* **The predicted verdict is right for 19 of 30.**  All 24 bandgaps that
+  start are predicted to meet the spec, and 13 do.  The 11 others are the
+  ones above: the drift the tables cannot see, the phase margin read high
+  where it sits near 45°, and the two resistor tails.  None is predicted to
+  fail and measured to pass.
+
+.. include:: prediction_error/bandgap/tables.inc

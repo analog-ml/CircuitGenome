@@ -221,6 +221,6 @@ double injection, after a start-up check.
   a few ppm/°C with a cascode op-amp, tens with a plain mirror.
 - *The PNP's capacitance.*  The loop crosses 0 dB at tens of megahertz,
   where the PNPs' own capacitance adds delay the model does not have.  It
-  reads the phase margin 7° to 14° high.
+  reads the phase margin about 10° high.
 - *Device mismatch.*  The op-amp's input offset reaches the output
   multiplied by ``r2/r1``; no metric here sees it.

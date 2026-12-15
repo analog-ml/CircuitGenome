@@ -475,7 +475,8 @@ so ngspice must be on ``PATH``.
        --output-dir filters/
 
    # Bandgap references, to a bandgap spec
-   circuitgenome design --all --type bandgap --spec bandgap_spec.yaml --output-dir bandgaps/
+   circuitgenome design --all --type bandgap --spec examples/bandgap_specs/spec_gf180.yaml \
+       --output-dir bandgaps/
 
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With

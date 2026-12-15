@@ -1,0 +1,9 @@
+{
+  "tech": "gf180mcu",
+  "spec": "examples/bandgap_specs/spec_gf180.yaml",
+  "n_per_template": 30,
+  "seed": 0,
+  "commit": "732ca28",
+  "ngspice": "ngspice-44.2",
+  "date": "2026-12-15"
+}

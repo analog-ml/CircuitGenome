@@ -29,7 +29,12 @@ from circuitgenome.designer.designer import (
     _select_templates,
 )
 from circuitgenome.sizer import SizingSpec
-from circuitgenome.sizer.bandgap import BANDGAP_BEST_CRITERIA, BANDGAP_METRICS, BandgapSpec
+from circuitgenome.sizer.bandgap import (
+    BANDGAP_BEST_CRITERIA,
+    BANDGAP_METRICS,
+    BandgapSpec,
+    load_bandgap_spec,
+)
 from circuitgenome.sizer.comparator import (
     COMPARATOR_BEST_CRITERIA,
     COMPARATOR_METRICS,
@@ -506,4 +511,21 @@ def test_cli_designs_bandgaps(tmp_path, capsys):
     data = json.loads((tmp_path / "out" / "report.json").read_text())
     assert data["circuit_type"] == "bandgap"
     assert data["templates"]["bandgap_one_stage_ea"]["enumerated"] == 2
+
+
+@ngspice
+def test_the_bandgap_benchmark_accepts_a_cascode_bandgap_and_rejects_a_mirror_one():
+    """At 50 ppm/°C a wide-swing telescopic op-amp's bandgap meets the spec
+    on its measurement (18 ppm/°C); a plain mirror's drifts 61 ppm/°C, which
+    the prediction, the PNP's 8.7 alone, does not see."""
+    spec = load_bandgap_spec("examples/bandgap_specs/spec_gf180.yaml")
+    degenerated = {"input_pair": "differential_pair_nmos_degenerated"}
+    accepted = _evaluate_bandgap(_bandgap_item({**NMOS_TELESCOPIC, **degenerated}), None,
+                                 _tech(), spec)
+    assert accepted.stage == "accepted", accepted.detail
+    mirror = {**NMOS_MIRROR, **degenerated,
+              "tail_current": "cascode_current_mirror_tail_nmos"}
+    missed = _evaluate_bandgap(_bandgap_item(mirror), None, _tech(), spec)
+    assert missed.stage == "spec_failed" and "temp_drift_ppm_per_c" in missed.detail
+    assert missed.metrics["temp_drift_ppm_per_c"] == pytest.approx(61.0, abs=5.0)
 

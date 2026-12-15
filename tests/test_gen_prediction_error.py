@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from circuitgenome.sizer.bandgap import BANDGAP_METRICS
 from circuitgenome.sizer.filter import FILTER_METRICS
 
 _TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_prediction_error.py"
@@ -172,3 +173,26 @@ def test_the_filter_profile_reads_the_filter_benchmark():
     spec = profile.load_spec(pe.ROOT / profile.spec)
     assert (spec.f_cutoff_hz, spec.power_max_w) == (1e6, 2e-3)
     assert profile.data_dir == pe.DATA_DIR / "filter"
+
+
+def test_the_bandgap_profile_reads_the_bandgap_benchmark():
+    """Its six metrics under the sizer's own labels, and a bandgap that does
+    not start up as an outcome of its own, counted but never paired."""
+    profile = pe.PROFILES["bandgap"]
+    assert list(profile.metrics) == [m.key for m in BANDGAP_METRICS]
+    assert [label for label, _, _ in profile.metrics.values()] == \
+        [m.label for m in BANDGAP_METRICS]
+    assert profile.spec == "examples/bandgap_specs/spec_gf180.yaml"
+    assert profile.load_spec(pe.ROOT / profile.spec).temp_drift_max_ppm_per_c == 50
+    assert profile.data_dir == pe.DATA_DIR / "bandgap"
+    assert "no_startup" in profile.outcomes
+    assert ("no_startup", "Did not start") in profile.coverage_columns
+
+
+def test_the_bandgap_snapshot_has_thirty_rows_and_six_that_did_not_start():
+    profile = pe.PROFILES["bandgap"]
+    rows = pe.load_rows(profile.data_dir / "results", profile.metrics)
+    outcomes = [r["outcome"] for r in rows]
+    assert (len(rows), outcomes.count("simulated"), outcomes.count("no_startup")) == \
+        (30, 24, 6)
+
