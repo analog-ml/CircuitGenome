@@ -92,6 +92,18 @@ SPICE netlists.
   `one_stage_opamp` or `two_stage_opamp_single_ended` through `embeds`. The
   inverting input is `in2` in a one-stage op-amp and `in1` in a two-stage one
   (the second stage inverts once more), so the `nets` entries differ.
+- `config/bandgap_modules.yaml` / `config/bandgap_topologies.yaml` — the
+  bandgap reference circuit type (issue #498): an op-amp steering three
+  matched PMOS current sources over a PNP core. Categories `current_sources`
+  (ports `gate`, `out1..out3`) and `pnp_core` (ports `unit`, `group`, `vref`;
+  devices of type `pnp`, terminals `c/b/e`, plus `r1`/`r2`). Template
+  `bandgap_one_stage_ea` embeds `one_stage_opamp`, ports `[ibias, vref, vdd!,
+  gnd!]`; `net_group` (the node with the resistor) drives `in1`, the
+  non-inverting input. `compatibility/source_gate.py`
+  (`is_source_gate_reachable`) keeps only an op-amp whose output reaches the
+  sources' gate, one `|Vgs|` below `vdd`: an NMOS pair, or a PMOS pair into a
+  folded cascode (a load device of the other type with its source on
+  `in1`/`in2`), so 30 of the 54 one-stage op-amps build.
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**
@@ -546,8 +558,10 @@ than variant-level tag. Currently tagged variants:
    variants" above). Without `include_infeasible`, FD combinations failing
    `has_cm_control` are skipped here too, before `build_circuit`.
 2. `is_combination_valid(variant_map)` — skip on polarity mismatch. (After
-   the pass-gate rule, `is_fully_wired(topology, variant_map)` skips a
-   combination with a used port the template leaves unwired.)
+   the pass-gate rule, `is_source_gate_reachable(topology, variant_map)`
+   skips a bandgap whose op-amp output cannot reach the current sources'
+   gate, and `is_fully_wired(topology, variant_map)` skips a combination
+   with a used port the template leaves unwired.)
 3. `is_stage_interface_compatible(topology, variant_map)` — skip on
    stage-interface level mismatch (see "Stage-interface compatibility
    filter" above).
