@@ -894,7 +894,7 @@ at about the ratio of the network's resistors to that output resistance
 (closed in a follower, about ``1/gm``).  In a multiple-feedback filter ``r2``
 loads the output and takes its gain.  Large network resistors mend both, so
 these circuits are built, and choosing the resistance is the filter sizer's
-job.
+job (:doc:`../theory/filter_sizing`).
 
 Each shape has one network, so a template makes one filter per op-amp of the
 template it embeds:

@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `size_filter` sizes an active filter's op-amp and network and predicts its response ([#518](https://github.com/analog-ml/CircuitGenome/pull/518)).
 - ✨ `synthesize --type filter`: Sallen-Key and multiple-feedback low-pass filters ([#516](https://github.com/analog-ml/CircuitGenome/pull/516)).
 - 📝 The LDO docs list narrow devices and starved current sources as known gaps ([#487](https://github.com/analog-ml/CircuitGenome/pull/487)).
 - ✨ LDOs report how far the output sits from its target, and the benchmarks bound it ([#485](https://github.com/analog-ml/CircuitGenome/pull/485)).

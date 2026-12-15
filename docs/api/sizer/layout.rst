@@ -29,7 +29,8 @@ Read it top to bottom.  The first block is the front door and the general
 toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
 amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM or double-tail
-comparator, and ``vco/`` a ring VCO, current-starved or differential.  ``opamp/`` opens with what a caller of the
+comparator, ``vco/`` a ring VCO, current-starved or differential, and ``filter/`` an
+active filter, whose op-amp it hands to the op-amp sizer too.  ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
 ``knob_space.py`` defines the knobs the two searches turn.
@@ -101,6 +102,13 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── oscillation.py           the sized ring followed step by step: its frequency, power and swing
    │   ├── differential.py          the same models for a differential ring of symmetric-load stages
    │   └── verify.py                simulate_vco: kicked transients at the ends of vctrl, along it, and at other supplies
+   │
+   ├── filter/                      FILTER: an op-amp and a resistor-capacitor network
+   │   ├── sizer.py                 size_filter: the op-amp's spec, the resistance and bias searches
+   │   ├── models.py                FilterSpec and the filter's metric table
+   │   ├── loader.py                load_filter_spec
+   │   ├── network.py               the network's values, and the ideal response they make
+   │   └── response.py              the sweep, the metrics read off it, and the predicted response
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -330,7 +338,7 @@ imports anything above it.
 
 .. code-block:: text
 
-   __init__.py   ldo/                                   the front door, the LDO sizer
+   __init__.py   ldo/   filter/                         the front door, the LDO and filter sizers
         │
         ▼
    opamp/retarget.py   opamp/sizer.py                   the retarget loop, the dispatcher
@@ -353,7 +361,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Eleven rules follow from it.
+Twelve rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.
@@ -430,10 +438,17 @@ Eleven rules follow from it.
     :mod:`~circuitgenome.sizer.opamp.embedded` imports the dispatcher, the
     gm/Id pipeline's design intent and the models, and nothing in the
     sizer imports it but the circuit types whose templates embed an
-    op-amp: today the LDO, for its error amplifier.  It rebuilds that
+    op-amp: the LDO, for its error amplifier, and the active filter.  It rebuilds that
     op-amp from the host circuit's own variants and sizes it through the
     same call a caller would, so a circuit type that contains an op-amp
     copies no op-amp code.
+12. **The filter sizer sits on top of the embedded op-amp.**
+    :mod:`~circuitgenome.sizer.filter` imports the toolbox (its predicted
+    response is the whole circuit's node equations, from ``network/``),
+    the embedded op-amp, the op-amp's models and the gm/Id pipeline's
+    design intent, and nothing in the sizer imports it.  It never calls
+    the dispatcher itself: the op-amp inside is sized through
+    :mod:`~circuitgenome.sizer.opamp.embedded`.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although
