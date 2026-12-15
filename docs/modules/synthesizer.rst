@@ -624,11 +624,10 @@ merges it over the op-amp's:
    :language: yaml
    :start-after: modules:
 
-**Template.**  ``ldo_one_stage_ea`` copies the slots and wiring of
-``one_stage_opamp`` for its error amplifier (named in its ``config`` as
-``error_amp``), so the error amplifier's devices carry the same names
-(``<ref>_<slot>``) as in that op-amp, and adds ``pass_device`` and
-``feedback_network``.  Its external ports are ``ibias``, ``vref``, ``vout``,
+**Template.**  ``ldo_one_stage_ea`` embeds ``one_stage_opamp`` as its error
+amplifier (:ref:`synthesizer-embeds`), so the error amplifier's devices carry
+the same names (``<ref>_<slot>``) as in that op-amp, and adds ``pass_device``
+and ``feedback_network``.  Its external ports are ``ibias``, ``vref``, ``vout``,
 ``vdd!`` and ``gnd!``: one rail, ``vdd!``, is the input supply for both the
 error amplifier and the pass device.  The load current and the output
 capacitor are not part of the circuit; a testbench adds them.
@@ -651,7 +650,7 @@ input sits one ``Vgs`` *above* the pass gate, which would be above ``vdd``
 when the PMOS pass device is off (:ref:`compat-pass-gate`).
 :doc:`../theory/ldo_sizing` explains what the buffer is for.
 
-**Two-stage error amplifier.**  ``ldo_two_stage_ea`` copies
+**Two-stage error amplifier.**  ``ldo_two_stage_ea`` embeds
 ``two_stage_opamp_single_ended`` instead: a second gain stage
 (``second_stage``) between the first stage's output, ``net_mid``, and the
 pass gate, with a ``compensation`` network across it.  The second stage
@@ -676,12 +675,42 @@ explains why it needs the second rail.  ``ldo_two_stage_ea_nmos_pass``
 follower; its second stage inverts once more, so there ``fb`` drives
 ``in1``.
 
-Every op-amp of the copied template makes exactly one LDO, since
+Every op-amp of the embedded template makes exactly one LDO, since
 each pass-device category and ``feedback_network`` hold one variant each and
 one follower fits; the capacitor-less template makes three, one per compensation
 network:
 
 .. include:: ../topology_counts_ldo.rst
+
+.. _synthesizer-embeds:
+
+A template that contains an op-amp
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An LDO's error amplifier is an op-amp, and the op-amp's slots and wiring are
+already written down, in its own template.  A template that contains an
+op-amp therefore names that template in an ``embeds`` entry and lists only
+what it adds:
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/ldo_topologies.yaml
+   :language: yaml
+   :start-at: - name: ldo_one_stage_ea
+   :end-before: # ── ONE-STAGE ERROR AMPLIFIER, BUFFERED PASS GATE
+
+The loader (:func:`~circuitgenome.synthesizer.loader.load_topologies`) puts
+the op-amp's slots first, followed by the template's own, and likewise its
+connections, each on the net it has in the op-amp template except the ones
+``nets`` renames: here the op-amp's two inputs and its output.  The op-amp's
+internal nets, its ``ibias`` and its bias rails keep their names.  Once
+loaded, the template is an ordinary
+:class:`~circuitgenome.synthesizer.models.TopologyTemplate` with every slot
+and connection in it, and its ``embeds`` field holds the op-amp template, so
+the sizer can rebuild that op-amp from a circuit's variants and size it as
+the op-amp it is (:mod:`circuitgenome.sizer.opamp.embedded`).
+
+The embedded template is one of the built-in op-amp templates, and a
+template embeds at most one: an op-amp placed twice would repeat its slot
+names.
 
 .. _synthesizer-comparator:
 

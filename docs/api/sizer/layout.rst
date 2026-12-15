@@ -107,6 +107,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
        ├── knob_space.py            the knob search's knobs, their ranges, and the decode
        ├── knob_search.py           knob_search: search the knobs for a sizing SPICE accepts
        ├── optimize.py              optimize_knobs: one circuit's best design, by CMA-ES
+       ├── embedded.py              the op-amp inside another circuit: rebuilt, recognised, sized
        ├── models.py                SizingSpec and the metric table
        ├── loader.py                load_spec
        ├── bench_limits.py          two limits of the AC bench that predictions also need
@@ -335,6 +336,7 @@ imports anything above it.
    opamp/optimize.py                                    single-circuit mode
    opamp/knob_search.py                                 the knob search
    opamp/knob_space.py                                  the knob search's knobs
+   opamp/embedded.py                                    an op-amp inside another circuit
         │
         ▼
    opamp/gmid/   opamp/square_law/   opamp/verify/     two pipelines; the SPICE check
@@ -350,7 +352,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Ten rules follow from it.
+Eleven rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.
@@ -423,6 +425,14 @@ Ten rules follow from it.
     over the LDO's knobs), and nothing in the sizer imports it but the
     front door.  It sizes the error amplifier through
     the same call a caller would, so it knows neither pipeline.
+11. **An op-amp inside another circuit is sized as the op-amp it is.**
+    :mod:`~circuitgenome.sizer.opamp.embedded` imports the dispatcher, the
+    gm/Id pipeline's design intent and the models, and nothing in the
+    sizer imports it but the circuit types whose templates embed an
+    op-amp: today the LDO, for its error amplifier.  It rebuilds that
+    op-amp from the host circuit's own variants and sizes it through the
+    same call a caller would, so a circuit type that contains an op-amp
+    copies no op-amp code.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although
@@ -484,7 +494,7 @@ The general toolbox's pages are :doc:`models`, :doc:`loader`,
 (:doc:`opamp/physics`, :doc:`opamp/gmid`, :doc:`opamp/square_law` and
 :doc:`opamp/verify`), and :doc:`opamp/sizer`, :doc:`opamp/retarget`,
 :doc:`opamp/knob_space`, :doc:`opamp/knob_search`, :doc:`opamp/optimize`,
-:doc:`opamp/models`,
+:doc:`opamp/embedded`, :doc:`opamp/models`,
 :doc:`opamp/loader` and
 :doc:`opamp/bench_limits` for its top-level modules.
 
@@ -492,7 +502,7 @@ Scope
 -----
 
 This page covers the ``sizer`` package only.  The tree, every module and
-function it names, and the nine import rules are checked against the code by
+function it names, and the import rules are checked against the code by
 ``tests/test_sizer_layout.py``, so a file that moves without this page
 following fails the test suite.  The one-line descriptions in the tree are
 prose; the docstring at the top of each module is the full description.

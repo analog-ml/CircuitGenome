@@ -57,6 +57,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ A template names the op-amp it embeds in one entry; LDO templates use it ([#515](https://github.com/analog-ml/CircuitGenome/pull/515)).
 - ♻️ The op-amp model reads each gate's AC-measured capacitance, as the LDO does ([#474](https://github.com/analog-ml/CircuitGenome/pull/474)).
 - ✨ Comparator delay and offset follow the currents the sized switches really pass ([#465](https://github.com/analog-ml/CircuitGenome/pull/465)).
 - ✨ Ring VCO frequency and power are read from the sized ring followed step by step ([#467](https://github.com/analog-ml/CircuitGenome/pull/467)).
