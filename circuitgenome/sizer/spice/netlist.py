@@ -19,29 +19,66 @@ from ..models import SizingResult, TechParams
 #: sixth token is one of these is a transistor the sizer sizes.
 MOS_MODELS = ("nmos", "pmos")
 
+#: The generic bipolar model name: a body line ``q… <c> <b> <e> pnp`` is a
+#: technology's unit PNP, or several in parallel (``m=``).
+BJT_MODEL = "pnp"
+
+
+def has_bjt(body: list[str]) -> bool:
+    """Whether a ``.subckt`` body has a bipolar transistor.
+
+    :param body: the body lines (:func:`parse_subckt`).
+    :returns: ``True`` when a line's model token is :data:`BJT_MODEL`.
+    """
+    return any(len(tok := line.split()) >= 5 and tok[4].lower() == BJT_MODEL
+               for line in body)
+
+
+def _bjt_section(tech: TechParams, corner: str | None) -> str:
+    """The library section that holds a technology's bipolar models.
+
+    :param tech: the technology.
+    :param corner: the PDK corner; ``None`` for the nominal one.
+    :returns: the section's name.
+    :raises ValueError: when the technology has no unit PNP: no ``pnp`` in
+        its ``device_map``, or no bipolar section for the corner.
+    """
+    lib = tech.spice_lib
+    section = lib.bjt_corners.get(corner or lib.corner) if lib else None
+    if section is None or BJT_MODEL not in (tech.device_map or {}):
+        raise ValueError(f"technology '{tech.name}' has no PNP: a circuit with a "
+                         f"bipolar transistor cannot be simulated in it")
+    return section
+
 
 def _emit_model(tech: TechParams, corner: str | None = None,
-                mismatch_seed: int | None = None) -> str:
+                mismatch_seed: int | None = None, bjt: bool = False) -> str:
     """Return the SPICE ``.model``/``.include``/``.lib`` block for ``tech``.
 
     * ``spice_lib`` (foundry PDK, e.g. GF180MCU): ``.include`` the global design
       file (if any) then ``.lib "<file>" <corner>`` — devices are subcircuits.
       With ``mismatch_seed`` the library's ``mismatch_switch`` is turned on
       after the ``.lib`` and ngspice's random seed is fixed, so every device
-      gets its own repeatable mismatch draw.
+      gets its own repeatable mismatch draw.  With ``bjt`` the corner's
+      bipolar section is loaded after the corner's own.
     * ``spice_model`` (PTM): flat ``.include`` of ``.model nmos``/``pmos`` cards.
     * neither: synthesise a square-law ``.model`` from ``mu_cox``/``vth``/``lam``.
 
+    :param bjt: load the bipolar models too: the circuit has a PNP.
     :raises ValueError: when ``mismatch_seed`` is given for a tech without a
-        ``mismatch_switch`` — there is no mismatch model to turn on.
+        ``mismatch_switch`` — there is no mismatch model to turn on; or when
+        ``bjt`` is asked of a technology without a unit PNP.
     """
     if mismatch_seed is not None and not (
             tech.spice_lib and tech.spice_lib.mismatch_switch):
         raise ValueError(f"{tech.name} has no mismatch model")
+    bjt_section = _bjt_section(tech, corner) if bjt else None
     if tech.spice_lib:
         lib = tech.spice_lib
         out = f'.include "{lib.design}"\n' if lib.design else ""
         out += f'.lib "{lib.file}" {corner or lib.corner}\n'
+        if bjt_section:
+            out += f'.lib "{lib.file}" {bjt_section}\n'
         if mismatch_seed is not None:
             out += (f".param {lib.mismatch_switch}=1\n"
                     f".option seed={mismatch_seed}\n")
@@ -91,7 +128,8 @@ def _emit_body(tech: TechParams, body: list[str]) -> list[str]:
     (``nmos`` → ``nmos_3p3``) and lowercases ``W=``/``L=`` to the subckt params.
     For a ``wl_units="um"`` PDK (sky130) the SI micro suffix is dropped —
     ``w=10.0u`` → ``w=10.0`` — because the library's ``.option scale=1.0u``
-    already interprets bare instance W/L as microns.
+    already interprets bare instance W/L as microns.  A generic ``q… pnp``
+    line becomes an instance of the technology's unit PNP, its ``m=`` kept.
     """
     dm = tech.device_map
     if not dm:
@@ -99,7 +137,10 @@ def _emit_body(tech: TechParams, body: list[str]) -> list[str]:
     out: list[str] = []
     for line in body:
         tok = line.split()
-        if len(tok) >= 6 and tok[5].lower() in dm:
+        if len(tok) >= 5 and tok[4].lower() == BJT_MODEL and BJT_MODEL in dm:
+            out.append(f"{_xref(tok[0])} {tok[1]} {tok[2]} {tok[3]} "
+                       f"{dm[BJT_MODEL]} {' '.join(tok[5:])}".rstrip())
+        elif len(tok) >= 6 and tok[5].lower() in dm:
             rest = " ".join(tok[6:]).replace("W=", "w=").replace("L=", "l=")
             if tech.wl_units == "um":
                 rest = re.sub(r"\b([wl]=[0-9.]+)u\b", r"\1", rest)
@@ -169,7 +210,8 @@ def pdk_netlist(sized_text: str, tech: TechParams,
     exported the file.
 
     :raises ValueError: for a tech without ``spice_lib`` + ``device_map`` —
-        there is no PDK form to export.
+        there is no PDK form to export; or for a netlist with a bipolar
+        transistor in a technology without a unit PNP.
     """
     if not (tech.spice_lib and tech.device_map):
         raise ValueError(
@@ -186,6 +228,8 @@ def pdk_netlist(sized_text: str, tech: TechParams,
     if lib.design:
         out.append(f'.include "{_path(lib.design)}"')
     out.append(f'.lib "{_path(lib.file)}" {lib.corner}')
+    if has_bjt(body):
+        out.append(f'.lib "{_path(lib.file)}" {_bjt_section(tech, None)}')
     out.append(f".subckt {name} {' '.join(ports)}")
     out += _emit_body(tech, body)
     out.append(".ends")
@@ -200,7 +244,8 @@ def unsized_mos_refs(body: list[str], result: SizingResult) -> list[str]:
 
 
 def inject_sizes(body: list[str], result: SizingResult) -> list[str]:
-    """Set sized W/L (MOSFETs), C (comp caps) and R (sized load resistors).
+    """Set sized W/L (MOSFETs), C (comp caps), R (sized load resistors) and
+    the count of unit devices a bipolar transistor stands for (``m=``).
 
     A MOSFET sized as ``fingers`` parallel devices is emitted as that many
     lines, ``<ref>`` then ``<ref>__f2`` …, each ``w_um / fingers`` wide.
@@ -222,6 +267,9 @@ def inject_sizes(body: list[str], result: SizingResult) -> list[str]:
                 name = ref if k == 1 else f"{ref}__f{k}"
                 out.append(f"{name} {' '.join(tok[1:]).rstrip()} "
                            f"W={s.w_um / s.fingers:.5f}u L={s.l_um:.5f}u")
+        elif (len(tok) >= 5 and tok[4].lower() == BJT_MODEL
+              and ref in result.bjt_counts):
+            out.append(f"{' '.join(tok[:5])} m={result.bjt_counts[ref]}")
         elif ref in result.resistors and len(tok) >= 4:
             # sized load resistor: replace the placeholder value with R (ohms)
             out.append(f"{tok[0]} {tok[1]} {tok[2]} {result.resistors[ref]:.4f}")
@@ -240,6 +288,8 @@ def dut(tech: TechParams, name: str, body: list[str],
     The leading comment is mandatory: SPICE always treats the first deck line as
     the title and ignores it, which would otherwise swallow the first ``.model``.
     For a PDK tech the device lines are rewritten to subcircuit instances.
+    The bipolar models are loaded only when the body has a bipolar transistor
+    (:func:`has_bjt`), so a deck without one is unchanged by them.
 
     :param tech: the technology whose models the block includes.
     :param name: the subcircuit's name.
@@ -250,8 +300,10 @@ def dut(tech: TechParams, name: str, body: list[str],
         (see :func:`_emit_model`); ``None`` leaves it off.
     :returns: the device-under-test block, with ``__PORTS__`` where a testbench
         writes the subcircuit's port list.
+    :raises ValueError: when the body has a bipolar transistor and the
+        technology has no unit PNP.
     """
     return ("* circuitgenome spice verification\n"
-            + _emit_model(tech, corner, mismatch_seed)
+            + _emit_model(tech, corner, mismatch_seed, bjt=has_bjt(body))
             + f".subckt {name} __PORTS__\n"
             + "\n".join(_emit_body(tech, body)) + "\n.ends\n")

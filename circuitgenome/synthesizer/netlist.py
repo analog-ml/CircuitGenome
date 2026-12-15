@@ -29,6 +29,11 @@ def _device_line(ref: str, dev: Device) -> str:
         p = dev.terminals.get("p", "?")
         m = dev.terminals.get("m", "?")
         return f"{ref} {p} {m} 1p"
+    if t == "pnp":
+        c = dev.terminals.get("c", "?")
+        b = dev.terminals.get("b", "?")
+        e = dev.terminals.get("e", "?")
+        return f"{ref} {c} {b} {e} {t}"
     terms = " ".join(dev.terminals.values())
     return f"{ref} {terms} {t}"
 

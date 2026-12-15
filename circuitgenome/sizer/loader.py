@@ -106,6 +106,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
     spice_model = _resolve(data.get("spice_model"))
     gmid_lut = _resolve(data.get("gmid_lut"))
     iv_table = _resolve(data.get("iv_table"))
+    bjt_table = _resolve(data.get("bjt_table"))
 
     spice_lib = None
     lib_d = data.get("spice_lib")
@@ -116,6 +117,8 @@ def load_tech(path: Path | str | None = None) -> TechParams:
             design=_resolve(lib_d.get("design")),
             corners=[str(c) for c in lib_d.get("corners", [])],
             mismatch_switch=lib_d.get("mismatch_switch"),
+            bjt_corners={str(k): str(v)
+                         for k, v in (lib_d.get("bjt_corners") or {}).items()},
         )
     device_map = data.get("device_map")
     if device_map is not None:
@@ -144,6 +147,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         spice_model=spice_model,
         gmid_lut=gmid_lut,
         iv_table=iv_table,
+        bjt_table=bjt_table,
         spice_lib=spice_lib,
         device_map=device_map,
         device_handle=device_handle,

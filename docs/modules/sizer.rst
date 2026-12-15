@@ -204,6 +204,10 @@ The sizer reads its device parameters from a technology YAML, selected with
        ``typical`` corner); ships ``models/gf180mcu_gmid.npz``, and a
        large-signal I–V table, ``models/gf180mcu_iv.npz``, for switches and
        devices far above threshold (:mod:`~circuitgenome.sizer.devices.iv_table`).
+       The one technology with a bipolar transistor: its unit PNP is
+       ``vpnp_10x10``, with a table of its voltage over current and
+       temperature, ``models/gf180mcu_bjt.npz``
+       (:mod:`~circuitgenome.sizer.devices.bjt_table`).
    * - ``tech_sky130``
      - 130 nm
      - SkyWater **SKY130** open PDK, 1.8 V core

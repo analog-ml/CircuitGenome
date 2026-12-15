@@ -15,12 +15,18 @@ spice_lib:
   corner: typical                                # nominal corner for sizing
   corners: [typical, ss, ff, sf, fs]             # CLI verification sweep
   mismatch_switch: sw_stat_mismatch              # per-device mismatch (FD CMRR/PSRR)
+  # The bipolar models sit in sections of their own, loaded only for a
+  # circuit that has a bipolar transistor.  The library has three; the two
+  # skewed MOSFET corners take the typical one.
+  bjt_corners: {typical: bjt_typical, ss: bjt_ss, ff: bjt_ff, sf: bjt_typical, fs: bjt_typical}
 
 device_map:                                      # generic type -> PDK subcircuit
   nmos: nmos_3p3
   pmos: pmos_3p3
+  pnp: vpnp_10x10                                # the unit vertical PNP (#496)
 
 gmid_lut: models/gf180mcu_gmid.npz   # gm/Id LUT (drives sizing)
+bjt_table: models/gf180mcu_bjt.npz   # unit PNP: emitter-base voltage over current × temperature
 iv_table: models/gf180mcu_iv.npz   # large-signal I–V table (switches, strong inversion)
 
 # The gm/Id path sizes off the LUT above, so no square-law params are

@@ -10,13 +10,16 @@ from dataclasses import dataclass, field
 
 @dataclass
 class Device:
-    """A single primitive device (MOSFET, resistor, or capacitor).
+    """A single primitive device (MOSFET, resistor, capacitor, or bipolar
+    transistor).
 
-    :param ref: Reference designator within the module (e.g. ``m1``, ``r2``).
-    :param type: Device type: ``nmos``, ``pmos``, ``resistor``, or ``capacitor``.
+    :param ref: Reference designator within the module (e.g. ``m1``, ``r2``,
+                ``q1``).
+    :param type: Device type: ``nmos``, ``pmos``, ``resistor``, ``capacitor``,
+                 or ``pnp`` (a technology's unit PNP).
     :param terminals: Maps terminal names to local net names.
                       MOSFETs use ``d/g/s/b``; resistors use ``t1/t2``;
-                      capacitors use ``p/m``.
+                      capacitors use ``p/m``; a PNP uses ``c/b/e``.
     :param params: Optional device parameters preserved verbatim from a
                    *sized* SPICE line, keyed as written. MOSFETs carry
                    ``W``/``L``/``nf``/``m`` (and any other ``key=value`` token,

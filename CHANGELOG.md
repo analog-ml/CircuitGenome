@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ A PNP is a device kind: GF180's unit PNP in netlists and decks, with its table ([#522](https://github.com/analog-ml/CircuitGenome/pull/522)).
 - ✨ A filter benchmark spec, and the filters' predicted vs. measured page section ([#521](https://github.com/analog-ml/CircuitGenome/pull/521)).
 - ✨ `design --type filter` designs active filters to a filter spec ([#520](https://github.com/analog-ml/CircuitGenome/pull/520)).
 - ✨ `simulate_filter` measures a sized active filter's response and power in ngspice ([#519](https://github.com/analog-ml/CircuitGenome/pull/519)).
