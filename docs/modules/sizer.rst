@@ -354,3 +354,4 @@ Further reading
    ../api/sizer/ldo
    ../api/sizer/comparator
    ../api/sizer/vco
+   ../api/sizer/filter

@@ -56,6 +56,9 @@ MAY_IMPORT = {
     "ldo": {"models", "devices", "network", "spice", "opamp/models", "opamp/sizer",
             "opamp/gmid", "opamp/retarget", "opamp/knob_space", "opamp/knob_search",
             "opamp/embedded"},
+    # the active filter, on top of the embedded op-amp
+    "filter": {"models", "devices", "network", "opamp/models", "opamp/gmid",
+               "opamp/embedded"},
 }
 
 
@@ -222,8 +225,9 @@ def test_docs_sizer_import_rules():
     table and the models, the knob search only the knob space, the
     dispatcher, verification and the models, single-circuit mode only
     the knob search, the knob space, verification and the models, and, of
-    rule 11, the embedded op-amp only the dispatcher, the gm/Id pipeline's
-    intent and the models."""
+    rules 11 and 12, the embedded op-amp only the dispatcher, the gm/Id
+    pipeline's intent and the models, and the filter sizer only the toolbox,
+    the embedded op-amp, the op-amp's models and that intent."""
     for path in _source_files():
         part = _part(path.parts)
         if part not in MAY_IMPORT:
