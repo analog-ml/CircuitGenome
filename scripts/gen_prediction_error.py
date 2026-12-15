@@ -16,12 +16,13 @@ snapshots the result into the docs:
 
 Each circuit type the designer designs gets its own sample and section
 (:class:`Profile`): the op-amp's (the default), the LDO's, the comparator's,
-the VCO's and the active filter's.  The other four's outputs live under
-``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
-"Comparators", "VCOs" and "Active filters" sections.  ``--type ldo``,
-``--type comparator``, ``--type vco`` or ``--type filter`` selects one; each
-set is every circuit the synthesizer builds (432 LDOs, 24 comparators, 6 VCOs,
-432 filters with ``--n 162``) and has no interactive explorer.
+the VCO's, the active filter's and the bandgap reference's.  The other
+five's outputs live under ``docs/prediction_error/<type>/`` and render as the
+page's "LDO regulators", "Comparators", "VCOs", "Active filters" and "Bandgap
+references" sections.  ``--type ldo``, ``--type comparator``, ``--type vco``,
+``--type filter`` or ``--type bandgap`` selects one; each set is every
+circuit the synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 432 filters
+with ``--n 162``, 30 bandgaps) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
 (``docs/prediction_error/ldo_capless/``).
 
@@ -33,8 +34,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter]
+    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter|bandgap] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter|bandgap]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -228,6 +229,36 @@ def _filter_metrics() -> dict[str, tuple[str, str, str]]:
 FILTER_METRICS: dict[str, tuple[str, str, str]] = _filter_metrics()
 
 
+# The bandgap's metrics, as _ERROR_FORMS: the output error in volts, the PSRR
+# in dB and the phase margin in degrees as differences; the drift, the line
+# regulation and the supply current, which span a decade across op-amps,
+# relative.
+_BANDGAP_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "vref_error_v": ("V", "abs"),
+    "temp_drift_ppm_per_c": ("%", "rel"),
+    "line_reg_v_per_v": ("%", "rel"),
+    "psrr_db": ("dB", "abs"),
+    "supply_current_a": ("%", "rel"),
+    "phase_margin_deg": ("°", "abs"),
+}
+
+# The outcomes a bandgap row can have: one that does not start up is not
+# measured further, so it has no pairs.
+BANDGAP_OUTCOMES = ("simulated", "sizing_failed", "no_startup", "error")
+
+
+def _bandgap_metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the bandgap
+    sizer's own (``circuitgenome.sizer.bandgap.BANDGAP_METRICS``)."""
+    from circuitgenome.sizer.bandgap import BANDGAP_METRICS as table
+    labels = {m.key: m.label for m in table}
+    return {key: (labels[key], unit, form)
+            for key, (unit, form) in _BANDGAP_ERROR_FORMS.items()}
+
+
+BANDGAP_METRICS: dict[str, tuple[str, str, str]] = _bandgap_metrics()
+
+
 def columns(metrics: dict) -> list[str]:
     """The CSV columns of a profile's rows.
 
@@ -409,6 +440,33 @@ def _evaluate_filter(template, index, netlist_text, variants, circuit, tech, spe
             else:
                 sim = simulate_filter(netlist_text, result, tech, spec)
                 row.update({f"meas_{k}": sim.get(k) for k in FILTER_METRICS})
+                row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
+    except Exception as e:  # record and keep the run going
+        row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
+    row["seconds"] = round(time.monotonic() - t0, 1)
+    return row
+
+
+def _evaluate_bandgap(template, index, netlist_text, variants, circuit, tech, spec):
+    """Size one bandgap from its synthesized circuit and, when its op-amp
+    sizes, measure it in ngspice; one that does not start up has no
+    measurement."""
+    from circuitgenome.sizer.bandgap import simulate_bandgap, size_bandgap
+
+    row = {"template": template, "index": index,
+           "variants": ";".join(f"{s}={v}" for s, v in variants.items())}
+    t0 = time.monotonic()
+    try:
+        result = size_bandgap(circuit, tech, spec)
+        row.update({f"pred_{k}": result.metrics.get(k) for k in BANDGAP_METRICS})
+        if not result.metrics:
+            row.update(outcome="sizing_failed", detail=result.solver_status)
+        else:
+            sim = simulate_bandgap(netlist_text, result, tech, spec)
+            if not sim["started"]:
+                row.update(outcome="no_startup", detail="does not start up")
+            else:
+                row.update({f"meas_{k}": sim.get(k) for k in BANDGAP_METRICS})
                 row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
     except Exception as e:  # record and keep the run going
         row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
@@ -826,6 +884,40 @@ def _filter_intro(info: dict) -> list[str]:
     ]
 
 
+def _bandgap_intro(info: dict) -> list[str]:
+    """The bandgap section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "Bandgap run",
+        "~~~~~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id table and PNP table,",
+        "  foundry PDK at its nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the bandgap benchmark (#503): 1.2 V",
+        "  from 3.3 V at 10 µA a branch, −40 to 125 °C, the output within 12 mV,",
+        "  at most 50 ppm/°C and 2 mV/V, at least 50 dB of PSRR, at most 150 µA",
+        "  and at least 45° of phase margin, sized by ``size_bandgap``",
+        f"* **Sample:** every bandgap the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 30)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which bandgap pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "A bandgap contributes when its op-amp sized, it started up in the",
+        "bench's supply ramp, and ngspice measured the metric",
+        "(``simulate_bandgap``).  One that does not start up is not measured",
+        "further.  The drift is read by the same function in the prediction",
+        "and in the bench.  The coverage table counts every circuit-level",
+        "exclusion:",
+        "",
+    ]
+
+
 def render_tables(rows: list[dict], info: dict, fig_rel: str,
                   profile: Profile | None = None) -> str:
     """The generated reStructuredText: provenance, coverage, summary, per metric.
@@ -1141,6 +1233,11 @@ def _load_filter_spec(path):
     return load_filter_spec(path)
 
 
+def _load_bandgap_spec(path):
+    from circuitgenome.sizer.bandgap import load_bandgap_spec
+    return load_bandgap_spec(path)
+
+
 OPAMP = Profile(
     name="opamp", metrics=METRICS, spec=SPEC, load_spec=_load_opamp_spec,
     data_dir=DATA_DIR,
@@ -1212,6 +1309,19 @@ FILTER = Profile(
     label_prefix="pe-filter-", summary_title="Filter summary",
     metric_heading_prefix="Filter ", explorer=None, flag=" --type filter")
 
+BANDGAP = Profile(
+    name="bandgap", metrics=BANDGAP_METRICS, spec="examples/bandgap_specs/spec_gf180.yaml",
+    load_spec=_load_bandgap_spec, data_dir=DATA_DIR / "bandgap",
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate_bandgap(t, i, text, v, circuit, tech, spec),
+    outcomes=BANDGAP_OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("error", "Error"), ("no_startup", "Did not start"),
+                      ("simulated", "Simulated")),
+    coverage_widths="30 12 12 10 12 12", intro=_bandgap_intro, heading="~",
+    label_prefix="pe-bandgap-", summary_title="Bandgap summary",
+    metric_heading_prefix="Bandgap ", explorer=None, flag=" --type bandgap")
+
 #: The profiles by circuit type.
 #: The LDOs again, at the capacitor-less benchmark (#396).
 LDO_CAPLESS = replace(
@@ -1221,7 +1331,7 @@ LDO_CAPLESS = replace(
     metric_heading_prefix="Capacitor-less LDO ", flag=" --type ldo-capless")
 
 PROFILES: dict[str, Profile] = {
-    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER)},
+    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER, BANDGAP)},
     "ldo-capless": LDO_CAPLESS}
 
 
