@@ -67,6 +67,9 @@ Supported filter keys for ``synthesize(config)``:
    # Current-starved ring VCOs (see the synthesizer page's "VCO circuits")
    vcos = synthesize(circuit_type="vco")
 
+   # Sallen-Key and multiple-feedback filters (see "Active filter circuits")
+   filters = synthesize(circuit_type="filter")
+
 Inspecting a circuit
 ~~~~~~~~~~~~~~~~~~~~~
 
@@ -490,6 +493,40 @@ control voltages at which the ring did not oscillate rail to rail
 (:doc:`../theory/vco_sizing`).  It measures the tuning gain, the linearity
 and the supply sensitivity only when the spec bounds them, since they take
 more runs.
+
+Sizing an active filter
+~~~~~~~~~~~~~~~~~~~~~~~
+
+A filter from ``synthesize(circuit_type="filter")`` is sized from the
+synthesized circuit too: its op-amp by the op-amp sizer, then its network
+for the cutoff and the corner (:doc:`../theory/filter_sizing`).
+
+.. code-block:: python
+
+   from circuitgenome.sizer import (
+       FilterSpec, load_tech, ngspice_available, simulate_filter, size_filter)
+   from circuitgenome.synthesizer import synthesize, to_flat_spice
+
+   spec = FilterSpec(vdd=3.3, f_cutoff_hz=100e3, ibias=20e-6, cl=5e-12,
+                     f_cutoff_error_max=0.05, stopband_atten_min_db=35.0)
+   tech = load_tech("gf180mcu")
+   for circuit in synthesize({"topology": "sallen_key_lowpass_two_stage"},
+                             circuit_type="filter"):
+       result = size_filter(circuit, tech, spec)
+       print(circuit.name, result.metrics["f_cutoff_error"], result.ibias_a)
+       if result.bias_feasible and ngspice_available():   # measured, keyed the same way
+           measured = simulate_filter(to_flat_spice(circuit), result, tech, spec)
+           print("  measured:", measured["f_cutoff_error"], measured["stopband_atten_db"])
+
+``result.metrics`` holds the predicted ``f_cutoff_error``, ``gain_error_db``,
+``peaking_db``, ``stopband_atten_db`` and ``power_w``
+(:data:`~circuitgenome.sizer.filter.models.FILTER_METRICS`), and
+``result.ibias_a`` the bias current the sizer kept, which may be above the
+spec's ``ibias``.  A cutoff no network of on-chip resistors and capacitors
+makes raises ``ValueError``.
+:func:`~circuitgenome.sizer.filter.verify.simulate_filter` returns the
+measured metrics under the same keys, read off the same frequencies by the
+same reader as the prediction.
 
 Designer (DES)
 --------------

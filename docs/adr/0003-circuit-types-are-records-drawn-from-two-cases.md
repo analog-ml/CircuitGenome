@@ -65,5 +65,11 @@ before.
   function each. Their one addition each, failing a comparator that decides
   the wrong way and a VCO that does not oscillate rail to rail, lives in that
   function, before the shared judging.
+- **A fifth type fitted unchanged too.** The active filter (#488, #494) is a
+  record like the others: its YAML files, its sizer and bench
+  (`sizer/filter/`), and an evaluate function. It adds no must-work check: a
+  circuit that does not filter misses its cutoff or stopband bound in the
+  shared judging. Like the LDO, it passes on the bias current its sizer kept
+  (`ibias_a`).
 - **The number 0002 is not reused.** `0002-walkthroughs-as-raw-html.md` was
   added and later deleted (`6f5aefa`), and its number is in the history.

@@ -18,8 +18,9 @@ Topology Synthesizer (SYN)
 blocks and writes them as SPICE netlists.  ``--type ldo`` generates
 low-dropout regulators instead (:ref:`synthesizer-ldo`), and
 ``--type comparator`` clocked StrongARM and double-tail comparators
-(:ref:`synthesizer-comparator`), and ``--type vco`` ring VCOs,
-current-starved and differential (:ref:`synthesizer-vco`).
+(:ref:`synthesizer-comparator`), ``--type vco`` ring VCOs,
+current-starved and differential (:ref:`synthesizer-vco`), and ``--type
+filter`` active low-pass filters (:ref:`synthesizer-filter`).
 
 .. code-block:: bash
 
@@ -98,6 +99,9 @@ Generating circuits
 
    # Ring VCOs: current-starved, and differential
    circuitgenome synthesize --type vco --output-dir ./vcos/
+
+   # Active filters: Sallen-Key and multiple-feedback low-pass
+   circuitgenome synthesize --type filter --output-dir ./filters/
 
 Sample output (``--stages 2 --dry-run``)::
 
@@ -265,7 +269,7 @@ Sizer (SZ)
 ``circuitgenome size`` sizes the transistors in a flat SPICE netlist to meet a
 set of DC performance specifications.  It needs the topology name (for FBR slot
 assignment) and a YAML spec file.  It sizes op-amps: it starts from the
-recognizer, which knows no LDO, comparator or VCO yet, so ``size``,
+recognizer, which knows no LDO, comparator, VCO or filter yet, so ``size``,
 ``optimize`` and ``recognize`` refuse their templates and point to
 ``design --topology``.
 
@@ -462,6 +466,9 @@ so ngspice must be on ``PATH``.
    # Ring VCOs, to a VCO spec
    circuitgenome design --all --type vco --spec vco_spec.yaml --output-dir vcos/
 
+   # Active filters, to a filter spec
+   circuitgenome design --all --type filter --spec filter_spec.yaml --output-dir filters/
+
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With
 ``--retarget-rounds``, the summary also says how many of the accepted circuits
@@ -483,13 +490,13 @@ Options
      - Design one template by name, or every template of ``--type`` —
        exactly one is required
      - (required)
-   * - ``--type opamp|ldo|comparator|vco``
+   * - ``--type opamp|ldo|comparator|vco|filter``
      - With ``--all``, the circuit type to design; with ``--topology``, read
-       from the template and only checked.  An LDO, comparator or VCO run
-       takes its own spec; of the three only an LDO
+       from the template and only checked.  An LDO, comparator, VCO or
+       filter run takes its own spec; of the four only an LDO
        run has a retarget loop and a knob search
        (:doc:`../modules/designer`, *Designing LDOs*, *Designing comparators*,
-       *Designing VCOs*)
+       *Designing VCOs*, *Designing active filters*)
      - ``opamp``
    * - ``--spec PATH``
      - Path to the YAML performance specification file
