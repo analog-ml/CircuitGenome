@@ -71,5 +71,10 @@ before.
   circuit that does not filter misses its cutoff or stopband bound in the
   shared judging. Like the LDO, it passes on the bias current its sizer kept
   (`ibias_a`).
+- **So did a sixth.** The bandgap reference (#488, #502) is a record like the
+  others, with its sizer and benches in `sizer/bandgap/`. Its one addition,
+  failing a bandgap that does not start up, lives in its evaluate function
+  before the shared judging, like the comparator's and the VCO's. It skips
+  the op-amp sizer's bias check, which is pessimistic at a PNP's voltage.
 - **The number 0002 is not reused.** `0002-walkthroughs-as-raw-html.md` was
   added and later deleted (`6f5aefa`), and its number is in the history.

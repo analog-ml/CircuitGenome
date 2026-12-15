@@ -9,7 +9,7 @@ structural notions are easy to conflate.
 
 **Circuit type**:
 A family of circuits the synthesizer builds, the sizer sizes and the designer
-designs: the op-amp, the LDO, the comparator, the VCO or the active filter. Each has its own templates, spec, metric table
+designs: the op-amp, the LDO, the comparator, the VCO, the active filter or the bandgap reference. Each has its own templates, spec, metric table
 and best-point criteria; the designer reads them from one record per type
 (`CircuitType` in `designer/circuit_types.py`). A design run designs one type.
 _Avoid_: Circuit family, circuit kind, design class.
@@ -65,6 +65,31 @@ default (Butterworth) corner; the **cutoff error** is how far the measured
 cutoff sits from the ideal response's.
 _Avoid_: Corner frequency, bandwidth (an op-amp's is another figure), −3 dB
 point (fine in prose).
+
+**Bandgap reference**:
+A circuit whose output voltage, near 1.2 V, barely moves with temperature or
+with the supply. It adds a PNP's voltage, which falls as the chip warms, to a
+scaled-up difference between two PNP voltages, which rises. CircuitGenome's is
+an op-amp steering three matched PMOS **current sources** over a **PNP core**;
+the op-amp is built from the op-amp's own blocks and sized by the op-amp
+sizer.
+_Avoid_: Reference (alone: an LDO's `vref` input is one too), BGR, voltage
+reference (fine in prose).
+
+**PNP core**:
+The bandgap's bipolar part, the `pnp_core` slot: one **unit PNP**, a group of
+them under the resistor `r1`, and an output branch of the resistor `r2` over
+one more. `r1` sets every branch's current and `r2` how flat the output is.
+A PNP's size is a count of unit devices (`bjt_counts`), never a width.
+_Avoid_: Bipolar core, diode core (the PNPs are diode-connected, but the table
+and the device kind are the PNP's).
+
+**Start-up check**:
+The bandgap's must-work test: its supply ramped from 0 V, and its output seen
+to arrive at its level. A bandgap that **does not start up** fails whatever
+else could be read. No start-up *circuit* is built: in ngspice every bandgap
+whose op-amp holds the loop starts by itself.
+_Avoid_: Power-on reset, startup (one word, in prose).
 
 **Error amplifier**:
 The LDO's amplifier: compares the fed-back fraction of `vout` with `vref` and
@@ -153,7 +178,8 @@ _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 The one list of the metrics a circuit type's sizing reports (`OPAMP_METRICS` in
 `sizer/opamp/models.py`, `LDO_METRICS` in `sizer/ldo/models.py`,
 `COMPARATOR_METRICS` in `sizer/comparator/models.py`, `VCO_METRICS` in
-`sizer/vco/models.py`, `FILTER_METRICS` in `sizer/filter/models.py`): each row, a
+`sizer/vco/models.py`, `FILTER_METRICS` in `sizer/filter/models.py`,
+`BANDGAP_METRICS` in `sizer/bandgap/models.py`): each row, a
 `MetricDef`, holds a metric's key, the spec field that constrains it, whether
 that field is a floor or a ceiling, and its label and display unit. Predicted
 and measured metrics are keyed by its rows, and the designer and the CLI read

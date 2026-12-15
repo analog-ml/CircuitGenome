@@ -273,7 +273,7 @@ Sizer (SZ)
 ``circuitgenome size`` sizes the transistors in a flat SPICE netlist to meet a
 set of DC performance specifications.  It needs the topology name (for FBR slot
 assignment) and a YAML spec file.  It sizes op-amps: it starts from the
-recognizer, which knows no LDO, comparator, VCO or filter yet, so ``size``,
+recognizer, which knows no LDO, comparator, VCO, filter or bandgap yet, so ``size``,
 ``optimize`` and ``recognize`` refuse their templates and point to
 ``design --topology``.
 
@@ -474,6 +474,9 @@ so ngspice must be on ``PATH``.
    circuitgenome design --all --type filter --spec examples/filter_specs/spec_gf180.yaml \
        --output-dir filters/
 
+   # Bandgap references, to a bandgap spec
+   circuitgenome design --all --type bandgap --spec bandgap_spec.yaml --output-dir bandgaps/
+
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With
 ``--retarget-rounds``, the summary also says how many of the accepted circuits
@@ -495,13 +498,14 @@ Options
      - Design one template by name, or every template of ``--type`` —
        exactly one is required
      - (required)
-   * - ``--type opamp|ldo|comparator|vco|filter``
+   * - ``--type opamp|ldo|comparator|vco|filter|bandgap``
      - With ``--all``, the circuit type to design; with ``--topology``, read
-       from the template and only checked.  An LDO, comparator, VCO or
-       filter run takes its own spec; of the four only an LDO
+       from the template and only checked.  An LDO, comparator, VCO, filter
+       or bandgap run takes its own spec; of the five only an LDO
        run has a retarget loop and a knob search
        (:doc:`../modules/designer`, *Designing LDOs*, *Designing comparators*,
-       *Designing VCOs*, *Designing active filters*)
+       *Designing VCOs*, *Designing active filters*, *Designing bandgap
+       references*)
      - ``opamp``
    * - ``--spec PATH``
      - Path to the YAML performance specification file
