@@ -1,0 +1,95 @@
+# Deferred follow-ups
+
+Ideas set aside while the active filter, the bandgap reference, the charge
+pump and the sample-and-hold are built (#488, #489). Each line is a candidate
+GitHub issue: tick it when it has been filed or done, and add the issue number.
+Lines are added when a type's benchmark step shows what matters.
+
+## Op-amp
+
+- [ ] Current-mirror (symmetrical) OTA: a `load` variant that copies the pair's
+      currents through mirrors to a separate output branch. The one common OTA
+      shape `one_stage_opamp` does not build. Needs the mirror ratio in the
+      sizer and a recognizer pattern.
+- [ ] Gm cell: an OTA specified by its transconductance and linear input
+      range, used without feedback. Needed before a Gm-C filter.
+- [ ] Placing an op-amp more than once in a circuit. Slot and device names
+      collide today; needed for multi-op-amp filters and a closed-loop
+      sample-and-hold.
+
+## Active filter
+
+- [ ] Buffered two-stage op-amps (`two_stage_opamp_buffered_single_ended`,
+      648 more circuits). The natural fit for multiple-feedback, whose
+      resistor loads the op-amp's output.
+- [ ] High-pass versions: the same networks with resistors and capacitors
+      swapped.
+- [ ] Tow-Thomas biquad and higher orders (need an op-amp placed more than
+      once).
+- [ ] Gm-C filter (needs the Gm cell).
+- [ ] Noise, with the resistors' own noise added to the bench.
+- [ ] Distortion and the largest clean signal (a transient bench and the
+      op-amp's large-signal behaviour).
+- [ ] Sensitivity to resistor and capacitor spread (Monte Carlo, measured only
+      when the spec bounds it).
+- [ ] Retarget loop and knob search on measured metrics.
+- [ ] sky130.
+
+## Bandgap reference
+
+- [ ] Spread from device mismatch (first follow-up). The op-amp's input offset
+      reaches the output multiplied by about 10; no v1 metric sees it. Monte
+      Carlo as for the comparator's offset, the library's PNP mismatch
+      included, measured only when the spec bounds it.
+- [ ] Banba current-mode template: adjustable output, low supply.
+- [ ] Two-stage op-amp as the error amplifier (needs its own compensation
+      rule, as `ldo_two_stage_ea` did).
+- [ ] Resistor drift coefficients: the tech file's two numbers per resistor
+      kind, written on each resistor and included in the prediction. Changes
+      nothing at 27 °C.
+- [ ] Real PDK resistor devices, sized by length and width (touches every type
+      with a resistor).
+- [ ] Self-biased op-amp: the op-amp biased from the bandgap's own current
+      instead of the external `ibias`.
+- [ ] Noise on the output.
+- [ ] Minimum supply: the lowest `vdd` at which it still regulates.
+- [ ] Start-up time.
+- [ ] Self-biased bandgap without an op-amp.
+- [ ] Transistor tables at other temperatures, so the op-amp's and the current
+      sources' part of the drift is predicted.
+- [ ] Retarget loop and knob search on measured metrics.
+
+## Charge pump
+
+- [ ] Current-steering pump with a unity-gain buffer. Needs an op-amp with a
+      rail-to-rail input.
+- [ ] Leakage with both switches off (the tables are poor near zero current).
+- [ ] Current noise.
+- [ ] Up/down mismatch from device spread (Monte Carlo, measured only when the
+      spec bounds it).
+- [ ] Supply sensitivity.
+- [ ] Fully differential pump.
+- [ ] sky130.
+
+## Sample-and-hold
+
+- [ ] Switch with a dummy device that absorbs the dumped charge (first
+      follow-up).
+- [ ] Two-stage op-amps as the buffer (486 more circuits).
+- [ ] Fully differential switched-capacitor (flip-around) sample-and-hold,
+      with a clock-phase generator.
+- [ ] Closed-loop sample-and-hold (needs an op-amp placed more than once).
+- [ ] Distortion on a sampled sine wave (long simulations and a spectrum
+      analysis).
+- [ ] Noise: the capacitor's thermal noise and the buffer's.
+- [ ] Droop while holding, and feedthrough from the input (both set by
+      near-zero leakage currents).
+- [ ] sky130.
+
+## Other circuit types considered
+
+- [ ] Current reference (beta-multiplier): would replace the ideal `ibias`
+      every type takes. Reuses the bandgap's temperature sweep and start-up
+      check; predicting its drift needs transistor tables at several
+      temperatures.
+- [ ] Continuous-time comparator: an op-amp run without feedback.
