@@ -179,12 +179,18 @@ class TopologyTemplate:
     :param external_ports: Ordered list of top-level subcircuit port names.
     :param slots: All module slots in this topology.
     :param connections: Complete set of port-to-net wiring rules.
+    :param embeds: The op-amp template this template contains, as that
+                   template is loaded; ``None`` when it contains none.  Its
+                   slots and connections are already part of ``slots`` and
+                   ``connections``, the latter on this template's nets (the
+                   loader's ``embeds`` entry).
     """
     name: str
     config: dict
     external_ports: list[str]
     slots: list[Slot]
     connections: list[Connection]
+    embeds: TopologyTemplate | None = None
 
     def slot_connections(self, slot_name: str) -> dict[str, str]:
         """Return ``{port: global_net}`` for *slot_name*."""

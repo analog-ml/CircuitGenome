@@ -35,6 +35,11 @@ from ..devices.device_model import clamped_gm
 from ..devices.gmid_lut import GmIdLut
 from ..devices.gmid_model import GmIdModel
 from ..models import SizingResult, TechParams, UnsupportedTechError
+from ..opamp.embedded import (
+    EmbeddedOpamp,
+    recognize_embedded_opamp,
+    size_embedded_opamp,
+)
 from ..opamp.gmid.intent import GmIdIntent, intent_for_tech
 from .buffer import (
     BUFFER_CURRENT_RATIO,
@@ -57,13 +62,10 @@ from .compensation import (
     size_pass_compensation,
 )
 from .error_amp import (
-    ErrorAmp,
     error_amp_spec,
     gate_level,
     output_range,
     output_window,
-    recognize_error_amp,
-    size_error_amp,
     swing_misses,
 )
 from .load_step import coupled_droop, droop
@@ -151,7 +153,7 @@ class LdoIntent:
 
 def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
              intent: LdoIntent | None = None,
-             error_amp: ErrorAmp | None = None) -> SizingResult:
+             error_amp: EmbeddedOpamp | None = None) -> SizingResult:
     """Size an LDO circuit to a spec.
 
     The loop's phase margin is set by how far the pole at the pass gate --
@@ -171,8 +173,9 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
     :param spec: the LDO spec; its ``ibias`` is where the bias current starts.
     :param intent: the sizer's design choices; ``None`` for its own rules.
     :param error_amp: the circuit's recognised error amplifier
-        (:func:`~.error_amp.recognize_error_amp`), when the caller already
-        has it: a search that sizes one LDO many times recognises it once.
+        (:func:`~circuitgenome.sizer.opamp.embedded.recognize_embedded_opamp`),
+        when the caller already has it: a search that sizes one LDO many
+        times recognises it once.
     :returns: every device's sizing and the predicted metrics, keyed by
         :data:`~.models.LDO_METRICS`, with ``ibias_a`` the bias current of
         the last round that was kept.  The output error and the dropout
@@ -194,7 +197,7 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
         raise UnsupportedTechError(
             f"LDO sizing needs a gm/Id table; technology '{tech.name}' has none.")
     intent = intent or LdoIntent()
-    error_amp = error_amp or recognize_error_amp(circuit)
+    error_amp = error_amp or recognize_embedded_opamp(circuit)
     model = GmIdModel(tech, GmIdLut(tech.gmid_lut),
                       (intent.error_amp or intent_for_tech(tech.name)).role_policy())
     pass_sizing = size_pass_device(model, spec, intent.pass_device_l_mult,
@@ -335,7 +338,7 @@ def _size_at(circuit, tech, model, spec, ibias, pass_sizing, error_amp,
                               intent.buffer_current_ratio)
                 if has_buffer(circuit) else None)
     ea_spec = error_amp_spec(model, pass_sizing, biased, follower)
-    ea_result = size_error_amp(error_amp, tech, ea_spec, intent.error_amp)
+    ea_result = size_embedded_opamp(error_amp, tech, ea_spec, intent.error_amp)
     transistors = {**ea_result.transistors, pass_sizing.ref: pass_sizing}
     if follower is not None and ea_result.transistors:
         transistors[follower.ref] = follower

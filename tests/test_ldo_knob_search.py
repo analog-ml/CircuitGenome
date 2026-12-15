@@ -29,7 +29,6 @@ from circuitgenome.sizer.ldo.buffer import (  # noqa: E402
     FOLLOWER_GM_ID,
     FOLLOWER_REF,
 )
-from circuitgenome.sizer.ldo.error_amp import recognize_error_amp  # noqa: E402
 from circuitgenome.sizer.ldo.knob_search import (  # noqa: E402
     decode_ldo_knobs,
     ldo_knobs,
@@ -37,6 +36,7 @@ from circuitgenome.sizer.ldo.knob_search import (  # noqa: E402
 )
 from circuitgenome.sizer.ldo.pass_device import PASS_REF, VDSAT_FRACTION  # noqa: E402
 from circuitgenome.sizer.models import worst_margin  # noqa: E402
+from circuitgenome.sizer.opamp.embedded import recognize_embedded_opamp  # noqa: E402
 from circuitgenome.sizer.opamp import knob_search as opamp_knob_search  # noqa: E402
 from circuitgenome.sizer.opamp.knob_search import KnobSearchResult  # noqa: E402
 from circuitgenome.sizer.spice.ngspice import ngspice_available  # noqa: E402
@@ -55,7 +55,7 @@ from tests.test_ldo_sizer import (  # noqa: E402
 
 def _knobs(circuit):
     """An LDO's knobs, by name."""
-    return {k.name: k for k in ldo_knobs(circuit, recognize_error_amp(circuit),
+    return {k.name: k for k in ldo_knobs(circuit, recognize_embedded_opamp(circuit),
                                          _tech(), SPEC)}
 
 
@@ -68,7 +68,7 @@ def _size(circuit, **moved):
     moved = {name.replace("__", "."): value for name, value in moved.items()}
     assert set(moved) <= {k.name for k in knobs}
     sizing, _ = size_ldo_knob_setting(
-        circuit, recognize_error_amp(circuit), _tech(), SPEC, knobs,
+        circuit, recognize_embedded_opamp(circuit), _tech(), SPEC, knobs,
         [moved.get(k.name, k.default) for k in knobs])
     return sizing
 
@@ -135,7 +135,7 @@ def test_a_knob_setting_the_sizer_rejects_is_named():
     """A PMOS-input mirror load cannot turn the pass device down without a
     buffer, and a 20 mV dropout is below what the technology reaches."""
     def verdict(circuit, spec):
-        error_amp = recognize_error_amp(circuit)
+        error_amp = recognize_embedded_opamp(circuit)
         knobs = ldo_knobs(circuit, error_amp, _tech(), spec)
         return size_ldo_knob_setting(circuit, error_amp, _tech(), spec, knobs,
                                      [k.default for k in knobs])

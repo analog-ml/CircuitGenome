@@ -26,12 +26,11 @@ from circuitgenome.sizer.ldo.compensation import (
 from circuitgenome.sizer.ldo.error_amp import (
     error_amp_spec,
     gate_level,
-    recognize_error_amp,
-    size_error_amp,
 )
 from circuitgenome.sizer.ldo.load_step import droop
 from circuitgenome.sizer.ldo.loop import drive_node, loop_readings, node_drive
 from circuitgenome.sizer.ldo.pass_device import PASS_REF, at_load, pass_current
+from circuitgenome.sizer.opamp.embedded import recognize_embedded_opamp, size_embedded_opamp
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import synthesize, to_flat_spice
 from tests.test_ldo_sizer import BUFFERED, MIRROR_EA, PMOS_CASCODE_EA, SPEC, _model, _tech
@@ -148,7 +147,7 @@ def test_the_error_amplifier_is_read_at_its_first_stages_output():
 def test_the_sizer_replaces_the_op_amps_compensation_when_it_has_a_resistor():
     spec, circuit = _benchmark(), _circuit(*MIRROR, WITH_RESISTOR)
     sizing = size_ldo(circuit, _tech(), spec)
-    own = size_error_amp(recognize_error_amp(circuit), _tech(),
+    own = size_embedded_opamp(recognize_embedded_opamp(circuit), _tech(),
                          error_amp_spec(_model(), sizing.transistors[PASS_REF], spec))
     assert sizing.resistors[R_REF] > 50 * own.resistors[R_REF]
     assert sizing.capacitors[C_REF] > 100 * own.capacitors[C_REF]
@@ -163,8 +162,8 @@ def test_a_plain_miller_capacitor_keeps_the_op_amps_value():
     integrations and the sizer warns that the margin is short."""
     spec, circuit = _benchmark(), _circuit(*MIRROR, PLAIN)
     sizing = size_ldo(circuit, _tech(), spec)
-    own = size_error_amp(
-        recognize_error_amp(circuit), _tech(),
+    own = size_embedded_opamp(
+        recognize_embedded_opamp(circuit), _tech(),
         error_amp_spec(_model(), sizing.transistors[PASS_REF],
                        replace(spec, ibias=sizing.ibias_a)))
     assert sizing.capacitors == own.capacitors
@@ -203,7 +202,7 @@ def test_the_compensations_placements_are_knobs():
 
     def knobs(circuit):
         return {k.name: (k.low, k.default, k.high) for k in ldo_knobs(
-            circuit, recognize_error_amp(circuit), _tech(), SPEC)}
+            circuit, recognize_embedded_opamp(circuit), _tech(), SPEC)}
 
     found = knobs(_circuit(*MIRROR, WITH_RESISTOR))
     assert found["compensation.zero_ratio"] == (1.5, ZERO_RATIO, 6.0)
@@ -261,7 +260,7 @@ def test_docs_ldo_sizing_two_stage_example():
     assert (round(measured["loop_gain_db"], 1), round(measured["phase_margin_deg"], 1),
             round(measured["droop_v"] * 1e3, 1)) == (101.2, 70.6, 6.0)
     # The op-amp sizer's own network, sized for the amplifier alone.
-    own = size_error_amp(recognize_error_amp(circuit), _tech(),
+    own = size_embedded_opamp(recognize_embedded_opamp(circuit), _tech(),
                          error_amp_spec(model, pass_sizing, spec))
     assert (round(own.resistors[R_REF] / 1e3, 1), round(own.capacitors[C_REF] * 1e12, 2)) == \
         (20.8, 0.32)
