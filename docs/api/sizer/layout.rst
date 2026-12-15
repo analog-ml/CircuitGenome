@@ -44,7 +44,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    ├── __init__.py                  front door: every name the CLI and the designer import
    ├── models.py                    TechParams, TransistorSizing, SizingResult, MetricDef, margins
    ├── loader.py                    load_tech
-   ├── config/                      technology files: tech_*.yaml, gm/Id and I–V tables, model cards
+   ├── config/                      technology files: tech_*.yaml, gm/Id, I–V and PNP tables, model cards
    ├── pdk/                         vendored foundry libraries (gf180, sky130)
    │
    ├── devices/                     TOOLBOX: what one transistor does
@@ -53,6 +53,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── gmid_model.py            GmIdModel: the same interface from a measured table
    │   ├── gmid_lut.py              GmIdLut: reads the gm/Id table
    │   ├── iv_table.py              IvTable: drain current over Vgs × Vds, for switches
+   │   ├── bjt_table.py             BjtTable: the unit PNP's voltage over current × temperature
    │   └── thermal_noise.py         a channel's thermal noise: kT, γ and its spectral density
    ├── network/                     TOOLBOX: a sized network of devices
    │   ├── rails.py                 which nets are rails, and the level each sits at

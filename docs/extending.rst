@@ -83,15 +83,22 @@ Device fields:
    * - Field
      - Values / description
    * - ``ref``
-     - Reference designator within the module (e.g. ``m1``, ``r2``).
+     - Reference designator within the module (e.g. ``m1``, ``r2``).  Its
+       first letter is the SPICE device kind: ``m``, ``r``, ``c``, and ``q``
+       for a bipolar transistor.
    * - ``type``
-     - ``nmos``, ``pmos``, ``resistor``, or ``capacitor``.
+     - ``nmos``, ``pmos``, ``resistor``, ``capacitor``, or ``pnp``.
    * - MOSFET terminals
      - ``d`` (drain), ``g`` (gate), ``s`` (source), ``b`` (bulk).
    * - Resistor terminals
      - ``t1``, ``t2``.
    * - Capacitor terminals
      - ``p`` (plus), ``m`` (minus).
+   * - PNP terminals
+     - ``c`` (collector), ``b`` (base), ``e`` (emitter).  A ``pnp`` is the
+       technology's unit PNP, a fixed shape: its size is how many are put in
+       parallel.  Only a technology that names one in its ``device_map``
+       (GF180MCU) can simulate it.
 
 Terminal values are **local net names** inside the module.  Names that match
 a port name are replaced by the global net during synthesis.  All other names
