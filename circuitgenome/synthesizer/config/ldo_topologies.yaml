@@ -1,10 +1,12 @@
 # LDO topology templates.  Same schema as opamp_topologies.yaml.
 #
 # An LDO is an error amplifier driving a pass device, with a feedback network
-# returning the divided-down output.  The error amplifier keeps the slot names
-# and wiring of the op-amp template it copies (config.error_amp), so its
-# devices carry the same names (<ref>_<slot>) as in that op-amp: the LDO sizer
-# sizes the equivalent op-amp and carries the sizes over by name.
+# returning the divided-down output.  The error amplifier is an op-amp
+# template, named in the LDO template's `embeds` entry: the loader puts that
+# op-amp's slots and wiring first, on the nets the entry gives its inputs and
+# output.  Its devices therefore carry the same names (<ref>_<slot>) as in
+# that op-amp: the LDO sizer sizes the equivalent op-amp and carries the sizes
+# over by name.
 #
 # Feedback sign: the PMOS pass device inverts, so fb drives the error
 # amplifier's non-inverting input.  In one_stage_opamp's wiring that is in1:
@@ -20,42 +22,14 @@ topologies:
   - name: ldo_one_stage_ea
     config:
       output_type: single_ended
-      error_amp: one_stage_opamp   # the op-amp template the error amplifier copies
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: fb, in2: vref, out: net_gate}
     external_ports: [ibias, vref, vout, vdd!, gnd!]
     slots:
-      - {name: input_pair,       category: input_pair}
-      - {name: load,             category: load}
-      - {name: tail_current,     category: tail_current}
-      - {name: bias_gen,         category: bias_generation}
       - {name: pass_device,      category: pass_device}
       - {name: feedback_network, category: feedback_network}
     connections:
-      - {slot: input_pair,   port: in1,   net: fb}
-      - {slot: input_pair,   port: in2,   net: vref}
-      - {slot: input_pair,   port: out1,  net: net_diff1}
-      - {slot: input_pair,   port: out2,  net: net_fold2}
-      - {slot: input_pair,   port: tail,  net: net_tail}
-      - {slot: load,         port: in1,       net: net_diff1}
-      - {slot: load,         port: in2,       net: net_fold2}
-      - {slot: load,         port: out1,      net: net_diff1}
-      - {slot: load,         port: out2,      net: net_gate}
-      - {slot: load,         port: out,       net: net_gate}
-      - {slot: load,         port: bias1,     net: net_bias1}
-      - {slot: load,         port: bias2,     net: net_bias2}
-      - {slot: load,         port: bias3,     net: net_bias3}
-      - {slot: load,         port: bias_cmfb, net: net_bias4}
-      - {slot: tail_current, port: out,   net: net_tail}
-      - {slot: tail_current, port: bias,      net: net_bias7}
-      - {slot: tail_current, port: bias_casc, net: net_bias8}
-      - {slot: bias_gen,     port: ibias, net: ibias}
-      - {slot: bias_gen,     port: out1,  net: net_bias1}
-      - {slot: bias_gen,     port: out2,  net: net_bias2}
-      - {slot: bias_gen,     port: out3,  net: net_bias3}
-      - {slot: bias_gen,     port: out4,  net: net_bias4}
-      - {slot: bias_gen,     port: out5,  net: net_bias5}
-      - {slot: bias_gen,     port: out6,  net: net_bias6}
-      - {slot: bias_gen,     port: out7,  net: net_bias7}
-      - {slot: bias_gen,     port: out8,  net: net_bias8}
       - {slot: pass_device,      port: gate, net: net_gate}
       - {slot: pass_device,      port: out,  net: vout}
       - {slot: feedback_network, port: top,  net: vout}
@@ -71,43 +45,15 @@ topologies:
   - name: ldo_one_stage_ea_buffered
     config:
       output_type: single_ended
-      error_amp: one_stage_opamp   # the op-amp template the error amplifier copies
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: fb, in2: vref, out: net_ampout}
     external_ports: [ibias, vref, vout, vdd!, gnd!]
     slots:
-      - {name: input_pair,       category: input_pair}
-      - {name: load,             category: load}
-      - {name: tail_current,     category: tail_current}
-      - {name: bias_gen,         category: bias_generation}
       - {name: output_stage,     category: output_stage}
       - {name: pass_device,      category: pass_device}
       - {name: feedback_network, category: feedback_network}
     connections:
-      - {slot: input_pair,   port: in1,   net: fb}
-      - {slot: input_pair,   port: in2,   net: vref}
-      - {slot: input_pair,   port: out1,  net: net_diff1}
-      - {slot: input_pair,   port: out2,  net: net_fold2}
-      - {slot: input_pair,   port: tail,  net: net_tail}
-      - {slot: load,         port: in1,       net: net_diff1}
-      - {slot: load,         port: in2,       net: net_fold2}
-      - {slot: load,         port: out1,      net: net_diff1}
-      - {slot: load,         port: out2,      net: net_ampout}
-      - {slot: load,         port: out,       net: net_ampout}
-      - {slot: load,         port: bias1,     net: net_bias1}
-      - {slot: load,         port: bias2,     net: net_bias2}
-      - {slot: load,         port: bias3,     net: net_bias3}
-      - {slot: load,         port: bias_cmfb, net: net_bias4}
-      - {slot: tail_current, port: out,   net: net_tail}
-      - {slot: tail_current, port: bias,      net: net_bias7}
-      - {slot: tail_current, port: bias_casc, net: net_bias8}
-      - {slot: bias_gen,     port: ibias, net: ibias}
-      - {slot: bias_gen,     port: out1,  net: net_bias1}
-      - {slot: bias_gen,     port: out2,  net: net_bias2}
-      - {slot: bias_gen,     port: out3,  net: net_bias3}
-      - {slot: bias_gen,     port: out4,  net: net_bias4}
-      - {slot: bias_gen,     port: out5,  net: net_bias5}
-      - {slot: bias_gen,     port: out6,  net: net_bias6}
-      - {slot: bias_gen,     port: out7,  net: net_bias7}
-      - {slot: bias_gen,     port: out8,  net: net_bias8}
       - {slot: output_stage, port: in,    net: net_ampout}
       - {slot: output_stage, port: out,   net: net_gate}
       - {slot: output_stage, port: bias,  net: net_bias6}
@@ -124,49 +70,14 @@ topologies:
   - name: ldo_two_stage_ea
     config:
       output_type: single_ended
-      error_amp: two_stage_opamp_single_ended   # the op-amp template the error amplifier copies
+    embeds:
+      template: two_stage_opamp_single_ended
+      nets: {in1: vref, in2: fb, out: net_gate}
     external_ports: [ibias, vref, vout, vdd!, gnd!]
     slots:
-      - {name: input_pair,       category: input_pair}
-      - {name: load,             category: load}
-      - {name: tail_current,     category: tail_current}
-      - {name: bias_gen,         category: bias_generation}
-      - {name: compensation,     category: compensation}
-      - {name: second_stage,     category: amplification_stage}
       - {name: pass_device,      category: pass_device}
       - {name: feedback_network, category: feedback_network}
     connections:
-      - {slot: input_pair,   port: in1,   net: vref}
-      - {slot: input_pair,   port: in2,   net: fb}
-      - {slot: input_pair,   port: out1,  net: net_diff1}
-      - {slot: input_pair,   port: out2,  net: net_fold2}
-      - {slot: input_pair,   port: tail,  net: net_tail}
-      - {slot: load,         port: in1,       net: net_diff1}
-      - {slot: load,         port: in2,       net: net_fold2}
-      - {slot: load,         port: out1,      net: net_diff1}
-      - {slot: load,         port: out2,      net: net_mid}
-      - {slot: load,         port: out,       net: net_mid}
-      - {slot: load,         port: bias1,     net: net_bias1}
-      - {slot: load,         port: bias2,     net: net_bias2}
-      - {slot: load,         port: bias3,     net: net_bias3}
-      - {slot: load,         port: bias_cmfb, net: net_bias4}
-      - {slot: tail_current, port: out,   net: net_tail}
-      - {slot: tail_current, port: bias,      net: net_bias7}
-      - {slot: tail_current, port: bias_casc, net: net_bias8}
-      - {slot: bias_gen,     port: ibias, net: ibias}
-      - {slot: bias_gen,     port: out1,  net: net_bias1}
-      - {slot: bias_gen,     port: out2,  net: net_bias2}
-      - {slot: bias_gen,     port: out3,  net: net_bias3}
-      - {slot: bias_gen,     port: out4,  net: net_bias4}
-      - {slot: bias_gen,     port: out5,  net: net_bias5}
-      - {slot: bias_gen,     port: out6,  net: net_bias6}
-      - {slot: bias_gen,     port: out7,  net: net_bias7}
-      - {slot: bias_gen,     port: out8,  net: net_bias8}
-      - {slot: second_stage, port: in,    net: net_mid}
-      - {slot: second_stage, port: out,   net: net_gate}
-      - {slot: second_stage, port: bias,  net: net_bias5}
-      - {slot: compensation, port: in,    net: net_mid}
-      - {slot: compensation, port: out,   net: net_gate}
       - {slot: pass_device,      port: gate, net: net_gate}
       - {slot: pass_device,      port: out,  net: vout}
       - {slot: feedback_network, port: top,  net: vout}
@@ -181,43 +92,15 @@ topologies:
   - name: ldo_one_stage_ea_capless
     config:
       output_type: single_ended
-      error_amp: one_stage_opamp   # the op-amp template the error amplifier copies
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: fb, in2: vref, out: net_gate}
     external_ports: [ibias, vref, vout, vdd!, gnd!]
     slots:
-      - {name: input_pair,       category: input_pair}
-      - {name: load,             category: load}
-      - {name: tail_current,     category: tail_current}
-      - {name: bias_gen,         category: bias_generation}
       - {name: compensation,     category: compensation}
       - {name: pass_device,      category: pass_device}
       - {name: feedback_network, category: feedback_network}
     connections:
-      - {slot: input_pair,   port: in1,   net: fb}
-      - {slot: input_pair,   port: in2,   net: vref}
-      - {slot: input_pair,   port: out1,  net: net_diff1}
-      - {slot: input_pair,   port: out2,  net: net_fold2}
-      - {slot: input_pair,   port: tail,  net: net_tail}
-      - {slot: load,         port: in1,       net: net_diff1}
-      - {slot: load,         port: in2,       net: net_fold2}
-      - {slot: load,         port: out1,      net: net_diff1}
-      - {slot: load,         port: out2,      net: net_gate}
-      - {slot: load,         port: out,       net: net_gate}
-      - {slot: load,         port: bias1,     net: net_bias1}
-      - {slot: load,         port: bias2,     net: net_bias2}
-      - {slot: load,         port: bias3,     net: net_bias3}
-      - {slot: load,         port: bias_cmfb, net: net_bias4}
-      - {slot: tail_current, port: out,   net: net_tail}
-      - {slot: tail_current, port: bias,      net: net_bias7}
-      - {slot: tail_current, port: bias_casc, net: net_bias8}
-      - {slot: bias_gen,     port: ibias, net: ibias}
-      - {slot: bias_gen,     port: out1,  net: net_bias1}
-      - {slot: bias_gen,     port: out2,  net: net_bias2}
-      - {slot: bias_gen,     port: out3,  net: net_bias3}
-      - {slot: bias_gen,     port: out4,  net: net_bias4}
-      - {slot: bias_gen,     port: out5,  net: net_bias5}
-      - {slot: bias_gen,     port: out6,  net: net_bias6}
-      - {slot: bias_gen,     port: out7,  net: net_bias7}
-      - {slot: bias_gen,     port: out8,  net: net_bias8}
       - {slot: compensation,     port: in,   net: net_gate}
       - {slot: compensation,     port: out,  net: vout}
       - {slot: pass_device,      port: gate, net: net_gate}
@@ -234,42 +117,14 @@ topologies:
   - name: ldo_one_stage_ea_nmos_pass
     config:
       output_type: single_ended
-      error_amp: one_stage_opamp   # the op-amp template the error amplifier copies
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: vref, in2: fb, out: net_gate}
     external_ports: [ibias, vref, vout, vin, vdd!, gnd!]
     slots:
-      - {name: input_pair,       category: input_pair}
-      - {name: load,             category: load}
-      - {name: tail_current,     category: tail_current}
-      - {name: bias_gen,         category: bias_generation}
       - {name: pass_device,      category: follower_pass_device}
       - {name: feedback_network, category: feedback_network}
     connections:
-      - {slot: input_pair,   port: in1,   net: vref}
-      - {slot: input_pair,   port: in2,   net: fb}
-      - {slot: input_pair,   port: out1,  net: net_diff1}
-      - {slot: input_pair,   port: out2,  net: net_fold2}
-      - {slot: input_pair,   port: tail,  net: net_tail}
-      - {slot: load,         port: in1,       net: net_diff1}
-      - {slot: load,         port: in2,       net: net_fold2}
-      - {slot: load,         port: out1,      net: net_diff1}
-      - {slot: load,         port: out2,      net: net_gate}
-      - {slot: load,         port: out,       net: net_gate}
-      - {slot: load,         port: bias1,     net: net_bias1}
-      - {slot: load,         port: bias2,     net: net_bias2}
-      - {slot: load,         port: bias3,     net: net_bias3}
-      - {slot: load,         port: bias_cmfb, net: net_bias4}
-      - {slot: tail_current, port: out,   net: net_tail}
-      - {slot: tail_current, port: bias,      net: net_bias7}
-      - {slot: tail_current, port: bias_casc, net: net_bias8}
-      - {slot: bias_gen,     port: ibias, net: ibias}
-      - {slot: bias_gen,     port: out1,  net: net_bias1}
-      - {slot: bias_gen,     port: out2,  net: net_bias2}
-      - {slot: bias_gen,     port: out3,  net: net_bias3}
-      - {slot: bias_gen,     port: out4,  net: net_bias4}
-      - {slot: bias_gen,     port: out5,  net: net_bias5}
-      - {slot: bias_gen,     port: out6,  net: net_bias6}
-      - {slot: bias_gen,     port: out7,  net: net_bias7}
-      - {slot: bias_gen,     port: out8,  net: net_bias8}
       - {slot: pass_device,      port: gate, net: net_gate}
       - {slot: pass_device,      port: out,  net: vout}
       - {slot: pass_device,      port: vin,  net: vin}
@@ -284,49 +139,14 @@ topologies:
   - name: ldo_two_stage_ea_nmos_pass
     config:
       output_type: single_ended
-      error_amp: two_stage_opamp_single_ended   # the op-amp template the error amplifier copies
+    embeds:
+      template: two_stage_opamp_single_ended
+      nets: {in1: fb, in2: vref, out: net_gate}
     external_ports: [ibias, vref, vout, vin, vdd!, gnd!]
     slots:
-      - {name: input_pair,       category: input_pair}
-      - {name: load,             category: load}
-      - {name: tail_current,     category: tail_current}
-      - {name: bias_gen,         category: bias_generation}
-      - {name: compensation,     category: compensation}
-      - {name: second_stage,     category: amplification_stage}
       - {name: pass_device,      category: follower_pass_device}
       - {name: feedback_network, category: feedback_network}
     connections:
-      - {slot: input_pair,   port: in1,   net: fb}
-      - {slot: input_pair,   port: in2,   net: vref}
-      - {slot: input_pair,   port: out1,  net: net_diff1}
-      - {slot: input_pair,   port: out2,  net: net_fold2}
-      - {slot: input_pair,   port: tail,  net: net_tail}
-      - {slot: load,         port: in1,       net: net_diff1}
-      - {slot: load,         port: in2,       net: net_fold2}
-      - {slot: load,         port: out1,      net: net_diff1}
-      - {slot: load,         port: out2,      net: net_mid}
-      - {slot: load,         port: out,       net: net_mid}
-      - {slot: load,         port: bias1,     net: net_bias1}
-      - {slot: load,         port: bias2,     net: net_bias2}
-      - {slot: load,         port: bias3,     net: net_bias3}
-      - {slot: load,         port: bias_cmfb, net: net_bias4}
-      - {slot: tail_current, port: out,   net: net_tail}
-      - {slot: tail_current, port: bias,      net: net_bias7}
-      - {slot: tail_current, port: bias_casc, net: net_bias8}
-      - {slot: bias_gen,     port: ibias, net: ibias}
-      - {slot: bias_gen,     port: out1,  net: net_bias1}
-      - {slot: bias_gen,     port: out2,  net: net_bias2}
-      - {slot: bias_gen,     port: out3,  net: net_bias3}
-      - {slot: bias_gen,     port: out4,  net: net_bias4}
-      - {slot: bias_gen,     port: out5,  net: net_bias5}
-      - {slot: bias_gen,     port: out6,  net: net_bias6}
-      - {slot: bias_gen,     port: out7,  net: net_bias7}
-      - {slot: bias_gen,     port: out8,  net: net_bias8}
-      - {slot: second_stage, port: in,    net: net_mid}
-      - {slot: second_stage, port: out,   net: net_gate}
-      - {slot: second_stage, port: bias,  net: net_bias5}
-      - {slot: compensation, port: in,    net: net_mid}
-      - {slot: compensation, port: out,   net: net_gate}
       - {slot: pass_device,      port: gate, net: net_gate}
       - {slot: pass_device,      port: out,  net: vout}
       - {slot: pass_device,      port: vin,  net: vin}

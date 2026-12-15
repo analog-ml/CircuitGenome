@@ -39,12 +39,12 @@ from circuitgenome.synthesizer.models import SynthesizedCircuit
 
 from ..devices.gmid_lut import GmIdLut
 from ..models import SizingResult, TechParams
+from ..opamp.embedded import EmbeddedOpamp, recognize_embedded_opamp
 from ..opamp.knob_search import KnobSearchResult, require_scikit_learn, search_knobs
 from ..opamp.knob_space import Knob, circuit_knobs, decode_knobs, knob_around
 from ..opamp.models import SizingSpec
 from .buffer import has_buffer
 from .compensation import compensates_pass_device, compensation_refs
-from .error_amp import ErrorAmp, recognize_error_amp
 from .models import LDO_METRICS, LdoSpec
 from .sizer import LdoIntent, size_ldo
 from .verify import simulate_ldo
@@ -82,7 +82,7 @@ def _own_knob_limits(circuit: SynthesizedCircuit,
     return limits
 
 
-def ldo_knobs(circuit: SynthesizedCircuit, error_amp: ErrorAmp, tech: TechParams,
+def ldo_knobs(circuit: SynthesizedCircuit, error_amp: EmbeddedOpamp, tech: TechParams,
               spec: LdoSpec) -> list[Knob]:
     """The knobs of one LDO, with their ranges.
 
@@ -135,7 +135,7 @@ def decode_ldo_knobs(circuit: SynthesizedCircuit, knobs: list[Knob], values: lis
                         for knob, value in setting.items() if knob.name in own}), knob_spec
 
 
-def size_ldo_knob_setting(circuit: SynthesizedCircuit, error_amp: ErrorAmp,
+def size_ldo_knob_setting(circuit: SynthesizedCircuit, error_amp: EmbeddedOpamp,
                           tech: TechParams, spec: LdoSpec, knobs: list[Knob],
                           values: list[float]) -> tuple[SizingResult | None, str]:
     """Size an LDO at one knob setting, and say whether the sizer itself
@@ -196,7 +196,7 @@ def knob_search_ldo(
     :raises RuntimeError: when scikit-learn is not installed.
     """
     require_scikit_learn()
-    error_amp = recognize_error_amp(circuit)
+    error_amp = recognize_embedded_opamp(circuit)
     knobs = ldo_knobs(circuit, error_amp, tech, spec)
     return search_knobs(
         knobs, spec, start, start_measured, budget, zlib.crc32(netlist_text.encode()),

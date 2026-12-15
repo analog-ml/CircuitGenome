@@ -88,9 +88,9 @@ load is light.
 Step 3: the error amplifier
 ---------------------------
 
-The error amplifier *is* an op-amp: the LDO template copies an op-amp
-template's slots and wiring (``one_stage_opamp`` here), so
-:func:`~circuitgenome.sizer.ldo.error_amp.equivalent_opamp` can build that
+The error amplifier *is* an op-amp: the LDO template embeds an op-amp
+template (``one_stage_opamp`` here, :ref:`synthesizer-embeds`), so
+:func:`~circuitgenome.sizer.opamp.embedded.equivalent_opamp` can build that
 op-amp from the LDO's own variants.  The op-amp sizer then sizes it, and its
 devices carry the same names in both netlists, so the sizes carry over to the
 LDO by name.

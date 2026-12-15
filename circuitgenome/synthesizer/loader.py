@@ -110,9 +110,15 @@ def load_bias_legs(path: str | Path | None = None) -> BiasLegLibrary:
 def load_topologies(path: str | Path | None = None) -> list[TopologyTemplate]:
     """Load topology templates from a YAML file.
 
+    A template that contains an op-amp names it in an ``embeds`` entry
+    instead of repeating its slots and wiring (:func:`_embedded_opamp`); the
+    op-amp is one of the built-in op-amp templates.
+
     :param path: Path to a topologies YAML file.  Defaults to the built-in
                  ``opamp_topologies.yaml``.
     :returns: List of :class:`~circuitgenome.synthesizer.models.TopologyTemplate`.
+    :raises ValueError: when an ``embeds`` entry names an unknown op-amp
+        template or renames a net that template does not have.
 
     Example::
 
@@ -125,6 +131,10 @@ def load_topologies(path: str | Path | None = None) -> list[TopologyTemplate]:
     with open(path) as f:
         data = yaml.safe_load(f)
 
+    opamps: dict[str, TopologyTemplate] = {}
+    if any("embeds" in entry for entry in data["topologies"]):
+        opamps = {t.name: t for t in load_topologies()}
+
     topologies = []
     for entry in data["topologies"]:
         slots = [Slot(name=s["name"], category=s["category"]) for s in entry["slots"]]
@@ -132,6 +142,11 @@ def load_topologies(path: str | Path | None = None) -> list[TopologyTemplate]:
             Connection(slot=c["slot"], port=c["port"], net=c["net"])
             for c in entry["connections"]
         ]
+        embedded = None
+        if "embeds" in entry:
+            embedded, its_connections = _embedded_opamp(entry, opamps)
+            slots = embedded.slots + slots
+            connections = its_connections + connections
         topologies.append(
             TopologyTemplate(
                 name=entry["name"],
@@ -139,9 +154,40 @@ def load_topologies(path: str | Path | None = None) -> list[TopologyTemplate]:
                 external_ports=entry["external_ports"],
                 slots=slots,
                 connections=connections,
+                embeds=embedded,
             )
         )
     return topologies
+
+
+def _embedded_opamp(entry: dict, opamps: dict[str, TopologyTemplate]
+                    ) -> tuple[TopologyTemplate, list[Connection]]:
+    """The op-amp a template entry embeds, wired onto the entry's nets.
+
+    An entry with ``embeds: {template: <op-amp template>, nets: {<the
+    op-amp's net>: <this template's net>, ...}}`` contains that op-amp: its
+    slots come first, and its connections keep their nets except the ones
+    ``nets`` renames (usually the op-amp's ``in1``, ``in2`` and ``out``).  So
+    the op-amp's wiring is written once, in its own template.
+
+    :param entry: the template's YAML entry, with an ``embeds`` key.
+    :param opamps: the built-in op-amp templates by name.
+    :returns: ``(the op-amp template, its connections on the entry's nets)``.
+    :raises ValueError: when the op-amp template is unknown, or ``nets``
+        renames a net the op-amp template does not have.
+    """
+    embeds = entry["embeds"]
+    opamp = opamps.get(embeds["template"])
+    if opamp is None:
+        raise ValueError(f"'{entry['name']}' embeds an unknown op-amp template "
+                         f"'{embeds['template']}'; known: {', '.join(opamps)}")
+    renames = embeds.get("nets", {})
+    unknown = set(renames) - {c.net for c in opamp.connections}
+    if unknown:
+        raise ValueError(f"'{entry['name']}' renames nets '{opamp.name}' does not have: "
+                         f"{', '.join(sorted(unknown))}")
+    return opamp, [Connection(slot=c.slot, port=c.port, net=renames.get(c.net, c.net))
+                   for c in opamp.connections]
 
 
 #: The built-in configuration of each circuit type: its topologies file, and
@@ -177,3 +223,17 @@ def load_circuit_type(
         for category, variants in load_modules(_config_path(filename)).items():
             modules.setdefault(category, []).extend(variants)
     return modules, load_topologies(_config_path(topologies_file))
+
+
+def load_builtin_template(name: str) -> TopologyTemplate | None:
+    """A built-in topology template of any circuit type, by name.
+
+    :param name: the template's name, e.g. ``"ldo_one_stage_ea"``.
+    :returns: the template, or ``None`` when no circuit type has one of that
+        name.
+    """
+    for topologies_file, _ in CIRCUIT_TYPE_FILES.values():
+        for template in load_topologies(_config_path(topologies_file)):
+            if template.name == name:
+                return template
+    return None

@@ -60,13 +60,12 @@ def _ldo_circuits():
 
 @cache
 def _opamp_template():
-    """The op-amp template the LDO's error amplifier copies, loaded once."""
-    ldo = next(t for t in load_circuit_type("ldo")[1] if t.name == LDO)
-    return next(t for t in load_topologies() if t.name == ldo.config["error_amp"])
+    """The op-amp template the LDO's template embeds, loaded once."""
+    return next(t for t in load_circuit_type("ldo")[1] if t.name == LDO).embeds
 
 
 def _error_amp(circuit):
-    """The op-amp the LDO's error amplifier copies, built from its variants.
+    """The op-amp the LDO's template embeds, built from its variants.
 
     :param circuit: an LDO circuit.
     :returns: ``(op-amp template, op-amp circuit)``.

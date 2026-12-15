@@ -37,15 +37,17 @@ SPICE netlists.
 - `config/ldo_modules.yaml` / `config/ldo_topologies.yaml` — the LDO circuit
   type (issue #388): only the categories an LDO adds (`pass_device`,
   `feedback_network`), merged over `opamp_modules.yaml`, and the
-  `ldo_one_stage_ea` template, which copies `one_stage_opamp`'s slots and
-  wiring (its `config.error_amp`) so error-amp device names match the op-amp's.
+  `ldo_one_stage_ea` template, which embeds `one_stage_opamp` (its `embeds`
+  entry: the loader puts that op-amp's slots and wiring first, on the nets the
+  entry names, and keeps the op-amp template in `TopologyTemplate.embeds`) so
+  error-amp device names match the op-amp's.
   `fb` drives `in1`, the non-inverting input (the PMOS pass device inverts).
   `ldo_one_stage_ea_buffered` (issue #397) adds an `output_stage` follower
   between the error amplifier's output (`net_ampout`) and the pass gate, its
   bias on rail 6; `compatibility/pass_gate.py`
   (`is_pass_gate_buffer_compatible`) keeps only a follower of the pass
   device's type, since the other could never turn the pass device off.
-  `ldo_two_stage_ea` (issue #398) copies `two_stage_opamp_single_ended`
+  `ldo_two_stage_ea` (issue #398) embeds `two_stage_opamp_single_ended`
   instead; its second stage inverts once more, so there `fb` drives `in2`.
   `ldo_one_stage_ea_capless` (issue #396) is `ldo_one_stage_ea` with a
   `compensation` slot from the pass gate to `vout`.

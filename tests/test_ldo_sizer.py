@@ -38,8 +38,6 @@ from circuitgenome.sizer.ldo.error_amp import (
     gate_range,
     output_range,
     output_window,
-    recognize_error_amp,
-    size_error_amp,
 )
 from circuitgenome.sizer.ldo.load_step import droop
 from circuitgenome.sizer.ldo.loop import input_supply, loop_readings
@@ -64,6 +62,7 @@ from circuitgenome.sizer.ldo.pass_device import (
     size_divider,
     size_pass_device,
 )
+from circuitgenome.sizer.opamp.embedded import recognize_embedded_opamp, size_embedded_opamp
 from circuitgenome.sizer.opamp.gmid.intent import intent_for_tech
 from circuitgenome.synthesizer import synthesize
 
@@ -364,8 +363,8 @@ def test_docs_ldo_sizing_buffer_example():
     assert (len(feasible), len(sized), set(feasible)) == (18, 54, {"pmos_input"})
     # The windows that decide it: this page's step 3 quotes both ends.
     ea = error_amp_spec(model, p, SPEC)
-    nmos, pmos = (recognize_error_amp(_circuit(*v)) for v in (MIRROR_EA, PMOS_EA))
-    sized = [size_error_amp(amp, _tech(), ea).transistors for amp in (nmos, pmos)]
+    nmos, pmos = (recognize_embedded_opamp(_circuit(*v)) for v in (MIRROR_EA, PMOS_EA))
+    sized = [size_embedded_opamp(amp, _tech(), ea).transistors for amp in (nmos, pmos)]
     assert round(output_window(nmos.circuit, sized[0], ea)[0], 2) == 0.49
     assert round(output_window(pmos.circuit, sized[1], ea)[1], 1) == 2.0
 
@@ -456,9 +455,9 @@ def test_docs_ldo_sizing_worked_example():
     assert tuple(round(v, 2) for v in gate_range(model, p, SPEC)) == (1.16, 2.72)
     windows = {}
     for variants in (MIRROR_EA, PMOS_EA):
-        amp = recognize_error_amp(_circuit(*variants))
+        amp = recognize_embedded_opamp(_circuit(*variants))
         windows[variants] = tuple(round(v, 2) for v in output_window(
-            amp.circuit, size_error_amp(amp, _tech(), ea).transistors, ea))
+            amp.circuit, size_embedded_opamp(amp, _tech(), ea).transistors, ea))
     assert windows[MIRROR_EA] == (0.49, 3.13)
     assert windows[PMOS_EA][1] == 2.01
 

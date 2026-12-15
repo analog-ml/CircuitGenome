@@ -23,11 +23,12 @@ from circuitgenome.sizer.ldo.compensation import (
     compensation_refs,
     size_pass_compensation,
 )
-from circuitgenome.sizer.ldo.error_amp import gate_level, recognize_error_amp
+from circuitgenome.sizer.ldo.error_amp import gate_level
 from circuitgenome.sizer.ldo.knob_search import ldo_knobs
 from circuitgenome.sizer.ldo.load_step import coupled_droop
 from circuitgenome.sizer.ldo.loop import loop_readings, node_drive
 from circuitgenome.sizer.ldo.pass_device import PASS_REF, at_load, gate_capacitance, pass_current
+from circuitgenome.sizer.opamp.embedded import recognize_embedded_opamp
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import synthesize, to_flat_spice
 from tests.test_ldo_sizer import MIRROR_EA, SPEC, _model, _tech
@@ -140,7 +141,7 @@ def test_a_large_output_capacitor_is_no_capless_ldo():
 def test_the_crossover_ratio_is_a_knob():
     def knobs(circuit):
         return {k.name: (k.low, k.default, k.high) for k in ldo_knobs(
-            circuit, recognize_error_amp(circuit), _tech(), SPEC)}
+            circuit, recognize_embedded_opamp(circuit), _tech(), SPEC)}
 
     found = knobs(_circuit(WITH_RESISTOR))
     assert found["compensation.pass_crossover_ratio"] == (1.5, PASS_CROSSOVER_RATIO, 6.0)

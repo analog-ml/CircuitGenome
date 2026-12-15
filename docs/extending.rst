@@ -247,8 +247,11 @@ designs it.  It takes code as well as YAML, in four places:
 1. **Its templates and module variants.**  A topologies YAML and a modules
    YAML holding only the categories it adds, listed under its name in
    :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES`; the loader
-   merges its modules over the ones it reuses.  ``synthesize(circuit_type=…)``
-   and ``synthesize --type`` then build it (:ref:`synthesizer-ldo`).
+   merges its modules over the ones it reuses.  A template that contains an
+   op-amp names the op-amp's template in an ``embeds`` entry instead of
+   repeating its slots and wiring (:ref:`synthesizer-embeds`).
+   ``synthesize(circuit_type=…)`` and ``synthesize --type`` then build it
+   (:ref:`synthesizer-ldo`).
 2. **Its sizer.**  A package under ``sizer/`` with its spec class, its metric
    table of :class:`~circuitgenome.sizer.models.MetricDef` rows and a sizing
    function that returns a :class:`~circuitgenome.sizer.models.SizingResult`
