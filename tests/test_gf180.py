@@ -29,7 +29,8 @@ def test_gf180_tech_loads_lib_and_device_map():
     assert Path(tech.spice_lib.design).exists()
     assert tech.spice_lib.corner == "typical"
     assert set(tech.spice_lib.corners) == {"typical", "ss", "ff", "sf", "fs"}
-    assert tech.device_map == {"nmos": "nmos_3p3", "pmos": "pmos_3p3"}
+    assert tech.device_map == {"nmos": "nmos_3p3", "pmos": "pmos_3p3",
+                               "pnp": "vpnp_10x10"}
     assert tech.spice_lib.mismatch_switch == "sw_stat_mismatch"
     # A LUT is what routes a tech to the gm/Id pipeline (see size_circuit).
     assert tech.gmid_lut is not None

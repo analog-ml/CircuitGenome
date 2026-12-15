@@ -27,6 +27,11 @@ A ``--gate-caps`` pass adds the gate's capacitances to an existing gm/Id LUT:
 they include the overlap capacitances the model's intrinsic ``cgg`` leaves
 out (issue #459).
 
+A ``--bjt`` pass tabulates a node's unit PNP: the emitter-base voltage of
+the diode-connected device over emitter current × temperature, which a
+bandgap reference's sizer reads (issue #496).  Only a node that names a PNP
+has one.
+
 A ``--body-effect`` pass additionally fits the square-law body-effect pair
 (``γ``, ``2φF``) from a reverse-body-bias sweep of ``vth`` and injects them
 into the tech YAML — the rail planner uses them to place cascode gates that
@@ -40,6 +45,7 @@ Usage::
     python3 scripts/extract_tech.py --gate-caps --node gf180mcu   # add Cgs/Cgd to the LUT
     python3 scripts/extract_tech.py --iv --node gf180mcu          # I–V table only
     python3 scripts/extract_tech.py --body-effect --node gf180mcu # γ/2φF only
+    python3 scripts/extract_tech.py --bjt --node gf180mcu         # PNP table only
 
 Requires: ngspice on PATH, numpy.
 """
@@ -74,6 +80,9 @@ NODES: dict[str, dict] = {
         design="gf180/ngspice/design.ngspice",
         lib="gf180/ngspice/sm141064.ngspice", corner="typical",
         nmos_dev="nmos_3p3", pmos_dev="pmos_3p3",
+        # The unit vertical PNP (collector on the substrate) and the library
+        # section that holds its model at the nominal corner.
+        pnp_dev="vpnp_10x10", bjt_section="bjt_typical",
         vdd=3.3, l_ext_um=0.28, w_ext_um=10.0,
         width=(0.22, 100.0, 0.005), length=(0.28, 4.0, 0.02),
         cap=(0.01, 20.0, 0.01), out="gf180mcu",
@@ -752,6 +761,51 @@ def extract_iv(node: str) -> dict:
     return data
 
 
+# The PNP table's axes.  Emitter current per unit device: 10 nA to 1 mA, eight
+# points a decade; the voltage is close to a straight line over log current,
+# so the reader interpolates in it.  Temperature in °C, every 5 °C over the
+# range a reference is specified for, and a little beyond.
+_BJT_CURRENTS = np.geomspace(1e-8, 1e-3, 41)
+_BJT_TEMPS = np.arange(-55.0, 150.0 + 1e-9, 5.0)
+# ngspice's default tolerances leave a diode's voltage up to a few tenths of a
+# millivolt off, and by an amount that depends on the sweep's step.  A
+# reference's whole drift over temperature is a few millivolts, so the table
+# is solved tightly.
+_BJT_OPTIONS = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
+
+
+def extract_bjt(node: str) -> dict:
+    """Build the PNP table arrays for one node: the emitter-base voltage of
+    its unit PNP, diode-connected (base and collector on ground), at each
+    emitter current and temperature.
+
+    One temperature sweep per current, the current pushed into the emitter.
+
+    :param node: the node, a key of :data:`NODES`; it must name a ``pnp_dev``.
+    :returns: ``i_axis`` in A, ``temp_axis`` in °C and ``pnp_veb`` in V,
+        shaped ``(n_i, n_temp)``.
+    :raises ValueError: when the node names no PNP.
+    """
+    cfg = NODES[node]
+    if "pnp_dev" not in cfg:
+        raise ValueError(f"node '{node}' names no PNP (pnp_dev)")
+    include = (_Model(cfg).include
+               + f'.lib "{_PDK / cfg["lib"]}" {cfg["bjt_section"]}\n')
+    step = float(_BJT_TEMPS[1] - _BJT_TEMPS[0])
+    veb = []
+    for current in _BJT_CURRENTS:
+        deck = (f"* pnp veb\n{include}{_BJT_OPTIONS}Ie 0 e dc {current:.6e}\n"
+                f"x1 0 0 e {cfg['pnp_dev']}\n"
+                f".control\ndc temp {_BJT_TEMPS[0]} {_BJT_TEMPS[-1] + step / 2} {step}\n"
+                "wrdata __OUT__ v(e)\n.endc\n.end\n")
+        data = _run_ngspice(deck)
+        if data.shape[0] != _BJT_TEMPS.size:
+            raise RuntimeError(f"PNP sweep returned {data.shape[0]} points, "
+                               f"not {_BJT_TEMPS.size}")
+        veb.append(data[:, 1])
+    return {"i_axis": _BJT_CURRENTS, "temp_axis": _BJT_TEMPS, "pnp_veb": np.asarray(veb)}
+
+
 def inject_tech_yaml_key(node: str, key: str, rel: str, comment: str) -> None:
     """Add or update a ``key: rel`` line in the node's tech YAML, after the
     ``gmid_lut:`` line (or at the end).
@@ -790,11 +844,31 @@ def main() -> None:
                     help="Extract γ/2φF from a reverse-body-bias sweep and inject "
                          "gamma:/phi: into the tech YAML (issue #106). Separate pass; "
                          "run after the base extraction.")
+    ap.add_argument("--bjt", action="store_true",
+                    help="Tabulate the unit PNP (write *_bjt.npz + YAML bjt_table:): "
+                         "its emitter-base voltage over current × temperature "
+                         "(issue #496).  Only for a node that names a PNP.")
     ap.add_argument("--iv", action="store_true",
                     help="Tabulate the large-signal I–V table (write *_iv.npz + YAML "
                          "iv_table:): Id/W over Vgs × Vds per length (issue #415).")
     args = ap.parse_args()
     nodes = [args.node] if args.node else sorted(NODES)
+    if args.bjt:
+        for node in nodes:
+            if "pnp_dev" not in NODES[node]:
+                continue
+            data = extract_bjt(node)
+            out = _MODELS / f"{NODES[node]['out']}_bjt.npz"
+            np.savez_compressed(out, **data)
+            inject_tech_yaml_key(node, "bjt_table", f"models/{out.name}",
+                                 "unit PNP: emitter-base voltage over current × temperature")
+            room = int(np.argmin(np.abs(_BJT_TEMPS - 25.0)))
+            mid = int(np.argmin(np.abs(_BJT_CURRENTS - 1e-5)))
+            print(f"{node} PNP table: {data['i_axis'].size} currents × "
+                  f"{data['temp_axis'].size} temperatures, "
+                  f"{data['pnp_veb'][mid, room] * 1e3:.1f} mV at 10 µA and 25 °C"
+                  f"  ->  {out.name}")
+        return
     if args.iv:
         for node in nodes:
             data = extract_iv(node)

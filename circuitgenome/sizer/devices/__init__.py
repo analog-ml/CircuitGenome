@@ -6,5 +6,6 @@ from the textbook square law, and :mod:`.gmid_model` from a measured gm/Id
 table, which :mod:`.gmid_lut` reads.  :mod:`.iv_table` reads a second measured
 table, the drain current over the whole ``Vgs`` × ``Vds`` range, for devices
 the gm/Id table does not cover: switches driven fully on, and devices far
-above threshold.
+above threshold.  :mod:`.bjt_table` reads a third, of another device: the
+unit PNP's voltage over current and temperature, for a bandgap reference.
 """

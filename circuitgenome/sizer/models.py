@@ -154,12 +154,18 @@ class SpiceLib:
         ``mc_mm_switch``); ``None`` when the PDK ships none.  The
         fully-differential CMRR/PSRR benches need it: a matched FD circuit
         rejects common mode and supply exactly.
+    :param bjt_corners: The library section that holds the bipolar models at
+        each corner, by corner name (GF180: ``typical`` → ``bjt_typical``).
+        A deck loads it beside the corner's own section only when its
+        circuit has a bipolar transistor.  Empty when the PDK's vendored
+        files have none.
     """
     file: str
     corner: str = "typical"
     design: str | None = None
     corners: list[str] = field(default_factory=list)
     mismatch_switch: str | None = None
+    bjt_corners: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -184,10 +190,16 @@ class TechParams:
         a committed large-signal I–V table (``*_iv.npz`` from
         ``scripts/extract_tech.py --iv``): ``Id/W`` over ``Vgs`` × ``Vds``, for
         switches and devices outside the gm/Id table's range.
+    :param bjt_table: Optional path (relative to the config dir, or absolute)
+        to a committed table of the technology's unit PNP (``*_bjt.npz`` from
+        ``scripts/extract_tech.py --bjt``): its emitter-base voltage over
+        emitter current × temperature
+        (:mod:`~circuitgenome.sizer.devices.bjt_table`).
     :param spice_lib: Optional :class:`SpiceLib` for a corner-based foundry PDK.
         Mutually exclusive with ``spice_model``.
     :param device_map: Optional mapping from the generic device type
-        (``"nmos"``/``"pmos"``) to the PDK subcircuit name (e.g. ``"nmos_3p3"``).
+        (``"nmos"``/``"pmos"``, and ``"pnp"`` for a technology with a unit
+        PNP) to the PDK subcircuit name (e.g. ``"nmos_3p3"``).
         Present iff the SPICE deck must instantiate subcircuits (``X``) instead of
         ``.model`` MOSFETs (``M``).
     :param device_handle: Optional mapping from the generic device type to the
@@ -208,6 +220,7 @@ class TechParams:
     spice_model: str | None = None
     gmid_lut: str | None = None
     iv_table: str | None = None
+    bjt_table: str | None = None
     spice_lib: SpiceLib | None = None
     device_map: dict[str, str] | None = None
     device_handle: dict[str, str] | None = None
@@ -297,6 +310,11 @@ class SizingResult:
         the spec (:func:`~circuitgenome.sizer.ldo.sizer.size_ldo`).  A
         testbench must then bias the circuit at this current.  ``None`` means
         the spec's ``ibias``.
+    :param bjt_counts: How many unit bipolar transistors each one in the
+        netlist stands for, in parallel, keyed by device reference (e.g.
+        ``{"q2_core": 8}``).  A foundry PNP has a fixed shape, so its size is
+        a count.  One left out is a single device.  Empty for a circuit
+        without bipolar transistors.
     """
     # sized components: device ref -> value
     transistors: dict[str, TransistorSizing]
@@ -313,6 +331,8 @@ class SizingResult:
     warnings: list[str] = field(default_factory=list)
     # the bias current the sizer chose, when it is not the spec's
     ibias_a: float | None = None
+    # bipolar transistors: device ref -> unit devices in parallel
+    bjt_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
