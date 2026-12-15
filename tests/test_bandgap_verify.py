@@ -139,7 +139,8 @@ def test_a_sized_bandgap_measures_every_metric_near_its_prediction(names):
     result = size_bandgap(circuit, TECH, SPEC)
     measured, predicted = simulate_bandgap(to_flat_spice(circuit), result, TECH, SPEC), \
         result.metrics
-    assert measured["notes"] == [] and set(measured) == {*KEYS, "notes"}
+    assert measured["notes"] == [] and set(measured) == {*KEYS, "started", "notes"}
+    assert measured["started"] is True
     assert measured["vref_error_v"] == pytest.approx(predicted["vref_error_v"], abs=5e-3)
     assert measured["supply_current_a"] == pytest.approx(predicted["supply_current_a"],
                                                          rel=0.05)
@@ -156,7 +157,8 @@ def test_a_bandgap_that_does_not_start_has_no_metrics():
     circuit = _circuit({**NMOS_MIRROR, "load": "resistor_load_vdd"})
     measured = simulate_bandgap(to_flat_spice(circuit), size_bandgap(circuit, TECH, SPEC),
                                 TECH, SPEC)
-    assert measured == {**dict.fromkeys(KEYS), "notes": ["does not start up"]}
+    assert measured == {**dict.fromkeys(KEYS), "started": False,
+                        "notes": ["does not start up"]}
 
 
 @ngspice

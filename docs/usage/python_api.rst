@@ -564,8 +564,8 @@ have a PNP table; of the built-in ones only ``gf180mcu`` does.
 :func:`~circuitgenome.sizer.bandgap.verify.simulate_bandgap` returns the
 measured metrics under the same keys.  It first switches the bandgap on,
 its supply rising from 0 V at the spec's lowest temperature; one whose
-output does not arrive has every metric ``None`` and the note ``"does not
-start up"``.
+output does not arrive has ``started`` false, every metric ``None`` and the
+note ``"does not start up"``.
 
 Designer (DES)
 --------------

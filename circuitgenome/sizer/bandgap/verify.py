@@ -210,16 +210,17 @@ def simulate_bandgap(netlist_text: str, result: SizingResult, tech: TechParams,
     :param spec: the bandgap spec.
     :param corner: the PDK corner; ``None`` for the technology's nominal one.
     :returns: one entry per :data:`~.models.BANDGAP_METRICS` key, ``None``
-        for a metric that could not be measured, and ``notes`` explaining
-        each ``None``.  A bandgap that does not start up has every metric
+        for a metric that could not be measured; ``started``, whether the
+        output arrived in the start-up check; and ``notes`` explaining each
+        ``None``.  A bandgap that does not start up has every metric
         ``None`` and the one note ``"does not start up"``.
     """
     measured: dict = {m.key: None for m in BANDGAP_METRICS}
     ibias = result.ibias_a or spec.ibias
-    started = simulate_startup(netlist_text, result, tech, vdd=spec.vdd, ibias=ibias,
-                               vref=spec.vref, cl=spec.cl, temp_c=spec.temp_min_c,
-                               corner=corner)
-    if not started["started"]:
+    measured["started"] = simulate_startup(
+        netlist_text, result, tech, vdd=spec.vdd, ibias=ibias, vref=spec.vref, cl=spec.cl,
+        temp_c=spec.temp_min_c, corner=corner)["started"]
+    if not measured["started"]:
         measured["notes"] = ["does not start up"]
         return measured
     name, ports, body = parse_subckt(netlist_text)
@@ -233,7 +234,6 @@ def simulate_bandgap(netlist_text: str, result: SizingResult, tech: TechParams,
         "supply_current_a": current,
         "phase_margin_deg": _loop(*args),
     })
-    labels = {m.key: m.label for m in BANDGAP_METRICS}
-    measured["notes"] = [f"{labels[k]} not measured" for k, v in measured.items()
-                         if v is None]
+    measured["notes"] = [f"{m.label} not measured" for m in BANDGAP_METRICS
+                         if measured[m.key] is None]
     return measured
