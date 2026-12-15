@@ -648,3 +648,71 @@ work from.
   NMOS-only ring does not size.
 
 .. include:: prediction_error/vco/tables.inc
+
+Active filters
+--------------
+
+The same comparison for the active filters (:doc:`theory/filter_sizing`):
+every filter the synthesizer builds, sized by ``size_filter`` and measured by
+``simulate_filter`` at the filter benchmark
+(``examples/filter_specs/spec_gf180.yaml``, #495).  Errors are *measured −
+predicted*: the cutoff error's in percentage points (the metric is itself a
+fraction of the cutoff), the passband gain error's, the peaking's and the
+stopband attenuation's in dB, and the power's as a percentage of the
+prediction.  Re-render with ``python scripts/gen_prediction_error.py render
+--type filter`` and re-sample with its ``run --type filter --n 162``.
+
+Key filter observations
+~~~~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``871c518``, 432 filters, all 432
+simulated).  These notes are hand-written; re-check them when the snapshot is
+regenerated.
+
+* **The response is read closely.**  Over all 432 filters the cutoff error
+  is measured 0.25 points above its prediction at the median, and +0.03 to
+  +0.75 points between the 10th and 90th percentiles.  Between the same
+  percentiles the stopband attenuation is within 0.4 dB, and the passband
+  gain error and the peaking within 0.02 dB.  The
+  prediction is the whole sized circuit's node equations, and the bench
+  reads its sweep with the same function, so little is left to differ.
+* **The model is slightly optimistic about the cutoff.**  Almost every
+  filter's measured cutoff error is the larger of the two.  The benchmark's
+  5 % bound sits where many two-stage multiple-feedback filters land (their
+  measured median is 4.8 %), so the quarter point matters: 11 filters are predicted
+  to meet the spec and measured to miss it, 8 of them two-stage
+  multiple-feedback, and 1 the other way.  For the other 420 the prediction
+  and the measurement agree on the verdict.
+* **A one-stage op-amp's leak in a Sallen-Key filter is read 0.3 dB low.**
+  The stopband attenuation of the one-stage Sallen-Key filters is measured
+  0.3 dB under its prediction at the median and 2 dB at worst.  It is the
+  signal leaking through ``c1`` past the op-amp's output, which the model
+  has, a little too small.
+* **An op-amp that rings in feedback is seen, but its height is misread.**
+  Twelve two-stage Sallen-Key filters, all with a resistor load and a
+  resistor tail in their op-amp, are predicted to peak by 4–11 dB and
+  measured to peak by 5–16 dB: nine higher than predicted, by 2–8 dB, and
+  three lower, by 5–6 dB.  They carry the worst errors of the run: +19 points
+  of cutoff error, +4.5 dB of gain error, +8.3 dB of peaking.  Eighteen
+  filters in all are off by more than 2 points of cutoff error or 0.5 dB of
+  gain error or peaking, every one two-stage with a resistor-loaded op-amp,
+  and none changes its verdict: 15 are rejected and 3 accepted on either
+  reading.
+* **The power is read 1.7 % low**, +0.3 to +3.5 % between the 10th and 90th
+  percentiles.  The filters whose op-amp has a resistor tail are the ones
+  read high, by up to 10 %: their current is set by a resistor, not mirrored
+  from the bias current.
+* **The benchmark accepts 231 of 432, and the shape of the op-amp decides.**
+  A design run (``design --all --type filter``) accepts 144 of the 162
+  two-stage Sallen-Key filters, 82 of the 162 two-stage multiple-feedback
+  filters, 5 of the 54 one-stage Sallen-Key filters and none of the 54
+  one-stage multiple-feedback filters.  At 1 MHz a one-stage op-amp needs
+  more bias current than the 2 mW bound allows: the sizer raises the current
+  until the power reaches the bound (the one-stage filters' median is
+  2.0 mW) and the cutoff error is still 7 % (Sallen-Key) or 12 %
+  (multiple-feedback) at the median.  A two-stage Sallen-Key filter meets
+  the spec at a median of 0.68 mW.  The multiple-feedback filters that fail
+  miss the power bound alone (40), the cutoff and the power (29) or the
+  cutoff alone (11).
+
+.. include:: prediction_error/filter/tables.inc

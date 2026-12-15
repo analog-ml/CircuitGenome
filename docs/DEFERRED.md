@@ -32,7 +32,17 @@ Lines are added when a type's benchmark step shows what matters.
       op-amp's large-signal behaviour).
 - [ ] Sensitivity to resistor and capacitor spread (Monte Carlo, measured only
       when the spec bounds it).
-- [ ] Retarget loop and knob search on measured metrics.
+- [ ] Retarget loop and knob search on measured metrics.  The benchmark run
+      gives the case for it: 11 of 432 filters are predicted to meet the spec
+      and measured to miss it, most by a fraction of a point of cutoff error.
+      A design margin on the cutoff error would be the cheaper first step.
+- [ ] The height of the peak of an op-amp that rings in feedback is misread:
+      twelve two-stage Sallen-Key filters with a resistor load and a resistor
+      tail are predicted to peak by 4–11 dB and measured to peak by 5–16 dB.
+- [ ] One-stage op-amps at a high cutoff: at the 1 MHz benchmark none of the
+      54 one-stage multiple-feedback filters and 5 of the 54 one-stage
+      Sallen-Key filters fit the 2 mW bound.  A filter spec for them, or a
+      power-aware choice of op-amp, is open.
 - [ ] sky130.
 
 ## Bandgap reference

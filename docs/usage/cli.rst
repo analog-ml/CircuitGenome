@@ -467,7 +467,8 @@ so ngspice must be on ``PATH``.
    circuitgenome design --all --type vco --spec vco_spec.yaml --output-dir vcos/
 
    # Active filters, to a filter spec
-   circuitgenome design --all --type filter --spec filter_spec.yaml --output-dir filters/
+   circuitgenome design --all --type filter --spec examples/filter_specs/spec_gf180.yaml \
+       --output-dir filters/
 
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With

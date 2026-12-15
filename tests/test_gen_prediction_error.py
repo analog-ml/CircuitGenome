@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from circuitgenome.sizer.filter import FILTER_METRICS
+
 _TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_prediction_error.py"
 _spec = importlib.util.spec_from_file_location("gen_prediction_error", _TOOL)
 pe = importlib.util.module_from_spec(_spec)
@@ -150,3 +152,23 @@ def test_render_round_trips_csv_into_tables_figures_and_explorer(tmp_path):
     data = json.loads(html.split("const D = ", 1)[1].split(";\n", 1)[0])
     assert len(data["points"]["gain_db"]) == 3
     assert data["points"]["gain_db"][0][:2] == ["one_stage_opamp", 1]
+
+
+def test_a_fractions_error_is_in_percentage_points():
+    """The filter's cutoff error is a fraction of the cutoff: 0.047 predicted
+    and 0.050 measured differ by 0.3 points, shown to two decimals."""
+    metrics = pe.FILTER_METRICS
+    assert pe.prediction_error("f_cutoff_error", 0.047, 0.050, metrics) == pytest.approx(0.3)
+    assert pe._fmt("f_cutoff_error", 0.3, metrics) == "+0.30"
+    assert pe.prediction_error("stopband_atten_db", 40.0, 39.2, metrics) == pytest.approx(-0.8)
+    assert pe.prediction_error("power_w", 1e-3, 1.02e-3, metrics) == pytest.approx(2.0)
+
+
+def test_the_filter_profile_reads_the_filter_benchmark():
+    profile = pe.PROFILES["filter"]
+    assert list(profile.metrics) == [m.key for m in FILTER_METRICS]
+    assert [label for label, _, _ in profile.metrics.values()] == \
+        [m.label for m in FILTER_METRICS]
+    spec = profile.load_spec(pe.ROOT / profile.spec)
+    assert (spec.f_cutoff_hz, spec.power_max_w) == (1e6, 2e-3)
+    assert profile.data_dir == pe.DATA_DIR / "filter"

@@ -1,0 +1,26 @@
+# Active filter benchmark on GF180MCU (issue #495): a 1 MHz Butterworth
+# low-pass at 3.3 V, the input resting at mid-supply, 5 pF on the output.
+#
+# The cutoff is high on purpose.  At 100 kHz and these bounds 364 of the 432
+# filters pass; at 1 MHz the op-amp has to be fast beside the cutoff, which
+# costs bias current, so the choice of op-amp and of filter shape decides who
+# passes (#495 discussion).
+#
+# f_cutoff_error_max: the frequency where the response is 3 dB down may sit
+# 5 % from 1 MHz.
+# gain_error_max_db: the passband gain may sit 0.5 dB (6 %) from 1.
+# peaking_max_db: the response may rise 1 dB above the passband, at the
+# corner or where the op-amp rings in feedback.
+# stopband_atten_min_db: at 10 MHz, a decade above the cutoff, the response
+# must be 35 dB below the passband; an ideal second-order filter reaches 40.
+# power_max_w: 2 mW.  The sizer raises the op-amp's bias current from ibias
+# until the predicted response fits, and stops at this bound.
+vdd: 3.3
+f_cutoff_hz: 1.0e+6
+ibias: 2.0e-5
+cl: 5.0e-12
+f_cutoff_error_max: 0.05
+gain_error_max_db: 0.5
+peaking_max_db: 1.0
+stopband_atten_min_db: 35
+power_max_w: 2.0e-3
