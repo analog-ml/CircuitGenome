@@ -19,11 +19,12 @@ question: *"given a spec, which topologies actually deliver it — and what are 
 best ones?"*
 
 A run designs one **circuit type**: op-amps (the default), LDOs,
-comparators or VCOs.  The type comes from the templates (``--topology ldo_one_stage_ea``)
+comparators, VCOs or active filters.  The type comes from the templates (``--topology ldo_one_stage_ea``)
 or is named (``--all --type ldo``), and its record
 (:mod:`~circuitgenome.designer.circuit_types`) supplies the spec class, the
 metric table, the best-point criteria and the per-candidate evaluation
-(`Designing LDOs`_, `Designing comparators`_, `Designing VCOs`_).
+(`Designing LDOs`_, `Designing comparators`_, `Designing VCOs`_,
+`Designing active filters`_).
 
 Entry points
 ------------
@@ -154,7 +155,8 @@ survivor per criterion of the circuit type: for an op-amp highest gain,
 highest GBW, highest phase margin and lowest power; for an LDO lowest
 quiescent current, lowest dropout, highest loop gain and highest phase
 margin; for a comparator lowest delay and lowest energy; for a VCO lowest
-power and highest frequency; and for every type
+power and highest frequency; for a filter lowest power, lowest cutoff error
+and highest stopband attenuation; and for every type
 *most robust* — the design whose ``worst_margin`` across
 all constrained specs is largest.  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
@@ -321,6 +323,38 @@ oscillator whose output never switches drives nothing.
 .. code-block:: bash
 
    circuitgenome design --all --type vco --spec vco_spec.yaml --output-dir vcos/
+
+Designing active filters
+------------------------
+
+A filter run takes a :class:`~circuitgenome.sizer.filter.models.FilterSpec`
+(``--spec`` YAML with its fields) and evaluates each filter from its
+synthesized circuit:
+
+.. code-block:: text
+
+   for each filter template (--all --type filter):
+     enumerate variants ─► for each circuit:
+        1. size        size_filter from the synthesized circuit:
+                       the op-amp by the op-amp sizer, then the
+                       network's resistance and the bias current
+                       on the predicted response                   ─► sizing✗   if no network fits the cutoff, or the op-amp cannot be sized
+        2. bias check  the op-amp sizer's own                      ─► bias✗     if its op-amp cannot bias
+        3. simulate    simulate_filter: one AC sweep and one
+                       operating point, at the bias current the
+                       sizer kept                                  ─► unverif✗  if a spec is unmeasurable
+        4. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
+                                                                    ─► accepted + export sized netlist
+
+A filter has no must-work check of its own: one that does not filter misses
+its cutoff or its stopband bound.  The sizer may raise the op-amp's bias
+current above the spec's ``ibias``; an accepted design's ``ibias_a`` is the
+current its netlist must be run at.  :doc:`../theory/filter_sizing` explains
+the sizing and the bench.
+
+.. code-block:: bash
+
+   circuitgenome design --all --type filter --spec filter_spec.yaml --output-dir filters/
 
 Further reading
 ---------------

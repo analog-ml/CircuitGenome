@@ -8,11 +8,12 @@ netlists, and report statistics with the best design points.
 
 It designs one circuit type per run (:mod:`~.circuit_types`): op-amps, each
 evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`,
-comparators by :func:`_evaluate_comparator`, or VCOs by :func:`_evaluate_vco`.
-All four judge the measurement the same way (:func:`_judge`).  The rest of
-this docstring describes the op-amp's evaluation; an LDO, a comparator or a
-VCO is sized from its synthesized circuit (none has a recognizer) and has no
-gain gate; of the three only the LDO has a retarget loop
+comparators by :func:`_evaluate_comparator`, VCOs by :func:`_evaluate_vco`,
+or active filters by :func:`_evaluate_filter`.
+All five judge the measurement the same way (:func:`_judge`).  The rest of
+this docstring describes the op-amp's evaluation; an LDO, a comparator, a
+VCO or a filter is sized from its synthesized circuit (none has a recognizer)
+and has no gain gate; of the four only the LDO has a retarget loop
 (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`) and a knob search
 (:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`).  A comparator that
 decides the wrong way, or a VCO that does not oscillate rail to rail, is
@@ -77,6 +78,7 @@ from ..sizer import (
 )
 from ..sizer.comparator import COMPARATOR_METRICS, simulate_comparator, size_comparator
 from ..sizer.comparator.verify import DECISIONS
+from ..sizer.filter import FILTER_METRICS, simulate_filter, size_filter
 from ..sizer.ldo import LDO_METRICS, knob_search_ldo, retarget_ldo, simulate_ldo, size_ldo
 from ..sizer.vco import VCO_METRICS, simulate_vco, size_vco
 from ..sizer.models import MetricDef, SizingResult
@@ -387,6 +389,48 @@ def _evaluate_vco(
                         detail=f"{type(e).__name__}: {e}")
 
 
+def _evaluate_filter(
+    item: tuple[int, str, dict[str, str], SynthesizedCircuit],
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec,
+) -> _Outcome:
+    """Run one active filter through size → simulate → gate.
+
+    The filter is sized from its synthesized circuit
+    (:func:`~circuitgenome.sizer.filter.sizer.size_filter`); one whose op-amp
+    the op-amp sizer cannot size or bias is rejected before SPICE.  The bench
+    (:func:`~circuitgenome.sizer.filter.verify.simulate_filter`) then measures
+    it at the bias current the sizer kept, and :func:`_judge` judges the
+    measurement.
+
+    :param item: ``(enumeration index, flat netlist text, variant names,
+        synthesized circuit)``.
+    :param topology: the circuit's topology template (unused: the circuit
+        carries it).
+    :param tech: the technology to size and simulate in.
+    :param spec: the target :class:`~circuitgenome.sizer.filter.models.FilterSpec`.
+    :returns: the candidate's outcome.
+    """
+    index, netlist_text, variants, circuit = item
+    try:
+        try:
+            result = size_filter(circuit, tech, spec)
+        except ValueError as e:
+            return _Outcome(index, variants, "sizing_failed", detail=str(e))
+        if not result.transistors:
+            return _Outcome(index, variants, "sizing_failed", detail=result.solver_status)
+        if not result.bias_feasible:
+            return _Outcome(index, variants, "bias_infeasible",
+                            detail=next(iter(result.warnings), "bias infeasible"))
+        measured = simulate_filter(netlist_text, result, tech, spec)
+        return _judge(index, variants, measured, spec, FILTER_METRICS, netlist_text,
+                      result, ibias_a=result.ibias_a)
+    except Exception as e:  # count, report, and keep the run going
+        return _Outcome(index, variants, "errors",
+                        detail=f"{type(e).__name__}: {e}")
+
+
 def _candidates(topology: TopologyTemplate, modules: dict,
                 limit: int | None,
                 include_infeasible: bool = False,
@@ -595,7 +639,8 @@ def design(
         0 and scikit-learn is not installed.
     :raises ValueError: for an unknown template name or circuit type,
         templates of more than one type, a spec that is not the type's, the
-        retarget loop or the knob search asked of a comparator or VCO run,
+        retarget loop or the knob search asked of a comparator, VCO or
+        filter run,
         or a tech without a gm/Id LUT.
     """
     if not ngspice_available():

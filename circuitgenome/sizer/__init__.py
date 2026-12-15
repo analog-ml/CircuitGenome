@@ -43,7 +43,11 @@ StrongARM comparator from ``synthesize(circuit_type="comparator")`` is sized by
 (:mod:`~circuitgenome.sizer.comparator`), and a current-starved ring from
 ``synthesize(circuit_type="vco")`` by :func:`~.vco.sizer.size_vco` to a
 :class:`~.vco.models.VcoSpec` and measured by :func:`~.vco.verify.simulate_vco`
-(:mod:`~circuitgenome.sizer.vco`).
+(:mod:`~circuitgenome.sizer.vco`).  An active filter from
+``synthesize(circuit_type="filter")`` is sized by
+:func:`~.filter.sizer.size_filter` to a :class:`~.filter.models.FilterSpec`
+and measured by :func:`~.filter.verify.simulate_filter`
+(:mod:`~circuitgenome.sizer.filter`).
 """
 from .loader import load_tech
 from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -73,6 +77,7 @@ from .comparator import (
     size_comparator,
 )
 from .vco import VCO_METRICS, VcoSpec, load_vco_spec, simulate_vco, size_vco
+from .filter import FILTER_METRICS, FilterSpec, load_filter_spec, simulate_filter, size_filter
 
 __all__ = [
     "load_spec",
@@ -119,4 +124,9 @@ __all__ = [
     "load_vco_spec",
     "VcoSpec",
     "VCO_METRICS",
+    "size_filter",
+    "simulate_filter",
+    "load_filter_spec",
+    "FilterSpec",
+    "FILTER_METRICS",
 ]

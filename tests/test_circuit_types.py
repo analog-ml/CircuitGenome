@@ -23,6 +23,7 @@ from circuitgenome.designer.circuit_types import (
 from circuitgenome.designer.designer import (
     _evaluate_comparator,
     _evaluate_ldo,
+    _evaluate_filter,
     _evaluate_vco,
     _select_templates,
 )
@@ -38,8 +39,11 @@ from circuitgenome.synthesizer import to_flat_spice
 from circuitgenome.synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type
 from tests.test_comparator_sizer import SPEC as COMPARATOR_SPEC
 from tests.test_comparator_sizer import _circuit as _comparator
+from circuitgenome.sizer.filter import FILTER_BEST_CRITERIA, FILTER_METRICS, FilterSpec
 from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
+from tests.test_filter_sizer import SPEC as FILTER_SPEC
+from tests.test_filter_sizer import _circuit as _filter
 from tests.test_vco_sizer import BOTH, BOTH_5, NMOS_ONLY
 from tests.test_vco_sizer import SPEC as VCO_SPEC
 from tests.test_vco_sizer import _vco
@@ -53,10 +57,10 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    """All but the active filter, which the synthesizer builds before the
-    designer can design it (#491 ahead of #494)."""
-    assert CIRCUIT_TYPE_FILES.keys() - CIRCUIT_TYPES.keys() == {"filter"}
-    assert CIRCUIT_TYPES.keys() <= CIRCUIT_TYPE_FILES.keys()
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    filt = CIRCUIT_TYPES["filter"]
+    assert (filt.spec_class, filt.metrics, filt.best_criteria) == \
+        (FilterSpec, FILTER_METRICS, FILTER_BEST_CRITERIA)
     vco = CIRCUIT_TYPES["vco"]
     assert (vco.spec_class, vco.metrics, vco.best_criteria) == \
         (VcoSpec, VCO_METRICS, VCO_BEST_CRITERIA)
@@ -119,6 +123,8 @@ def test_netlist_commands_refuse_an_ldo_template():
         require_opamp_template("strongarm_comparator")
     with pytest.raises(ValueError, match="is a 'vco' template"):
         require_opamp_template("ring_vco_3")
+    with pytest.raises(ValueError, match="is a 'filter' template"):
+        require_opamp_template("mfb_lowpass_one_stage")
     require_opamp_template("one_stage_opamp")
     require_opamp_template("no_such_template")     # left to the caller's lookup
 
@@ -334,3 +340,65 @@ def test_cli_designs_vcos(tmp_path, capsys):
     assert "circuit type: vco" in out and "ring_vco_3" in out
     data = json.loads((tmp_path / "out" / "report.json").read_text())
     assert data["circuit_type"] == "vco" and data["templates"]["ring_vco_3"]["enumerated"] == 2
+
+
+# --- a filter candidate -------------------------------------------------------
+
+FILTER_YAML = ("vdd: 3.3\nf_cutoff_hz: 1.0e+5\nibias: 2.0e-5\ncl: 5.0e-12\n"
+               "f_cutoff_error_max: 0.05\nstopband_atten_min_db: 35\n")
+
+
+def _filter_item(template, two_stage=False):
+    circuit = _filter(template, two_stage)
+    return 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+
+
+def test_a_cutoff_no_network_fits_is_a_filter_sizing_failure():
+    outcome = _evaluate_filter(_filter_item("sallen_key_lowpass_one_stage"), None, _tech(),
+                               replace(FILTER_SPEC, f_cutoff_hz=10.0))
+    assert outcome.stage == "sizing_failed" and "makes a 10 Hz cutoff" in outcome.detail
+
+
+def test_a_filter_that_meets_its_spec_is_accepted_at_the_bias_current_the_sizer_kept(
+        monkeypatch):
+    """The wiring alone: a measurement that meets the spec is accepted and
+    exported, with the bias current the netlist must be run at."""
+    monkeypatch.setattr(designer_module, "simulate_filter", lambda *a: {
+        "f_cutoff_error": 0.01, "gain_error_db": 0.1, "peaking_db": 0.0,
+        "stopband_atten_db": 40.0, "power_w": 5e-4, "notes": []})
+    fast = replace(FILTER_SPEC, f_cutoff_hz=1e6, power_max_w=None)
+    outcome = _evaluate_filter(_filter_item("sallen_key_lowpass_one_stage"), None, _tech(),
+                               fast)
+    assert outcome.stage == "accepted" and outcome.netlist.lstrip().startswith(".subckt")
+    assert outcome.ibias_a > fast.ibias
+
+
+def test_the_retarget_loop_and_the_knob_search_refuse_a_filter_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(designer_module, "ngspice_available", lambda: True)
+    with pytest.raises(ValueError, match="the retarget loop sizes op-amps and LDOs only"):
+        design(FILTER_SPEC, tmp_path, templates=["mfb_lowpass_two_stage"], retarget_rounds=2)
+
+
+@ngspice
+def test_a_measured_filter_is_judged_by_the_filter_table():
+    """A two-stage Sallen-Key meets the spec on its measurement, and misses a
+    power bound it exceeds."""
+    item = _filter_item("sallen_key_lowpass_two_stage", True)
+    accepted = _evaluate_filter(item, None, _tech(), FILTER_SPEC)
+    assert accepted.stage == "accepted", accepted.detail
+    assert set(accepted.metrics) == {m.key for m in FILTER_METRICS}
+    missed = _evaluate_filter(item, None, _tech(), replace(FILTER_SPEC, power_max_w=1e-4))
+    assert missed.stage == "spec_failed" and "power_w" in missed.detail
+
+
+@ngspice
+def test_cli_designs_filters(tmp_path, capsys):
+    spec = tmp_path / "filter.yaml"
+    spec.write_text(FILTER_YAML)
+    main(["design", "--topology", "sallen_key_lowpass_two_stage", "--spec", str(spec),
+          "-o", str(tmp_path / "out"), "--limit", "2"])
+    out = capsys.readouterr().out
+    assert "circuit type: filter" in out and "sallen_key_lowpass_two_stage" in out
+    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    assert data["circuit_type"] == "filter"
+    assert data["templates"]["sallen_key_lowpass_two_stage"]["enumerated"] == 2

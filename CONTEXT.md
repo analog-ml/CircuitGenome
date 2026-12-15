@@ -9,7 +9,7 @@ structural notions are easy to conflate.
 
 **Circuit type**:
 A family of circuits the synthesizer builds, the sizer sizes and the designer
-designs: the op-amp, the LDO, the comparator or the VCO. Each has its own templates, spec, metric table
+designs: the op-amp, the LDO, the comparator, the VCO or the active filter. Each has its own templates, spec, metric table
 and best-point criteria; the designer reads them from one record per type
 (`CircuitType` in `designer/circuit_types.py`). A design run designs one type.
 _Avoid_: Circuit family, circuit kind, design class.
@@ -39,6 +39,32 @@ the control range **does not oscillate**, which fails the design whatever its
 metrics.
 _Avoid_: Ring (without "VCO": a ring is its structure), oscillator (an LC or
 relaxation oscillator is another type).
+
+**Active filter**:
+A circuit that passes signals below its **cutoff** frequency and holds back
+those above it: one op-amp with a **network** of resistors and capacitors
+around it. CircuitGenome's are second-order low-pass filters in two shapes:
+the **Sallen-Key**, whose op-amp is a unity-gain follower, and the
+**multiple-feedback**, whose op-amp inverts. The op-amp is built from the
+op-amp's own blocks and sized by the op-amp sizer.
+_Avoid_: Filter (alone in prose: a passive or switched-capacitor filter is
+another circuit), MFB (in prose; it is in the template names only).
+
+**Network** (of a filter):
+The filter's resistors and capacitors, the `filter_network` slot. Its values
+set the cutoff and the shape of the corner; its **resistance** is the one
+free number, since any resistance gives the same ideal filter when the
+capacitors scale against it.
+_Avoid_: RC network (fine in prose), feedback network (that is the LDO's
+divider).
+
+**Cutoff**:
+The frequency where a filter's response is 3 dB below its passband. The spec's
+`f_cutoff_hz` is the network's natural frequency, which is the cutoff for the
+default (Butterworth) corner; the **cutoff error** is how far the measured
+cutoff sits from the ideal response's.
+_Avoid_: Corner frequency, bandwidth (an op-amp's is another figure), −3 dB
+point (fine in prose).
 
 **Error amplifier**:
 The LDO's amplifier: compares the fed-back fraction of `vout` with `vref` and
@@ -127,7 +153,7 @@ _Avoid_: Operating point (that is the simulator's `.op` result), DC solution.
 The one list of the metrics a circuit type's sizing reports (`OPAMP_METRICS` in
 `sizer/opamp/models.py`, `LDO_METRICS` in `sizer/ldo/models.py`,
 `COMPARATOR_METRICS` in `sizer/comparator/models.py`, `VCO_METRICS` in
-`sizer/vco/models.py`): each row, a
+`sizer/vco/models.py`, `FILTER_METRICS` in `sizer/filter/models.py`): each row, a
 `MetricDef`, holds a metric's key, the spec field that constrains it, whether
 that field is a floor or a ceiling, and its label and display unit. Predicted
 and measured metrics are keyed by its rows, and the designer and the CLI read
