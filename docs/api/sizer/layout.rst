@@ -108,7 +108,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── models.py                FilterSpec and the filter's metric table
    │   ├── loader.py                load_filter_spec
    │   ├── network.py               the network's values, and the ideal response they make
-   │   └── response.py              the sweep, the metrics read off it, and the predicted response
+   │   ├── response.py              the sweep, the metrics read off it, and the predicted response
+   │   └── verify.py                simulate_filter: one AC sweep and one operating point
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -444,7 +445,8 @@ Twelve rules follow from it.
     copies no op-amp code.
 12. **The filter sizer sits on top of the embedded op-amp.**
     :mod:`~circuitgenome.sizer.filter` imports the toolbox (its predicted
-    response is the whole circuit's node equations, from ``network/``),
+    response is the whole circuit's node equations, from ``network/``, and
+    its bench runs through ``spice/``),
     the embedded op-amp, the op-amp's models and the gm/Id pipeline's
     design intent, and nothing in the sizer imports it.  It never calls
     the dispatcher itself: the op-amp inside is sized through

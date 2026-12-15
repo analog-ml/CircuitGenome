@@ -228,6 +228,24 @@ differ only in how the gain was obtained.
 
 ----
 
+The bench
+---------
+
+:func:`~circuitgenome.sizer.filter.verify.simulate_filter` measures a sized
+filter in ngspice with two runs.  One AC sweep, with the input resting at the
+spec's ``vcm`` and the load capacitor on the output, gives the four response
+metrics through the reader above.  One operating point gives the supply
+current, and with it the power.  The bench supplies the bias current the
+sizer kept (``ibias_a``), not the spec's.
+
+A network around an ideal amplifier measures as the filter it was computed
+for, which is the bench's own check.  On four mirror-loaded circuits sized
+for 100 kHz, the prediction and the bench agree to within half a point of
+cutoff error, 1.5 dB of stopband attenuation and 5 % of power
+(``tests/test_filter_verify.py``).
+
+----
+
 What it does not model yet
 --------------------------
 
