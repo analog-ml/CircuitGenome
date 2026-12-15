@@ -28,6 +28,12 @@ _WALL_LIMIT_S = 600
 #: oversubscribe the machine, and 8 threads burned ~4x the CPU of one.
 _SPICEINIT = "set num_threads=1\n"
 
+#: Deck line of solver tolerances for a reading good to microvolts.
+#: ngspice's default ``reltol`` of 0.1 % lets a 0.5 V node settle half a
+#: millivolt off, by an amount that depends on how a sweep reaches it: too
+#: loose for a regulator's millivolt-level regulation or a reference's drift.
+PRECISE_OPTIONS = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
+
 
 def ngspice_available() -> bool:
     """True if the ``ngspice`` binary is on PATH."""

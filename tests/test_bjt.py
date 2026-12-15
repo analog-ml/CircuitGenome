@@ -16,7 +16,7 @@ from circuitgenome.sizer.spice.netlist import (
     pdk_netlist,
     sized_netlist,
 )
-from circuitgenome.sizer.spice.ngspice import ngspice_available, run
+from circuitgenome.sizer.spice.ngspice import PRECISE_OPTIONS, ngspice_available, run
 from circuitgenome.synthesizer.models import Device, SynthesizedCircuit
 from circuitgenome.synthesizer.netlist import to_flat_spice
 
@@ -32,10 +32,6 @@ q1_core gnd! gnd! a pnp
 q2_core gnd! gnd! b pnp
 .ends
 """
-#: Solver tolerances for a millivolt-level reading: ngspice's defaults leave a
-#: diode's voltage a few tenths of a millivolt off.
-TIGHT = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
-
 #: A circuit without a bipolar transistor.
 MOS_ONLY = """.subckt stage in out vdd! gnd!
 m1 out in gnd! gnd! nmos
@@ -110,7 +106,7 @@ def test_the_table_reads_like_ngspice_between_its_grid_points(current_a, temp_c,
     name, ports, body = parse_subckt(PAIR)
     body = inject_sizes(body, _counts(q1_core=count))
     deck = (dut(TECH, name, body).replace("__PORTS__", " ".join(ports))
-            + f"I1 0 a dc {current_a}\nI2 0 b dc 1u\nXdut a b 0 {name}\n" + TIGHT
+            + f"I1 0 a dc {current_a}\nI2 0 b dc 1u\nXdut a b 0 {name}\n" + PRECISE_OPTIONS
             + f".control\ndc temp {temp_c} {temp_c} 1\nwrdata __OUT__ v(a)\n.endc\n.end\n")
     measured = run(deck)[0, 1]
     assert TABLE.veb(current_a, temp_c, count) == pytest.approx(measured, abs=1e-4)
@@ -185,7 +181,7 @@ def test_a_sized_pnp_pair_simulates_over_temperature():
     name, ports, body = parse_subckt(PAIR)
     deck = (dut(TECH, name, inject_sizes(body, _counts(q2_core=8)))
             .replace("__PORTS__", " ".join(ports))
-            + f"I1 0 a dc 10u\nI2 0 b dc 10u\nXdut a b 0 {name}\n" + TIGHT
+            + f"I1 0 a dc 10u\nI2 0 b dc 10u\nXdut a b 0 {name}\n" + PRECISE_OPTIONS
             + ".control\ndc temp -40 125 165\nwrdata __OUT__ v(a) v(b)\n.endc\n.end\n")
     table = run(deck)
     difference = table[:, 1] - table[:, 3]

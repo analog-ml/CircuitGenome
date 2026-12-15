@@ -69,7 +69,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── rig.py                   the supply and bias sources every testbench starts from
    │   ├── ngspice.py               running ngspice under a CPU limit
    │   ├── waveform.py              clock and step sources, crossings and window averages
-   │   └── noise.py                 device noise in a transient: sampled noise current sources
+   │   ├── noise.py                 device noise in a transient: sampled noise current sources
+   │   └── temperature.py           one temperature in a deck, or a sweep over it
    │
    ├── ldo/                         LDO: an error amplifier, a pass device and a divider
    │   ├── sizer.py                 size_ldo: the pass device, the error amplifier, the readings

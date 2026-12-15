@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ A deck can run at one temperature or sweep it, with tight solver tolerances ([#523](https://github.com/analog-ml/CircuitGenome/pull/523)).
 - ✨ A PNP is a device kind: GF180's unit PNP in netlists and decks, with its table ([#522](https://github.com/analog-ml/CircuitGenome/pull/522)).
 - ✨ A filter benchmark spec, and the filters' predicted vs. measured page section ([#521](https://github.com/analog-ml/CircuitGenome/pull/521)).
 - ✨ `design --type filter` designs active filters to a filter spec ([#520](https://github.com/analog-ml/CircuitGenome/pull/520)).
