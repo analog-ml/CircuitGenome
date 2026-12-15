@@ -21,6 +21,7 @@ from circuitgenome.designer.circuit_types import (
     type_of,
 )
 from circuitgenome.designer.designer import (
+    _evaluate_bandgap,
     _evaluate_comparator,
     _evaluate_ldo,
     _evaluate_filter,
@@ -28,6 +29,7 @@ from circuitgenome.designer.designer import (
     _select_templates,
 )
 from circuitgenome.sizer import SizingSpec
+from circuitgenome.sizer.bandgap import BANDGAP_BEST_CRITERIA, BANDGAP_METRICS, BandgapSpec
 from circuitgenome.sizer.comparator import (
     COMPARATOR_BEST_CRITERIA,
     COMPARATOR_METRICS,
@@ -46,6 +48,9 @@ from circuitgenome.sizer.filter import (
     load_filter_spec,
 )
 from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
+from tests.test_bandgap_sizer import SPEC as BANDGAP_SPEC
+from tests.test_bandgap_synthesizer import NMOS_MIRROR, NMOS_TELESCOPIC
+from tests.test_bandgap_synthesizer import _circuit as _bandgap
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
 from tests.test_filter_sizer import SPEC as FILTER_SPEC
 from tests.test_filter_sizer import _circuit as _filter
@@ -62,10 +67,10 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    """All but the bandgap reference, which the synthesizer builds before the
-    designer can design it (#498 ahead of #502)."""
-    assert CIRCUIT_TYPE_FILES.keys() - CIRCUIT_TYPES.keys() == {"bandgap"}
-    assert CIRCUIT_TYPES.keys() <= CIRCUIT_TYPE_FILES.keys()
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    bandgap = CIRCUIT_TYPES["bandgap"]
+    assert (bandgap.spec_class, bandgap.metrics, bandgap.best_criteria) == \
+        (BandgapSpec, BANDGAP_METRICS, BANDGAP_BEST_CRITERIA)
     filt = CIRCUIT_TYPES["filter"]
     assert (filt.spec_class, filt.metrics, filt.best_criteria) == \
         (FilterSpec, FILTER_METRICS, FILTER_BEST_CRITERIA)
@@ -423,3 +428,82 @@ def test_the_filter_benchmark_accepts_a_two_stage_filter_and_rejects_a_one_stage
     assert accepted.stage == "accepted", accepted.detail
     missed = _evaluate_filter(_filter_item("mfb_lowpass_one_stage"), None, _tech(), spec)
     assert missed.stage == "spec_failed" and "f_cutoff_error" in missed.detail
+
+
+# --- a bandgap candidate ------------------------------------------------------
+
+BANDGAP_YAML = ("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\nvref_error_max_v: 0.02\n"
+                "temp_drift_max_ppm_per_c: 50\nline_reg_max_v_per_v: 0.005\n")
+BANDGAP_MEASURED = {"vref_error_v": 0.008, "temp_drift_ppm_per_c": 20.0,
+                    "line_reg_v_per_v": 0.001, "psrr_db": 60.0, "supply_current_a": 1e-4,
+                    "phase_margin_deg": 55.0, "started": True, "notes": []}
+
+
+def _bandgap_item(variants):
+    circuit = _bandgap(variants)
+    return 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+
+
+def test_a_bandgap_that_meets_its_spec_is_accepted_with_its_pnp_count(monkeypatch):
+    """The wiring alone: a measurement that meets the spec is accepted, and
+    the exported netlist carries the PNP group's count."""
+    monkeypatch.setattr(designer_module, "simulate_bandgap", lambda *a: BANDGAP_MEASURED)
+    outcome = _evaluate_bandgap(_bandgap_item(NMOS_TELESCOPIC), None, _tech(), BANDGAP_SPEC)
+    assert outcome.stage == "accepted" and outcome.netlist.lstrip().startswith(".subckt")
+    assert "q2_pnp_core gnd! gnd! pnp_core_e2 pnp m=8" in outcome.netlist
+    assert set(outcome.metrics) == {m.key for m in BANDGAP_METRICS}
+
+
+def test_a_bandgap_that_does_not_start_up_fails_whatever_else_was_read(monkeypatch):
+    monkeypatch.setattr(designer_module, "simulate_bandgap", lambda *a: {
+        **dict.fromkeys(BANDGAP_MEASURED), "started": False, "notes": ["does not start up"]})
+    outcome = _evaluate_bandgap(_bandgap_item(NMOS_TELESCOPIC), None, _tech(), BANDGAP_SPEC)
+    assert (outcome.stage, outcome.detail) == ("spec_failed", "does not start up")
+    assert outcome.netlist == ""
+
+
+def test_a_bandgaps_measurement_decides_where_the_op_amps_bias_check_doubts(monkeypatch):
+    """An NMOS pair on a cascode tail fails the op-amp sizer's own headroom
+    check at a PNP's voltage; the bandgap is measured all the same."""
+    monkeypatch.setattr(designer_module, "simulate_bandgap", lambda *a: BANDGAP_MEASURED)
+    cascode_tail = {**NMOS_TELESCOPIC, "tail_current": "cascode_current_mirror_tail_nmos"}
+    assert not designer_module.size_bandgap(_bandgap(cascode_tail), _tech(),
+                                            BANDGAP_SPEC).bias_feasible
+    assert _evaluate_bandgap(_bandgap_item(cascode_tail), None, _tech(),
+                             BANDGAP_SPEC).stage == "accepted"
+
+
+def test_the_retarget_loop_and_the_knob_search_refuse_a_bandgap_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(designer_module, "ngspice_available", lambda: True)
+    with pytest.raises(ValueError, match="the retarget loop sizes op-amps and LDOs only"):
+        design(BANDGAP_SPEC, tmp_path, templates=["bandgap_one_stage_ea"], retarget_rounds=2)
+
+
+@ngspice
+def test_a_measured_bandgap_is_judged_by_the_bandgap_table():
+    """A wide-swing telescopic bandgap meets the spec on its measurement, and
+    misses a drift bound below what it measures; a resistor-load one does
+    not start up."""
+    item = _bandgap_item(NMOS_TELESCOPIC)
+    accepted = _evaluate_bandgap(item, None, _tech(), BANDGAP_SPEC)
+    assert accepted.stage == "accepted", accepted.detail
+    missed = _evaluate_bandgap(item, None, _tech(),
+                               replace(BANDGAP_SPEC, temp_drift_max_ppm_per_c=10.0))
+    assert missed.stage == "spec_failed" and "temp_drift_ppm_per_c" in missed.detail
+    dead = _evaluate_bandgap(_bandgap_item({**NMOS_MIRROR, "load": "resistor_load_vdd"}),
+                             None, _tech(), BANDGAP_SPEC)
+    assert (dead.stage, dead.detail) == ("spec_failed", "does not start up")
+
+
+@ngspice
+def test_cli_designs_bandgaps(tmp_path, capsys):
+    spec = tmp_path / "bandgap.yaml"
+    spec.write_text(BANDGAP_YAML)
+    main(["design", "--all", "--type", "bandgap", "--spec", str(spec),
+          "-o", str(tmp_path / "out"), "--limit", "2"])
+    out = capsys.readouterr().out
+    assert "circuit type: bandgap" in out and "bandgap_one_stage_ea" in out
+    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    assert data["circuit_type"] == "bandgap"
+    assert data["templates"]["bandgap_one_stage_ea"]["enumerated"] == 2
+
