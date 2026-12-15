@@ -6,10 +6,12 @@
 (:mod:`~circuitgenome.sizer.opamp.embedded`); the network's values follow
 from the cutoff and the corner (:mod:`~.network`), and the response of the
 whole sized circuit is read from its node equations (:mod:`~.response`).
+:func:`~.verify.simulate_filter` measures a sized filter in ngspice.
 """
 from .loader import load_filter_spec
 from .models import FILTER_BEST_CRITERIA, FILTER_METRICS, FilterSpec
 from .sizer import size_filter
+from .verify import simulate_filter
 
 __all__ = ["FILTER_BEST_CRITERIA", "FILTER_METRICS", "FilterSpec", "load_filter_spec",
-           "size_filter"]
+           "simulate_filter", "size_filter"]

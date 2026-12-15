@@ -57,7 +57,7 @@ MAY_IMPORT = {
             "opamp/gmid", "opamp/retarget", "opamp/knob_space", "opamp/knob_search",
             "opamp/embedded"},
     # the active filter, on top of the embedded op-amp
-    "filter": {"models", "devices", "network", "opamp/models", "opamp/gmid",
+    "filter": {"models", "devices", "network", "spice", "opamp/models", "opamp/gmid",
                "opamp/embedded"},
 }
 
