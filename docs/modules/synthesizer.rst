@@ -901,6 +901,65 @@ template it embeds:
 
 .. include:: ../topology_counts_filter.rst
 
+.. _synthesizer-bandgap:
+
+Bandgap reference circuits
+--------------------------
+
+The sixth circuit type is the **bandgap reference**: a circuit whose output
+voltage, near 1.2 V, barely moves with temperature or with the supply.  Ask
+for it with ``synthesize(circuit_type="bandgap")`` or ``circuitgenome
+synthesize --type bandgap``.
+
+It builds that voltage out of two that do move.  A PNP's base-emitter voltage
+falls as it warms, by about 2 mV per degree.  The difference between two
+PNPs carrying the same current at different current densities rises as they
+warm.  Added in the right proportion, the two slopes cancel.
+
+**Modules.**  ``bandgap_modules.yaml`` adds two categories, and the loader
+merges it over ``opamp_modules.yaml``: the three matched PMOS current
+sources, and the PNP core with its two resistors.  A PNP is a device kind of
+its own (``pnp``), written into the netlist with its collector, base and
+emitter; the technology supplies the unit device and the sizer sets how many
+stand in parallel.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/bandgap_modules.yaml
+   :language: yaml
+   :start-after: modules:
+
+**Template.**  ``bandgap_one_stage_ea`` embeds ``one_stage_opamp``
+(:ref:`synthesizer-embeds`) and adds the ``current_sources`` and ``pnp_core``
+slots.  Its ports are ``ibias``, ``vref``, ``vdd!`` and ``gnd!``: the op-amp
+keeps its external bias current, and ``vref`` is the reference output.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/bandgap_topologies.yaml
+   :language: yaml
+   :start-at: - name: bandgap_one_stage_ea
+
+**The loop.**  The op-amp holds the core's two nodes, ``net_unit`` and
+``net_group``, at the same voltage by moving the current sources' gate.
+That puts the difference between the two PNP voltages across ``r1``, which
+sets the current in every branch; the third source copies it into the output
+branch.  More current lifts both nodes, but ``net_group`` more, since it has
+a resistor in series with its PNPs.  So ``net_group`` drives the op-amp's
+non-inverting input, ``in1`` in ``one_stage_opamp``: when the current is too
+high the gate rises and turns the PMOS sources down.
+
+**Which op-amps.**  The op-amp's output must rest at the current sources'
+gate, one ``|Vgs|`` below the supply.  An NMOS input pair's output reaches
+that level; a PMOS pair's does not, unless its load is a folded cascode
+(:ref:`compat-source-gate`).  Of the 54 one-stage op-amps that leaves 30:
+
+.. include:: ../topology_counts_bandgap.rst
+
+The six with a resistor load are built like the others, but their gain, near
+20 dB, is too low to hold the loop; rejecting them is the bandgap sizer's
+job.
+
+**Start-up.**  The loop has a second resting state: no current anywhere,
+with both core nodes at ground.  The circuits here have nothing that kicks
+them out of it; a simulation is started from the working state.
+
 Analysis
 --------
 

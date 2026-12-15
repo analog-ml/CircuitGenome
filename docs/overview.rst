@@ -38,8 +38,10 @@ one-stage blocks as the error amplifier, plus a ``pass_device`` and a
 ``feedback_network`` (:ref:`synthesizer-ldo`), and clocked StrongARM and
 double-tail comparators: the op-amp's input pair with a clocked tail, a latch
 and reset switches (:ref:`synthesizer-comparator`), ring VCOs, current-starved
-and differential (:ref:`synthesizer-vco`), and active filters: an op-amp with a
-Sallen-Key or multiple-feedback network around it (:ref:`synthesizer-filter`).
+and differential (:ref:`synthesizer-vco`), active filters: an op-amp with a
+Sallen-Key or multiple-feedback network around it (:ref:`synthesizer-filter`),
+and bandgap references: an op-amp steering PMOS current sources over a PNP
+core (:ref:`synthesizer-bandgap`).
 
 Main components
 ~~~~~~~~~~~~~~~

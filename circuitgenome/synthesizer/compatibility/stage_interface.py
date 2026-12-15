@@ -50,18 +50,22 @@ from ..models import ModuleVariant, TopologyTemplate
 #: The canonical ``load`` interface's output ports (see the header of
 #: ``config/opamp_topologies.yaml``): the nets they are wired to are the
 #: first stage's output node(s).
-_LOAD_OUTPUT_PORTS = ("out", "out1", "out2")
+LOAD_OUTPUT_PORTS = ("out", "out1", "out2")
 
 #: ``input_pair.polarity`` tag -> the pair transistors' channel type.
-_PAIR_DEVICE_TYPE = {"nmos_input": "nmos", "pmos_input": "pmos"}
+PAIR_DEVICE_TYPE = {"nmos_input": "nmos", "pmos_input": "pmos"}
 
 
-def _signal_device(variant: ModuleVariant):
+def _signal_device(variant: ModuleVariant, port: str = "in"):
     """Return *variant*'s signal device -- the transistor whose gate is the
-    ``in`` port -- or ``None`` if no device gates ``in``.
+    ``port`` port -- or ``None`` if no device gates it.
+
+    :param variant: the variant to look in.
+    :param port: the port that carries the signal; ``in`` by default.
+    :returns: the device, or ``None``.
     """
     for dev in variant.devices:
-        if dev.terminals.get("g") == "in":
+        if dev.terminals.get("g") == port:
             return dev
     return None
 
@@ -74,16 +78,20 @@ def signal_device_type(variant: ModuleVariant) -> str | None:
     return dev.type if dev is not None else None
 
 
-def required_pair_type(variant: ModuleVariant) -> str | None:
+def required_pair_type(variant: ModuleVariant, port: str = "in") -> str | None:
     """Return the input-pair channel type (``"nmos"``/``"pmos"``) whose
     first-stage output window can reach *variant*'s required gate level, or
-    ``None`` if *variant* imposes no constraint (no device gates ``in``).
+    ``None`` if *variant* imposes no constraint (no device gates ``port``).
 
     Common-source stages (signal-device source on its back supply) need the
     opposite-type pair; followers (source on the output node) need the
     same-type pair -- see the module docstring for the electrical rationale.
+
+    :param variant: the variant the first stage's output drives.
+    :param port: the port that output drives; ``in`` by default.
+    :returns: ``"nmos"``, ``"pmos"`` or ``None``.
     """
-    dev = _signal_device(variant)
+    dev = _signal_device(variant, port)
     if dev is None:
         return None
     source = dev.terminals.get("s")
@@ -106,14 +114,14 @@ def is_stage_interface_compatible(
     input_pair = variant_map.get("input_pair")
     if input_pair is None or input_pair.polarity is None:
         return True
-    pair_type = _PAIR_DEVICE_TYPE.get(input_pair.polarity)
+    pair_type = PAIR_DEVICE_TYPE.get(input_pair.polarity)
     if pair_type is None:
         return True
 
     load_output_nets = {
         net
         for port, net in topology.slot_connections("load").items()
-        if port in _LOAD_OUTPUT_PORTS
+        if port in LOAD_OUTPUT_PORTS
     }
     for slot in topology.slots:
         if slot.category != "amplification_stage":

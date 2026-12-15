@@ -7,7 +7,7 @@ assemble into a non-functional or duplicate circuit. Two shapes recur:
 
 - **pure filters** (``polarity``, ``output``, ``load_branch``,
   ``second_stage``, ``compensation``, ``symmetry``, ``pass_gate``,
-  ``wiring``) -- an
+  ``source_gate``, ``wiring``) -- an
   ``is_*_compatible`` predicate that drops a combination before it is ever
   assembled.
 - **filter + prune pairs** (``cmfb``, ``tail_current``) -- the filter collapses
@@ -37,6 +37,7 @@ from .output import is_output_type_compatible
 from .pass_gate import is_pass_gate_buffer_compatible
 from .polarity import is_combination_valid
 from .ring import is_ring_uniform, prune_vctrl_bias
+from .source_gate import is_source_gate_reachable
 from .symmetry import is_half_symmetric
 from .stage_interface import (
     is_stage_interface_compatible,
@@ -65,6 +66,7 @@ __all__ = [
     "is_combination_valid",
     "is_half_symmetric",
     "is_ring_uniform",
+    "is_source_gate_reachable",
     "prune_vctrl_bias",
     "is_stage_interface_compatible",
     "required_pair_type",

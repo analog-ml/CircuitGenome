@@ -419,6 +419,49 @@ The check is structural: it compares the device gated by the follower's
    ``common_drain_nmos`` for its follower; with the PMOS pass device only the
    first builds, so the template makes 54 circuits, not 108.
 
+.. _compat-source-gate:
+
+Current-source gate rule
+------------------------
+
+A bandgap's op-amp drives the gate of its PMOS current sources
+(:ref:`synthesizer-bandgap`).  That gate sits one ``|Vgs|`` below ``vdd``,
+about 2.1 V on a 3.3 V supply, while the op-amp's inputs rest on the PNP
+core, at 0.5 to 0.8 V.  Whether the op-amp's output can rise to the gate's
+level follows from its first stage, as for a second stage's gate
+(:ref:`compat-stage-interface`):
+
+- An **NMOS pair** confines its output above its tail node, toward ``vdd``,
+  so the gate's level is inside its window.
+- A **PMOS pair** confines its output below its own source, which sits one
+  ``|Vgs|`` above the inputs, near 1.5 V.  The gate's level is out of reach:
+  the loop settles with the op-amp's inputs tens of millivolts apart and the
+  output far from 1.2 V.
+- A **folded cascode** is the exception.  Its pair's drains land on folding
+  nodes that a cascode device of the other type holds near the far rail, and
+  the output hangs between two cascode stacks, free of the pair's window.
+
+:func:`~circuitgenome.synthesizer.compatibility.source_gate.is_source_gate_reachable`
+keeps a combination when the pair is of the type the gate's level suits, or
+when the load folds.  The check is structural.  The gate's level is read from
+the device the ``gate`` port drives, with the stage-interface filter's own
+rule.  A load folds when one of its devices, of the other channel type than
+the pair, has its source on a node the pair's drains feed; a telescopic
+load's cascode there is of the pair's own type, and a mirror load has no
+device source there at all.
+
+Starving the current sources until their gate falls inside a PMOS pair's
+window does close the loop, but poorly: the gate must then follow the supply
+volt for volt from inside a first stage that is referred to ground, and the
+output moves about 100 mV per volt of supply.
+
+.. admonition:: Example
+
+   ``bandgap_one_stage_ea`` embeds ``one_stage_opamp``, which has 54
+   circuits: 24 with an NMOS pair and 30 with a PMOS pair, 6 of those into a
+   folded cascode.  The rule keeps the 24 and the 6, so the template makes 30
+   bandgaps.
+
 .. _compat-wiring:
 
 Unwired-port rule
@@ -469,4 +512,5 @@ the sections above; these pages are the API surface (import from the
    ../api/compatibility/tail_current
    ../api/compatibility/ring
    ../api/compatibility/pass_gate
+   ../api/compatibility/source_gate
    ../api/compatibility/wiring

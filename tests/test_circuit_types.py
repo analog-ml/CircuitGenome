@@ -62,7 +62,10 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    """All but the bandgap reference, which the synthesizer builds before the
+    designer can design it (#498 ahead of #502)."""
+    assert CIRCUIT_TYPE_FILES.keys() - CIRCUIT_TYPES.keys() == {"bandgap"}
+    assert CIRCUIT_TYPES.keys() <= CIRCUIT_TYPE_FILES.keys()
     filt = CIRCUIT_TYPES["filter"]
     assert (filt.spec_class, filt.metrics, filt.best_criteria) == \
         (FilterSpec, FILTER_METRICS, FILTER_BEST_CRITERIA)

@@ -70,6 +70,9 @@ Supported filter keys for ``synthesize(config)``:
    # Sallen-Key and multiple-feedback filters (see "Active filter circuits")
    filters = synthesize(circuit_type="filter")
 
+   # Bandgap references (see "Bandgap reference circuits")
+   bandgaps = synthesize(circuit_type="bandgap")
+
 Inspecting a circuit
 ~~~~~~~~~~~~~~~~~~~~~
 

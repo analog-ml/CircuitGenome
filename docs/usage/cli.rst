@@ -19,8 +19,9 @@ blocks and writes them as SPICE netlists.  ``--type ldo`` generates
 low-dropout regulators instead (:ref:`synthesizer-ldo`), and
 ``--type comparator`` clocked StrongARM and double-tail comparators
 (:ref:`synthesizer-comparator`), ``--type vco`` ring VCOs,
-current-starved and differential (:ref:`synthesizer-vco`), and ``--type
-filter`` active low-pass filters (:ref:`synthesizer-filter`).
+current-starved and differential (:ref:`synthesizer-vco`), ``--type
+filter`` active low-pass filters (:ref:`synthesizer-filter`), and ``--type
+bandgap`` bandgap references (:ref:`synthesizer-bandgap`).
 
 .. code-block:: bash
 
@@ -102,6 +103,9 @@ Generating circuits
 
    # Active filters: Sallen-Key and multiple-feedback low-pass
    circuitgenome synthesize --type filter --output-dir ./filters/
+
+   # Bandgap references: an op-amp, PMOS current sources and a PNP core
+   circuitgenome synthesize --type bandgap --output-dir ./bandgaps/
 
 Sample output (``--stages 2 --dry-run``)::
 

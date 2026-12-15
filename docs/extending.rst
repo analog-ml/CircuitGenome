@@ -16,9 +16,11 @@ entry under the ``modules`` list.  A variant of an LDO-only category
 (``clocked_tail``, ``latch``, ``reset``, ``output_buffer``) in
 ``comparator_modules.yaml`` (:ref:`synthesizer-comparator`), one of a
 VCO-only category (``delay_cell``, ``vctrl_bias``, ``output_inverter``) in
-``vco_modules.yaml`` (:ref:`synthesizer-vco`), and a filter's network
+``vco_modules.yaml`` (:ref:`synthesizer-vco`), a filter's network
 (``sallen_key_network``, ``mfb_network``) in ``filter_modules.yaml``
-(:ref:`synthesizer-filter`).
+(:ref:`synthesizer-filter`), and one of a bandgap-only category
+(``current_sources``, ``pnp_core``) in ``bandgap_modules.yaml``
+(:ref:`synthesizer-bandgap`).
 
 Required fields:
 

@@ -29,6 +29,7 @@ from .compatibility import (
     is_output_type_compatible,
     is_pass_gate_buffer_compatible,
     is_ring_uniform,
+    is_source_gate_reachable,
     is_stage_interface_compatible,
     is_tail_current_compatible,
     orient_cmfb,
@@ -151,6 +152,7 @@ def build_circuit(
     :func:`~circuitgenome.synthesizer.compatibility.symmetry.is_half_symmetric`,
     :func:`~circuitgenome.synthesizer.compatibility.ring.is_ring_uniform`,
     :func:`~circuitgenome.synthesizer.compatibility.pass_gate.is_pass_gate_buffer_compatible`,
+    :func:`~circuitgenome.synthesizer.compatibility.source_gate.is_source_gate_reachable`,
     :func:`~circuitgenome.synthesizer.compatibility.wiring.is_fully_wired`,
     :func:`~circuitgenome.synthesizer.compatibility.output.is_output_type_compatible`,
     :func:`~circuitgenome.synthesizer.compatibility.load_branch.is_load_branch_compatible`,
@@ -180,6 +182,8 @@ def build_circuit(
     if not is_ring_uniform(variant_map):
         return None
     if not is_pass_gate_buffer_compatible(topology, variant_map):
+        return None
+    if not is_source_gate_reachable(topology, variant_map):
         return None
     if not is_fully_wired(topology, variant_map):
         return None
