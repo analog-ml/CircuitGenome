@@ -531,6 +531,33 @@ makes raises ``ValueError``.
 measured metrics under the same keys, read off the same frequencies by the
 same reader as the prediction.
 
+Sizing a bandgap reference
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A bandgap from ``synthesize(circuit_type="bandgap")`` is sized from the
+synthesized circuit too: its two resistors from the PNP's table, its three
+current sources, then its op-amp by the op-amp sizer
+(:doc:`../theory/bandgap_sizing`).
+
+.. code-block:: python
+
+   from circuitgenome.sizer import BandgapSpec, load_tech, size_bandgap
+   from circuitgenome.synthesizer import synthesize
+
+   spec = BandgapSpec(vdd=3.3, ibias=10e-6, cl=1e-12,
+                      temp_drift_max_ppm_per_c=50.0, line_reg_max_v_per_v=0.005)
+   tech = load_tech("gf180mcu")
+   for circuit in synthesize(circuit_type="bandgap"):
+       result = size_bandgap(circuit, tech, spec)
+       print(circuit.name, result.metrics["temp_drift_ppm_per_c"], result.bjt_counts)
+
+``result.metrics`` holds the predicted ``vref_error_v``,
+``temp_drift_ppm_per_c``, ``line_reg_v_per_v``, ``psrr_db``,
+``supply_current_a`` and ``phase_margin_deg``
+(:data:`~circuitgenome.sizer.bandgap.models.BANDGAP_METRICS`), and
+``result.bjt_counts`` how many unit PNPs the group has.  The technology must
+have a PNP table; of the built-in ones only ``gf180mcu`` does.
+
 Designer (DES)
 --------------
 

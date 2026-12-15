@@ -30,8 +30,8 @@ toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
 amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM or double-tail
 comparator, ``vco/`` a ring VCO, current-starved or differential, and ``filter/`` an
-active filter, whose op-amp it hands to the op-amp sizer too.  ``bandgap/``
-holds the bandgap reference's start-up check; its sizer is not built yet.
+active filter, whose op-amp it hands to the op-amp sizer too, as does
+``bandgap/`` for a bandgap reference.
 ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
@@ -116,6 +116,11 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   └── verify.py                simulate_filter: one AC sweep and one operating point
    │
    ├── bandgap/                     BANDGAP: an op-amp, PMOS current sources and a PNP core
+   │   ├── sizer.py                 size_bandgap: the core's resistors, the sources, the op-amp's spec
+   │   ├── models.py                BandgapSpec and the bandgap's metric table
+   │   ├── loader.py                load_bandgap_spec
+   │   ├── core.py                  the PNP core at DC: its current, its resistors, the output over temperature
+   │   ├── loop.py                  the whole loop's nodal equations: phase margin and line regulation
    │   └── startup.py               simulate_startup: the supply ramped from 0 V, and whether the output arrives
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
@@ -346,7 +351,7 @@ imports anything above it.
 
 .. code-block:: text
 
-   __init__.py   ldo/   filter/                         the front door, the LDO and filter sizers
+   __init__.py   ldo/   filter/   bandgap/              the front door, the LDO, filter and bandgap sizers
         │
         ▼
    opamp/retarget.py   opamp/sizer.py                   the retarget loop, the dispatcher
@@ -369,7 +374,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Twelve rules follow from it.
+Thirteen rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.
@@ -446,7 +451,8 @@ Twelve rules follow from it.
     :mod:`~circuitgenome.sizer.opamp.embedded` imports the dispatcher, the
     gm/Id pipeline's design intent and the models, and nothing in the
     sizer imports it but the circuit types whose templates embed an
-    op-amp: the LDO, for its error amplifier, and the active filter.  It rebuilds that
+    op-amp: the LDO, for its error amplifier, the active filter and the bandgap
+    reference.  It rebuilds that
     op-amp from the host circuit's own variants and sizes it through the
     same call a caller would, so a circuit type that contains an op-amp
     copies no op-amp code.
@@ -458,6 +464,13 @@ Twelve rules follow from it.
     design intent, and nothing in the sizer imports it.  It never calls
     the dispatcher itself: the op-amp inside is sized through
     :mod:`~circuitgenome.sizer.opamp.embedded`.
+13. **The bandgap sizer sits on top of the embedded op-amp too.**
+    :mod:`~circuitgenome.sizer.bandgap` imports the toolbox (the PNP's
+    table from ``devices/``, its loop's node equations from ``network/``,
+    its start-up check through ``spice/``), the embedded op-amp, the
+    op-amp's models and the gm/Id pipeline's design intent, and nothing in
+    the sizer imports it.  It shares no code with the LDO or the filter:
+    what the three have in common is in the toolbox.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although

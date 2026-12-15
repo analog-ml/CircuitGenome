@@ -33,7 +33,8 @@ op-amp sizer) and its loop, and :doc:`../../theory/comparator_sizing` how a
 StrongARM comparator is sized from one tail current, and
 :doc:`../../theory/vco_sizing` how a current-starved ring VCO is sized, and
 :doc:`../../theory/filter_sizing` how an active filter's op-amp and network are
-sized.  Which path runs for a given technology is decided in
+sized, and :doc:`../../theory/bandgap_sizing` how a bandgap reference's
+resistors, current sources and op-amp are sized.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
 
 .. toctree::
@@ -56,3 +57,4 @@ sized.  Which path runs for a given technology is decided in
    ../../theory/comparator_sizing
    ../../theory/vco_sizing
    ../../theory/filter_sizing
+   ../../theory/bandgap_sizing

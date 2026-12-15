@@ -47,7 +47,10 @@ StrongARM comparator from ``synthesize(circuit_type="comparator")`` is sized by
 ``synthesize(circuit_type="filter")`` is sized by
 :func:`~.filter.sizer.size_filter` to a :class:`~.filter.models.FilterSpec`
 and measured by :func:`~.filter.verify.simulate_filter`
-(:mod:`~circuitgenome.sizer.filter`).
+(:mod:`~circuitgenome.sizer.filter`).  A bandgap reference from
+``synthesize(circuit_type="bandgap")`` is sized by
+:func:`~.bandgap.sizer.size_bandgap` to a
+:class:`~.bandgap.models.BandgapSpec` (:mod:`~circuitgenome.sizer.bandgap`).
 """
 from .loader import load_tech
 from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -78,6 +81,7 @@ from .comparator import (
 )
 from .vco import VCO_METRICS, VcoSpec, load_vco_spec, simulate_vco, size_vco
 from .filter import FILTER_METRICS, FilterSpec, load_filter_spec, simulate_filter, size_filter
+from .bandgap import BANDGAP_METRICS, BandgapSpec, load_bandgap_spec, size_bandgap
 
 __all__ = [
     "load_spec",
@@ -129,4 +133,8 @@ __all__ = [
     "load_filter_spec",
     "FilterSpec",
     "FILTER_METRICS",
+    "size_bandgap",
+    "load_bandgap_spec",
+    "BandgapSpec",
+    "BANDGAP_METRICS",
 ]
