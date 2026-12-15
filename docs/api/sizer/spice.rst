@@ -35,6 +35,12 @@ Waveforms
 .. automodule:: circuitgenome.sizer.spice.waveform
    :members:
 
+Temperature
+-----------
+
+.. automodule:: circuitgenome.sizer.spice.temperature
+   :members:
+
 Noise sources
 -------------
 

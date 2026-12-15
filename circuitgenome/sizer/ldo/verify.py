@@ -52,7 +52,7 @@ import numpy as np
 
 from ..models import SizingResult, TechParams
 from ..spice.netlist import dut, inject_sizes, parse_subckt
-from ..spice.ngspice import run, run_capture
+from ..spice.ngspice import PRECISE_OPTIONS, run, run_capture
 from ..spice.rig import iref_sink, supply_and_bias
 from ..spice.waveform import pulse_source
 from .models import LDO_METRICS, LdoSpec
@@ -84,7 +84,6 @@ _BREAK_L_H, _INJECT_C_F = 1e12, 1e3
 _NETMAP = {"ibias": "ibias", "vref": "vref", "vout": "vout", "vin": "vin", "vdd!": "vdd",
            "gnd!": "0"}
 
-_OPTIONS = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
 
 
 def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
@@ -117,7 +116,7 @@ def _deck(tech: TechParams, name: str, ports: list[str], body: list[str],
             + (load_source or f"Iload vout 0 dc {iload}") + "\n"
             + (f"Cl vout cl_esr {spec.cl}\nResr cl_esr 0 {spec.esr}\n" if spec.esr > 0
                else f"Cl vout 0 {spec.cl}\n")
-            + f".nodeset v(vout)={spec.vout} v(xdut.fb)={spec.vref}\n" + _OPTIONS
+            + f".nodeset v(vout)={spec.vout} v(xdut.fb)={spec.vref}\n" + PRECISE_OPTIONS
             + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n"
             + f".control\n{control}\n.endc\n.end\n")
 
