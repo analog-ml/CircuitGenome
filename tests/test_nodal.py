@@ -1,9 +1,12 @@
 """The nodal network's named nets, held nets, stimuli and transistor stamp
 (issue #339): what the single-ended rejection solve and the CMFB coupling
 build their equations from."""
+import math
+
 import numpy as np
 import pytest
 
+from circuitgenome.sizer.network import frequency_response
 from circuitgenome.sizer.network.nodal import Network
 
 
@@ -107,3 +110,57 @@ def test_docs_open_loop_model_named_nets():
     assert (b * 1e6)[0].tolist() == pytest.approx([-1000.0, 100.0])
     assert net.solve(stimuli)[0].tolist() == pytest.approx([-9.091, 0.9091], rel=1e-4)
     assert -1e-3 / (10e-6 + 1 / 10e3) == pytest.approx(-9.091, rel=1e-4)
+
+
+# --- a loop's one phase margin ------------------------------------------------
+
+def _two_pole_loop(gm1: float, g1: float = 1e-5, c1: float = 1e-9,
+                   g2: float = 1e-3, c2: float = 1e-9):
+    """Two gain stages in a row, driven from a held net ``in``: poles at
+    ``g1/c1`` and ``g2/c2``, DC gain ``(gm1/g1)·(1e-3/g2)``.
+
+    :returns: ``(G, C, b, out)`` for
+        :func:`~circuitgenome.sizer.network.frequency_response.worst_phase_margin`.
+    """
+    net = Network()
+    a, out = net.node("a"), net.node("out")
+    net.vccs(a, "in", gm1)
+    net.conductance(a, None, g1)
+    net.cap(a, None, c1)
+    net.vccs(out, "a", 1e-3)
+    net.conductance(out, None, g2)
+    net.cap(out, None, c2)
+    G, C, b = net.matrices(({"in": 1.0},))
+    return G, C, b[:, 0], out
+
+
+def test_worst_phase_margin_of_a_two_pole_loop():
+    """A gain of 100 with poles at 1e4 and 1e6 rad/s crosses 0 dB where
+    ``100 = √(1+(ω/1e4)²)·√(1+(ω/1e6)²)``, and the margin is what the two
+    poles leave of 180° there."""
+    margin, crossover_hz = frequency_response.worst_phase_margin(
+        *_two_pole_loop(1e-3), dc_gain=100.0)
+    lo, hi = 1e4, 1e7
+    for _ in range(200):
+        w = math.sqrt(lo * hi)
+        if math.hypot(1, w / 1e4) * math.hypot(1, w / 1e6) < 100.0:
+            lo = w
+        else:
+            hi = w
+    assert crossover_hz == pytest.approx(w / (2 * math.pi), rel=1e-6)
+    assert margin == pytest.approx(
+        180.0 - math.degrees(math.atan(w / 1e4) + math.atan(w / 1e6)), abs=1e-3)
+
+
+def test_a_loop_whose_gain_never_reaches_one_has_no_margin():
+    assert frequency_response.worst_phase_margin(
+        *_two_pole_loop(1e-6), dc_gain=0.1) == (None, None)
+
+
+def test_a_loop_with_a_right_half_plane_pole_has_zero_margin():
+    """A negative conductance on the first node puts its pole in the right
+    half-plane; the gain still crosses 0 dB, and the margin is reported as
+    zero."""
+    margin, crossover_hz = frequency_response.worst_phase_margin(
+        *_two_pole_loop(1e-3, g1=-1e-5), dc_gain=100.0)
+    assert margin == 0.0 and crossover_hz > 0
