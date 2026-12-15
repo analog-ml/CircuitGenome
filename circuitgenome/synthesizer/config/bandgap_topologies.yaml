@@ -1,0 +1,37 @@
+# Bandgap-reference topology templates.  Same schema as opamp_topologies.yaml.
+#
+# A bandgap here is an op-amp steering three matched PMOS current sources
+# over a PNP core (bandgap_modules.yaml).  The op-amp is an op-amp template,
+# named in the template's `embeds` entry, so its devices carry the same names
+# (<ref>_<slot>) as in that op-amp and the bandgap sizer sizes it with the
+# op-amp sizer.
+#
+# Feedback sign.  The op-amp holds the core's two nodes equal by moving the
+# current sources' gate.  More current lifts both nodes, but `group` more:
+# it has a resistor in series with its PNPs, and `unit` only a PNP.  So when
+# the current is too high `group` is above `unit`, and the gate must rise to
+# turn the PMOS sources down: `group` drives the op-amp's non-inverting
+# input.  In one_stage_opamp's wiring that is in1 (in2's device has its drain
+# on the output node, see ldo_topologies.yaml).
+
+topologies:
+
+  # ── ONE-STAGE OP-AMP (one_stage_opamp's slots and wiring) ───────────────
+  - name: bandgap_one_stage_ea
+    config:
+      output_type: single_ended
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: net_group, in2: net_unit, out: net_gate}
+    external_ports: [ibias, vref, vdd!, gnd!]
+    slots:
+      - {name: current_sources, category: current_sources}
+      - {name: pnp_core,        category: pnp_core}
+    connections:
+      - {slot: current_sources, port: gate, net: net_gate}
+      - {slot: current_sources, port: out1, net: net_unit}
+      - {slot: current_sources, port: out2, net: net_group}
+      - {slot: current_sources, port: out3, net: vref}
+      - {slot: pnp_core, port: unit,  net: net_unit}
+      - {slot: pnp_core, port: group, net: net_group}
+      - {slot: pnp_core, port: vref,  net: vref}

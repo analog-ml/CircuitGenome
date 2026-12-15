@@ -1,0 +1,63 @@
+# Bandgap-reference module variant definitions: only the categories a bandgap
+# adds.  The op-amp's blocks come from opamp_modules.yaml; for circuit_type
+# "bandgap" the loader merges this file over that one.
+#
+# A bandgap reference builds a voltage that does not move with temperature
+# out of two that do.  A PNP's base-emitter voltage falls as it warms, about
+# -2 mV per degree.  The difference between two PNPs carrying the same
+# current at different current densities rises as they warm.  Added in the
+# right proportion, the two slopes cancel, near 1.2 V.
+#
+# Canonical port signatures by category:
+#   current_sources: gate, out1, out2, out3, vdd
+#                      - gate : driven by the op-amp's output
+#                      - out1..out3 : three equal currents
+#   pnp_core:        unit, group, vref, gnd
+#                      - unit  : the node on the single PNP
+#                      - group : the node on the resistor over the PNP group
+#                      - vref  : the reference output
+
+modules:
+
+  # ── CURRENT SOURCES ─────────────────────────────────────────────────────
+  # Three matched PMOS devices on one gate: whatever current the op-amp
+  # settles the first two at, the third copies into the output branch.
+  - name: pmos_current_sources
+    category: current_sources
+    display_name: "Matched PMOS Current Sources"
+    ports:
+      - {name: gate, role: input}
+      - {name: out1, role: output}
+      - {name: out2, role: output}
+      - {name: out3, role: output}
+      - {name: vdd,  role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: out1, g: gate, s: vdd, b: vdd}
+      - {ref: mp2, type: pmos, d: out2, g: gate, s: vdd, b: vdd}
+      - {ref: mp3, type: pmos, d: out3, g: gate, s: vdd, b: vdd}
+
+  # ── PNP CORE ────────────────────────────────────────────────────────────
+  # Every PNP is diode-connected: base and collector on ground, the emitter
+  # up.  q1 is one unit device; q2 is a group of them in parallel (the sizer
+  # sets the count, the spec's pnp_ratio), so each carries less current and
+  # its voltage is lower.  The op-amp holds `unit` and `group` equal, which
+  # puts that difference across r1 and so sets the current:
+  #   I = Vt·ln(ratio) / r1,  rising with temperature.
+  # The output branch runs the same current through r2 onto q3:
+  #   vref = Veb(q3) + (r2/r1)·Vt·ln(ratio)
+  # The first term falls with temperature and the second rises; r2/r1 sets
+  # how much of the second is added.
+  - name: pnp_core_voltage_mode
+    category: pnp_core
+    display_name: "PNP Core, Voltage-Mode Output"
+    ports:
+      - {name: unit,  role: output}
+      - {name: group, role: output}
+      - {name: vref,  role: output}
+      - {name: gnd,   role: supply}
+    devices:
+      - {ref: q1, type: pnp, c: gnd, b: gnd, e: unit}
+      - {ref: r1, type: resistor, t1: group, t2: e2}
+      - {ref: q2, type: pnp, c: gnd, b: gnd, e: e2}
+      - {ref: r2, type: resistor, t1: vref, t2: e3}
+      - {ref: q3, type: pnp, c: gnd, b: gnd, e: e3}
