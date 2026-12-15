@@ -14,9 +14,11 @@ entry under the ``modules`` list.  A variant of an LDO-only category
 (``pass_device``, ``feedback_network``) goes in ``ldo_modules.yaml`` instead
 (:ref:`synthesizer-ldo`), and one of a comparator-only category
 (``clocked_tail``, ``latch``, ``reset``, ``output_buffer``) in
-``comparator_modules.yaml`` (:ref:`synthesizer-comparator`), and one of a
+``comparator_modules.yaml`` (:ref:`synthesizer-comparator`), one of a
 VCO-only category (``delay_cell``, ``vctrl_bias``, ``output_inverter``) in
-``vco_modules.yaml`` (:ref:`synthesizer-vco`).
+``vco_modules.yaml`` (:ref:`synthesizer-vco`), and a filter's network
+(``sallen_key_network``, ``mfb_network``) in ``filter_modules.yaml``
+(:ref:`synthesizer-filter`).
 
 Required fields:
 

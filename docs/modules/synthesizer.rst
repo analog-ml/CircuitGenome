@@ -838,6 +838,69 @@ each differential template one:
 
 .. include:: ../topology_counts_vco.rst
 
+.. _synthesizer-filter:
+
+Active filter circuits
+----------------------
+
+The fifth circuit type is the **active filter**: one op-amp with a network of
+resistors and capacitors around it.  Ask for it with
+``synthesize(circuit_type="filter")`` or ``circuitgenome synthesize --type
+filter``.
+
+Both shapes built here are second-order low-pass filters: they pass a signal
+below a cutoff frequency and attenuate it above, by 40 dB for every tenfold
+increase in frequency.  The network's resistors and capacitors set the cutoff
+and the shape of the corner; the op-amp isolates the network from whatever
+the filter drives.
+
+**Modules.**  ``filter_modules.yaml`` adds one category per shape, since each
+shape wires the op-amp's inputs its own way and a template takes only the
+networks that fit its wiring:
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/filter_modules.yaml
+   :language: yaml
+   :start-after: modules:
+
+**Templates.**  Each template embeds an op-amp template
+(:ref:`synthesizer-embeds`) and adds the ``filter_network`` slot:
+
+- ``sallen_key_lowpass_one_stage`` and ``sallen_key_lowpass_two_stage``: the
+  **Sallen-Key** filter.  The op-amp is a unity-gain follower, its inverting
+  input on its own output, and the network drives its other input.  Ports
+  ``ibias``, ``in``, ``out``, ``vdd!`` and ``gnd!``.  The input's own DC level
+  sets where the op-amp's inputs rest.
+- ``mfb_lowpass_one_stage`` and ``mfb_lowpass_two_stage``: the
+  **multiple-feedback** filter.  The op-amp inverts: the network drives its
+  inverting input, and its other input is on one more external port,
+  ``vcm``, the level both inputs rest at.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/filter_topologies.yaml
+   :language: yaml
+   :start-at: - name: sallen_key_lowpass_one_stage
+   :end-before: # ── SALLEN-KEY LOW-PASS, TWO-STAGE OP-AMP
+
+**Which input inverts.**  It follows from the op-amp template's wiring, not
+from a setting.  In ``one_stage_opamp`` the device on ``in2`` has its drain
+on the output node, so ``in2`` inverts and ``in1`` does not.  A two-stage
+op-amp's second stage inverts once more, so there ``in1`` inverts.  The
+templates' ``nets`` entries follow that: the one-stage Sallen-Key puts
+``in2`` on ``out``, the two-stage one ``in1``.
+
+**One-stage op-amps.**  A one-stage op-amp has a high output resistance,
+which shows in both shapes.  In a Sallen-Key, the signal leaks through ``c1``
+past the op-amp's output, so above the cutoff the attenuation stops improving
+at about the ratio of the network's resistors to that output resistance
+(closed in a follower, about ``1/gm``).  In a multiple-feedback filter ``r2``
+loads the output and takes its gain.  Large network resistors mend both, so
+these circuits are built, and choosing the resistance is the filter sizer's
+job.
+
+Each shape has one network, so a template makes one filter per op-amp of the
+template it embeds:
+
+.. include:: ../topology_counts_filter.rst
+
 Analysis
 --------
 

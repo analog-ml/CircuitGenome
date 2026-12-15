@@ -81,6 +81,17 @@ SPICE netlists.
   `differential_output_buffer`; templates `ring_vco_diff_3` /
   `ring_vco_diff_4`, each stage on `net_p<k>`/`net_n<k>`, the last stage's
   outputs crossed (a stage does not invert).
+- `config/filter_modules.yaml` / `config/filter_topologies.yaml` — the active
+  filter circuit type (issue #491): one op-amp with a resistor-capacitor
+  network. Categories `sallen_key_network` and `mfb_network` (one per shape,
+  since each shape wires the op-amp's inputs its own way), both with ports
+  `in`, `amp_in`, `out`, `gnd`. Templates `sallen_key_lowpass_one_stage` /
+  `_two_stage` (the op-amp a unity-gain follower; ports `[ibias, in, out,
+  vdd!, gnd!]`) and `mfb_lowpass_one_stage` / `_two_stage` (the op-amp
+  inverting, its other input on the extra port `vcm`), each embedding
+  `one_stage_opamp` or `two_stage_opamp_single_ended` through `embeds`. The
+  inverting input is `in2` in a one-stage op-amp and `in1` in a two-stage one
+  (the second stage inverts once more), so the `nets` entries differ.
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**
