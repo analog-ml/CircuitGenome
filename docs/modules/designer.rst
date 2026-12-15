@@ -354,7 +354,8 @@ the sizing and the bench.
 
 .. code-block:: bash
 
-   circuitgenome design --all --type filter --spec filter_spec.yaml --output-dir filters/
+   circuitgenome design --all --type filter --spec examples/filter_specs/spec_gf180.yaml \
+       --output-dir filters/
 
 Further reading
 ---------------

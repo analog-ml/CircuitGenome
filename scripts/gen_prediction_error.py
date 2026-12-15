@@ -15,12 +15,13 @@ snapshots the result into the docs:
   predicted-vs-measured scatter (plotly.js from its CDN).
 
 Each circuit type the designer designs gets its own sample and section
-(:class:`Profile`): the op-amp's (the default), the LDO's, the comparator's
-and the VCO's.  The other three's outputs live under
+(:class:`Profile`): the op-amp's (the default), the LDO's, the comparator's,
+the VCO's and the active filter's.  The other four's outputs live under
 ``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
-"Comparators" and "VCOs" sections.  ``--type ldo``, ``--type comparator`` or
-``--type vco`` selects one; each set is every circuit the synthesizer builds
-(432 LDOs, 24 comparators, 6 VCOs) and has no interactive explorer.
+"Comparators", "VCOs" and "Active filters" sections.  ``--type ldo``,
+``--type comparator``, ``--type vco`` or ``--type filter`` selects one; each
+set is every circuit the synthesizer builds (432 LDOs, 24 comparators, 6 VCOs,
+432 filters with ``--n 162``) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
 (``docs/prediction_error/ldo_capless/``).
 
@@ -32,8 +33,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco]
+    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -200,6 +201,33 @@ def _vco_metrics() -> dict[str, tuple[str, str, str]]:
 VCO_METRICS: dict[str, tuple[str, str, str]] = _vco_metrics()
 
 
+# The filter's metrics, as _ERROR_FORMS: the cutoff error is a fraction, so
+# its difference is in percentage points; the gain error, the peaking and the
+# stopband attenuation are in dB; the power is relative.
+_FILTER_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "f_cutoff_error": ("points", "points"),
+    "gain_error_db": ("dB", "abs"),
+    "peaking_db": ("dB", "abs"),
+    "stopband_atten_db": ("dB", "abs"),
+    "power_w": ("%", "rel"),
+}
+
+# The outcomes a filter row can have.
+FILTER_OUTCOMES = ("simulated", "sizing_failed", "bias_infeasible_sizer", "error")
+
+
+def _filter_metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the filter
+    sizer's own (``circuitgenome.sizer.filter.FILTER_METRICS``)."""
+    from circuitgenome.sizer.filter import FILTER_METRICS as table
+    labels = {m.key: m.label for m in table}
+    return {key: (labels[key], unit, form)
+            for key, (unit, form) in _FILTER_ERROR_FORMS.items()}
+
+
+FILTER_METRICS: dict[str, tuple[str, str, str]] = _filter_metrics()
+
+
 def columns(metrics: dict) -> list[str]:
     """The CSV columns of a profile's rows.
 
@@ -358,6 +386,36 @@ def _evaluate_vco(template, index, netlist_text, variants, circuit, tech, spec):
     return row
 
 
+def _evaluate_filter(template, index, netlist_text, variants, circuit, tech, spec):
+    """Size one filter from its synthesized circuit and, when its op-amp sizes
+    and biases, measure it in ngspice."""
+    from circuitgenome.sizer.filter import simulate_filter, size_filter
+
+    row = {"template": template, "index": index,
+           "variants": ";".join(f"{s}={v}" for s, v in variants.items())}
+    t0 = time.monotonic()
+    try:
+        try:
+            result = size_filter(circuit, tech, spec)
+        except ValueError as e:
+            row.update(outcome="sizing_failed", detail=str(e))
+        else:
+            row.update({f"pred_{k}": result.metrics.get(k) for k in FILTER_METRICS})
+            if not result.transistors:
+                row.update(outcome="sizing_failed", detail=result.solver_status)
+            elif not result.bias_feasible:
+                row.update(outcome="bias_infeasible_sizer",
+                           detail=next(iter(result.warnings), ""))
+            else:
+                sim = simulate_filter(netlist_text, result, tech, spec)
+                row.update({f"meas_{k}": sim.get(k) for k in FILTER_METRICS})
+                row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
+    except Exception as e:  # record and keep the run going
+        row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
+    row["seconds"] = round(time.monotonic() - t0, 1)
+    return row
+
+
 def _provenance(n: int, seed: int, spec: str = SPEC) -> dict:
     """What the sample depends on, recorded in ``run.json`` for the page header."""
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
@@ -472,6 +530,8 @@ def prediction_error(metric: str, predicted: float, measured: float,
     """measured − predicted, in the metric's error unit (see :data:`METRICS`)."""
     if metrics[metric][2] == "abs":
         return measured - predicted
+    if metrics[metric][2] == "points":      # of a fraction: percentage points
+        return 100.0 * (measured - predicted)
     if predicted == 0:
         return None
     return 100.0 * (measured - predicted) / abs(predicted)
@@ -536,6 +596,8 @@ def _fmt(metric: str, value: float, metrics: dict = METRICS) -> str:
     unit = metrics[metric][1]
     if unit == "V":
         return f"{value:+.3f}"
+    if unit == "points":
+        return f"{value:+.2f}"
     return f"{value:+.1f}"
 
 
@@ -724,6 +786,42 @@ def _vco_intro(info: dict) -> list[str]:
         "ring oscillates rail to rail at both ends of the control range.  A",
         "ring that does not is measured but left out: the models describe a",
         "full swing.  The coverage table counts every circuit-level exclusion:",
+        "",
+    ]
+
+
+def _filter_intro(info: dict) -> list[str]:
+    """The filter section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "Filter run",
+        "~~~~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id table, foundry PDK at its",
+        "  nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the filter benchmark (#495): a 1 MHz",
+        "  Butterworth low-pass at 3.3 V with 5 pF on the output, the cutoff",
+        "  within 5 %, the passband gain within 0.5 dB, at most 1 dB of peaking,",
+        "  at least 35 dB down at 10 MHz and at most 2 mW, sized by",
+        "  ``size_filter``, which may raise the op-amp's bias current above the",
+        "  spec's 20 µA",
+        f"* **Sample:** every filter the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 432)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which filter pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "A filter contributes when it sized, its op-amp biases, and ngspice",
+        "measured the metric (``simulate_filter``).  The prediction and the",
+        "bench read the response with the same function over the same",
+        "frequencies, so an error here is the model's, not the reader's.  A",
+        "cutoff error counts only where the response falls 3 dB in both.  The",
+        "coverage table counts every circuit-level exclusion:",
         "",
     ]
 
@@ -1038,6 +1136,11 @@ def _load_vco_spec(path):
     return load_vco_spec(path)
 
 
+def _load_filter_spec(path):
+    from circuitgenome.sizer.filter import load_filter_spec
+    return load_filter_spec(path)
+
+
 OPAMP = Profile(
     name="opamp", metrics=METRICS, spec=SPEC, load_spec=_load_opamp_spec,
     data_dir=DATA_DIR,
@@ -1096,6 +1199,19 @@ VCO = Profile(
     label_prefix="pe-vco-", summary_title="VCO summary",
     metric_heading_prefix="VCO ", explorer=None, flag=" --type vco")
 
+FILTER = Profile(
+    name="filter", metrics=FILTER_METRICS, spec="examples/filter_specs/spec_gf180.yaml",
+    load_spec=_load_filter_spec, data_dir=DATA_DIR / "filter",
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate_filter(t, i, text, v, circuit, tech, spec),
+    outcomes=FILTER_OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("bias_infeasible_sizer", "Bias-infeasible (sizer)"),
+                      ("error", "Error"), ("simulated", "Simulated")),
+    coverage_widths="30 12 12 16 10 12", intro=_filter_intro, heading="~",
+    label_prefix="pe-filter-", summary_title="Filter summary",
+    metric_heading_prefix="Filter ", explorer=None, flag=" --type filter")
+
 #: The profiles by circuit type.
 #: The LDOs again, at the capacitor-less benchmark (#396).
 LDO_CAPLESS = replace(
@@ -1105,7 +1221,8 @@ LDO_CAPLESS = replace(
     metric_heading_prefix="Capacitor-less LDO ", flag=" --type ldo-capless")
 
 PROFILES: dict[str, Profile] = {
-    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO)}, "ldo-capless": LDO_CAPLESS}
+    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER)},
+    "ldo-capless": LDO_CAPLESS}
 
 
 def main(argv: list[str] | None = None) -> None:

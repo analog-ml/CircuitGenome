@@ -246,6 +246,18 @@ cutoff error, 1.5 dB of stopband attenuation and 5 % of power
 
 ----
 
+The benchmark
+-------------
+
+``examples/filter_specs/spec_gf180.yaml`` asks for a 1 MHz Butterworth
+low-pass on GF180MCU within 2 mW.  The cutoff is high on purpose: the op-amp
+has to be fast beside it, which costs bias current, so the op-amp and the
+filter's shape decide which circuits pass.  A design run accepts 231 of the
+432 filters; :doc:`../prediction_error` says which, and how far each
+prediction lands from its measurement.
+
+----
+
 What it does not model yet
 --------------------------
 

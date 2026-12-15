@@ -39,7 +39,12 @@ from circuitgenome.synthesizer import to_flat_spice
 from circuitgenome.synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type
 from tests.test_comparator_sizer import SPEC as COMPARATOR_SPEC
 from tests.test_comparator_sizer import _circuit as _comparator
-from circuitgenome.sizer.filter import FILTER_BEST_CRITERIA, FILTER_METRICS, FilterSpec
+from circuitgenome.sizer.filter import (
+    FILTER_BEST_CRITERIA,
+    FILTER_METRICS,
+    FilterSpec,
+    load_filter_spec,
+)
 from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
 from tests.test_filter_sizer import SPEC as FILTER_SPEC
@@ -402,3 +407,16 @@ def test_cli_designs_filters(tmp_path, capsys):
     data = json.loads((tmp_path / "out" / "report.json").read_text())
     assert data["circuit_type"] == "filter"
     assert data["templates"]["sallen_key_lowpass_two_stage"]["enumerated"] == 2
+
+
+@ngspice
+def test_the_filter_benchmark_accepts_a_two_stage_filter_and_rejects_a_one_stage_one():
+    """At 1 MHz within 2 mW a two-stage Sallen-Key filter meets the spec on
+    its measurement; a one-stage multiple-feedback filter's op-amp cannot be
+    made fast enough inside the power bound."""
+    spec = load_filter_spec("examples/filter_specs/spec_gf180.yaml")
+    accepted = _evaluate_filter(_filter_item("sallen_key_lowpass_two_stage", True), None,
+                                _tech(), spec)
+    assert accepted.stage == "accepted", accepted.detail
+    missed = _evaluate_filter(_filter_item("mfb_lowpass_one_stage"), None, _tech(), spec)
+    assert missed.stage == "spec_failed" and "f_cutoff_error" in missed.detail
