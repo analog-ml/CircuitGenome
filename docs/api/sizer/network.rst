@@ -11,5 +11,6 @@ Network
    network/nodal
    network/frequency_response
    network/node_levels
+   network/small_signal
    network/rout
    network/transient
