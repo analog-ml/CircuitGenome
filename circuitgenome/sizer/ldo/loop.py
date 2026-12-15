@@ -2,13 +2,10 @@
 
 Every MOSFET of the LDO -- error amplifier, bias generator and pass device --
 enters :class:`~circuitgenome.sizer.network.nodal.Network` at its own bias
-point, ``(gm, gds, gmb)`` read from the gm/Id table at the ``Vds``/``Vsb``
-the quiescent node levels give it, with its capacitances: ``Cgs``, ``Cgd``
-and ``Cdb``.  ``Cgs`` and ``Cgd`` are the table's AC-measured gate
-capacitances, overlaps included
-(:meth:`~circuitgenome.sizer.devices.gmid_model.GmIdModel.gate_caps`).  Every resistor and sized capacitor (a two-stage error amplifier's
-compensation) enters at its value, and the output capacitor ``cl``
-with its ``esr`` in series.  The load is an ideal current sink, so it adds
+point, with its capacitances, and every resistor and sized capacitor (a
+two-stage error amplifier's compensation) at its value
+(:mod:`~circuitgenome.sizer.network.small_signal`); the output capacitor
+``cl`` is added with its ``esr`` in series.  The load is an ideal current sink, so it adds
 nothing to the small-signal network.  :func:`loop_readings` solves it at one
 load current:
 
@@ -45,13 +42,13 @@ import numpy as np
 
 from circuitgenome.synthesizer.models import Device, SynthesizedCircuit
 
-from ..devices.device_model import SizedDevice, clamped_gm
 from ..devices.gmid_model import GmIdModel
 from ..models import TransistorSizing
 from ..network.frequency_response import gain_sweep, zero_db_crossings
 from ..network.nodal import Network, circuit_poles, has_rhp_pole
-from ..network.node_levels import device_bias, estimate_node_levels
+from ..network.node_levels import estimate_node_levels
 from ..network.rails import RAILS, rail_level
+from ..network.small_signal import small_signal_params, stamp_devices
 from .buffer import EA_OUTPUT, FOLLOWER_REF
 from .models import LdoSpec
 
@@ -72,10 +69,6 @@ _OPENED_INPUT, _TEST_CURRENT, _EA_OUTPUT_CURRENT = "ea_in", "i_test", "i_ea_out"
 
 #: The node between the output capacitor and its series resistance.
 _CL_NODE = "cl_esr"
-
-#: The value of a resistor the sizer left unsized: the netlist's placeholder.
-PLACEHOLDER_OHMS = 1e3
-
 
 def quiescent_levels(circuit: SynthesizedCircuit, model: GmIdModel,
                      sizing: dict[str, TransistorSizing],
@@ -102,30 +95,6 @@ def quiescent_levels(circuit: SynthesizedCircuit, model: GmIdModel,
         [d for d in devices if d.type in ("nmos", "pmos")],
         [d for d in devices if d.type == "resistor"],
         resistor_ohms, sizing, model, pinned)
-
-
-def _small_signal(devices: list[Device], model: GmIdModel,
-                  sizing: dict[str, TransistorSizing],
-                  levels: dict[str, float]) -> dict[str, tuple[float, ...]]:
-    """``(gm, gds, gmb, Cgs, Cgd, Cdb)`` of every sized MOSFET at its own bias.
-
-    :param devices: the LDO's devices.
-    :param model: the gm/Id model.
-    :param sizing: every MOSFET's sizing.
-    :param levels: the quiescent node levels.
-    :returns: device ref -> its conductances in A/V and capacitances in F.
-    """
-    params = {}
-    for d in devices:
-        s = sizing.get(d.ref)
-        if d.type not in ("nmos", "pmos") or s is None:
-            continue
-        vds, vsb = device_bias(d, levels)
-        sd = SizedDevice(model, d, s)
-        gmb = sd.gmb(vsb or 0.0) if d.terminals.get("b") != d.terminals.get("s") else 0.0
-        cgs, cgd = model.gate_caps(d.type, s.w_um, s.l_um, s.ids_a)
-        params[d.ref] = (clamped_gm(model, d.type, s), sd.gds(vds), gmb, cgs, cgd, sd.cdb)
-    return params
 
 
 def input_supply(devices: list[Device]) -> str:
@@ -158,9 +127,10 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
     """The LDO's small-signal network.
 
     :param devices: the LDO's devices.
-    :param params: :func:`_small_signal` by MOSFET ref.
-    :param resistor_ohms: resistor values by ref; one missing is
-        :data:`PLACEHOLDER_OHMS`.
+    :param params: :func:`~circuitgenome.sizer.network.small_signal.small_signal_params`
+        by MOSFET ref.
+    :param resistor_ohms: resistor values by ref; one missing is the
+        netlist's placeholder.
     :param capacitor_f: capacitor values by ref; one missing is left out.
     :param spec: the LDO spec, for ``cl`` and ``esr``.
     :param opened: open the loop at the error amplifier's ``fb`` input.
@@ -171,20 +141,8 @@ def _network(devices: list[Device], params: dict, resistor_ohms: dict[str, float
     net = Network()
     for name in sorted({n for d in devices for n in d.terminals.values()} - held):
         net.node(name)
-    for d in devices:
-        t = d.terminals
-        if d.ref in params:
-            gm, gds, gmb, cgs, cgd, cdb = params[d.ref]
-            gate = _OPENED_INPUT if opened and t.get("g") == FB else t.get("g")
-            net.mosfet(t.get("d"), gate, t.get("s"), gm, gds, b=t.get("b"), gmb=gmb)
-            net.cap(gate, t.get("s"), cgs)
-            net.cap(gate, t.get("d"), cgd)
-            net.cap(t.get("d"), t.get("b"), cdb)
-        elif d.type == "resistor":
-            net.conductance(t.get("t1"), t.get("t2"),
-                            1.0 / resistor_ohms.get(d.ref, PLACEHOLDER_OHMS))
-        elif d.type == "capacitor" and d.ref in capacitor_f:
-            net.cap(t.get("p"), t.get("m"), capacitor_f[d.ref])
+    stamp_devices(net, devices, params, resistor_ohms, capacitor_f,
+                  gate_nets={FB: _OPENED_INPUT} if opened else None)
     if spec.esr > 0:
         net.node(_CL_NODE)
         net.conductance(VOUT, _CL_NODE, 1.0 / spec.esr)
@@ -215,7 +173,7 @@ def node_drive(circuit: SynthesizedCircuit, model: GmIdModel,
     """
     devices = [d for _, d in circuit.devices]
     levels = quiescent_levels(circuit, model, sizing, resistor_ohms, spec, gate_v)
-    params = _small_signal(devices, model, sizing, levels)
+    params = small_signal_params(devices, model, sizing, levels)
     opened = _network(devices, params, resistor_ohms, {}, spec, opened=True)
     return _drive(opened, devices)[:3]
 
@@ -286,7 +244,7 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
     """
     devices = [d for _, d in circuit.devices]
     levels = quiescent_levels(circuit, model, sizing, resistor_ohms, spec, gate_v)
-    params = _small_signal(devices, model, sizing, levels)
+    params = small_signal_params(devices, model, sizing, levels)
     out: dict[str, float | None] = dict.fromkeys(
         ("loop_gain", "phase_margin_deg", "crossover_hz", "line_v_per_v", "zout_ohm",
          "ea_gm", "ea_out_ohm", "ea_out_cap_f", "ea_gain"))

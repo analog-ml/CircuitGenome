@@ -58,6 +58,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ The whole-transistor small-signal network the LDO reads is shared in `network/` ([#517](https://github.com/analog-ml/CircuitGenome/pull/517)).
 - ♻️ A template names the op-amp it embeds in one entry; LDO templates use it ([#515](https://github.com/analog-ml/CircuitGenome/pull/515)).
 - ♻️ The op-amp model reads each gate's AC-measured capacitance, as the LDO does ([#474](https://github.com/analog-ml/CircuitGenome/pull/474)).
 - ✨ Comparator delay and offset follow the currents the sized switches really pass ([#465](https://github.com/analog-ml/CircuitGenome/pull/465)).

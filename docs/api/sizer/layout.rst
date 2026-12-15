@@ -59,6 +59,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── nodal.py                 a circuit as node equations, and its poles
    │   ├── frequency_response.py    a loop's gain sweep, 0 dB crossings and phase margins
    │   ├── node_levels.py           the DC level of each net
+   │   ├── small_signal.py          a sized circuit's whole transistors in the node equations
    │   ├── rout.py                  cascode-aware output resistance
    │   └── transient.py             a sized circuit's nodes followed in time, from the I–V table
    ├── spice/                       TOOLBOX: SPICE text and the simulator
