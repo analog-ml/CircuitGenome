@@ -63,7 +63,14 @@ Lines are added when a type's benchmark step shows what matters.
       instead of the external `ibias`.
 - [ ] Noise on the output.
 - [ ] Minimum supply: the lowest `vdd` at which it still regulates.
-- [ ] Start-up time.
+- [ ] Start-up circuit (a `startup` slot). Left out of v1: in ngspice every
+      regulating circuit starts from a supply ramp, the slowest in 13 ms at
+      −40 °C, and a DC solve begun at the dead state lands on the working
+      one. With device mismatch on, 1 of 80 draws settled at 0.5 V, so the
+      case for it comes with the mismatch spread above. Two NMOS and a
+      resistor that pull the current sources' gate down while the output is
+      low would do; about 0.5 µA left over once started.
+- [ ] Start-up time as a metric. The start-up check already reads it.
 - [ ] Self-biased bandgap without an op-amp.
 - [ ] Transistor tables at other temperatures, so the op-amp's and the current
       sources' part of the drift is predicted.

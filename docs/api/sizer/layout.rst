@@ -30,7 +30,9 @@ toolbox: ``devices/``, ``network/`` and ``spice/`` hold for any circuit type
 and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
 amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM or double-tail
 comparator, ``vco/`` a ring VCO, current-starved or differential, and ``filter/`` an
-active filter, whose op-amp it hands to the op-amp sizer too.  ``opamp/`` opens with what a caller of the
+active filter, whose op-amp it hands to the op-amp sizer too.  ``bandgap/``
+holds the bandgap reference's start-up check; its sizer is not built yet.
+``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
 ``knob_space.py`` defines the knobs the two searches turn.
@@ -112,6 +114,9 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── network.py               the network's values, and the ideal response they make
    │   ├── response.py              the sweep, the metrics read off it, and the predicted response
    │   └── verify.py                simulate_filter: one AC sweep and one operating point
+   │
+   ├── bandgap/                     BANDGAP: an op-amp, PMOS current sources and a PNP core
+   │   └── startup.py               simulate_startup: the supply ramped from 0 V, and whether the output arrives
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
