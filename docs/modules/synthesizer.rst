@@ -956,9 +956,14 @@ The six with a resistor load are built like the others, but their gain, near
 20 dB, is too low to hold the loop; rejecting them is the bandgap sizer's
 job.
 
-**Start-up.**  The loop has a second resting state: no current anywhere,
-with both core nodes at ground.  The circuits here have nothing that kicks
-them out of it; a simulation is started from the working state.
+**Start-up.**  The loop's two nodes are also equal when no current flows
+anywhere and the output is at 0 V, and a circuit resting there would never
+switch on.  ngspice does not find that state in these circuits: the current
+sources' gate is not held at the supply when nothing flows, so the sources
+pass a little current and the loop pulls itself up.  No start-up circuit is
+built.  A sized bandgap is instead switched on in a simulation, its supply
+rising from 0 V, and one whose output does not arrive is rejected
+(:mod:`~circuitgenome.sizer.bandgap.startup`).
 
 Analysis
 --------

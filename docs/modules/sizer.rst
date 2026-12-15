@@ -359,3 +359,4 @@ Further reading
    ../api/sizer/comparator
    ../api/sizer/vco
    ../api/sizer/filter
+   ../api/sizer/bandgap

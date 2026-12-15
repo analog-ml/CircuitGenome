@@ -3,7 +3,9 @@
 A sized circuit is measured with its supply on net ``vdd`` and its external
 bias current on net ``ibias``.  :func:`supply_and_bias` writes those two
 sources, and :func:`iref_sink` reads from the circuit which way the bias
-current must flow.  Both hold for any circuit type.
+current must flow.  :func:`ramped_supply_and_bias` writes the same two
+sources rising from zero, for a circuit that is switched on.  All hold for
+any circuit type.
 """
 from __future__ import annotations
 
@@ -59,3 +61,24 @@ def supply_and_bias(vdd: float, ibias: float, sup_ac: bool = False,
         f"Vsup vdd 0 dc {vdd}{' ac 1' if sup_ac else ''}\n"
         f"{iref}\n"
     )
+
+
+def ramped_supply_and_bias(vdd: float, ibias: float, ramp_s: float,
+                           sink: bool = False) -> str:
+    """Supply and bias-current sources that rise together from zero.
+
+    Both climb in a straight line over ``ramp_s`` and then hold, as when a
+    chip is switched on: the bias current comes from a circuit on the same
+    supply, so it is not there before the supply is.  For a transient that
+    starts from a circuit with no voltage anywhere.
+
+    :param vdd: the supply's final level in V, on net ``vdd``.
+    :param ibias: the reference current's final level in A, on net ``ibias``.
+    :param ramp_s: how long the rise takes, in s.
+    :param sink: pull the reference current out of the pin (:func:`iref_sink`).
+    :returns: the two source lines.
+    """
+    ramp = "pwl(0 0 {t:g} {level})"
+    iref = "Iref ibias 0 " if sink else "Iref 0 ibias "
+    return (f"Vsup vdd 0 {ramp.format(t=ramp_s, level=vdd)}\n"
+            f"{iref}{ramp.format(t=ramp_s, level=ibias)}\n")

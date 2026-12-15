@@ -202,13 +202,31 @@ def ngspice(test):
     return pytest.mark.spice(skip(test))
 
 
-def _over_temperature(circuit, temps: tuple[float, float, float] = (-40.0, 125.0, 55.0)):
-    """Size a bandgap by hand and solve it over temperature.
+def _hand_sized(circuit):
+    """A bandgap's netlist and a sizing set by hand.
 
     The op-amp is sized by the op-amp sizer to ``OPAMP_SPEC``; the current
-    sources, the resistors and the PNP count are the constants above.  The
-    solver starts from the working state (``.nodeset``): starting up from
-    zero is a later step's concern (#499).
+    sources, the resistors and the PNP count are the constants above.
+
+    :param circuit: a bandgap circuit.
+    :returns: ``(flat netlist text, sizing)``.
+    """
+    tech = load_tech("gf180mcu")
+    sizing = size_embedded_opamp(recognize_embedded_opamp(circuit), tech, OPAMP_SPEC)
+    sources = {ref: TransistorSizing(ref, SOURCE_W_UM, SOURCE_L_UM, IBIAS, VDD - V_GATE, 0.2)
+               for ref in (f"mp{k}_current_sources" for k in (1, 2, 3))}
+    return to_flat_spice(circuit), replace(
+        sizing, transistors={**sizing.transistors, **sources},
+        resistors={**sizing.resistors, "r1_pnp_core": R1_OHM, "r2_pnp_core": R2_OHM},
+        bjt_counts={"q2_pnp_core": PNP_RATIO})
+
+
+def _over_temperature(circuit, temps: tuple[float, float, float] = (-40.0, 125.0, 55.0)):
+    """Size a bandgap by hand (:func:`_hand_sized`) and solve it over
+    temperature.
+
+    The solver is pointed at the working state (``.nodeset``); whether a
+    circuit gets there by itself is the start-up check's question (#499).
 
     :param circuit: a bandgap circuit.
     :param temps: the sweep's first temperature, last temperature and step,
@@ -217,14 +235,8 @@ def _over_temperature(circuit, temps: tuple[float, float, float] = (-40.0, 125.0
         in V; ``None`` when ngspice gives no result.
     """
     tech = load_tech("gf180mcu")
-    sizing = size_embedded_opamp(recognize_embedded_opamp(circuit), tech, OPAMP_SPEC)
-    sources = {ref: TransistorSizing(ref, SOURCE_W_UM, SOURCE_L_UM, IBIAS, VDD - V_GATE, 0.2)
-               for ref in (f"mp{k}_current_sources" for k in (1, 2, 3))}
-    sizing = replace(
-        sizing, transistors={**sizing.transistors, **sources},
-        resistors={**sizing.resistors, "r1_pnp_core": R1_OHM, "r2_pnp_core": R2_OHM},
-        bjt_counts={"q2_pnp_core": PNP_RATIO})
-    name, ports, body = parse_subckt(to_flat_spice(circuit))
+    netlist, sizing = _hand_sized(circuit)
+    name, ports, body = parse_subckt(netlist)
     body = inject_sizes(body, sizing)
     vectors = ["v(vref)", "v(xdut.net_unit)", "v(xdut.net_group)"]
     deck = (dut(tech, name, body).replace("__PORTS__", " ".join(ports)) + PRECISE_OPTIONS
