@@ -50,7 +50,9 @@ and measured by :func:`~.filter.verify.simulate_filter`
 (:mod:`~circuitgenome.sizer.filter`).  A bandgap reference from
 ``synthesize(circuit_type="bandgap")`` is sized by
 :func:`~.bandgap.sizer.size_bandgap` to a
-:class:`~.bandgap.models.BandgapSpec` (:mod:`~circuitgenome.sizer.bandgap`).
+:class:`~.bandgap.models.BandgapSpec` and measured by
+:func:`~.bandgap.verify.simulate_bandgap`
+(:mod:`~circuitgenome.sizer.bandgap`).
 """
 from .loader import load_tech
 from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -81,7 +83,13 @@ from .comparator import (
 )
 from .vco import VCO_METRICS, VcoSpec, load_vco_spec, simulate_vco, size_vco
 from .filter import FILTER_METRICS, FilterSpec, load_filter_spec, simulate_filter, size_filter
-from .bandgap import BANDGAP_METRICS, BandgapSpec, load_bandgap_spec, size_bandgap
+from .bandgap import (
+    BANDGAP_METRICS,
+    BandgapSpec,
+    load_bandgap_spec,
+    simulate_bandgap,
+    size_bandgap,
+)
 
 __all__ = [
     "load_spec",
@@ -134,6 +142,7 @@ __all__ = [
     "FilterSpec",
     "FILTER_METRICS",
     "size_bandgap",
+    "simulate_bandgap",
     "load_bandgap_spec",
     "BandgapSpec",
     "BANDGAP_METRICS",

@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `simulate_bandgap` measures a sized bandgap in ngspice, after a start-up check ([#528](https://github.com/analog-ml/CircuitGenome/pull/528)).
 - ✨ `size_bandgap` sizes a bandgap reference and predicts its six metrics ([#527](https://github.com/analog-ml/CircuitGenome/pull/527)).
 - ✨ A bandgap start-up check: the supply ramps from 0 V and the output must arrive ([#525](https://github.com/analog-ml/CircuitGenome/pull/525)).
 - ✨ `synthesize --type bandgap`: bandgap references over a PNP core ([#524](https://github.com/analog-ml/CircuitGenome/pull/524)).

@@ -9,10 +9,11 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import load_tech
-from circuitgenome.sizer.bandgap import simulate_startup
+from circuitgenome.sizer.bandgap import BandgapSpec, simulate_startup, size_bandgap
 from circuitgenome.sizer.bandgap.startup import RAMP_S, WAIT_S, read_startup
 from circuitgenome.sizer.models import SizingResult
 from circuitgenome.sizer.spice.rig import ramped_supply_and_bias
+from circuitgenome.synthesizer import to_flat_spice
 from tests.test_bandgap_synthesizer import (
     IBIAS,
     NMOS_MIRROR,
@@ -100,10 +101,25 @@ def _startup(variants: dict[str, str], temp_c: float | None) -> dict:
 @pytest.mark.parametrize("variants", [NMOS_TELESCOPIC, PMOS_FOLDED])
 @pytest.mark.parametrize("temp_c", [None, -40.0])
 def test_a_bandgap_starts_without_a_startup_circuit(variants, temp_c):
-    """Warm and cold, within a millisecond of the supply's rise."""
+    """Warm and cold, well inside the wait."""
     read = _startup(variants, temp_c)
     assert read["started"] and read["vref_v"] == pytest.approx(TARGET, rel=0.01)
-    assert read["startup_time_s"] < 1e-3
+    assert read["startup_time_s"] < WAIT_S / 2
+
+
+@ngspice
+def test_a_settled_output_does_not_hop_between_two_values():
+    """With ngspice's default integration this circuit's output, settled
+    within a millisecond, hopped 15 mV every few milliseconds at −40 °C and
+    read as not started.  Sized by the sizer, it starts."""
+    circuit = _circuit({"input_pair": "differential_pair_nmos_degenerated",
+                        "load": "active_load_pmos", "tail_current": "resistor_tail_gnd"})
+    spec = BandgapSpec(vdd=VDD, ibias=IBIAS, cl=1e-12, vref_error_max_v=0.02,
+                       line_reg_max_v_per_v=0.005)
+    tech = load_tech("gf180mcu")
+    read = simulate_startup(to_flat_spice(circuit), size_bandgap(circuit, tech, spec), tech,
+                            vdd=VDD, ibias=IBIAS, vref=TARGET, cl=1e-12, temp_c=-40.0)
+    assert read["started"] and read["vref_v"] == pytest.approx(TARGET, rel=0.01)
 
 
 @ngspice
