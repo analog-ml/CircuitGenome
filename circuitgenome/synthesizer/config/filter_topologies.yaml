@@ -1,0 +1,81 @@
+# Active-filter topology templates.  Same schema as opamp_topologies.yaml.
+#
+# A filter is one op-amp with a resistor-capacitor network around it.  The
+# op-amp is an op-amp template, named in the filter template's `embeds`
+# entry, so its devices carry the same names (<ref>_<slot>) as in that op-amp
+# and the filter sizer sizes it with the op-amp sizer.
+#
+# Which op-amp input inverts follows from the op-amp template's wiring:
+#   one_stage_opamp               in2 inverts: its device has its drain on
+#                                 the output node (directly or through a
+#                                 common-gate cascode); in1 does not.
+#   two_stage_opamp_single_ended  the second stage inverts once more, so
+#                                 in1 inverts and in2 does not.
+#
+# Two shapes, each with either op-amp:
+#   Sallen-Key          the op-amp is a unity-gain follower: its inverting
+#                       input on its output, the network on the other input.
+#   multiple-feedback   the op-amp inverts: the network on its inverting
+#                       input, its other input on the external vcm.
+
+topologies:
+
+  # ── SALLEN-KEY LOW-PASS, ONE-STAGE OP-AMP ───────────────────────────────
+  - name: sallen_key_lowpass_one_stage
+    config:
+      output_type: single_ended
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: net_ampin, in2: out}
+    external_ports: [ibias, in, out, vdd!, gnd!]
+    slots:
+      - {name: filter_network, category: sallen_key_network}
+    connections:
+      - {slot: filter_network, port: in,     net: in}
+      - {slot: filter_network, port: amp_in, net: net_ampin}
+      - {slot: filter_network, port: out,    net: out}
+
+  # ── SALLEN-KEY LOW-PASS, TWO-STAGE OP-AMP ───────────────────────────────
+  - name: sallen_key_lowpass_two_stage
+    config:
+      output_type: single_ended
+    embeds:
+      template: two_stage_opamp_single_ended
+      nets: {in2: net_ampin, in1: out}
+    external_ports: [ibias, in, out, vdd!, gnd!]
+    slots:
+      - {name: filter_network, category: sallen_key_network}
+    connections:
+      - {slot: filter_network, port: in,     net: in}
+      - {slot: filter_network, port: amp_in, net: net_ampin}
+      - {slot: filter_network, port: out,    net: out}
+
+  # ── MULTIPLE-FEEDBACK LOW-PASS, ONE-STAGE OP-AMP ────────────────────────
+  - name: mfb_lowpass_one_stage
+    config:
+      output_type: single_ended
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: vcm, in2: net_ampin}
+    external_ports: [ibias, in, out, vcm, vdd!, gnd!]
+    slots:
+      - {name: filter_network, category: mfb_network}
+    connections:
+      - {slot: filter_network, port: in,     net: in}
+      - {slot: filter_network, port: amp_in, net: net_ampin}
+      - {slot: filter_network, port: out,    net: out}
+
+  # ── MULTIPLE-FEEDBACK LOW-PASS, TWO-STAGE OP-AMP ────────────────────────
+  - name: mfb_lowpass_two_stage
+    config:
+      output_type: single_ended
+    embeds:
+      template: two_stage_opamp_single_ended
+      nets: {in2: vcm, in1: net_ampin}
+    external_ports: [ibias, in, out, vcm, vdd!, gnd!]
+    slots:
+      - {name: filter_network, category: mfb_network}
+    connections:
+      - {slot: filter_network, port: in,     net: in}
+      - {slot: filter_network, port: amp_in, net: net_ampin}
+      - {slot: filter_network, port: out,    net: out}

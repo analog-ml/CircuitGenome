@@ -1,0 +1,61 @@
+# Active-filter module variant definitions: only the categories a filter adds.
+# The op-amp's blocks come from opamp_modules.yaml; for circuit_type "filter"
+# the loader merges this file over that one.
+#
+# A filter here is one op-amp with a network of resistors and capacitors
+# around it.  The network's shape decides the kind of filter, and each shape
+# wires the op-amp's inputs its own way, so each shape has its own category:
+# a template takes only the networks that fit its wiring.  All share one
+# port signature:
+#   in     : the filter's input
+#   amp_in : the op-amp input the network drives
+#   out    : the op-amp's output, which is the filter's output
+#   gnd    : ground
+#
+# Component names follow the usual textbook figures; the sizer sets the
+# values (issue #492).
+
+modules:
+
+  # ── SALLEN-KEY NETWORKS ─────────────────────────────────────────────────
+  # The op-amp is a unity-gain follower (its output on its inverting input)
+  # and amp_in is its non-inverting input.  Two resistors in series carry the
+  # signal to amp_in; c1 feeds the output back to the node between them, and
+  # c2 shunts amp_in to ground.  At DC no current flows, so amp_in sits at
+  # the input's level and nothing resistive loads the op-amp's output.
+  #   cutoff  f0 = 1 / (2π·√(r1·r2·c1·c2))
+  - name: sallen_key_lowpass
+    category: sallen_key_network
+    display_name: "Sallen-Key Low-Pass Network"
+    ports:
+      - {name: in,     role: input}
+      - {name: amp_in, role: output}
+      - {name: out,    role: input}
+      - {name: gnd,    role: supply}
+    devices:
+      - {ref: r1, type: resistor,  t1: in,  t2: mid}
+      - {ref: r2, type: resistor,  t1: mid, t2: amp_in}
+      - {ref: c1, type: capacitor, p: mid,    m: out}
+      - {ref: c2, type: capacitor, p: amp_in, m: gnd}
+
+  # ── MULTIPLE-FEEDBACK NETWORKS ──────────────────────────────────────────
+  # The op-amp inverts: amp_in is its inverting input, held at the level of
+  # its other input (vcm) by the feedback.  r1 brings the signal to a middle
+  # node, r3 carries it on to amp_in, and two paths return from the output:
+  # r2 to the middle node and c2 to amp_in; c1 shunts the middle node to
+  # ground.  r2 loads the op-amp's output at DC.
+  #   cutoff  f0 = 1 / (2π·√(r2·r3·c1·c2)),  passband gain = −r2/r1
+  - name: mfb_lowpass
+    category: mfb_network
+    display_name: "Multiple-Feedback Low-Pass Network"
+    ports:
+      - {name: in,     role: input}
+      - {name: amp_in, role: output}
+      - {name: out,    role: input}
+      - {name: gnd,    role: supply}
+    devices:
+      - {ref: r1, type: resistor,  t1: in,  t2: mid}
+      - {ref: r2, type: resistor,  t1: mid, t2: out}
+      - {ref: r3, type: resistor,  t1: mid, t2: amp_in}
+      - {ref: c1, type: capacitor, p: mid,    m: gnd}
+      - {ref: c2, type: capacitor, p: amp_in, m: out}
