@@ -73,7 +73,12 @@ Lines are added when a type's benchmark step shows what matters.
 - [ ] Start-up time as a metric. The start-up check already reads it.
 - [ ] Self-biased bandgap without an op-amp.
 - [ ] Transistor tables at other temperatures, so the op-amp's and the current
-      sources' part of the drift is predicted.
+      sources' part of the drift is predicted. Today the prediction is the
+      PNP's alone, 8.7 ppm/°C at 10 µA, against 13–24 measured with a cascode
+      op-amp and 46–60 with a plain mirror.
+- [ ] The PNP's capacitance in the loop model (a capacitance column in the
+      PNP table). The loop crosses 0 dB at 20–30 MHz and the model reads the
+      phase margin 7–14° high.
 - [ ] Retarget loop and knob search on measured metrics.
 
 ## Charge pump

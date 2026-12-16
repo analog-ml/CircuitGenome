@@ -1,9 +1,20 @@
-"""The bandgap reference: its start-up check.
+"""The bandgap reference sizer: an op-amp, three current sources and a PNP
+core.
 
-:func:`~.startup.simulate_startup` switches a sized bandgap on in ngspice,
-its supply rising from 0 V, and reports whether the output arrives at its
-level.  The bandgap's spec, sizer and other benches are not built yet.
+:func:`~.sizer.size_bandgap` sizes a bandgap circuit to a
+:class:`~.models.BandgapSpec` and predicts its
+:data:`~.models.BANDGAP_METRICS`.  The core's resistors come from the PNP's
+table (:mod:`~circuitgenome.sizer.bandgap.core`), the op-amp is sized by the
+op-amp sizer (:mod:`~circuitgenome.sizer.opamp.embedded`), and the loop's
+readings come from the whole sized circuit's node equations
+(:mod:`~circuitgenome.sizer.bandgap.loop`).
+:func:`~.startup.simulate_startup` switches a sized bandgap on in ngspice
+and reports whether its output arrives.
 """
+from .loader import load_bandgap_spec
+from .models import BANDGAP_BEST_CRITERIA, BANDGAP_METRICS, BandgapSpec
+from .sizer import size_bandgap
 from .startup import simulate_startup
 
-__all__ = ["simulate_startup"]
+__all__ = ["BANDGAP_BEST_CRITERIA", "BANDGAP_METRICS", "BandgapSpec", "load_bandgap_spec",
+           "simulate_startup", "size_bandgap"]

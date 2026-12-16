@@ -954,7 +954,7 @@ that level; a PMOS pair's does not, unless its load is a folded cascode
 
 The six with a resistor load are built like the others, but their gain, near
 20 dB, is too low to hold the loop; rejecting them is the bandgap sizer's
-job.
+job (:doc:`../theory/bandgap_sizing`).
 
 **Start-up.**  The loop's two nodes are also equal when no current flows
 anywhere and the output is at 0 V, and a circuit resting there would never
