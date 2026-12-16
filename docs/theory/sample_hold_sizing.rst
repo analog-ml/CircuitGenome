@@ -140,9 +140,9 @@ speed, its slewing and the range its devices work in are all in the table.
 - **Acquisition time.**  The input steps across the whole range and the
   circuit is followed in time.  The acquisition time is when the output has
   come to stay within ``settle_tol`` of where it ends
-  (:func:`~circuitgenome.sizer.spice.waveform.settled_at`), the slower of
-  the step up and the step down.  A follower still moving as the track
-  phase ends has none.
+  (:func:`~circuitgenome.sizer.sample_hold.tracking.acquired_at`, which the
+  ngspice bench reads its own waveform with), the slower of the step up and
+  the step down.  A follower still moving as the track phase ends has none.
 - **Power.**  What the supply delivers at rest, the input mid-range.
 
 .. literalinclude:: ../../circuitgenome/sizer/sample_hold/tracking.py
@@ -182,8 +182,10 @@ is slow.  Resistor loads have very little gain.
 How well it predicts
 --------------------
 
-Against ngspice on six circuits (each switch on a folded-cascode follower,
-and a transmission gate on each of the four loads above):
+Against ngspice
+(:func:`~circuitgenome.sizer.sample_hold.verify.simulate_sample_hold`) on six
+circuits (each switch on a folded-cascode follower, and a transmission gate
+on each of the four loads above):
 
 - the acquisition time is predicted within 10 %;
 - the tracking error within 1.5 mV;

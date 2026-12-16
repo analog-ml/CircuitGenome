@@ -15,6 +15,7 @@ from circuitgenome.sizer.sample_hold import (
     SAMPLE_HOLD_METRICS,
     SampleHoldSpec,
     load_sample_hold_spec,
+    simulate_sample_hold,
     size_sample_hold,
 )
 from circuitgenome.sizer.sample_hold.sizer import (
@@ -29,10 +30,8 @@ from circuitgenome.sizer.sample_hold.sizer import (
     worst_pedestal,
 )
 from circuitgenome.sizer.sample_hold.tracking import TrackingCircuit
-from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt, unsized_mos_refs
-from circuitgenome.sizer.spice.ngspice import ngspice_available, run
-from circuitgenome.sizer.spice.rig import iref_sink, supply_and_bias
-from circuitgenome.sizer.spice.waveform import settled_at
+from circuitgenome.sizer.spice.netlist import parse_subckt, unsized_mos_refs
+from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
 from tests.test_sample_hold_synthesizer import GATE, NMOS, PMOS, _circuits, _devices
 
@@ -281,51 +280,11 @@ def test_the_tracking_circuit_rests_on_its_input_and_draws_the_followers_current
 def _measured(circuit, result) -> dict:
     """One sized circuit's four metrics, read in ngspice.
 
-    Five track-and-hold cycles, the input moving mid-hold from the middle of
-    its range to the bottom, the top, the bottom and the middle again.
-
     :param circuit: the circuit.
     :param result: its sizing.
-    :returns: the metrics under the sizer's keys.
+    :returns: the bench's reading.
     """
-    name, ports, body = parse_subckt(to_flat_spice(circuit))
-    period, edge = SPEC.t_track + SPEC.t_hold, 1e-9
-    levels = [SPEC.vin_mid, SPEC.vin_min, SPEC.vin_max, SPEC.vin_min, SPEC.vin_mid]
-    clock, signal = [(0.0, SPEC.vdd)], [(0.0, levels[0])]
-    for k in range(len(levels)):
-        start = k * period
-        if k:
-            clock += [(start, 0.0), (start + edge, SPEC.vdd)]
-        clock += [(start + SPEC.t_track, SPEC.vdd), (start + SPEC.t_track + edge, 0.0)]
-        if k + 1 < len(levels):
-            moves = start + SPEC.t_track + SPEC.t_hold / 2
-            signal += [(moves, levels[k]), (moves + 10 * edge, levels[k + 1])]
-
-    def pwl(points, flip=False):
-        return " ".join(f"{t:.12g} {SPEC.vdd - v if flip else v:g}" for t, v in points)
-
-    netmap, step = {"vdd!": "vdd", "gnd!": "0"}, period / 2000
-    deck = (dut(TECH, name, inject_sizes(body, result)).replace("__PORTS__", " ".join(ports))
-            + supply_and_bias(SPEC.vdd, SPEC.ibias, sink=iref_sink(body))
-            + f"Vclk clk 0 PWL({pwl(clock)})\nVclkb clkb 0 PWL({pwl(clock, flip=True)})\n"
-            + f"Vin in 0 PWL({pwl(signal)})\nCl out 0 {SPEC.cl}\n"
-            + f"Xdut {' '.join(netmap.get(p, p) for p in ports)} {name}\n"
-            + f".control\ntran {step:.12g} {len(levels) * period:.12g} 0 {step:.12g}\n"
-            + "wrdata __OUT__ v(out) i(Vsup)\n.endc\n.end\n")
-    table = run(deck)
-    time, out = table[:, 0], table[:, 1]
-    acquisition, jumps, errors = [], [], []
-    for k, level in enumerate(levels):
-        start, opens = k * period, k * period + SPEC.t_track
-        tracked = float(np.interp(opens - 2 * edge, time, out))
-        errors.append(abs(tracked - level))
-        jumps.append(abs(float(np.interp(start + period - 2 * edge, time, out)) - tracked))
-        if k and abs(level - levels[k - 1]) > 0.9 * (SPEC.vin_max - SPEC.vin_min):
-            phase = (time >= start) & (time <= opens - 2 * edge)
-            acquisition.append(settled_at(time[phase], out[phase], tracked, SPEC.settle_tol)
-                               - start)
-    return {"acquisition_time_s": max(acquisition), "pedestal_v": max(jumps),
-            "tracking_error_v": max(errors), "power_w": -float(np.mean(table[:, 3])) * SPEC.vdd}
+    return simulate_sample_hold(to_flat_spice(circuit), result, TECH, SPEC)
 
 
 @pytest.mark.spice

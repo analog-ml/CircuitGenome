@@ -13,8 +13,8 @@ the current the I–V table gives it at its own gate and drain voltages.
 * **Acquisition time.**  The input steps across the whole range, and the
   circuit is followed in time until the track phase ends.  The acquisition
   time is when the output has come to stay within ``settle_tol`` of where it
-  ends (:func:`~circuitgenome.sizer.spice.waveform.settled_at`, the bench's
-  own reader), the slower of the step up and the step down.
+  ends (:func:`acquired_at`, which the bench reads its own waveform with),
+  the slower of the step up and the step down.
 * **Power.**  What the supply delivers at rest with the input mid-range.
 
 Nothing here says which followers suit an input range.  A follower pushed
@@ -50,6 +50,28 @@ STEP_EDGE_S = 1e-9
 ACQUISITION_STEPS = 1500
 #: The most halvings of one such step when it would move a node too far.
 _MAX_HALVINGS = 6
+#: The end of the track phase, as a fraction of it.  An output that comes
+#: within the tolerance only there was still moving when the phase ended: it
+#: has not settled.
+LATE_FRACTION = 0.05
+
+
+def acquired_at(time_s: np.ndarray, output_v: np.ndarray, spec: SampleHoldSpec) -> float | None:
+    """How long into a track phase the output has settled.
+
+    The prediction and the ngspice bench both read a track phase with this.
+
+    :param time_s: the sample times in s, from the phase's start to its end.
+    :param output_v: the output at those times, in V.
+    :param spec: the sample-and-hold spec.
+    :returns: the time in s from the phase's start after which the output
+        stays within ``settle_tol`` of where it ends; ``None`` when that is
+        in the last :data:`LATE_FRACTION` of the track phase.
+    """
+    settled = settled_at(time_s, output_v, float(output_v[-1]), spec.settle_tol)
+    if settled is None or settled - time_s[0] > (1.0 - LATE_FRACTION) * spec.t_track:
+        return None
+    return float(settled - time_s[0])
 
 
 class TrackingCircuit:
@@ -142,15 +164,14 @@ class TrackingCircuit:
         """How long the output takes to settle after a full-range step.
 
         :returns: the time in s after which the output stays within
-            ``settle_tol`` of where it ends the track phase, the slower of
-            the step up and the step down; ``None`` when it is still moving
-            by more than that as the phase ends.
+            ``settle_tol`` of where it ends the track phase
+            (:func:`acquired_at`), the slower of the step up and the step
+            down; ``None`` when either has not settled.
         """
         spec, slowest = self.spec, 0.0
         for v_from, v_to in ((spec.vin_min, spec.vin_max), (spec.vin_max, spec.vin_min)):
-            times, output = self.step_response(v_from, v_to)
-            settled = settled_at(times, output, float(output[-1]), spec.settle_tol)
-            if settled is None or settled > times[-1] - spec.t_track / 20.0:
+            settled = acquired_at(*self.step_response(v_from, v_to), spec)
+            if settled is None:
                 return None
             slowest = max(slowest, settled)
         return slowest
