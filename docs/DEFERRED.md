@@ -19,11 +19,11 @@ Lines are added when a type's benchmark step shows what matters.
 
 ## Active filter
 
-- [ ] Buffered two-stage op-amps (`two_stage_opamp_buffered_single_ended`,
+- [x] Buffered two-stage op-amps (`two_stage_opamp_buffered_single_ended`,
       648 more circuits). The natural fit for multiple-feedback, whose
-      resistor loads the op-amp's output.
-- [ ] High-pass versions: the same networks with resistors and capacitors
-      swapped.
+      resistor loads the op-amp's output. (#545)
+- [x] High-pass versions: the same networks with resistors and capacitors
+      swapped. (#546)
 - [ ] Tow-Thomas biquad and higher orders (need an op-amp placed more than
       once).
 - [ ] Gm-C filter (needs the Gm cell).
@@ -138,7 +138,7 @@ Lines are added when a type's benchmark step shows what matters.
 
 - [ ] Switch with a dummy device that absorbs the dumped charge (first
       follow-up).
-- [ ] Two-stage op-amps as the buffer (486 more circuits).
+- [x] Two-stage op-amps as the buffer (486 more circuits). (#547)
 - [ ] Fully differential switched-capacitor (flip-around) sample-and-hold,
       with a clock-phase generator.
 - [ ] Closed-loop sample-and-hold (needs an op-amp placed more than once).
