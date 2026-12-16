@@ -147,6 +147,16 @@ Lines are added when a type's benchmark step shows what matters.
 - [ ] Noise: the capacitor's thermal noise and the buffer's.
 - [ ] Droop while holding, and feedthrough from the input (both set by
       near-zero leakage currents).
+- [ ] Raising the bias current when the follower is too slow for the
+      acquisition bound, as the filter sizer does. Today a slow follower is
+      reported and the spec's `ibias` kept.
+- [ ] The pedestal of a transmission gate. Its two devices' charges partly
+      cancel, and the prediction is about half the measured value (0.30 mV
+      against 0.45 to 0.66); a single-device switch is read within 20 %.
+      The clock's edge time and the split of the channel charge are not
+      modelled.
+- [ ] Sizing a transmission gate for cancellation (equal charges) instead of
+      equal conductance mid-range.
 - [ ] sky130.
 
 ## Other circuit types considered

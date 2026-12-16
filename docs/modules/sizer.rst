@@ -361,3 +361,4 @@ Further reading
    ../api/sizer/filter
    ../api/sizer/bandgap
    ../api/sizer/charge_pump
+   ../api/sizer/sample_hold

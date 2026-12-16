@@ -1,0 +1,211 @@
+Sizing a sample-and-hold
+========================
+
+*How does the sizer turn a sample-and-hold spec into a follower, a switch and
+a hold capacitor, and how does it predict the circuit's behaviour without a
+simulator?*
+
+This page explains :mod:`circuitgenome.sizer.sample_hold`, planned in issue
+#510.  Its entry point,
+:func:`~circuitgenome.sizer.sample_hold.sizer.size_sample_hold`, sizes a
+sample-and-hold that ``synthesize(circuit_type="sample_hold")`` built
+(:ref:`synthesizer-sample-hold`) to a
+:class:`~circuitgenome.sizer.sample_hold.models.SampleHoldSpec`.
+
+----
+
+What the sample-and-hold does
+-----------------------------
+
+Picture a bucket under a tap with a valve.  While the valve is open the
+water in the bucket rises or falls to the level of the supply (**track**).
+Close the valve and the bucket keeps its level, whatever the supply does next
+(**hold**).  The valve is the sampling switch, the bucket is the hold
+capacitor, and a follower beside it shows the level to the next circuit
+without drawing any water.
+
+Four things make one a good one:
+
+- **It catches up fast.**  After the valve opens on a new level, the output
+  should be there well before the valve closes again: the *acquisition
+  time*.
+- **Closing the valve does not disturb the level.**  A real switch splashes
+  a little charge onto the capacitor as it opens, and the held voltage
+  jumps: the *pedestal*.
+- **The output shows the true level** while tracking: the *tracking error*.
+- **It uses little power.**
+
+The spec and the metrics
+------------------------
+
+.. autoclass:: circuitgenome.sizer.sample_hold.models.SampleHoldSpec
+   :no-index:
+
+Every metric is a ceiling: ``acquisition_time_s``, ``pedestal_v``,
+``tracking_error_v`` and ``power_w``.  The pedestal and the tracking error
+are the largest over the input range, without their sign.
+
+Step 1: the follower
+--------------------
+
+The follower is the circuit's op-amp with its output tied to its inverting
+input.  It is sized by the op-amp sizer, through the same path as a filter's
+or a bandgap's op-amp (:mod:`~circuitgenome.sizer.opamp.embedded`):
+
+.. literalinclude:: ../../circuitgenome/sizer/sample_hold/sizer.py
+   :pyobject: opamp_spec
+
+It is sized to rest with its input and its output at the middle of the input
+range, driving the spec's load capacitor.  The load is not optional: a
+one-stage op-amp's output settles against it, and without one the cascode
+followers ring.
+
+The derived spec asks for no gain and no speed.  A one-stage op-amp's speed
+follows its bias current, not a target, and what the sized follower reaches
+is read from the sized circuit in step 3.
+
+Step 2: the switch and the hold capacitor
+-----------------------------------------
+
+These two pull against each other.
+
+**The switch must charge the capacitor in time.**  A closed switch is a
+resistor, and with the capacitor it has a time constant.  The capacitor
+closes on a step of the full input range in ``ln(step / settle_tol)`` time
+constants, 6.6 of them for a 0.7 V step and a 1 mV tolerance.  The switch is
+made as wide as it takes for that to fit in a share of the acquisition bound
+(:data:`~circuitgenome.sizer.sample_hold.sizer.SWITCH_SHARE`); the follower's
+own settling takes the rest.
+
+.. literalinclude:: ../../circuitgenome/sizer/sample_hold/sizer.py
+   :pyobject: switch_widths
+
+**How well a switch conducts depends on the signal.**  A switch device's
+source is the signal itself.  An NMOS's gate is at the supply while it
+conducts, so a high signal leaves it little drive; a PMOS's gate is at
+ground, so a low signal does.  The device's threshold also rises as its
+source moves away from its bulk.  The switch is sized at the input voltage
+where it conducts worst.
+
+.. admonition:: Example
+
+   A 0.5 pF capacitor must settle in a quarter of 300 ns, with the input
+   between 1.3 V and 2.0 V on a 3.3 V supply.  An NMOS switch needs
+   0.275 µm.  A PMOS switch needs 3.385 µm, twelve times as wide: at 1.3 V
+   its gate drive barely clears its threshold.  A transmission gate has
+   both, so one always conducts well, and its NMOS is built at the narrowest
+   device the technology has, 0.22 µm.
+
+**A wider switch leaves a larger pedestal.**  A conducting transistor holds
+charge in its channel.  When it opens, about half of that charge goes to the
+capacitor, and the gate's edge pushes a little more through the overlap
+between gate and drain.  An NMOS's gate falls and takes charge away; a
+PMOS's rises and adds it; a transmission gate's two partly cancel.
+
+.. literalinclude:: ../../circuitgenome/sizer/sample_hold/sizer.py
+   :pyobject: _Switch.charge_per_um
+
+The pedestal is that charge over the hold capacitor.
+
+**A larger capacitor does not always help.**  The switch's width was chosen
+for the capacitor's size, so a capacitor twice as large gets a switch twice
+as wide, with twice the charge: the pedestal stays where it was.  A larger
+capacitor dilutes the charge only when the switch is already at the
+narrowest device, and so wider than the acquisition needs.
+
+.. literalinclude:: ../../circuitgenome/sizer/sample_hold/sizer.py
+   :pyobject: size_switch_and_capacitor
+
+So the capacitor starts at
+:data:`~circuitgenome.sizer.sample_hold.sizer.HOLD_FLOOR_F` and is raised
+only when that brings the pedestal inside its bound.  Otherwise the pedestal
+is reported as it is, over its bound, and the choice of switch is what
+decides: at the example's range a PMOS switch leaves 6.1 mV, an NMOS switch
+0.72 mV and a transmission gate 0.30 mV.
+
+Step 3: reading the track phase
+-------------------------------
+
+The tracking error, the acquisition time and the power are read from the
+whole sized circuit, followed with its switch closed by the time-stepping
+network (:class:`~circuitgenome.sizer.network.transient.Network`).  Every
+transistor carries the current the I–V table gives it at its own gate and
+drain voltages, so the reading needs no model of the follower: its gain, its
+speed, its slewing and the range its devices work in are all in the table.
+
+- **Tracking error.**  The input is held and the nodes settle
+  (:meth:`~circuitgenome.sizer.network.transient.Network.settle`).  The error
+  is how far the output rests from the input, at the bottom, the middle and
+  the top of the range.
+- **Acquisition time.**  The input steps across the whole range and the
+  circuit is followed in time.  The acquisition time is when the output has
+  come to stay within ``settle_tol`` of where it ends
+  (:func:`~circuitgenome.sizer.spice.waveform.settled_at`), the slower of
+  the step up and the step down.  A follower still moving as the track
+  phase ends has none.
+- **Power.**  What the supply delivers at rest, the input mid-range.
+
+.. literalinclude:: ../../circuitgenome/sizer/sample_hold/tracking.py
+   :pyobject: TrackingCircuit.acquisition_time
+
+**Which followers suit an input range** is not a rule here: it shows in
+these readings.  With an NMOS input pair, 20 µA, 1 pF and the example's
+range:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 22
+
+   * - Follower's load
+     - Acquisition time
+     - Tracking error
+   * - Folded cascode
+     - 79 ns
+     - under 0.1 mV
+   * - Current mirror
+     - 80 ns
+     - 8.0 mV
+   * - Telescopic cascode
+     - 319 ns
+     - 2.8 mV
+   * - Resistors
+     - 314 ns
+     - 51 mV
+
+A folded cascode has gain and room: it settles fast and rests on its input.
+A mirror load has less gain, and its output rests where its diode-connected
+device puts it, so the follower is a few millivolts off away from that
+level.  A telescopic cascode has gain only in a narrow window around the
+level it was sized for; a 0.7 V range reaches past it at both ends, where it
+is slow.  Resistor loads have very little gain.
+
+How well it predicts
+--------------------
+
+Against ngspice on six circuits (each switch on a folded-cascode follower,
+and a transmission gate on each of the four loads above):
+
+- the acquisition time is predicted within 10 %;
+- the tracking error within 1.5 mV;
+- the power within 1 %;
+- the pedestal within 1.6 mV.  On the folded-cascode follower an NMOS
+  switch's is predicted 0.72 mV and measured 0.66 mV, and a PMOS switch's
+  6.1 mV and 7.6 mV.  A transmission gate's two charges partly cancel, and
+  what is left is read less well: 0.30 mV predicted, 0.45 to 0.66 mV
+  measured.
+
+What is left out
+----------------
+
+- **The clock's edge.**  Half the channel charge is what a fast edge
+  leaves.  A slow edge lets more of it drain back to the input, and the
+  split then depends on the input's impedance.
+- **The hold phase.**  Droop from leakage, and the input feeding through the
+  open switch's capacitance, are not predicted or measured.
+- **The follower's own input capacitance**, which moves with the signal and
+  shares the switch's charge with the hold capacitor.
+  :data:`~circuitgenome.sizer.sample_hold.sizer.HOLD_FLOOR_F` keeps the hold
+  capacitor large beside it.
+- **Raising the bias current.**  A follower too slow for the acquisition
+  bound at the spec's ``ibias`` is reported as such; the sizer does not try
+  a larger current, as the filter sizer does.

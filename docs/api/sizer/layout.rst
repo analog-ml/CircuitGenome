@@ -32,7 +32,8 @@ amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM or double-ta
 comparator, ``vco/`` a ring VCO, current-starved or differential, and ``filter/`` an
 active filter, whose op-amp it hands to the op-amp sizer too, as does
 ``bandgap/`` for a bandgap reference.  ``charge_pump/`` sizes a charge pump,
-which has no op-amp inside.
+which has no op-amp inside, and ``sample_hold/`` a sample-and-hold, whose
+follower it hands to the op-amp sizer.
 ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
@@ -131,6 +132,12 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loader.py                load_charge_pump_spec
    │   ├── held_pump.py             the sized pump with its switches held: its currents over the output range
    │   └── verify.py                simulate_charge_pump: held sweeps, and three pulses in time
+   │
+   ├── sample_hold/                 SAMPLE-AND-HOLD: a sampling switch, a hold capacitor and a follower
+   │   ├── sizer.py                 size_sample_hold: the follower's spec, the switch, the capacitor, the pedestal
+   │   ├── models.py                SampleHoldSpec and the sample-and-hold's metric table
+   │   ├── loader.py                load_sample_hold_spec
+   │   └── tracking.py              the sized circuit with its switch closed: tracking error, acquisition, power
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -489,6 +496,13 @@ Thirteen rules follow from it.
     (:func:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`).
     It has no op-amp inside, so it does not import the embedded op-amp, and
     nothing in the sizer imports it.
+15. **The sample-and-hold sizer sits on top of the embedded op-amp.**
+    :mod:`~circuitgenome.sizer.sample_hold` imports the toolbox (the two
+    tables from ``devices/``, the time-stepping network from ``network/``,
+    the settling reader from ``spice/``), the embedded op-amp and the
+    op-amp's models, and nothing in the sizer imports it.  Its follower is
+    sized through :mod:`~circuitgenome.sizer.opamp.embedded`, like the
+    filter's and the bandgap's op-amps.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although

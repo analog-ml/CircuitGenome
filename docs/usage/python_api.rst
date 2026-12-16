@@ -607,6 +607,34 @@ technology must have a gm/Id table and an I–V table.  An output range that
 leaves a branch too little room gives a result with no sizes and a warning
 that names the branch.
 
+Sizing a sample-and-hold
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+A sample-and-hold from ``synthesize(circuit_type="sample_hold")`` is sized
+from the synthesized circuit too: its follower by the op-amp sizer, then its
+switch and its hold capacitor (:doc:`../theory/sample_hold_sizing`).
+
+.. code-block:: python
+
+   from circuitgenome.sizer import SampleHoldSpec, load_tech, size_sample_hold
+   from circuitgenome.synthesizer import synthesize
+
+   spec = SampleHoldSpec(vdd=3.3, ibias=20e-6, cl=1e-12, vin_min=1.3, vin_max=2.0,
+                         t_track=1e-6, t_hold=1e-6, settle_tol=1e-3,
+                         acquisition_time_max_s=300e-9, pedestal_max_v=5e-3)
+   tech = load_tech("gf180mcu")
+   for circuit in synthesize(circuit_type="sample_hold"):
+       result = size_sample_hold(circuit, tech, spec)
+       print(circuit.name, result.metrics["acquisition_time_s"],
+             result.capacitors["c1_hold_capacitor"])
+
+``result.metrics`` holds the predicted ``acquisition_time_s``, ``pedestal_v``,
+``tracking_error_v`` and ``power_w``
+(:data:`~circuitgenome.sizer.sample_hold.models.SAMPLE_HOLD_METRICS`), and
+``result.capacitors`` the hold capacitor the sizer chose.  A follower that is
+still moving when the track phase ends has an acquisition time of ``None``.
+The technology must have a gm/Id table and an I–V table.
+
 Designer (DES)
 --------------
 
