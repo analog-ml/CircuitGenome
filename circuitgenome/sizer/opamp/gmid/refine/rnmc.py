@@ -118,6 +118,10 @@ def refine_rnmc_plan(
     # needs it -- and allowing it there moved designs SPICE then rated worse
     # (#268).
     buffered = chain.output_buffer is not None
+    # A cascode on the second stage's signal device: a wider signal device
+    # loads its node, so its pole falls as gm2 rises (issue #544).
+    cascode = stage_cascode(ss[0], first_present_devices(
+        view.slot_transistors, SECOND_STAGE_ORDER))
     amplifier = rnmc.RnmcAmplifier(
         stages=tuple(
             SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0,
@@ -130,10 +134,8 @@ def refine_rnmc_plan(
         c1_of_gm2=_node_cap_at(plan.model, *ss, stages[0].node_cap_f,
                                capped=not buffered),
         c2_of_gm3=_node_cap_at(plan.model, *ts, stages[1].node_cap_f),
-        pole2_of_gm2=cascode_pole_of_gm(
-            ss[0], stage_cascode(ss[0], first_present_devices(
-                view.slot_transistors, SECOND_STAGE_ORDER)),
-            plan.model, sizing, capped=not buffered))
+        pole2_of_gm2=cascode_pole_of_gm(ss[0], cascode, plan.model, sizing,
+                                        capped=not buffered))
     candidate = stabilize_rnmc(
         amplifier, gm2_max=gm2_max, gm3_min=min(gm3_min, gm3),
         phase_margin_min_deg=spec.phase_margin_min_deg)
