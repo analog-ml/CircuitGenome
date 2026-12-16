@@ -86,10 +86,12 @@ def test_a_network_around_an_ideal_amplifier_measures_as_the_filter_asked_for(sh
 @ngspice
 @pytest.mark.parametrize("template, two_stage", [
     ("sallen_key_lowpass_one_stage", False), ("sallen_key_lowpass_two_stage", True),
-    ("mfb_lowpass_one_stage", False), ("mfb_lowpass_two_stage", True)])
+    ("mfb_lowpass_one_stage", False), ("mfb_lowpass_two_stage", True),
+    ("sallen_key_lowpass_two_stage_buffered", True),
+    ("mfb_lowpass_two_stage_buffered", True)])
 def test_a_sized_filter_measures_close_to_its_prediction(template, two_stage):
     """The prediction and the bench read the same metrics off the same
-    frequencies; on these four they agree to half a point of cutoff error,
+    frequencies; on these six they agree to half a point of cutoff error,
     1.5 dB of stopband attenuation and 5 % of power."""
     circuit, tech = _circuit(template, two_stage), load_tech("gf180mcu")
     result = size_filter(circuit, tech, SPEC)
