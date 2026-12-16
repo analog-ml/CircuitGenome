@@ -8,13 +8,15 @@ table (:mod:`~circuitgenome.sizer.bandgap.core`), the op-amp is sized by the
 op-amp sizer (:mod:`~circuitgenome.sizer.opamp.embedded`), and the loop's
 readings come from the whole sized circuit's node equations
 (:mod:`~circuitgenome.sizer.bandgap.loop`).
-:func:`~.startup.simulate_startup` switches a sized bandgap on in ngspice
-and reports whether its output arrives.
+:func:`~.verify.simulate_bandgap` measures a sized bandgap in ngspice,
+after :func:`~.startup.simulate_startup` has switched it on and seen its
+output arrive.
 """
 from .loader import load_bandgap_spec
 from .models import BANDGAP_BEST_CRITERIA, BANDGAP_METRICS, BandgapSpec
 from .sizer import size_bandgap
 from .startup import simulate_startup
+from .verify import simulate_bandgap
 
 __all__ = ["BANDGAP_BEST_CRITERIA", "BANDGAP_METRICS", "BandgapSpec", "load_bandgap_spec",
-           "simulate_startup", "size_bandgap"]
+           "simulate_bandgap", "simulate_startup", "size_bandgap"]

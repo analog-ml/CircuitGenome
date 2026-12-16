@@ -70,7 +70,9 @@ Lines are added when a type's benchmark step shows what matters.
       case for it comes with the mismatch spread above. Two NMOS and a
       resistor that pull the current sources' gate down while the output is
       low would do; about 0.5 µA left over once started.
-- [ ] Start-up time as a metric. The start-up check already reads it.
+- [ ] Start-up time as a metric. The start-up check already reads it, but a
+      loop that climbs on leakage starts at a time the solver's steps move
+      (75 µs to 13 ms here), so it needs a start-up circuit first.
 - [ ] Self-biased bandgap without an op-amp.
 - [ ] Transistor tables at other temperatures, so the op-amp's and the current
       sources' part of the drift is predicted. Today the prediction is the

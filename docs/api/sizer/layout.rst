@@ -121,7 +121,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loader.py                load_bandgap_spec
    │   ├── core.py                  the PNP core at DC: its current, its resistors, the output over temperature
    │   ├── loop.py                  the whole loop's nodal equations: phase margin and line regulation
-   │   └── startup.py               simulate_startup: the supply ramped from 0 V, and whether the output arrives
+   │   ├── startup.py               simulate_startup: the supply ramped from 0 V, and whether the output arrives
+   │   └── verify.py                simulate_bandgap: start-up, then supply and temperature sweeps and the loop
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology

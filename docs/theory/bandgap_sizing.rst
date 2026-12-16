@@ -208,6 +208,11 @@ The predicted metrics
    * - Phase margin
      - The opened loop's node equations.
 
+The measurement each is held against is
+:func:`~circuitgenome.sizer.bandgap.verify.simulate_bandgap`: a supply sweep,
+a temperature sweep, an AC run on the supply and a loop-gain reading by
+double injection, after a start-up check.
+
 **What the predictions leave out.**
 
 - *The transistors' part of the drift.*  The transistor tables hold one

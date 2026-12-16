@@ -13,7 +13,7 @@ ngspice does not find the dead state in the bandgaps built here.  The
 current sources' gate is not held at the supply when nothing flows: it sits
 where leakage leaves it, the sources pass a little current, and the loop
 pulls itself up.  At hand-set sizes every circuit whose op-amp can hold the
-loop starts, the quickest in 50 µs and the slowest, an NMOS pair on a
+loop starts, the quickest in 75 µs and the slowest, an NMOS pair on a
 resistor tail at −40 °C, in 13 ms; a DC solve told to begin at the dead
 state lands on the working one.  So no start-up circuit is built, and the
 check is a guard on a sized circuit, run where starting is slowest: cold.
@@ -46,6 +46,13 @@ SETTLED_BAND = 0.01
 #: must already be settled: a slow climb that only just reaches the band is
 #: not a start.
 SETTLED_TAIL = 0.1
+
+#: The integration method of the transient.  The loop is fast (it crosses
+#: 0 dB at tens of megahertz) and the wait is long, so the solver takes
+#: steps far longer than the loop's own time, and ngspice's default method
+#: (trapezoidal) then makes a settled output hop between two values a step
+#: apart.  Gear's method damps that.
+_METHOD = ".options method=gear\n"
 
 #: The deck's net for each port of a bandgap subcircuit.
 _NETMAP = {"ibias": "ibias", "vref": "vref", "vdd!": "vdd", "gnd!": "0"}
@@ -96,7 +103,7 @@ def simulate_startup(netlist_text: str, result: SizingResult, tech: TechParams, 
     body = inject_sizes(body, result)
     stop = RAMP_S + WAIT_S
     deck = (dut(tech, name, body, corner).replace("__PORTS__", " ".join(ports))
-            + at_temperature(temp_c)
+            + at_temperature(temp_c) + _METHOD
             + ramped_supply_and_bias(vdd, ibias, RAMP_S, sink=iref_sink(body))
             + f"Cl vref 0 {cl}\n"
             + f"Xdut {' '.join(_NETMAP[p] for p in ports)} {name}\n"

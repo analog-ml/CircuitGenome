@@ -541,8 +541,9 @@ current sources, then its op-amp by the op-amp sizer
 
 .. code-block:: python
 
-   from circuitgenome.sizer import BandgapSpec, load_tech, size_bandgap
-   from circuitgenome.synthesizer import synthesize
+   from circuitgenome.sizer import (
+       BandgapSpec, load_tech, ngspice_available, simulate_bandgap, size_bandgap)
+   from circuitgenome.synthesizer import synthesize, to_flat_spice
 
    spec = BandgapSpec(vdd=3.3, ibias=10e-6, cl=1e-12,
                       temp_drift_max_ppm_per_c=50.0, line_reg_max_v_per_v=0.005)
@@ -550,6 +551,9 @@ current sources, then its op-amp by the op-amp sizer
    for circuit in synthesize(circuit_type="bandgap"):
        result = size_bandgap(circuit, tech, spec)
        print(circuit.name, result.metrics["temp_drift_ppm_per_c"], result.bjt_counts)
+       if ngspice_available():                            # measured, keyed the same way
+           measured = simulate_bandgap(to_flat_spice(circuit), result, tech, spec)
+           print("  measured:", measured["temp_drift_ppm_per_c"], measured["notes"])
 
 ``result.metrics`` holds the predicted ``vref_error_v``,
 ``temp_drift_ppm_per_c``, ``line_reg_v_per_v``, ``psrr_db``,
@@ -557,6 +561,11 @@ current sources, then its op-amp by the op-amp sizer
 (:data:`~circuitgenome.sizer.bandgap.models.BANDGAP_METRICS`), and
 ``result.bjt_counts`` how many unit PNPs the group has.  The technology must
 have a PNP table; of the built-in ones only ``gf180mcu`` does.
+:func:`~circuitgenome.sizer.bandgap.verify.simulate_bandgap` returns the
+measured metrics under the same keys.  It first switches the bandgap on,
+its supply rising from 0 V at the spec's lowest temperature; one whose
+output does not arrive has ``started`` false, every metric ``None`` and the
+note ``"does not start up"``.
 
 Designer (DES)
 --------------
