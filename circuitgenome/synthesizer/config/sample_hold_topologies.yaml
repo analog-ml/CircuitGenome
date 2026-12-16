@@ -1,0 +1,36 @@
+# Sample-and-hold topology templates.  Same schema as opamp_topologies.yaml.
+#
+# A sample-and-hold here is a sampling switch, a hold capacitor and an op-amp
+# wired as a unity-gain follower (sample_hold_modules.yaml).  The op-amp is
+# an op-amp template, named in the template's `embeds` entry, so its devices
+# carry the same names (<ref>_<slot>) as in that op-amp and the
+# sample-and-hold sizer sizes it with the op-amp sizer.
+#
+# The follower.  The op-amp's output is tied to its inverting input, so the
+# output sits at the level of the other input, the held node.  In
+# one_stage_opamp's wiring the inverting input is in2 (its device has its
+# drain on the output node, see ldo_topologies.yaml).
+#
+# Ports.  `clk` is high and `clkb` low while the circuit tracks.  Both are
+# ports of every circuit, whichever its switch reads, so one bench drives
+# them all; an NMOS switch leaves `clkb` unused and a PMOS switch `clk`.
+
+topologies:
+
+  # ── ONE-STAGE FOLLOWER (one_stage_opamp's slots and wiring) ─────────────
+  - name: sample_hold_one_stage_buffer
+    config:
+      output_type: single_ended
+    embeds:
+      template: one_stage_opamp
+      nets: {in1: net_hold, in2: out}
+    external_ports: [ibias, clk, clkb, in, out, vdd!, gnd!]
+    slots:
+      - {name: sampling_switch, category: sampling_switch}
+      - {name: hold_capacitor,  category: hold_capacitor}
+    connections:
+      - {slot: sampling_switch, port: in,   net: in}
+      - {slot: sampling_switch, port: out,  net: net_hold}
+      - {slot: sampling_switch, port: clk,  net: clk}
+      - {slot: sampling_switch, port: clkb, net: clkb}
+      - {slot: hold_capacitor,  port: top,  net: net_hold}

@@ -76,6 +76,9 @@ Supported filter keys for ``synthesize(config)``:
    # Charge pumps (see "Charge pump circuits")
    charge_pumps = synthesize(circuit_type="charge_pump")
 
+   # Sample-and-holds (see "Sample-and-hold circuits")
+   sample_holds = synthesize(circuit_type="sample_hold")
+
 Inspecting a circuit
 ~~~~~~~~~~~~~~~~~~~~~
 

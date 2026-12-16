@@ -20,9 +20,11 @@ VCO-only category (``delay_cell``, ``vctrl_bias``, ``output_inverter``) in
 (``sallen_key_network``, ``mfb_network``) in ``filter_modules.yaml``
 (:ref:`synthesizer-filter`), one of a bandgap-only category
 (``current_sources``, ``pnp_core``) in ``bandgap_modules.yaml``
-(:ref:`synthesizer-bandgap`), and one of a charge-pump-only category
+(:ref:`synthesizer-bandgap`), one of a charge-pump-only category
 (``switch``, ``switched_current_source``) in ``charge_pump_modules.yaml``
-(:ref:`synthesizer-charge-pump`).
+(:ref:`synthesizer-charge-pump`), and one of a sample-and-hold-only category
+(``sampling_switch``, ``hold_capacitor``) in ``sample_hold_modules.yaml``
+(:ref:`synthesizer-sample-hold`).
 
 Required fields:
 

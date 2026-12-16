@@ -21,8 +21,9 @@ low-dropout regulators instead (:ref:`synthesizer-ldo`), and
 (:ref:`synthesizer-comparator`), ``--type vco`` ring VCOs,
 current-starved and differential (:ref:`synthesizer-vco`), ``--type
 filter`` active low-pass filters (:ref:`synthesizer-filter`), ``--type
-bandgap`` bandgap references (:ref:`synthesizer-bandgap`), and ``--type
-charge_pump`` charge pumps (:ref:`synthesizer-charge-pump`).
+bandgap`` bandgap references (:ref:`synthesizer-bandgap`), ``--type
+charge_pump`` charge pumps (:ref:`synthesizer-charge-pump`), and ``--type
+sample_hold`` sample-and-holds (:ref:`synthesizer-sample-hold`).
 
 .. code-block:: bash
 
@@ -110,6 +111,9 @@ Generating circuits
 
    # Charge pumps: a current source from each rail, each with a switch
    circuitgenome synthesize --type charge_pump --output-dir ./charge_pumps/
+
+   # Sample-and-holds: a sampling switch, a hold capacitor and a follower
+   circuitgenome synthesize --type sample_hold --output-dir ./sample_holds/
 
 Sample output (``--stages 2 --dry-run``)::
 

@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `synthesize --type sample_hold`: a sampling switch, a hold capacitor and a follower ([#536](https://github.com/analog-ml/CircuitGenome/pull/536)).
 - ✨ A charge pump benchmark spec, and the pumps' predicted vs. measured page section ([#535](https://github.com/analog-ml/CircuitGenome/pull/535)).
 - ✨ `design --type charge_pump` designs charge pumps to a charge pump spec ([#534](https://github.com/analog-ml/CircuitGenome/pull/534)).
 - ✨ `simulate_charge_pump` measures a sized charge pump's currents and pulse charges ([#533](https://github.com/analog-ml/CircuitGenome/pull/533)).
