@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from circuitgenome.sizer.bandgap import BANDGAP_METRICS
+from circuitgenome.sizer.charge_pump import CHARGE_PUMP_METRICS
 from circuitgenome.sizer.filter import FILTER_METRICS
 
 _TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_prediction_error.py"
@@ -195,4 +196,31 @@ def test_the_bandgap_snapshot_has_thirty_rows_and_six_that_did_not_start():
     outcomes = [r["outcome"] for r in rows]
     assert (len(rows), outcomes.count("simulated"), outcomes.count("no_startup")) == \
         (30, 24, 6)
+
+
+def test_the_charge_pump_profile_reads_the_three_metrics_the_sizer_predicts():
+    """The two pulse-charge metrics are measured only, so the profile has no
+    error to take for them."""
+    profile = pe.PROFILES["charge_pump"]
+    labels = {m.key: m.label for m in CHARGE_PUMP_METRICS}
+    assert list(profile.metrics) == ["current_error", "current_mismatch", "power_w"]
+    assert [label for label, _, _ in profile.metrics.values()] == \
+        [labels[key] for key in profile.metrics]
+    assert profile.spec == "examples/charge_pump_specs/spec_gf180.yaml"
+    assert profile.load_spec(pe.ROOT / profile.spec).pulse_charge_error_max == 0.08
+    assert profile.data_dir == pe.DATA_DIR / "charge_pump"
+
+
+def test_docs_the_charge_pump_snapshot_reads_currents_and_power_as_the_page_says():
+    """Eight rows, all simulated; the current error read 1.5 to 1.6 points too
+    well, the mismatch within 1.6 points, the power within 0.1 %."""
+    profile = pe.PROFILES["charge_pump"]
+    rows = pe.load_rows(profile.data_dir / "results", profile.metrics)
+    assert [r["outcome"] for r in rows] == ["simulated"] * 8
+    errors = {k: [pe.error_of(r, k, profile.metrics) for r in rows] for k in profile.metrics}
+    assert 1.45 < min(errors["current_error"]) and max(errors["current_error"]) < 1.65
+    assert max(abs(e) for e in errors["current_mismatch"]) < 1.65
+    assert max(abs(e) for e in errors["power_w"]) < 0.15
+    measured = sorted(r["meas_current_mismatch"] for r in rows)
+    assert (round(100 * measured[0], 1), round(100 * measured[-1], 1)) == (0.7, 5.0)
 

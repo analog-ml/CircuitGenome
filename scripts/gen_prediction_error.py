@@ -16,13 +16,14 @@ snapshots the result into the docs:
 
 Each circuit type the designer designs gets its own sample and section
 (:class:`Profile`): the op-amp's (the default), the LDO's, the comparator's,
-the VCO's, the active filter's and the bandgap reference's.  The other
-five's outputs live under ``docs/prediction_error/<type>/`` and render as the
-page's "LDO regulators", "Comparators", "VCOs", "Active filters" and "Bandgap
-references" sections.  ``--type ldo``, ``--type comparator``, ``--type vco``,
-``--type filter`` or ``--type bandgap`` selects one; each set is every
-circuit the synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 432 filters
-with ``--n 162``, 30 bandgaps) and has no interactive explorer.
+the VCO's, the active filter's, the bandgap reference's and the charge
+pump's.  The other six's outputs live under ``docs/prediction_error/<type>/``
+and render as the page's "LDO regulators", "Comparators", "VCOs", "Active
+filters", "Bandgap references" and "Charge pumps" sections.  ``--type ldo``,
+``--type comparator``, ``--type vco``, ``--type filter``, ``--type bandgap``
+or ``--type charge_pump`` selects one; each set is every circuit the
+synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 432 filters with
+``--n 162``, 30 bandgaps, 8 charge pumps) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
 (``docs/prediction_error/ldo_capless/``).
 
@@ -34,8 +35,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter|bandgap] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter|bandgap]
+    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -259,6 +260,32 @@ def _bandgap_metrics() -> dict[str, tuple[str, str, str]]:
 BANDGAP_METRICS: dict[str, tuple[str, str, str]] = _bandgap_metrics()
 
 
+# The charge pump's metrics, as _ERROR_FORMS.  Only the three its sizer
+# predicts are here: the current error and the mismatch are fractions, so
+# their differences are in percentage points; the power is relative.  The two
+# pulse-charge metrics are measured only and have no error to take.
+_CHARGE_PUMP_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "current_error": ("points", "points"),
+    "current_mismatch": ("points", "points"),
+    "power_w": ("%", "rel"),
+}
+
+# The outcomes a charge pump row can have.
+CHARGE_PUMP_OUTCOMES = ("simulated", "sizing_failed", "bias_infeasible_sizer", "error")
+
+
+def _charge_pump_metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the charge pump
+    sizer's own (``circuitgenome.sizer.charge_pump.CHARGE_PUMP_METRICS``)."""
+    from circuitgenome.sizer.charge_pump import CHARGE_PUMP_METRICS as table
+    labels = {m.key: m.label for m in table}
+    return {key: (labels[key], unit, form)
+            for key, (unit, form) in _CHARGE_PUMP_ERROR_FORMS.items()}
+
+
+CHARGE_PUMP_METRICS: dict[str, tuple[str, str, str]] = _charge_pump_metrics()
+
+
 def columns(metrics: dict) -> list[str]:
     """The CSV columns of a profile's rows.
 
@@ -468,6 +495,32 @@ def _evaluate_bandgap(template, index, netlist_text, variants, circuit, tech, sp
             else:
                 row.update({f"meas_{k}": sim.get(k) for k in BANDGAP_METRICS})
                 row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
+    except Exception as e:  # record and keep the run going
+        row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
+    row["seconds"] = round(time.monotonic() - t0, 1)
+    return row
+
+
+def _evaluate_charge_pump(template, index, netlist_text, variants, circuit, tech, spec):
+    """Size one charge pump from its synthesized circuit and, when it sizes
+    and its bias generator is feasible, measure it in ngspice."""
+    from circuitgenome.sizer.charge_pump import simulate_charge_pump, size_charge_pump
+
+    row = {"template": template, "index": index,
+           "variants": ";".join(f"{s}={v}" for s, v in variants.items())}
+    t0 = time.monotonic()
+    try:
+        result = size_charge_pump(circuit, tech, spec)
+        row.update({f"pred_{k}": result.metrics.get(k) for k in CHARGE_PUMP_METRICS})
+        if not result.transistors:
+            row.update(outcome="sizing_failed", detail=next(iter(result.warnings), ""))
+        elif not result.bias_feasible:
+            row.update(outcome="bias_infeasible_sizer",
+                       detail=next(iter(result.warnings), ""))
+        else:
+            sim = simulate_charge_pump(netlist_text, result, tech, spec)
+            row.update({f"meas_{k}": sim.get(k) for k in CHARGE_PUMP_METRICS})
+            row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
     except Exception as e:  # record and keep the run going
         row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
     row["seconds"] = round(time.monotonic() - t0, 1)
@@ -918,6 +971,42 @@ def _bandgap_intro(info: dict) -> list[str]:
     ]
 
 
+def _charge_pump_intro(info: dict) -> list[str]:
+    """The charge pump section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "Charge pump run",
+        "~~~~~~~~~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id table and I–V table,",
+        "  foundry PDK at its nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the charge pump benchmark (#508): a",
+        "  50 µA pump from a 10 µA reference at 3.3 V, its output from 0.5 V to",
+        "  2.8 V, read with 100 ns pulses; the currents within 3 % of 50 µA and",
+        "  within 4 % of each other, a pulse's charge within 8 %, at most",
+        "  300 fC left by both together and at most 250 µW, sized by",
+        "  ``size_charge_pump``",
+        f"* **Sample:** every charge pump the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 8)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which charge pump pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "A charge pump contributes when it sized, its bias generator is",
+        "feasible, and ngspice measured the metric (``simulate_charge_pump``).",
+        "The prediction and the bench read the two currents with the same",
+        "functions at the same output voltages.  The pulse charge error and",
+        "the net charge have no prediction, so they have no pairs and no",
+        "table here.  The coverage table counts every circuit-level exclusion:",
+        "",
+    ]
+
+
 def render_tables(rows: list[dict], info: dict, fig_rel: str,
                   profile: Profile | None = None) -> str:
     """The generated reStructuredText: provenance, coverage, summary, per metric.
@@ -1238,6 +1327,11 @@ def _load_bandgap_spec(path):
     return load_bandgap_spec(path)
 
 
+def _load_charge_pump_spec(path):
+    from circuitgenome.sizer.charge_pump import load_charge_pump_spec
+    return load_charge_pump_spec(path)
+
+
 OPAMP = Profile(
     name="opamp", metrics=METRICS, spec=SPEC, load_spec=_load_opamp_spec,
     data_dir=DATA_DIR,
@@ -1322,6 +1416,20 @@ BANDGAP = Profile(
     label_prefix="pe-bandgap-", summary_title="Bandgap summary",
     metric_heading_prefix="Bandgap ", explorer=None, flag=" --type bandgap")
 
+CHARGE_PUMP = Profile(
+    name="charge_pump", metrics=CHARGE_PUMP_METRICS,
+    spec="examples/charge_pump_specs/spec_gf180.yaml",
+    load_spec=_load_charge_pump_spec, data_dir=DATA_DIR / "charge_pump",
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate_charge_pump(t, i, text, v, circuit, tech, spec),
+    outcomes=CHARGE_PUMP_OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("bias_infeasible_sizer", "Bias-infeasible (sizer)"),
+                      ("error", "Error"), ("simulated", "Simulated")),
+    coverage_widths="30 12 12 16 10 12", intro=_charge_pump_intro, heading="~",
+    label_prefix="pe-cp-", summary_title="Charge pump summary",
+    metric_heading_prefix="Charge pump ", explorer=None, flag=" --type charge_pump")
+
 #: The profiles by circuit type.
 #: The LDOs again, at the capacitor-less benchmark (#396).
 LDO_CAPLESS = replace(
@@ -1331,7 +1439,7 @@ LDO_CAPLESS = replace(
     metric_heading_prefix="Capacitor-less LDO ", flag=" --type ldo-capless")
 
 PROFILES: dict[str, Profile] = {
-    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER, BANDGAP)},
+    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER, BANDGAP, CHARGE_PUMP)},
     "ldo-capless": LDO_CAPLESS}
 
 

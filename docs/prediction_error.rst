@@ -776,3 +776,56 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   fail and measured to pass.
 
 .. include:: prediction_error/bandgap/tables.inc
+
+Charge pumps
+------------
+
+The same comparison for the charge pumps (:doc:`theory/charge_pump_sizing`):
+every charge pump the synthesizer builds, sized by ``size_charge_pump`` and
+measured by ``simulate_charge_pump`` at the charge pump benchmark
+(``examples/charge_pump_specs/spec_gf180.yaml``, #508).  Errors are *measured
+− predicted*: the current error's and the up/down mismatch's in percentage
+points, the power's as a percentage of the prediction.  Re-render with
+``python scripts/gen_prediction_error.py render --type charge_pump`` and
+re-sample with its ``run --type charge_pump``.
+
+Key charge pump observations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``cc1c86b``, 8 charge pumps, 8 simulated).
+These notes are hand-written; re-check them when the snapshot is regenerated.
+
+* **The currents are read 1.6 points too well.**  The sizer trims each
+  branch until its own reading of the current is on target, so it predicts a
+  current error of 0.0 to 0.6 %.  ngspice measures 1.5 to 2.2 %.  The
+  difference is how closely the I–V table follows the simulator's device
+  model, and it is the same on every pump: 1.5 to 1.6 points.
+* **The up/down mismatch is read within 1.6 points.**  Predicted 0.1 to
+  4.1 %, measured 0.7 to 5.0 %.  A cascode in both branches measures 0.7 %
+  (source-switched) and 1.7 % (drain-switched); a plain mirror in both
+  measures 4.3 % and 5.0 %, the tilt of a mirror's current with the output
+  voltage.
+* **The power is read within 0.1 %.**  It is the bias generator's alone:
+  about 169 µW with no cascode, 202 µW with one and 236 µW with two.
+* **The pulse charge is measured only, and the up branch decides it.**  With
+  100 ns pulses a drain-switched pump's UP pulse delivers 6.9 % too much
+  charge with a mirror up source and 10.6 % with a cascode one.  A
+  source-switched pump's is off by 3.6 % and 5.3 %.  The up branch is the
+  PMOS one, about four times as wide as the NMOS one for the same current, so more
+  charge sits on its inner nodes; a cascode adds a node.  The sizer has no
+  model of this (:doc:`theory/charge_pump_sizing`, *What is left out*).
+* **The net charge is 160 to 382 fC**, against 5 pC a pulse: what UP and
+  DOWN pulsing together leave on the output.  It is measured only too.
+* **The benchmark accepts 4 of 8.**  A design run (``design --all --type
+  charge_pump``) accepts one drain-switched pump (mirror up, cascode down)
+  and three source-switched ones (every one with a cascode somewhere).  The
+  two pumps with a plain mirror in both branches miss the 4 % mismatch
+  bound.  The two drain-switched pumps with a cascode up source miss the 8 %
+  pulse charge bound and the 300 fC net charge bound.
+* **The predicted verdict is right for 5 of 8.**  On the three metrics it
+  predicts, the sizer expects seven pumps to pass.  Three of them fail in
+  ngspice: one on the mismatch, predicted 3.5 % and measured 5.0 %, and two
+  on the pulse charge, which has no prediction.  The one it expects to fail
+  does.
+
+.. include:: prediction_error/charge_pump/tables.inc

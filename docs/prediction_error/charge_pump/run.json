@@ -1,0 +1,9 @@
+{
+  "tech": "gf180mcu",
+  "spec": "examples/charge_pump_specs/spec_gf180.yaml",
+  "n_per_template": 100,
+  "seed": 0,
+  "commit": "cc1c86b",
+  "ngspice": "ngspice-44.2",
+  "date": "2026-12-16"
+}

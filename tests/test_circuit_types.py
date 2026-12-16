@@ -40,6 +40,7 @@ from circuitgenome.sizer.charge_pump import (
     CHARGE_PUMP_BEST_CRITERIA,
     CHARGE_PUMP_METRICS,
     ChargePumpSpec,
+    load_charge_pump_spec,
 )
 from circuitgenome.sizer.comparator import (
     COMPARATOR_BEST_CRITERIA,
@@ -621,3 +622,35 @@ def test_cli_designs_charge_pumps(tmp_path, capsys):
     assert {t: data["templates"][t]["enumerated"] for t in (DRAIN, SOURCE)} == \
         {DRAIN: 4, SOURCE: 4}
     assert data["templates"][SOURCE]["accepted"] >= 1
+
+
+@ngspice
+def test_docs_the_charge_pump_benchmark_accepts_four_of_eight():
+    """The page's account of the benchmark: the two pumps with a plain mirror
+    in both branches miss the mismatch bound, the two drain-switched pumps
+    with a cascode up source miss the pulse charge and the net charge, and
+    the pulse charge error is 6.9 / 10.6 % drain-switched and 3.6 / 5.3 %
+    source-switched."""
+    spec = load_charge_pump_spec("examples/charge_pump_specs/spec_gf180.yaml")
+    outcomes = {}
+    for template in (DRAIN, SOURCE):
+        for circuit in _pumps_of(template):
+            item = 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+            cascodes = tuple("cascode" in circuit.variant_map[s].name
+                             for s in ("up_source", "down_sink"))
+            outcomes[template, cascodes] = _evaluate_charge_pump(item, None, _tech(), spec)
+    accepted = {key for key, outcome in outcomes.items() if outcome.stage == "accepted"}
+    assert accepted == {(DRAIN, (False, True)), (SOURCE, (False, True)),
+                        (SOURCE, (True, False)), (SOURCE, (True, True))}
+    for template in (DRAIN, SOURCE):
+        assert outcomes[template, (False, False)].detail == "missed spec(s): current_mismatch"
+    for down in (False, True):
+        assert outcomes[DRAIN, (True, down)].detail == \
+            "missed spec(s): net_charge_c, pulse_charge_error"
+    pulse = {key: round(100 * outcome.metrics["pulse_charge_error"], 1)
+             for key, outcome in outcomes.items()}
+    assert {pulse[DRAIN, (False, False)], pulse[DRAIN, (True, False)]} == {6.9, 10.6}
+    assert {pulse[SOURCE, (False, False)], pulse[SOURCE, (True, False)]} == {3.6, 5.3}
+    net = [outcome.metrics["net_charge_c"] for outcome in outcomes.values()]
+    assert (round(min(net) * 1e15), round(max(net) * 1e15)) == (160, 382)
+

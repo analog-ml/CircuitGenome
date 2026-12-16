@@ -1,0 +1,31 @@
+# Charge pump benchmark on GF180MCU (issue #508): a 50 µA pump from a 10 µA
+# reference at 3.3 V, working with its output anywhere from 0.5 V to 2.8 V,
+# read with 100 ns pulses.
+#
+# The bounds separate the pumps by what they are built from: a cascode holds
+# the mismatch bound that a plain mirror misses, and a source-switched pump
+# holds the pulse charge bound that a drain-switched cascode pump misses
+# (#508 discussion).
+#
+# t_pulse: at 100 ns the charge that moves each time a switch turns is 4 to
+# 11 % of a pulse's charge.  At 10 ns it is 40 to 112 %, which no bound here
+# would pass; at 1 µs about 2 % on every pump, which no bound would tell
+# apart.
+# current_error_max: the up and the down current within 3 % of 50 µA with the
+# output mid-range, at 1.65 V.
+# current_mismatch_max: the two currents within 4 % of 50 µA of each other
+# anywhere in the output range.
+# pulse_charge_error_max: one UP or one DOWN pulse within 8 % of 5 pC.
+# net_charge_max_c: UP and DOWN pulsing together leave at most 300 fC.
+# power_max_w: 250 µW with both switches off.
+vdd: 3.3
+ibias: 1.0e-5
+icp: 5.0e-5
+vout_min: 0.5
+vout_max: 2.8
+t_pulse: 1.0e-7
+current_error_max: 0.03
+current_mismatch_max: 0.04
+pulse_charge_error_max: 0.08
+net_charge_max_c: 3.0e-13
+power_max_w: 2.5e-4

@@ -122,6 +122,15 @@ Lines are added when a type's benchmark step shows what matters.
       comparator and the VCO, whose predictions would shift.
 - [ ] A load capacitor in the spec (`cl`). The plan listed it; nothing reads
       it, since the pump is measured into a held output voltage.
+- [ ] Retarget loop and knob search on measured metrics. At the benchmark 3
+      of the 8 pumps are predicted to meet the spec and measured to miss it.
+- [ ] Device length as a sizing choice. Every current source is built at the
+      technology's one current-source length (1.12 µm on GF180), which makes
+      the up branch wide and its pulse charge error 7 to 11 % at 100 ns
+      drain-switched. A shorter device would trade mismatch for charge, and
+      needs the pulse-charge prediction above to steer by.
+- [ ] The 1.6 points by which the I–V table reads the currents too well
+      (table against simulator model), the same on every pump.
 - [ ] A limit on the unit device's width. A range that leaves a cascode
       0.2 V sends the unit to the weak end of the table, hundreds of µm wide.
 
