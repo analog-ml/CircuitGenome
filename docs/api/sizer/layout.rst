@@ -137,7 +137,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── sizer.py                 size_sample_hold: the follower's spec, the switch, the capacitor, the pedestal
    │   ├── models.py                SampleHoldSpec and the sample-and-hold's metric table
    │   ├── loader.py                load_sample_hold_spec
-   │   └── tracking.py              the sized circuit with its switch closed: tracking error, acquisition, power
+   │   ├── tracking.py              the sized circuit with its switch closed: tracking error, acquisition, power
+   │   └── verify.py                simulate_sample_hold: five track-and-hold cycles in time
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -499,7 +500,7 @@ Thirteen rules follow from it.
 15. **The sample-and-hold sizer sits on top of the embedded op-amp.**
     :mod:`~circuitgenome.sizer.sample_hold` imports the toolbox (the two
     tables from ``devices/``, the time-stepping network from ``network/``,
-    the settling reader from ``spice/``), the embedded op-amp and the
+    the settling reader and its bench from ``spice/``), the embedded op-amp and the
     op-amp's models, and nothing in the sizer imports it.  Its follower is
     sized through :mod:`~circuitgenome.sizer.opamp.embedded`, like the
     filter's and the bandgap's op-amps.

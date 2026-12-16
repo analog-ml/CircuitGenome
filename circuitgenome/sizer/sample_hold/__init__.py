@@ -9,10 +9,13 @@ capacitor from the acquisition and pedestal bounds
 (:mod:`~circuitgenome.sizer.sample_hold.sizer`), and the track phase's
 readings come from the whole sized circuit followed with its switch closed
 (:mod:`~circuitgenome.sizer.sample_hold.tracking`).
+:func:`~.verify.simulate_sample_hold` measures a sized circuit in ngspice
+over five track-and-hold cycles.
 """
 from .loader import load_sample_hold_spec
 from .models import SAMPLE_HOLD_BEST_CRITERIA, SAMPLE_HOLD_METRICS, SampleHoldSpec
 from .sizer import size_sample_hold
+from .verify import simulate_sample_hold
 
 __all__ = ["SAMPLE_HOLD_BEST_CRITERIA", "SAMPLE_HOLD_METRICS", "SampleHoldSpec",
-           "load_sample_hold_spec", "size_sample_hold"]
+           "load_sample_hold_spec", "simulate_sample_hold", "size_sample_hold"]

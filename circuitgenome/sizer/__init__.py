@@ -60,7 +60,8 @@ and measured by :func:`~.filter.verify.simulate_filter`
 (:mod:`~circuitgenome.sizer.charge_pump`).  A sample-and-hold from
 ``synthesize(circuit_type="sample_hold")`` is sized by
 :func:`~.sample_hold.sizer.size_sample_hold` to a
-:class:`~.sample_hold.models.SampleHoldSpec`
+:class:`~.sample_hold.models.SampleHoldSpec` and measured by
+:func:`~.sample_hold.verify.simulate_sample_hold`
 (:mod:`~circuitgenome.sizer.sample_hold`).
 """
 from .loader import load_tech
@@ -110,6 +111,7 @@ from .sample_hold import (
     SAMPLE_HOLD_METRICS,
     SampleHoldSpec,
     load_sample_hold_spec,
+    simulate_sample_hold,
     size_sample_hold,
 )
 
@@ -174,6 +176,7 @@ __all__ = [
     "ChargePumpSpec",
     "CHARGE_PUMP_METRICS",
     "size_sample_hold",
+    "simulate_sample_hold",
     "load_sample_hold_spec",
     "SampleHoldSpec",
     "SAMPLE_HOLD_METRICS",

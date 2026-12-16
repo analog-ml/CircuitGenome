@@ -616,8 +616,9 @@ switch and its hold capacitor (:doc:`../theory/sample_hold_sizing`).
 
 .. code-block:: python
 
-   from circuitgenome.sizer import SampleHoldSpec, load_tech, size_sample_hold
-   from circuitgenome.synthesizer import synthesize
+   from circuitgenome.sizer import (
+       SampleHoldSpec, load_tech, ngspice_available, simulate_sample_hold, size_sample_hold)
+   from circuitgenome.synthesizer import synthesize, to_flat_spice
 
    spec = SampleHoldSpec(vdd=3.3, ibias=20e-6, cl=1e-12, vin_min=1.3, vin_max=2.0,
                          t_track=1e-6, t_hold=1e-6, settle_tol=1e-3,
@@ -627,12 +628,17 @@ switch and its hold capacitor (:doc:`../theory/sample_hold_sizing`).
        result = size_sample_hold(circuit, tech, spec)
        print(circuit.name, result.metrics["acquisition_time_s"],
              result.capacitors["c1_hold_capacitor"])
+       if ngspice_available():                            # measured, keyed the same way
+           measured = simulate_sample_hold(to_flat_spice(circuit), result, tech, spec)
+           print("  measured:", measured["acquisition_time_s"], measured["pedestal_v"])
 
 ``result.metrics`` holds the predicted ``acquisition_time_s``, ``pedestal_v``,
 ``tracking_error_v`` and ``power_w``
 (:data:`~circuitgenome.sizer.sample_hold.models.SAMPLE_HOLD_METRICS`), and
 ``result.capacitors`` the hold capacitor the sizer chose.  A follower that is
 still moving when the track phase ends has an acquisition time of ``None``.
+:func:`~circuitgenome.sizer.sample_hold.verify.simulate_sample_hold` returns
+the measured metrics under the same keys, from five track-and-hold cycles.
 The technology must have a gm/Id table and an I–V table.
 
 Designer (DES)
