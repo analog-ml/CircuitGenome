@@ -580,8 +580,9 @@ its switches from the I–V table, and a trim on the currents it predicts
 
 .. code-block:: python
 
-   from circuitgenome.sizer import ChargePumpSpec, load_tech, size_charge_pump
-   from circuitgenome.synthesizer import synthesize
+   from circuitgenome.sizer import (
+       ChargePumpSpec, load_tech, ngspice_available, simulate_charge_pump, size_charge_pump)
+   from circuitgenome.synthesizer import synthesize, to_flat_spice
 
    spec = ChargePumpSpec(vdd=3.3, ibias=10e-6, icp=50e-6, vout_min=0.5, vout_max=2.8,
                          t_pulse=10e-9, current_mismatch_max=0.05)
@@ -589,11 +590,16 @@ its switches from the I–V table, and a trim on the currents it predicts
    for circuit in synthesize(circuit_type="charge_pump"):
        result = size_charge_pump(circuit, tech, spec)
        print(circuit.name, result.metrics["current_mismatch"], result.margins)
+       if ngspice_available():                            # measured, all five metrics
+           measured = simulate_charge_pump(to_flat_spice(circuit), result, tech, spec)
+           print("  measured:", measured["current_mismatch"], measured["pulse_charge_error"])
 
 ``result.metrics`` holds the predicted ``current_error``,
 ``current_mismatch`` and ``power_w``.  The other two of
 :data:`~circuitgenome.sizer.charge_pump.models.CHARGE_PUMP_METRICS`,
-``pulse_charge_error`` and ``net_charge_c``, are not predicted.  The
+``pulse_charge_error`` and ``net_charge_c``, are not predicted:
+:func:`~circuitgenome.sizer.charge_pump.verify.simulate_charge_pump` measures
+all five, under the same keys.  The
 technology must have a gm/Id table and an I–V table.  An output range that
 leaves a branch too little room gives a result with no sizes and a warning
 that names the branch.

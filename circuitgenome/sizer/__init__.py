@@ -55,7 +55,8 @@ and measured by :func:`~.filter.verify.simulate_filter`
 (:mod:`~circuitgenome.sizer.bandgap`).  A charge pump from
 ``synthesize(circuit_type="charge_pump")`` is sized by
 :func:`~.charge_pump.sizer.size_charge_pump` to a
-:class:`~.charge_pump.models.ChargePumpSpec`
+:class:`~.charge_pump.models.ChargePumpSpec` and measured by
+:func:`~.charge_pump.verify.simulate_charge_pump`
 (:mod:`~circuitgenome.sizer.charge_pump`).
 """
 from .loader import load_tech
@@ -98,6 +99,7 @@ from .charge_pump import (
     CHARGE_PUMP_METRICS,
     ChargePumpSpec,
     load_charge_pump_spec,
+    simulate_charge_pump,
     size_charge_pump,
 )
 
@@ -157,6 +159,7 @@ __all__ = [
     "BandgapSpec",
     "BANDGAP_METRICS",
     "size_charge_pump",
+    "simulate_charge_pump",
     "load_charge_pump_spec",
     "ChargePumpSpec",
     "CHARGE_PUMP_METRICS",

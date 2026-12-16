@@ -14,6 +14,7 @@ from circuitgenome.sizer.charge_pump import (
     CHARGE_PUMP_METRICS,
     ChargePumpSpec,
     load_charge_pump_spec,
+    simulate_charge_pump,
     size_charge_pump,
 )
 from circuitgenome.sizer.charge_pump import sizer as sizer_module
@@ -40,8 +41,8 @@ from circuitgenome.sizer.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.devices.iv_table import IvTable
 from circuitgenome.sizer.models import UnsupportedTechError
 from circuitgenome.sizer.opamp.gmid.intent import intent_for_tech
-from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt, unsized_mos_refs
-from circuitgenome.sizer.spice.ngspice import ngspice_available, run
+from circuitgenome.sizer.spice.netlist import parse_subckt, unsized_mos_refs
+from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
 from tests.test_charge_pump_synthesizer import DRAIN, SOURCE, _of, _pumps
 
@@ -306,29 +307,13 @@ def test_a_diodes_gate_voltage_carries_its_current():
 # --- against ngspice ---------------------------------------------------------
 
 def _measured(circuit, result) -> dict:
-    """A sized pump's three direct-current metrics, read in ngspice.
+    """A sized pump's metrics, read in ngspice.
 
     :param circuit: the circuit.
     :param result: its sizing.
-    :returns: the metrics under the sizer's keys.
+    :returns: the bench's reading.
     """
-    name, ports, body = parse_subckt(to_flat_spice(circuit))
-    levels = output_levels(SPEC)
-    step = levels[1] - levels[0]
-
-    def swept(upb: float, dn: float) -> np.ndarray:
-        deck = (dut(TECH, name, inject_sizes(body, result)).replace("__PORTS__", " ".join(ports))
-                + f"Vsup vdd 0 dc {SPEC.vdd}\nIref 0 ibias dc {SPEC.ibias}\n"
-                + f"Vupb upb 0 dc {upb}\nVdn dn 0 dc {dn}\nVout out 0 dc {SPEC.vout_mid}\n"
-                + f"Xdut ibias upb dn out vdd 0 {name}\n.control\n"
-                + f"dc Vout {SPEC.vout_min} {SPEC.vout_max} {step}\n"
-                + "wrdata __OUT__ i(Vout) i(Vsup)\n.endc\n.end\n")
-        return run(deck)
-
-    up, down, off = swept(0.0, 0.0)[:, 1], -swept(SPEC.vdd, SPEC.vdd)[:, 1], swept(SPEC.vdd, 0.0)
-    return {"current_error": current_error(up, down, SPEC.icp),
-            "current_mismatch": current_mismatch(up, down, SPEC.icp),
-            "power_w": -off[len(off) // 2, 3] * SPEC.vdd}
+    return simulate_charge_pump(to_flat_spice(circuit), result, TECH, SPEC)
 
 
 @pytest.mark.spice
