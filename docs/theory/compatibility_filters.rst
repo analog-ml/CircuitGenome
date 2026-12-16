@@ -462,6 +462,36 @@ output moves about 100 mV per volt of supply.
    folded cascode.  The rule keeps the 24 and the 6, so the template makes 30
    bandgaps.
 
+.. _compat-pump-branch:
+
+Charge-pump branch rule
+-----------------------
+
+A charge pump has an up branch, which pushes current from ``vdd`` into the
+output, and a down branch, which pulls it from the output to ``gnd``
+(:ref:`synthesizer-charge-pump`).  Each branch is a current source and a
+switch.  A transistor passes current from a rail only when it is of the type
+that rail suits: a PMOS from ``vdd``, an NMOS to ``gnd``.  The other type
+would need its gate beyond the rail to conduct.
+
+:func:`~circuitgenome.synthesizer.compatibility.pump_branch.is_pump_branch_valid`
+keeps a combination only when every block of the up branch delivers its
+current through a PMOS, and every block of the down branch through an NMOS.
+The check is structural.  The device a block delivers its current through is
+the one with its drain on the block's ``out`` port, and the branch is read
+from the slot's name, ``up_*`` or ``down_*``.
+
+The same check keeps the resistor tails out.  A resistor passes a current
+that follows the output voltage, where a pump must deliver a fixed one, and
+it has no transistor on its output.
+
+.. admonition:: Example
+
+   ``charge_pump_drain_switched`` offers six ``tail_current`` variants for
+   each source and two switches for each branch.  The rule keeps the two PMOS
+   mirrors and the PMOS switch for the up branch, and the two NMOS mirrors
+   and the NMOS switch for the down branch: 4 circuits out of 144.
+
 .. _compat-wiring:
 
 Unwired-port rule
@@ -513,4 +543,5 @@ the sections above; these pages are the API surface (import from the
    ../api/compatibility/ring
    ../api/compatibility/pass_gate
    ../api/compatibility/source_gate
+   ../api/compatibility/pump_branch
    ../api/compatibility/wiring

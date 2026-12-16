@@ -20,8 +20,9 @@ low-dropout regulators instead (:ref:`synthesizer-ldo`), and
 ``--type comparator`` clocked StrongARM and double-tail comparators
 (:ref:`synthesizer-comparator`), ``--type vco`` ring VCOs,
 current-starved and differential (:ref:`synthesizer-vco`), ``--type
-filter`` active low-pass filters (:ref:`synthesizer-filter`), and ``--type
-bandgap`` bandgap references (:ref:`synthesizer-bandgap`).
+filter`` active low-pass filters (:ref:`synthesizer-filter`), ``--type
+bandgap`` bandgap references (:ref:`synthesizer-bandgap`), and ``--type
+charge_pump`` charge pumps (:ref:`synthesizer-charge-pump`).
 
 .. code-block:: bash
 
@@ -106,6 +107,9 @@ Generating circuits
 
    # Bandgap references: an op-amp, PMOS current sources and a PNP core
    circuitgenome synthesize --type bandgap --output-dir ./bandgaps/
+
+   # Charge pumps: a current source from each rail, each with a switch
+   circuitgenome synthesize --type charge_pump --output-dir ./charge_pumps/
 
 Sample output (``--stages 2 --dry-run``)::
 

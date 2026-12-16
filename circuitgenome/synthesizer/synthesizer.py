@@ -28,6 +28,7 @@ from .compatibility import (
     is_load_branch_compatible,
     is_output_type_compatible,
     is_pass_gate_buffer_compatible,
+    is_pump_branch_valid,
     is_ring_uniform,
     is_source_gate_reachable,
     is_stage_interface_compatible,
@@ -184,6 +185,8 @@ def build_circuit(
     if not is_pass_gate_buffer_compatible(topology, variant_map):
         return None
     if not is_source_gate_reachable(topology, variant_map):
+        return None
+    if not is_pump_branch_valid(topology, variant_map):
         return None
     if not is_fully_wired(topology, variant_map):
         return None

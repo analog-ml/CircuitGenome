@@ -1,0 +1,130 @@
+# Charge-pump module variant definitions: only the categories a charge pump
+# adds.  The drain-switched template's current sources come from
+# opamp_modules.yaml (the tail_current mirrors); for circuit_type
+# "charge_pump" the loader merges this file over that one.
+#
+# A charge pump here is the block of a phase-locked loop that pushes a fixed
+# current into the capacitor on its output while UP is active and pulls the
+# same current out while DOWN is active.  It is two current sources, one from
+# each rail, each with a switch.  (Not the switched-capacitor voltage
+# multiplier of the same name.)
+#
+# Canonical port signatures by category:
+#   switch:                  in, out, ctrl, vdd, gnd
+#                              - in   : the side toward the supply rail
+#                              - out  : the side toward the pump's output
+#                              - ctrl : the gate; a PMOS switch conducts
+#                                       while it is low, an NMOS while high
+#   switched_current_source: out, bias, bias_casc, src, vdd, gnd
+#                              - out       : the current
+#                              - bias      : the mirror's reference, as on a
+#                                            tail_current
+#                              - bias_casc : the cascode's gate level
+#                                            (cascode variants only)
+#                              - src       : the output device's source, which
+#                                            a switch joins to the rail
+
+modules:
+
+  # ── SWITCHES ────────────────────────────────────────────────────────────
+  # One transistor used as a switch.  Its drain is on the side toward the
+  # pump's output, so current runs the way it does in the source it gates.
+  - name: switch_pmos
+    category: switch
+    display_name: "PMOS Switch"
+    ports:
+      - {name: in,   role: input}
+      - {name: out,  role: output}
+      - {name: ctrl, role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: msw, type: pmos, d: out, g: ctrl, s: in, b: vdd}
+
+  - name: switch_nmos
+    category: switch
+    display_name: "NMOS Switch"
+    ports:
+      - {name: in,   role: input}
+      - {name: out,  role: output}
+      - {name: ctrl, role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: msw, type: nmos, d: out, g: ctrl, s: in, b: gnd}
+
+  # ── SOURCE-SWITCHED CURRENT SOURCES ─────────────────────────────────────
+  # A current mirror whose output device has its source on the port `src`
+  # instead of the rail, so a switch between the rail and `src` turns the
+  # current on and off.  The reference device stays on the rail: a switch
+  # that cut the reference too would leave its gate to drift while off, and
+  # the reference current would find its way to the output (ngspice on GF180:
+  # twice the current, and 4 uA of a 10 uA pump leaking with both switches
+  # off).
+  #
+  # The switch, while on, drops a few tens of millivolts, which the output
+  # device loses from its gate drive.  `mrep` is a copy of the switch that is
+  # always on, under the reference device, so both devices lose the same.
+  # Without it the current reads 9 to 12 % low.
+  - name: switched_mirror_pmos
+    category: switched_current_source
+    display_name: "Source-Switched Current Mirror (PMOS, from VDD)"
+    ports:
+      - {name: out,  role: output}
+      - {name: bias, role: input}
+      - {name: src,  role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mrep, type: pmos, d: internal_ref, g: gnd,  s: vdd,          b: vdd}
+      - {ref: m1,   type: pmos, d: bias,         g: bias, s: internal_ref, b: vdd}
+      - {ref: m2,   type: pmos, d: out,          g: bias, s: src,          b: vdd}
+
+  - name: switched_mirror_nmos
+    category: switched_current_source
+    display_name: "Source-Switched Current Mirror (NMOS, to GND)"
+    ports:
+      - {name: out,  role: output}
+      - {name: bias, role: input}
+      - {name: src,  role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mrep, type: nmos, d: internal_ref, g: vdd,  s: gnd,          b: gnd}
+      - {ref: m1,   type: nmos, d: bias,         g: bias, s: internal_ref, b: gnd}
+      - {ref: m2,   type: nmos, d: out,          g: bias, s: src,          b: gnd}
+
+  # The same with a wide-swing cascode on the output device (as
+  # cascode_current_mirror_tail_*): the output current moves less with the
+  # output voltage.
+  - name: switched_cascode_mirror_pmos
+    category: switched_current_source
+    display_name: "Source-Switched Cascode Current Mirror (PMOS, from VDD)"
+    ports:
+      - {name: out,       role: output}
+      - {name: bias,      role: input}
+      - {name: bias_casc, role: input}
+      - {name: src,       role: input}
+      - {name: vdd,       role: supply}
+      - {name: gnd,       role: supply}
+    devices:
+      - {ref: mprep, type: pmos, d: internal_ref, g: gnd,       s: vdd,          b: vdd}
+      - {ref: mp1,   type: pmos, d: bias,         g: bias,      s: internal_ref, b: vdd}
+      - {ref: mp2,   type: pmos, d: internal_1,   g: bias,      s: src,          b: vdd}
+      - {ref: mp3,   type: pmos, d: out,          g: bias_casc, s: internal_1,   b: vdd}
+
+  - name: switched_cascode_mirror_nmos
+    category: switched_current_source
+    display_name: "Source-Switched Cascode Current Mirror (NMOS, to GND)"
+    ports:
+      - {name: out,       role: output}
+      - {name: bias,      role: input}
+      - {name: bias_casc, role: input}
+      - {name: src,       role: input}
+      - {name: vdd,       role: supply}
+      - {name: gnd,       role: supply}
+    devices:
+      - {ref: mnrep, type: nmos, d: internal_ref, g: vdd,       s: gnd,          b: gnd}
+      - {ref: mn1,   type: nmos, d: bias,         g: bias,      s: internal_ref, b: gnd}
+      - {ref: mn2,   type: nmos, d: internal_1,   g: bias,      s: src,          b: gnd}
+      - {ref: mn3,   type: nmos, d: out,          g: bias_casc, s: internal_1,   b: gnd}

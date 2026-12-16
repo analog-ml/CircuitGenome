@@ -965,6 +965,84 @@ built.  A sized bandgap is instead switched on in a simulation, its supply
 rising from 0 V, and one whose output does not arrive is rejected
 (:mod:`~circuitgenome.sizer.bandgap.startup`).
 
+.. _synthesizer-charge-pump:
+
+Charge pump circuits
+--------------------
+
+The seventh circuit type is the **charge pump** of a phase-locked loop: a
+block with two logic inputs, UP and DOWN, that pushes a fixed current into
+the capacitor on its output while UP is active and pulls the same current out
+while DOWN is active.  In a loop its output is the oscillator's control
+voltage.  (It is not the switched-capacitor voltage multiplier of the same
+name.)  Ask for it with ``synthesize(circuit_type="charge_pump")`` or
+``circuitgenome synthesize --type charge_pump``.
+
+A charge pump is two branches on one output.  The up branch is a PMOS current
+source from ``vdd`` with a switch; the down branch is an NMOS current sink to
+``gnd`` with a switch.  The two templates differ in where the switch sits.
+
+**Ports.**  ``ibias``, ``upb``, ``dn``, ``out``, ``vdd!`` and ``gnd!``.
+``upb`` is UP, active low: the up branch's switch is a PMOS, which conducts
+while its gate is low.  ``dn`` is DOWN, active high.  A phase detector gives
+both polarities, so the pump has no inverter of its own, which would delay UP
+against DOWN.
+
+**Modules.**  ``charge_pump_modules.yaml`` adds two categories, and the
+loader merges it over ``opamp_modules.yaml``: the ``switch`` (one transistor,
+its drain on the side toward the pump's output) and the
+``switched_current_source`` (a mirror, or a cascode mirror, whose output
+device has its source on a port instead of the rail).
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/charge_pump_modules.yaml
+   :language: yaml
+   :start-after: modules:
+
+**Switch at the drain.**  ``charge_pump_drain_switched`` puts each switch
+between its current source and the output.  Its sources are the op-amp's
+``tail_current`` mirrors, unchanged.  While a switch is off, its source pulls
+the node between them to the rail; that node's charge goes to the output when
+the switch closes, so a short pulse delivers more than the current times the
+pulse's length.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/charge_pump_topologies.yaml
+   :language: yaml
+   :start-at: - name: charge_pump_drain_switched
+   :end-before: # ── SWITCH AT THE SOURCE
+
+**Switch at the source.**  ``charge_pump_source_switched`` puts each switch
+between its rail and the source of the output device.  The output device
+stands between the switch and the output, so less of the switching reaches
+the output.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/charge_pump_topologies.yaml
+   :language: yaml
+   :start-at: - name: charge_pump_source_switched
+
+This template cannot reuse the op-amp's mirrors.  Those keep the reference
+device on the same rail port as the output device, so a switch there would
+cut the reference too: its gate would drift while off, and the reference
+current would find its way to the output.  In ngspice on GF180 such a 10 µA
+pump delivers 20 µA at mid-range, and leaks 4 µA with both switches off.  A ``switched_current_source`` therefore leaves the reference
+on the rail and switches only the output device.
+
+A switch that is on still drops a few tens of millivolts, which the output
+device loses from its gate drive; alone, that makes the current 9 to 12 %
+low.  So the reference device sits on a copy of the switch that is always on
+(``mrep``), and both devices lose the same.
+
+**Bias.**  The constructed bias generator feeds the up source on rails 1 and
+2 and the down sink on rails 3 and 4: the first of each pair is the mirror's
+reference, the second the gate level of a cascode, built only for a cascode
+variant.
+
+**Which sources.**  Every block of the up branch must deliver its current
+through a PMOS and every block of the down branch through an NMOS
+(:ref:`compat-pump-branch`).  That leaves a mirror and a cascode mirror for
+each branch, and drops the resistor tails:
+
+.. include:: ../topology_counts_charge_pump.rst
+
 Analysis
 --------
 

@@ -104,6 +104,21 @@ SPICE netlists.
   sources' gate, one `|Vgs|` below `vdd`: an NMOS pair, or a PMOS pair into a
   folded cascode (a load device of the other type with its source on
   `in1`/`in2`), so 30 of the 54 one-stage op-amps build.
+- `config/charge_pump_modules.yaml` / `config/charge_pump_topologies.yaml` —
+  the charge pump circuit type (issue #504): a PMOS current source from `vdd`
+  and an NMOS sink to `gnd`, each with a switch, on one output. Categories
+  `switch` (one device, drain on the port `out`, the side toward the pump's
+  output) and `switched_current_source` (a mirror or cascode mirror whose
+  output device has its source on the port `src`; the reference device stays
+  on the rail, on an always-on copy of the switch, `mrep`). Templates
+  `charge_pump_drain_switched` (slots `up_source`/`down_sink` of category
+  `tail_current`, the op-amp's mirrors unchanged; switch between source and
+  output) and `charge_pump_source_switched` (the new category; switch between
+  rail and `src`), ports `[ibias, upb, dn, out, vdd!, gnd!]` (`upb` active
+  low). Bias rails 1/2 feed the up source (reference, cascode level), 3/4 the
+  down sink. `compatibility/pump_branch.py` (`is_pump_branch_valid`): each
+  `up_*` slot's device with its drain on `out` must be a PMOS, each
+  `down_*` slot's an NMOS, which also drops the resistor tails; 8 circuits.
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**
@@ -560,8 +575,10 @@ than variant-level tag. Currently tagged variants:
 2. `is_combination_valid(variant_map)` — skip on polarity mismatch. (After
    the pass-gate rule, `is_source_gate_reachable(topology, variant_map)`
    skips a bandgap whose op-amp output cannot reach the current sources'
-   gate, and `is_fully_wired(topology, variant_map)` skips a combination
-   with a used port the template leaves unwired.)
+   gate, `is_pump_branch_valid(topology, variant_map)` skips a charge pump
+   with a block of the wrong transistor type for its branch, and
+   `is_fully_wired(topology, variant_map)` skips a combination with a used
+   port the template leaves unwired.)
 3. `is_stage_interface_compatible(topology, variant_map)` — skip on
    stage-interface level mismatch (see "Stage-interface compatibility
    filter" above).
