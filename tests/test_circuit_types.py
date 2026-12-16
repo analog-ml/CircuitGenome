@@ -462,6 +462,17 @@ def test_the_filter_benchmark_accepts_a_two_stage_filter_and_rejects_a_one_stage
     assert missed.stage == "spec_failed" and "f_cutoff_error" in missed.detail
 
 
+@ngspice
+@pytest.mark.parametrize("template", ["sallen_key_lowpass_two_stage_buffered",
+                                      "mfb_lowpass_two_stage_buffered"])
+def test_the_filter_benchmark_accepts_a_buffered_two_stage_filter(template):
+    """A filter around a buffered two-stage op-amp (#545) goes through the
+    same size, simulate and judge steps, and meets the benchmark."""
+    spec = load_filter_spec("examples/filter_specs/spec_gf180.yaml")
+    accepted = _evaluate_filter(_filter_item(template, True), None, _tech(), spec)
+    assert accepted.stage == "accepted", accepted.detail
+
+
 # --- a bandgap candidate ------------------------------------------------------
 
 BANDGAP_YAML = ("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\nvref_error_max_v: 0.02\n"

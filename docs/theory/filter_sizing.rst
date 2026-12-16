@@ -239,7 +239,7 @@ current, and with it the power.  The bench supplies the bias current the
 sizer kept (``ibias_a``), not the spec's.
 
 A network around an ideal amplifier measures as the filter it was computed
-for, which is the bench's own check.  On four mirror-loaded circuits sized
+for, which is the bench's own check.  On six mirror-loaded circuits sized
 for 100 kHz, the prediction and the bench agree to within half a point of
 cutoff error, 1.5 dB of stopband attenuation and 5 % of power
 (``tests/test_filter_verify.py``).
@@ -252,8 +252,8 @@ The benchmark
 ``examples/filter_specs/spec_gf180.yaml`` asks for a 1 MHz Butterworth
 low-pass on GF180MCU within 2 mW.  The cutoff is high on purpose: the op-amp
 has to be fast beside it, which costs bias current, so the op-amp and the
-filter's shape decide which circuits pass.  A design run accepts 231 of the
-432 filters; :doc:`../prediction_error` says which, and how far each
+filter's shape decide which circuits pass.  A design run accepts 596 of the
+1,080 filters; :doc:`../prediction_error` says which, and how far each
 prediction lands from its measurement.
 
 ----

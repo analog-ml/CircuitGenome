@@ -865,13 +865,13 @@ networks that fit its wiring:
 **Templates.**  Each template embeds an op-amp template
 (:ref:`synthesizer-embeds`) and adds the ``filter_network`` slot:
 
-- ``sallen_key_lowpass_one_stage`` and ``sallen_key_lowpass_two_stage``: the
-  **Sallen-Key** filter.  The op-amp is a unity-gain follower, its inverting
+- ``sallen_key_lowpass_one_stage``, ``sallen_key_lowpass_two_stage`` and
+  ``sallen_key_lowpass_two_stage_buffered``: the **Sallen-Key** filter.  The op-amp is a unity-gain follower, its inverting
   input on its own output, and the network drives its other input.  Ports
   ``ibias``, ``in``, ``out``, ``vdd!`` and ``gnd!``.  The input's own DC level
   sets where the op-amp's inputs rest.
-- ``mfb_lowpass_one_stage`` and ``mfb_lowpass_two_stage``: the
-  **multiple-feedback** filter.  The op-amp inverts: the network drives its
+- ``mfb_lowpass_one_stage``, ``mfb_lowpass_two_stage`` and
+  ``mfb_lowpass_two_stage_buffered``: the **multiple-feedback** filter.  The op-amp inverts: the network drives its
   inverting input, and its other input is on one more external port,
   ``vcm``, the level both inputs rest at.
 
@@ -885,7 +885,9 @@ from a setting.  In ``one_stage_opamp`` the device on ``in2`` has its drain
 on the output node, so ``in2`` inverts and ``in1`` does not.  A two-stage
 op-amp's second stage inverts once more, so there ``in1`` inverts.  The
 templates' ``nets`` entries follow that: the one-stage Sallen-Key puts
-``in2`` on ``out``, the two-stage one ``in1``.
+``in2`` on ``out``, the two-stage one ``in1``.  The follower of a buffered
+two-stage op-amp does not invert, so the ``_buffered`` templates use the
+two-stage entries.
 
 **One-stage op-amps.**  A one-stage op-amp has a high output resistance,
 which shows in both shapes.  In a Sallen-Key, the signal leaks through ``c1``
@@ -895,6 +897,14 @@ at about the ratio of the network's resistors to that output resistance
 loads the output and takes its gain.  Large network resistors mend both, so
 these circuits are built, and choosing the resistance is the filter sizer's
 job (:doc:`../theory/filter_sizing`).
+
+**Buffered two-stage op-amps.**  The ``_buffered`` templates embed
+``two_stage_opamp_buffered_single_ended``: a two-stage op-amp with a source
+follower on its output.  The follower, not the second stage, drives the load
+and the network.  That suits the multiple-feedback filter, whose ``r2`` draws
+signal current from the output; a Sallen-Key filter's output sees only
+capacitors, so it gains less, and is built so that both shapes cover the same
+op-amps.
 
 Each shape has one network, so a template makes one filter per op-amp of the
 template it embeds:
