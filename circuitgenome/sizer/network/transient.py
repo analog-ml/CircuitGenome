@@ -63,6 +63,10 @@ SETTLE_FIRST_STEP_S, SETTLE_GROWTH, SETTLE_LAST_STEP_S = 1e-11, 1.5, 1e-3
 #: high-gain node past its resting place; such a step is taken again at half
 #: its length.
 SETTLE_MAX_MOVE_V = 0.05
+#: The shortest settling step, in s.  A node with no capacitance on it goes
+#: to where its currents balance however short the step, so halving cannot
+#: shorten its move; a step this short is taken as it is.
+SETTLE_SHORTEST_STEP_S = 1e-15
 #: The most settling steps tried before the circuit is given up on.
 SETTLE_MAX_STEPS = 3000
 
@@ -213,7 +217,7 @@ class Network:
         :data:`SETTLE_FIRST_STEP_S` until one as long as
         :data:`SETTLE_LAST_STEP_S` has been taken.  A step that would move a
         node by more than :data:`SETTLE_MAX_MOVE_V` is taken again at half
-        its length.
+        its length, down to :data:`SETTLE_SHORTEST_STEP_S`.
 
         :param x: the nodes' voltages to start from.
         :param driven: the driven nets' voltages, held throughout.
@@ -225,7 +229,8 @@ class Network:
         step_s, last = SETTLE_FIRST_STEP_S, None
         for _ in range(SETTLE_MAX_STEPS):
             trial = self.step(x, driven, driven, step_s)
-            if np.max(np.abs(trial.x - x), initial=0.0) > SETTLE_MAX_MOVE_V:
+            moved_far = np.max(np.abs(trial.x - x), initial=0.0) > SETTLE_MAX_MOVE_V
+            if moved_far and step_s > SETTLE_SHORTEST_STEP_S:
                 step_s *= 0.5
                 continue
             last, x = trial, trial.x

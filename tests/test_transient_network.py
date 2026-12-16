@@ -148,3 +148,24 @@ def test_a_circuit_that_does_not_come_to_rest_is_reported(monkeypatch):
     with pytest.raises(RuntimeError, match="did not settle in 5 steps"):
         _inverter().settle(np.array([0.0]), np.array([VDD, 0.0, 0.0]))
 
+
+def test_a_node_without_capacitance_does_not_stall_the_settling():
+    """A node between two resistors, with no transistor on it, has nothing to
+    slow it: it goes to where its currents balance however short the step.
+    Halving the step cannot shorten that move, so the shortest step is taken
+    as it is."""
+    devices = [
+        ("mp1", Device("mp1", "pmos", {"d": "out", "g": "low", "s": "vdd!", "b": "vdd!"})),
+        ("mn1", Device("mn1", "nmos", {"d": "out", "g": "low", "s": "gnd!", "b": "gnd!"})),
+        ("r1", Device("r1", "resistor", {"t1": "vdd!", "t2": "bare"})),
+        ("r2", Device("r2", "resistor", {"t1": "bare", "t2": "low"})),
+        ("r3", Device("r3", "resistor", {"t1": "low", "t2": "gnd!"}))]
+    sizes = {ref: TransistorSizing(ref=ref, w_um=w_um, l_um=0.28, ids_a=0.0, vgs_v=0.0,
+                                   vds_sat_v=0.0)
+             for ref, w_um in (("mp1", 2.0), ("mn1", 1.0))}
+    network = Network(devices, sizes, {"r1": 10e3, "r2": 10e3, "r3": 20e3}, TECH, IV,
+                      driven=("vdd!", "gnd!"), loads={"out": LOAD})
+    end = network.settle(np.zeros(network.n_nodes), np.array([VDD, 0.0]))
+    at = dict(zip(network.nodes, end.x))
+    assert at["bare"] == pytest.approx(0.75 * VDD, abs=1e-4)
+    assert at["low"] == pytest.approx(0.5 * VDD, abs=1e-4)
