@@ -26,7 +26,11 @@ from circuitgenome.sizer.spice.rig import iref_sink, supply_and_bias
 from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run_capture
 from circuitgenome.synthesizer import synthesize, to_flat_spice
-from circuitgenome.synthesizer.compatibility import is_pass_gate_buffer_compatible
+from circuitgenome.synthesizer.compatibility import (
+    is_error_amplifier_stage_supported,
+    is_pass_gate_buffer_compatible,
+)
+from circuitgenome.synthesizer.compatibility.error_amplifier import is_cascoded
 from circuitgenome.synthesizer.loader import (
     load_circuit_type,
     load_modules,
@@ -238,8 +242,11 @@ def _two_stage_circuits():
 
 
 def test_one_two_stage_ldo_per_two_stage_error_amp():
+    """One per two-stage op-amp with a plain second stage: the cascoded
+    stage is held back from an LDO's error amplifier (#548)."""
     circuits = _two_stage_circuits()
-    opamps = synthesize({"topology": "two_stage_opamp_single_ended"})
+    opamps = [c for c in synthesize({"topology": "two_stage_opamp_single_ended"})
+              if not is_cascoded(c.variant_map["second_stage"])]
     assert len(circuits) == len(opamps) == 162
     assert {c.variant_map["compensation"].name for c in circuits} == {
         "miller_cap", "miller_cap_with_nulling_resistor", "indirect_compensation"}
@@ -247,6 +254,26 @@ def test_one_two_stage_ldo_per_two_stage_error_amp():
     # is positive feedback, which the op-amp's own filter already drops.
     assert {c.variant_map["second_stage"].name for c in circuits} == {
         "common_source_nmos", "common_source_pmos"}
+
+
+def test_a_cascoded_gain_stage_is_held_back_from_an_ldo():
+    """Issue #548: the LDO's loop model reads the error amplifier's second
+    stage as one node, so the cascoded stage (#544) is not built into either
+    two-stage template; the op-amp it comes from keeps it."""
+    modules, topologies = load_circuit_type("ldo")
+    by_name = {v.name: v for v in modules["amplification_stage"]}
+    assert [name for name, v in by_name.items() if is_cascoded(v)] == [
+        "cascode_common_source_nmos", "cascode_common_source_pmos"]
+    assert not any(is_cascoded(v) for v in modules["output_stage"])
+    for template in (TWO_STAGE, TWO_STAGE_NMOS_PASS):
+        ldo = next(t for t in topologies if t.name == template)
+        plain = {"second_stage": by_name["common_source_nmos"]}
+        cascoded = {"second_stage": by_name["cascode_common_source_nmos"]}
+        assert is_error_amplifier_stage_supported(ldo, plain)
+        assert not is_error_amplifier_stage_supported(ldo, cascoded)
+        assert is_error_amplifier_stage_supported(ldo.embeds, cascoded)
+        assert not any(is_cascoded(c.variant_map["second_stage"])
+                       for c in synthesize({"topology": template}, circuit_type="ldo"))
 
 
 def test_the_second_stage_swaps_the_feedback_input():

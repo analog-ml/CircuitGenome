@@ -119,9 +119,9 @@ def test_one_filter_per_op_amp(shape):
     per op-amp of the template it embeds."""
     assert len(_circuits(shape, ONE_STAGE)) == len(synthesize({"topology": "one_stage_opamp"})) == 54
     assert len(_circuits(shape, TWO_STAGE)) == \
-        len(synthesize({"topology": "two_stage_opamp_single_ended"})) == 162
+        len(synthesize({"topology": "two_stage_opamp_single_ended"})) == 324
     assert len(_circuits(shape, BUFFERED)) == \
-        len(synthesize({"topology": "two_stage_opamp_buffered_single_ended"})) == 324
+        len(synthesize({"topology": "two_stage_opamp_buffered_single_ended"})) == 648
 
 
 def test_only_the_multiple_feedback_filter_has_a_vcm_port():

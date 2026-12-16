@@ -7,7 +7,7 @@ assemble into a non-functional or duplicate circuit. Two shapes recur:
 
 - **pure filters** (``polarity``, ``output``, ``load_branch``,
   ``second_stage``, ``compensation``, ``symmetry``, ``pass_gate``,
-  ``source_gate``, ``wiring``) -- an
+  ``error_amplifier``, ``source_gate``, ``wiring``) -- an
   ``is_*_compatible`` predicate that drops a combination before it is ever
   assembled.
 - **filter + prune pairs** (``cmfb``, ``tail_current``) -- the filter collapses
@@ -32,6 +32,7 @@ from .cmfb import (
     prune_cmfb,
 )
 from .compensation import is_compensation_compatible, stage_inversions
+from .error_amplifier import is_error_amplifier_stage_supported
 from .load_branch import is_load_branch_compatible, untapped_branch_is_dc_defined
 from .output import is_output_type_compatible
 from .pass_gate import is_pass_gate_buffer_compatible
@@ -63,6 +64,7 @@ __all__ = [
     "is_load_branch_compatible",
     "untapped_branch_is_dc_defined",
     "is_output_type_compatible",
+    "is_error_amplifier_stage_supported",
     "is_pass_gate_buffer_compatible",
     "is_combination_valid",
     "is_pump_branch_valid",

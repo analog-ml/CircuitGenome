@@ -824,6 +824,55 @@ modules:
       - {ref: mp1, type: pmos, d: out,  g: in,   s: vdd, b: vdd}
       - {ref: mn1, type: nmos, d: out,  g: bias,  s: gnd, b: gnd}
 
+  # ─── CASCODED COMMON-SOURCE STAGES (issue #544) ───────────────────────────
+  # A common-source stage with a cascode on both of its devices: mn2/mp2 sit
+  # between the amplifying device, the current-source load and the output.
+  # Each cascode hides its device's output resistance behind its own gain,
+  # so the output node sees about gm·ro² from each side instead of ro, and
+  # the stage's gain rises by tens of dB.  The price is output swing: each
+  # side now needs two saturation voltages, about 0.2 V more per side.
+  #
+  # The signal enters mn1's gate (one inversion) and passes through the
+  # cascode from source to drain, which does not invert, so the stage
+  # inverts once, like common_source_*.  The cascode gates sit on two bias
+  # rails of their own: bias_casc for the amplifying device's cascode,
+  # bias_casc_load for the load's.
+
+  - name: cascode_common_source_nmos
+    category: amplification_stage
+    display_name: "Cascoded Common-Source Amplification Stage"
+    ports:
+      - {name: in,             role: input}
+      - {name: out,            role: output}
+      - {name: bias,           role: input}
+      - {name: bias_casc,      role: input}
+      - {name: bias_casc_load, role: input}
+      - {name: vdd,            role: supply}
+      - {name: gnd,            role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: casn, g: in,             s: gnd,  b: gnd}
+      - {ref: mn2, type: nmos, d: out,  g: bias_casc,      s: casn, b: gnd}
+      - {ref: mp1, type: pmos, d: casp, g: bias,           s: vdd,  b: vdd}
+      - {ref: mp2, type: pmos, d: out,  g: bias_casc_load, s: casp, b: vdd}
+
+  - name: cascode_common_source_pmos
+    category: amplification_stage
+    display_name: "Cascoded Common-Source (PMOS) Amplification Stage"
+    ports:
+      - {name: in,             role: input}
+      - {name: out,            role: output}
+      - {name: bias,           role: input}
+      - {name: bias_casc,      role: input}
+      - {name: bias_casc_load, role: input}
+      - {name: vdd,            role: supply}
+      - {name: gnd,            role: supply}
+    devices:
+      # The complement of cascode_common_source_nmos, for NMOS input pairs.
+      - {ref: mp1, type: pmos, d: casp, g: in,             s: vdd,  b: vdd}
+      - {ref: mp2, type: pmos, d: out,  g: bias_casc,      s: casp, b: vdd}
+      - {ref: mn1, type: nmos, d: casn, g: bias,           s: gnd,  b: gnd}
+      - {ref: mn2, type: nmos, d: out,  g: bias_casc_load, s: casn, b: gnd}
+
   - name: differential_ota_second_stage
     category: amplification_stage
     display_name: "Differential OTA Second Stage"

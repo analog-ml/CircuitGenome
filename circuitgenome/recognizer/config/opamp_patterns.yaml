@@ -779,6 +779,57 @@ patterns:
       bias: mn1.g
       out: mp1.d
 
+  # Cascoded common-source stages (issue #544): the amplifying device and
+  # the current-source load each carry a cascode, and the two cascodes'
+  # drains meet on the output.  The bottom devices sit on the rails with
+  # their bulks; a cascode's bulk is on its device's rail, not on its own
+  # source.  As for the plain common-source pair, the same four devices
+  # match both patterns with the in/bias and the two cascode-gate pins
+  # swapped, and the connectivity scoring picks the one whose in pin lands
+  # on the stage-input net.
+
+  - name: cascode_common_source_nmos
+    category: amplification_stage
+    circuit_block: gain_stage_2
+    devices:
+      - {ref: mn1, type: nmos}
+      - {ref: mn2, type: nmos}
+      - {ref: mp1, type: pmos}
+      - {ref: mp2, type: pmos}
+    same_net:
+      - [mn1.d, mn2.s]           # the amplifying device's cascode node
+      - [mp1.d, mp2.s]           # the load's cascode node
+      - [mn2.d, mp2.d]           # output
+      - [mn1.s, mn1.b, mn2.b]    # gnd
+      - [mp1.s, mp1.b, mp2.b]    # vdd
+    pins:
+      in: mn1.g
+      bias: mp1.g
+      bias_casc: mn2.g
+      bias_casc_load: mp2.g
+      out: mn2.d
+
+  - name: cascode_common_source_pmos
+    category: amplification_stage
+    circuit_block: gain_stage_2
+    devices:
+      - {ref: mp1, type: pmos}
+      - {ref: mp2, type: pmos}
+      - {ref: mn1, type: nmos}
+      - {ref: mn2, type: nmos}
+    same_net:
+      - [mp1.d, mp2.s]           # the amplifying device's cascode node
+      - [mn1.d, mn2.s]           # the load's cascode node
+      - [mp2.d, mn2.d]           # output
+      - [mp1.s, mp1.b, mp2.b]    # vdd
+      - [mn1.s, mn1.b, mn2.b]    # gnd
+    pins:
+      in: mp1.g
+      bias: mn1.g
+      bias_casc: mp2.g
+      bias_casc_load: mn2.g
+      out: mp2.d
+
   # ─── OUTPUT STAGE variants (source-follower buffers) ─────────────────────────
 
   - name: common_drain_pmos

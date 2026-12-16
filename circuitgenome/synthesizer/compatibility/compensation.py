@@ -20,7 +20,11 @@ The parity of a chain is the number of common-source inversions along its
   invert -- and contributes no gain, so a Miller capacitor around a pure
   follower chain is bootstrapped to ``C*(1-A) ~ 0``: useless but benign,
   NOT positive feedback. Followers are therefore deliberately allowed
-  (a strict odd-parity rule would ban them and undo issue #110).
+  (a strict odd-parity rule would ban them and undo issue #110);
+- a **cascode hop** (signal enters a source, exits the drain: a
+  common-gate device) does not invert either. It only passes on the
+  current of the device below it, so a cascoded common-source stage
+  inverts once, like a plain one (issue #544).
 
 The reject condition is a chain whose total inversion count is a **positive
 even number** -- non-inverting *with* gain. This also covers composite
@@ -66,6 +70,23 @@ def _couples_in_out(variant: ModuleVariant) -> bool:
     return False
 
 
+def _cascode_drain(variant: ModuleVariant, net: str) -> str | None:
+    """The drain of the cascode device whose source is on *net*.
+
+    A cascode (common-gate device) takes the signal current in at its source
+    and passes it out of its drain, without inverting it.
+
+    :param variant: the stage variant.
+    :param net: a net local to the variant.
+    :returns: the drain net of the MOSFET with its source on *net*, or
+        ``None`` when *net* is a supply or no device's source.
+    """
+    if net in ("vdd", "gnd"):
+        return None
+    return next((d.terminals.get("d") for d in variant.devices
+                 if d.type in _MOS_TYPES and d.terminals.get("s") == net), None)
+
+
 def stage_inversions(variant: ModuleVariant) -> int | None:
     """Return the number of common-source inversions along *variant*'s
     ``in -> out`` device chain, or ``None`` if the chain cannot be followed
@@ -76,11 +97,18 @@ def stage_inversions(variant: ModuleVariant) -> int | None:
     (follower). A diode-connected device (``d == g == net``) is skipped at a
     fork -- it terminates a branch (e.g. a current-mirror master) rather than
     carrying the signal forward -- so the walk follows the mirror-output
-    device instead. ``common_source_nmos``/``common_source_pmos`` -> 1,
+    device instead. A net that gates nothing but is a device's source is a
+    cascode's: the walk steps through it to that device's drain without
+    counting (:func:`_cascode_drain`).
+    ``common_source_nmos``/``common_source_pmos`` -> 1,
+    ``cascode_common_source_nmos``/``cascode_common_source_pmos`` -> 1,
     ``common_drain_pmos``/``common_drain_nmos`` -> 0,
     ``differential_ota_second_stage`` -> 2,
     ``noninverting_stage_nmos``/``noninverting_stage_pmos`` -> 2
     (CS inversion + current-mirror inversion).
+
+    :param variant: a stage variant, with ``in`` and ``out`` ports.
+    :returns: the inversion count, or ``None``.
     """
     net = "in"
     inversions = 0
@@ -100,7 +128,12 @@ def stage_inversions(variant: ModuleVariant) -> int | None:
             None,
         )
         if dev is None:
-            return None
+            net = _cascode_drain(variant, net)
+            if net is None:
+                return None
+            if net == "out":
+                return inversions
+            continue
         if dev.terminals.get("s") == "out":
             return inversions
         drain = dev.terminals.get("d")

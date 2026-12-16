@@ -411,13 +411,16 @@ def test_second_stage_signal_device_types():
     is the `in` port) is detected structurally: NMOS for common_source_nmos,
     common_drain_nmos, differential_ota_second_stage, and
     noninverting_stage_nmos; PMOS for common_source_pmos, common_drain_pmos,
-    and noninverting_stage_pmos."""
+    and noninverting_stage_pmos.  A cascoded common-source stage (#544) is
+    read like the plain one: the cascode's gate is a bias rail, not `in`."""
     modules = load_modules()
     stages = modules["amplification_stage"] + modules["output_stage"]
     types = {v.name: signal_device_type(v) for v in stages}
     assert types == {
         "common_source_nmos": "nmos",
         "common_source_pmos": "pmos",
+        "cascode_common_source_nmos": "nmos",
+        "cascode_common_source_pmos": "pmos",
         "common_drain_pmos": "pmos",
         "common_drain_nmos": "nmos",
         "differential_ota_second_stage": "nmos",
@@ -437,6 +440,8 @@ def test_second_stage_required_pair_types():
     assert required == {
         "common_source_nmos": "pmos",
         "common_source_pmos": "nmos",
+        "cascode_common_source_nmos": "pmos",
+        "cascode_common_source_pmos": "nmos",
         "common_drain_pmos": "pmos",
         "common_drain_nmos": "nmos",
         "differential_ota_second_stage": "pmos",
@@ -563,13 +568,17 @@ def test_stage_inversions_per_variant():
     differential_ota_second_stage (two cascaded common-source hops through
     its internal d1 node -- the non-inverting composite of issue #114) and
     for the noninverting_stage_* variants (CS input hop + current-mirror
-    output hop; the diode-connected mirror master is skipped, issue #139)."""
+    output hop; the diode-connected mirror master is skipped, issue #139).
+    A cascoded common-source stage counts 1: the walk steps through its
+    cascode, source to drain, without counting an inversion (issue #544)."""
     modules = load_modules()
     stages = modules["amplification_stage"] + modules["output_stage"]
     inversions = {v.name: stage_inversions(v) for v in stages}
     assert inversions == {
         "common_source_nmos": 1,
         "common_source_pmos": 1,
+        "cascode_common_source_nmos": 1,
+        "cascode_common_source_pmos": 1,
         "common_drain_pmos": 0,
         "common_drain_nmos": 0,
         "differential_ota_second_stage": 2,
@@ -1316,19 +1325,21 @@ def test_enumerate_circuits_count():
     (differential_ota_second_stage is parked as unsupported, issue #114;
     the two followers are no longer in the amplification pool -- they moved
     to the output_stage category and enumerate in the buffered topologies,
-    so the count is unchanged): common_source_nmos for the 30
-    PMOS-pair combos, common_source_pmos for the 24 NMOS-pair combos (see
+    so the count is unchanged): common_source_nmos and its cascoded form
+    (cascode_common_source_nmos, issue #544) for the 30
+    PMOS-pair combos, common_source_pmos and cascode_common_source_pmos for
+    the 24 NMOS-pair combos (see
     test_second_stage_filter_*); all remaining stages have 1 inversion, so
     is_compensation_compatible prunes nothing further here. The two
     wide-swing telescopic loads (issue #129) each add one single-output
     cascode load per polarity, contributing exactly like their self-biased
     twins. The bias generator is constructed, not enumerated, so it
-    contributes no factor: (30 x 1 + 24 x 1) x 3 comp = 162."""
+    contributes no factor: (30 x 2 + 24 x 2) x 3 comp = 324."""
     modules = load_modules()
     topologies = load_topologies()
     topo = next(t for t in topologies if t.name == "two_stage_opamp_single_ended")
     circuits = list(enumerate_circuits(topo, modules))
-    assert len(circuits) == 162
+    assert len(circuits) == 324
 
 
 def _stacked_tail_names(circuits):
@@ -1344,7 +1355,7 @@ def test_enumerate_circuits_drops_bias_infeasible_by_default():
     """The stacked-diode cascode tails (bias_infeasible, issue #111) are
     functionally-correct wiring but do not bias on low-voltage specs, so they
     are dropped from default enumeration -- just like unsupported variants.
-    The default two_stage_opamp_single_ended count (162) also drops
+    The default two_stage_opamp_single_ended count (324) also drops
     telescopic_cascode_load_nmos (bias_infeasible, issue #189); see
     test_enumerate_circuits_count for the derivation."""
     modules = load_modules()
@@ -1352,7 +1363,7 @@ def test_enumerate_circuits_drops_bias_infeasible_by_default():
                 if t.name == "two_stage_opamp_single_ended")
     circuits = list(enumerate_circuits(topo, modules))
     assert _stacked_tail_names(circuits) == set()
-    assert len(circuits) == 162
+    assert len(circuits) == 324
 
 
 def test_enumerate_circuits_include_infeasible_keeps_stacked_tails():
@@ -1361,7 +1372,9 @@ def test_enumerate_circuits_include_infeasible_keeps_stacked_tails():
     exactly where the wide-swing cascode tails do (same polarity/output
     reachability), adding one stacked-tail circuit per wide-swing cascode-tail
     circuit -- 60 combos (30 PMOS + 30 NMOS); telescopic_cascode_load_nmos
-    (issue #189) adds back its 18. The default 162 grows by 60 + 18 = 78 to 240."""
+    (issue #189) adds back its 18. Each comes with the plain and the cascoded
+    second stage (issue #544), so the default 324 grows by 2 x (60 + 18) = 156
+    to 480."""
     modules = load_modules()
     topo = next(t for t in load_topologies()
                 if t.name == "two_stage_opamp_single_ended")
@@ -1371,7 +1384,7 @@ def test_enumerate_circuits_include_infeasible_keeps_stacked_tails():
         "stacked_cascode_current_mirror_tail_pmos",
         "stacked_cascode_current_mirror_tail_nmos",
     }
-    assert len(circuits) == 240
+    assert len(circuits) == 480
 
 
 def test_stacked_cascode_tail_builds_valid_bias_without_rail8():
@@ -1410,20 +1423,22 @@ def test_enumerate_circuits_fully_differential_count():
     bias_cmfb consumer -- nothing regulates their output CM, so has_cm_control
     skips them by default (issue #208; include_infeasible restores them,
     collapsed to 1 canonical cmfb variant each). 48 effective load/cmfb
-    combinations -- 24 PMOS-pair and 24 NMOS-pair, each with 1 reachable
+    combinations -- 24 PMOS-pair and 24 NMOS-pair, each with 2 reachable
     amplification_stage
-    variant per output path (differential_ota_second_stage is parked as
+    variants, the common-source stage and its cascoded form (issue #544),
+    the same one on both output paths (is_half_symmetric)
+    (differential_ota_second_stage is parked as
     unsupported, issue #114; the two followers moved to the output_stage
     category, issue #125, so the count is unchanged; see
     test_second_stage_filter_*; both second_stage_p and second_stage_n
     sense the first stage). The bias generator is constructed, not
     enumerated, so it contributes no factor:
-    48 x 1^2 x 9 (comp_p x comp_n) = 432."""
+    48 x 2 x 9 (comp_p x comp_n) = 864."""
     modules = load_modules()
     topologies = load_topologies()
     topo = next(t for t in topologies if t.name == "two_stage_opamp_fully_differential")
     circuits = list(enumerate_circuits(topo, modules))
-    assert len(circuits) == 432
+    assert len(circuits) == 864
 
 
 def test_flat_spice_structure():
@@ -1533,12 +1548,15 @@ def test_enumerate_three_stage_single_ended_count():
       1 level-reachable non-inverting stage), so 54 x 1 second x 2 third
       x 3 comp1 x 3 comp2 = 972. Before issue #139 no non-inverting gain
       stage existed, so NMC enumerated zero.
+    The cascoded common-source stage (issue #544) inverts like the plain
+    one, so it doubles the choice in each scheme's inverting slot: the
+    second stage under RNMC, the third under NMC.  2 x 972 = 1,944 each.
     The bias generator is constructed, not enumerated, so it adds no factor."""
     modules = load_modules()
     topologies = load_topologies()
     expected = {
-        "three_stage_opamp_nmc_single_ended": 972,
-        "three_stage_opamp_rnmc_single_ended": 972,
+        "three_stage_opamp_nmc_single_ended": 1944,
+        "three_stage_opamp_rnmc_single_ended": 1944,
     }
     for name, count in expected.items():
         topo = next(t for t in topologies if t.name == name)
@@ -1614,14 +1632,14 @@ def test_enumerate_two_stage_opamp_buffered_count():
     exactly the unbuffered count x 2 (both follower polarities across the two
     pair polarities cancel to a single reachable follower per combo, so the
     doubling is the two enumerable output-stage variants summed over the two
-    pair polarities that each keep one): SE 162 -> 324, FD 432 -> 864 (FD
+    pair polarities that each keep one): SE 324 -> 648, FD 864 -> 1,728 (FD
     output_stage_p/_n must use the same follower, is_half_symmetric, issue
     #208)."""
     modules = load_modules()
     topologies = load_topologies()
     expected = {
-        "two_stage_opamp_buffered_single_ended": 324,
-        "two_stage_opamp_buffered_fully_differential": 864,
+        "two_stage_opamp_buffered_single_ended": 648,
+        "two_stage_opamp_buffered_fully_differential": 1728,
     }
     for name, count in expected.items():
         topo = next(t for t in topologies if t.name == name)
@@ -1634,14 +1652,14 @@ def test_enumerate_three_stage_buffered_single_ended_count():
     comp1 wraps the second+third cascade and comp2 the inverting CS third, so
     the second stage must be non-inverting -- supplied by the
     noninverting_stage_* variants (issue #139); the follower output_stage then
-    doubles the unbuffered 972 to 1944. RNMC each compensation wraps a single
+    doubles the unbuffered 1,944 to 3,888. RNMC each compensation wraps a single
     CS stage, so both amp slots survive and the follower likewise doubles the
-    unbuffered 972 to 1944."""
+    unbuffered 1,944 to 3,888."""
     modules = load_modules()
     topologies = load_topologies()
     expected = {
-        "three_stage_opamp_nmc_buffered_single_ended": 1944,
-        "three_stage_opamp_rnmc_buffered_single_ended": 1944,
+        "three_stage_opamp_nmc_buffered_single_ended": 3888,
+        "three_stage_opamp_rnmc_buffered_single_ended": 3888,
     }
     for name, count in expected.items():
         topo = next(t for t in topologies if t.name == name)
@@ -1678,17 +1696,17 @@ def test_synthesize_three_stage_single_ended_filters():
 
     # NMC now enumerates: the noninverting_stage_* variants (issue #139) supply
     # the non-inverting second stage comp1 requires, so the config triple
-    # matches both the plain (972) and buffered (1944) NMC single-ended
+    # matches both the plain (1,944) and buffered (3,888) NMC single-ended
     # topologies.
-    assert len(nmc) == 972 + 1944
+    assert len(nmc) == 1944 + 3888
     assert {c.topology for c in nmc} == {
         "three_stage_opamp_nmc_single_ended",
         "three_stage_opamp_nmc_buffered_single_ended",
     }
 
-    # The config triple now matches both the plain (972) and buffered (1944)
-    # RNMC single-ended topologies.
-    assert len(rnmc) == 972 + 1944
+    # The config triple now matches both the plain (1,944) and buffered
+    # (3,888) RNMC single-ended topologies.
+    assert len(rnmc) == 1944 + 3888
     assert {c.topology for c in rnmc} == {
         "three_stage_opamp_rnmc_single_ended",
         "three_stage_opamp_rnmc_buffered_single_ended",
@@ -1696,7 +1714,7 @@ def test_synthesize_three_stage_single_ended_filters():
 
     # The exact-topology filter still isolates just the plain topology.
     plain = synthesize({"topology": "three_stage_opamp_rnmc_single_ended"})
-    assert len(plain) == 972
+    assert len(plain) == 1944
     assert all(c.topology == "three_stage_opamp_rnmc_single_ended" for c in plain)
 
 
@@ -2209,6 +2227,54 @@ def test_construct_bias_generation_rail_7_is_bare_current_leg(
 
 
 
+def test_a_cascoded_stage_gets_a_bias_rail_for_each_cascode_gate():
+    """Issue #544: the two cascodes of a cascoded common-source stage are
+    gated from rails 10 and 11, each built as a cascode level leg (a diode on
+    a floor resistor) of the cascode's own type.  A plain stage leaves both
+    rails out of the bias generator."""
+    modules = load_modules()
+    topo = next(t for t in load_topologies() if t.name == "two_stage_opamp_single_ended")
+    expected = {"cascode_common_source_nmos": {10: "cascode_gnd", 11: "cascode_vdd"},
+                "cascode_common_source_pmos": {10: "cascode_vdd", 11: "cascode_gnd"}}
+    seen = set()
+    for circuit in enumerate_circuits(topo, modules):
+        stage = circuit.variant_map["second_stage"].name
+        kinds = required_rail_kinds(topo, circuit.variant_map)
+        ports = {p.name for p in circuit.variant_map["bias_gen"].ports}
+        if stage not in expected:
+            assert not {10, 11} & set(kinds) and not {"out10", "out11"} & ports
+            continue
+        seen.add(stage)
+        assert {rail: kinds[rail] for rail in (10, 11)} == expected[stage]
+        devices = dict(circuit.devices)
+        signal = next(d for ref, d in devices.items()
+                      if ref.endswith("_second_stage") and d.terminals["g"] == "net_mid")
+        gated = {rail: [d for ref, d in devices.items() if ref.endswith("_second_stage")
+                        and d.terminals["g"] == f"net_bias{rail}"] for rail in (10, 11)}
+        assert [len(gated[10]), len(gated[11])] == [1, 1]
+        # Rail 10 gates the signal device's cascode, rail 11 the load's.
+        assert gated[10][0].terminals["s"] == signal.terminals["d"]
+        assert gated[10][0].type == signal.type != gated[11][0].type
+        assert gated[10][0].terminals["d"] == gated[11][0].terminals["d"] == "out"
+    assert seen == set(expected)
+
+
+def test_a_cascoded_stage_only_fills_an_inverting_slot():
+    """It inverts once, like the plain common-source stage, so the parity
+    filter lets it in wherever that stage goes: the second stage under
+    reversed nested Miller, the third under nested Miller."""
+    modules = load_modules()
+    cascoded = {"cascode_common_source_nmos", "cascode_common_source_pmos"}
+    slots = {"three_stage_opamp_nmc_single_ended": "third_stage",
+             "three_stage_opamp_rnmc_single_ended": "second_stage"}
+    for name, slot in slots.items():
+        topo = next(t for t in load_topologies() if t.name == name)
+        other = "second_stage" if slot == "third_stage" else "third_stage"
+        circuits = list(enumerate_circuits(topo, modules))
+        assert cascoded <= {c.variant_map[slot].name for c in circuits}, name
+        assert not cascoded & {c.variant_map[other].name for c in circuits}, name
+
+
 def test_enumerate_circuits_constructed_bias_matches_consumer_flavors():
     """Every synthesized 2-stage single-ended circuit gets one constructed
     generator, and its rail-5 leg tracks the second stage's demand: a PMOS
@@ -2219,6 +2285,8 @@ def test_enumerate_circuits_constructed_bias_matches_consumer_flavors():
     topo = next(t for t in load_topologies() if t.name == "two_stage_opamp_single_ended")
 
     rail5_diode = {"common_source_nmos": "pmos", "common_source_pmos": "nmos",
+                   "cascode_common_source_nmos": "pmos",
+                   "cascode_common_source_pmos": "nmos",
                    "common_drain_pmos": "pmos", "common_drain_nmos": "nmos",
                    "differential_ota_second_stage": "pmos"}
     for circuit in enumerate_circuits(topo, modules):
