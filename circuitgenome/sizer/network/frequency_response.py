@@ -6,9 +6,9 @@ and ``out`` naming the node (or the ``(p, n)`` pair of nodes) where it is
 read.  :func:`loop_gain` solves the gain at given frequencies,
 :func:`gain_sweep` sweeps it over every decade where something happens,
 :func:`zero_db_crossings` finds each 0 dB crossing and the phase margin
-there, and :func:`near_crossing_margins` the margins of a gain that climbs
-back to just under 0 dB.  Nothing here knows what circuit the loop belongs
-to.  :doc:`/theory/open_loop_model` explains the readings on an op-amp.
+there, :func:`near_crossing_margins` the margins of a gain that climbs
+back to just under 0 dB, and :func:`worst_phase_margin` the one margin a
+loop reports.  Nothing here knows what circuit the loop belongs to.  :doc:`/theory/open_loop_model` explains the readings on an op-amp.
 
 Units are SI: A/V, F; angular frequencies in rad/s.
 """
@@ -17,6 +17,8 @@ from __future__ import annotations
 import math
 
 import numpy as np
+
+from .nodal import circuit_poles, has_rhp_pole
 
 
 def loop_gain(G, C, b, out, w):
@@ -117,3 +119,27 @@ def near_crossing_margins(sweep, first_crossing) -> list[float]:
     dipped = np.cumsum(past & (mag_db < -NEAR_CROSSING_DB)) > 0
     near = dipped & (mag_db >= -NEAR_CROSSING_DB) & (mag_db < 0.0)
     return [float(180.0 + p) for p in phase[near]]
+
+
+def worst_phase_margin(G, C, b, out, dc_gain: float) -> tuple[float | None, float | None]:
+    """A loop's phase margin and crossover.
+
+    :param G: the conductance matrix, in A/V.
+    :param C: the capacitance matrix, in F.
+    :param b: the stimulus vector that drives the loop's opened input.
+    :param out: the node the loop's return is read at (:func:`loop_gain`).
+    :param dc_gain: the loop's DC gain, which places the sweep's nominal
+        crossover at ``dc_gain`` times the slowest pole.
+    :returns: ``(phase margin in °, crossover in Hz)``: the worst margin over
+        every 0 dB crossing and the first crossing; ``0.0`` for the margin
+        with a right-half-plane pole; ``None`` for both when the gain never
+        reaches 0 dB.
+    """
+    poles = circuit_poles(G, C)
+    slowest = min((abs(p) for p in poles if abs(p) > 0), default=1.0)
+    sweep = gain_sweep(G, C, b, out, poles, dc_gain * slowest)
+    crossings = zero_db_crossings(G, C, b, out, sweep)
+    if not crossings:
+        return (0.0 if has_rhp_pole(poles) else None), None
+    margin = 0.0 if has_rhp_pole(poles) else min(pm for _w, pm in crossings)
+    return margin, crossings[0][0] / (2.0 * math.pi)

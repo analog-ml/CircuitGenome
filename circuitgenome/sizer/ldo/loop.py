@@ -44,8 +44,8 @@ from circuitgenome.synthesizer.models import Device, SynthesizedCircuit
 
 from ..devices.gmid_model import GmIdModel
 from ..models import TransistorSizing
-from ..network.frequency_response import gain_sweep, zero_db_crossings
-from ..network.nodal import Network, circuit_poles, has_rhp_pole
+from ..network.frequency_response import worst_phase_margin
+from ..network.nodal import Network
 from ..network.node_levels import estimate_node_levels
 from ..network.rails import RAILS, rail_level
 from ..network.small_signal import small_signal_params, stamp_devices
@@ -195,29 +195,6 @@ def _drive(opened: Network, devices: list[Device]) -> tuple[float, float, float,
             abs(float(solved[opened.named[GATE], 0])))
 
 
-def _phase_margin(net: Network, loop_gain: float) -> tuple[float | None, float | None]:
-    """The opened loop's phase margin and crossover.
-
-    :param net: the opened network.
-    :param loop_gain: its DC loop gain, which places the sweep's nominal
-        crossover at ``loop_gain`` times the slowest pole.
-    :returns: ``(phase margin in °, crossover in Hz)``: the worst margin over
-        every 0 dB crossing and the first crossing; ``0.0`` for the margin
-        with a right-half-plane pole; ``None`` for both when the gain never
-        reaches 0 dB.
-    """
-    G, C, b = net.matrices(({_OPENED_INPUT: 1.0},))
-    b, out = b[:, 0], net.named[FB]
-    poles = circuit_poles(G, C)
-    slowest = min((abs(p) for p in poles if abs(p) > 0), default=1.0)
-    sweep = gain_sweep(G, C, b, out, poles, loop_gain * slowest)
-    crossings = zero_db_crossings(G, C, b, out, sweep)
-    if not crossings:
-        return (0.0 if has_rhp_pole(poles) else None), None
-    margin = 0.0 if has_rhp_pole(poles) else min(pm for _w, pm in crossings)
-    return margin, crossings[0][0] / (2.0 * math.pi)
-
-
 def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
                   sizing: dict[str, TransistorSizing], resistor_ohms: dict[str, float],
                   spec: LdoSpec, gate_v: float,
@@ -233,7 +210,8 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
     :param capacitor_f: every sized capacitor's value by ref: the error
         amplifier's compensation, when it has one.
     :returns: ``loop_gain`` (V/V at DC, positive for negative feedback),
-        ``phase_margin_deg`` and ``crossover_hz`` (:func:`_phase_margin`),
+        ``phase_margin_deg`` and ``crossover_hz``
+        (:func:`~circuitgenome.sizer.network.frequency_response.worst_phase_margin`),
         ``line_v_per_v`` (``|Δvout/Δvin|`` on the :func:`input_supply`), ``zout_ohm``
         (``|Δvout/Δiload|``), and the error amplifier's drive of its
         :func:`drive_node`: ``ea_gm`` (A/V from its opened input to the
@@ -256,8 +234,9 @@ def loop_readings(circuit: SynthesizedCircuit, model: GmIdModel,
         (out["ea_gm"], out["ea_out_ohm"], out["ea_out_cap_f"],
          out["ea_gain"]) = _drive(opened, devices)
         if out["loop_gain"] > 0:
-            out["phase_margin_deg"], out["crossover_hz"] = _phase_margin(
-                opened, out["loop_gain"])
+            G, C, b = opened.matrices(({_OPENED_INPUT: 1.0},))
+            out["phase_margin_deg"], out["crossover_hz"] = worst_phase_margin(
+                G, C, b[:, 0], opened.named[FB], out["loop_gain"])
     except np.linalg.LinAlgError:
         pass
     try:
