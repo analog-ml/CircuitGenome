@@ -36,6 +36,7 @@ from .load_branch import is_load_branch_compatible, untapped_branch_is_dc_define
 from .output import is_output_type_compatible
 from .pass_gate import is_pass_gate_buffer_compatible
 from .polarity import is_combination_valid
+from .pump_branch import is_pump_branch_valid
 from .ring import is_ring_uniform, prune_vctrl_bias
 from .source_gate import is_source_gate_reachable
 from .symmetry import is_half_symmetric
@@ -64,6 +65,7 @@ __all__ = [
     "is_output_type_compatible",
     "is_pass_gate_buffer_compatible",
     "is_combination_valid",
+    "is_pump_branch_valid",
     "is_half_symmetric",
     "is_ring_uniform",
     "is_source_gate_reachable",

@@ -194,7 +194,8 @@ def _embedded_opamp(entry: dict, opamps: dict[str, TopologyTemplate]
 #: the modules files whose variants make up its pool, merged in order.  An LDO
 #: takes its error amplifier's blocks from the op-amp's modules, a filter and
 #: a bandgap their op-amp's, and a comparator its input pair, and each adds
-#: its own categories; a VCO uses only its own.
+#: its own categories; a VCO uses only its own.  A charge pump takes its
+#: drain-switched current sources from the op-amp's tail currents.
 CIRCUIT_TYPE_FILES: dict[str, tuple[str, tuple[str, ...]]] = {
     "opamp": ("opamp_topologies.yaml", ("opamp_modules.yaml",)),
     "ldo": ("ldo_topologies.yaml", ("opamp_modules.yaml", "ldo_modules.yaml")),
@@ -204,6 +205,8 @@ CIRCUIT_TYPE_FILES: dict[str, tuple[str, tuple[str, ...]]] = {
     "filter": ("filter_topologies.yaml", ("opamp_modules.yaml", "filter_modules.yaml")),
     "bandgap": ("bandgap_topologies.yaml",
                 ("opamp_modules.yaml", "bandgap_modules.yaml")),
+    "charge_pump": ("charge_pump_topologies.yaml",
+                    ("opamp_modules.yaml", "charge_pump_modules.yaml")),
 }
 
 

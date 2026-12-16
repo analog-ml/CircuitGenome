@@ -1,0 +1,81 @@
+# Charge-pump topology templates.  Same schema as opamp_topologies.yaml.
+#
+# A charge pump has an up branch (a PMOS current source from vdd, with a
+# switch) and a down branch (an NMOS current sink to gnd, with a switch),
+# both on the output.  The two templates differ in where the switch sits.
+#
+# Ports.  `upb` is UP, active low: the up branch's switch is a PMOS, which
+# conducts while its gate is low.  `dn` is DOWN, active high.  A phase
+# detector gives both polarities, so the pump has no inverter of its own (one
+# would delay UP against DOWN).
+#
+# Bias rails.  The constructed bias generator feeds the up source on rails 1
+# (its mirror reference) and 2 (its cascode's gate level, cascode variants
+# only), and the down sink on rails 3 and 4 the same way.
+
+topologies:
+
+  # ── SWITCH AT THE DRAIN ─────────────────────────────────────────────────
+  # Each switch sits between its current source and the output.  The sources
+  # are the op-amp's tail_current mirrors, unchanged.  While a switch is off
+  # its source pulls the node between them to the rail; that node's charge
+  # goes to the output when the switch closes.
+  - name: charge_pump_drain_switched
+    external_ports: [ibias, upb, dn, out, vdd!, gnd!]
+    slots:
+      - {name: up_source,   category: tail_current}
+      - {name: up_switch,   category: switch}
+      - {name: down_sink,   category: tail_current}
+      - {name: down_switch, category: switch}
+      - {name: bias_gen,    category: bias_generation}
+    connections:
+      - {slot: up_source,   port: out,       net: net_up}
+      - {slot: up_source,   port: bias,      net: net_bias1}
+      - {slot: up_source,   port: bias_casc, net: net_bias2}
+      - {slot: up_switch,   port: in,        net: net_up}
+      - {slot: up_switch,   port: out,       net: out}
+      - {slot: up_switch,   port: ctrl,      net: upb}
+      - {slot: down_sink,   port: out,       net: net_dn}
+      - {slot: down_sink,   port: bias,      net: net_bias3}
+      - {slot: down_sink,   port: bias_casc, net: net_bias4}
+      - {slot: down_switch, port: in,        net: net_dn}
+      - {slot: down_switch, port: out,       net: out}
+      - {slot: down_switch, port: ctrl,      net: dn}
+      - {slot: bias_gen,    port: ibias,     net: ibias}
+      - {slot: bias_gen,    port: out1,      net: net_bias1}
+      - {slot: bias_gen,    port: out2,      net: net_bias2}
+      - {slot: bias_gen,    port: out3,      net: net_bias3}
+      - {slot: bias_gen,    port: out4,      net: net_bias4}
+
+  # ── SWITCH AT THE SOURCE ────────────────────────────────────────────────
+  # Each switch sits between its rail and the source of its current source's
+  # output device.  The output device stands between the switch and the
+  # output, so less of the switching reaches the output.
+  - name: charge_pump_source_switched
+    external_ports: [ibias, upb, dn, out, vdd!, gnd!]
+    slots:
+      - {name: up_source,   category: switched_current_source}
+      - {name: up_switch,   category: switch}
+      - {name: down_sink,   category: switched_current_source}
+      - {name: down_switch, category: switch}
+      - {name: bias_gen,    category: bias_generation}
+    connections:
+      - {slot: up_source,   port: out,       net: out}
+      - {slot: up_source,   port: src,       net: net_up}
+      - {slot: up_source,   port: bias,      net: net_bias1}
+      - {slot: up_source,   port: bias_casc, net: net_bias2}
+      - {slot: up_switch,   port: in,        net: vdd!}
+      - {slot: up_switch,   port: out,       net: net_up}
+      - {slot: up_switch,   port: ctrl,      net: upb}
+      - {slot: down_sink,   port: out,       net: out}
+      - {slot: down_sink,   port: src,       net: net_dn}
+      - {slot: down_sink,   port: bias,      net: net_bias3}
+      - {slot: down_sink,   port: bias_casc, net: net_bias4}
+      - {slot: down_switch, port: in,        net: gnd!}
+      - {slot: down_switch, port: out,       net: net_dn}
+      - {slot: down_switch, port: ctrl,      net: dn}
+      - {slot: bias_gen,    port: ibias,     net: ibias}
+      - {slot: bias_gen,    port: out1,      net: net_bias1}
+      - {slot: bias_gen,    port: out2,      net: net_bias2}
+      - {slot: bias_gen,    port: out3,      net: net_bias3}
+      - {slot: bias_gen,    port: out4,      net: net_bias4}

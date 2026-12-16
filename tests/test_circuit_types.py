@@ -72,7 +72,9 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    """All but the charge pump, which the synthesizer builds before the
+    designer can design it (#504 ahead of #507)."""
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys() - {"charge_pump"}
     bandgap = CIRCUIT_TYPES["bandgap"]
     assert (bandgap.spec_class, bandgap.metrics, bandgap.best_criteria) == \
         (BandgapSpec, BANDGAP_METRICS, BANDGAP_BEST_CRITERIA)
