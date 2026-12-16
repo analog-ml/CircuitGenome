@@ -74,14 +74,23 @@ Lines are added when a type's benchmark step shows what matters.
       loop that climbs on leakage starts at a time the solver's steps move
       (75 µs to 13 ms here), so it needs a start-up circuit first.
 - [ ] Self-biased bandgap without an op-amp.
+- [ ] Line regulation of a PMOS pair on a resistor tail: predicted 0.4 mV/V
+      and measured 2.3 and 3.2 at the benchmark. The tail's current follows
+      the supply; the planned bias point does not.
+- [ ] The output branch's current: its source has more voltage across it than
+      the other two, so the output is measured up to 4 mV below the PNP-only
+      prediction. The sources' output conductance is in the tables.
 - [ ] Transistor tables at other temperatures, so the op-amp's and the current
       sources' part of the drift is predicted. Today the prediction is the
       PNP's alone, 8.7 ppm/°C at 10 µA, against 13–24 measured with a cascode
-      op-amp and 46–60 with a plain mirror.
+      op-amp and 46–61 with a plain mirror.
 - [ ] The PNP's capacitance in the loop model (a capacitance column in the
       PNP table). The loop crosses 0 dB at 20–30 MHz and the model reads the
-      phase margin 7–14° high.
-- [ ] Retarget loop and knob search on measured metrics.
+      phase margin 6–14° high.
+- [ ] Retarget loop and knob search on measured metrics. At the benchmark 11
+      of the 30 bandgaps are predicted to meet the spec and measured to miss
+      it (drift, phase margin near 45°, two resistor tails); none the other
+      way.
 
 ## Charge pump
 

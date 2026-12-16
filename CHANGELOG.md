@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ A bandgap benchmark spec, and the bandgaps' predicted vs. measured page section ([#530](https://github.com/analog-ml/CircuitGenome/pull/530)).
 - ✨ `design --type bandgap` designs bandgap references to a bandgap spec ([#529](https://github.com/analog-ml/CircuitGenome/pull/529)).
 - ✨ `simulate_bandgap` measures a sized bandgap in ngspice, after a start-up check ([#528](https://github.com/analog-ml/CircuitGenome/pull/528)).
 - ✨ `size_bandgap` sizes a bandgap reference and predicts its six metrics ([#527](https://github.com/analog-ml/CircuitGenome/pull/527)).
