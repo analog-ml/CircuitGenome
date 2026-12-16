@@ -36,7 +36,8 @@ StrongARM comparator is sized from one tail current, and
 sized, and :doc:`../../theory/bandgap_sizing` how a bandgap reference's
 resistors, current sources and op-amp are sized, and
 :doc:`../../theory/charge_pump_sizing` how a charge pump's current sources
-and switches are sized.  Which path runs for a given technology is decided in
+and switches are sized, and :doc:`../../theory/sample_hold_sizing` how a
+sample-and-hold's follower, switch and hold capacitor are sized.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
 
 .. toctree::
@@ -61,3 +62,4 @@ and switches are sized.  Which path runs for a given technology is decided in
    ../../theory/filter_sizing
    ../../theory/bandgap_sizing
    ../../theory/charge_pump_sizing
+   ../../theory/sample_hold_sizing

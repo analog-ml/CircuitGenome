@@ -57,7 +57,11 @@ and measured by :func:`~.filter.verify.simulate_filter`
 :func:`~.charge_pump.sizer.size_charge_pump` to a
 :class:`~.charge_pump.models.ChargePumpSpec` and measured by
 :func:`~.charge_pump.verify.simulate_charge_pump`
-(:mod:`~circuitgenome.sizer.charge_pump`).
+(:mod:`~circuitgenome.sizer.charge_pump`).  A sample-and-hold from
+``synthesize(circuit_type="sample_hold")`` is sized by
+:func:`~.sample_hold.sizer.size_sample_hold` to a
+:class:`~.sample_hold.models.SampleHoldSpec`
+(:mod:`~circuitgenome.sizer.sample_hold`).
 """
 from .loader import load_tech
 from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -101,6 +105,12 @@ from .charge_pump import (
     load_charge_pump_spec,
     simulate_charge_pump,
     size_charge_pump,
+)
+from .sample_hold import (
+    SAMPLE_HOLD_METRICS,
+    SampleHoldSpec,
+    load_sample_hold_spec,
+    size_sample_hold,
 )
 
 __all__ = [
@@ -163,4 +173,8 @@ __all__ = [
     "load_charge_pump_spec",
     "ChargePumpSpec",
     "CHARGE_PUMP_METRICS",
+    "size_sample_hold",
+    "load_sample_hold_spec",
+    "SampleHoldSpec",
+    "SAMPLE_HOLD_METRICS",
 ]
