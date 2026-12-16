@@ -62,6 +62,8 @@ MAY_IMPORT = {
     # the bandgap reference, on top of the embedded op-amp
     "bandgap": {"models", "devices", "network", "spice", "opamp/models", "opamp/gmid",
                 "opamp/embedded"},
+    # the charge pump, with the op-amp's pass for the shared bias generator
+    "charge_pump": {"models", "devices", "network", "opamp/models", "opamp/gmid"},
 }
 
 
@@ -231,7 +233,8 @@ def test_docs_sizer_import_rules():
     rules 11 to 13, the embedded op-amp only the dispatcher, the gm/Id
     pipeline's intent and the models, and the filter sizer and the bandgap
     sizer only the toolbox, the embedded op-amp, the op-amp's models and
-    that intent."""
+    that intent; of rule 14, the charge pump sizer only the toolbox, the
+    op-amp's models and the gm/Id pipeline."""
     for path in _source_files():
         part = _part(path.parts)
         if part not in MAY_IMPORT:

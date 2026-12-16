@@ -31,7 +31,8 @@ and never import the op-amp.  ``ldo/`` sizes an LDO, whose error
 amplifier it hands to the op-amp sizer, ``comparator/`` a StrongARM or double-tail
 comparator, ``vco/`` a ring VCO, current-starved or differential, and ``filter/`` an
 active filter, whose op-amp it hands to the op-amp sizer too, as does
-``bandgap/`` for a bandgap reference.
+``bandgap/`` for a bandgap reference.  ``charge_pump/`` sizes a charge pump,
+which has no op-amp inside.
 ``opamp/`` opens with what a caller of the
 op-amp sizer touches; ``retarget.py``, ``knob_search.py`` and
 ``optimize.py`` in it run the sizer and the SPICE check in turn, and
@@ -123,6 +124,12 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── loop.py                  the whole loop's nodal equations: phase margin and line regulation
    │   ├── startup.py               simulate_startup: the supply ramped from 0 V, and whether the output arrives
    │   └── verify.py                simulate_bandgap: start-up, then supply and temperature sweeps and the loop
+   │
+   ├── charge_pump/                 CHARGE PUMP: a current source from each rail, each with a switch
+   │   ├── sizer.py                 size_charge_pump: the sources, the switches, the trim
+   │   ├── models.py                ChargePumpSpec and the charge pump's metric table
+   │   ├── loader.py                load_charge_pump_spec
+   │   └── held_pump.py             the sized pump with its switches held: its currents over the output range
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -472,6 +479,15 @@ Thirteen rules follow from it.
     op-amp's models and the gm/Id pipeline's design intent, and nothing in
     the sizer imports it.  It shares no code with the LDO or the filter:
     what the three have in common is in the toolbox.
+14. **The charge pump sizer borrows one pass from the gm/Id pipeline.**
+    :mod:`~circuitgenome.sizer.charge_pump` imports the toolbox (the two
+    tables from ``devices/``, the time-stepping network from ``network/``),
+    the op-amp's models and the gm/Id pipeline: a charge pump has the same
+    constructed bias generator as an op-amp, and its level devices are
+    tuned by the pipeline's own pass
+    (:func:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`).
+    It has no op-amp inside, so it does not import the embedded op-amp, and
+    nothing in the sizer imports it.
 
 The fifth rule is why
 :mod:`~circuitgenome.sizer.opamp.physics.loop.rnmc` sits in ``loop/`` although

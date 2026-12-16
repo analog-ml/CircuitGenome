@@ -112,6 +112,18 @@ Lines are added when a type's benchmark step shows what matters.
       inputs. Today `upb` is active low and the phase detector supplies it.
 - [ ] Dummy devices on the switches, to take up the charge a switch dumps as
       it opens.
+- [ ] Predicting the two pulse-charge metrics. They are measured only: the
+      time-stepping network (`network/transient.py`) has no gate-to-drain
+      capacitance and keeps a gate's whole capacitance on the source even
+      when the device is off. At a 10 ns pulse ngspice shows +70 % charge on
+      a drain-switched up branch and −40 to −55 % on a source-switched one;
+      the network reads a third less of the first and loses nearly all of the
+      second. Region-dependent gate capacitances there would also serve the
+      comparator and the VCO, whose predictions would shift.
+- [ ] A load capacitor in the spec (`cl`). The plan listed it; nothing reads
+      it, since the pump is measured into a held output voltage.
+- [ ] A limit on the unit device's width. A range that leaves a cascode
+      0.2 V sends the unit to the weak end of the table, hundreds of µm wide.
 
 ## Sample-and-hold
 

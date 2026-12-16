@@ -52,7 +52,11 @@ and measured by :func:`~.filter.verify.simulate_filter`
 :func:`~.bandgap.sizer.size_bandgap` to a
 :class:`~.bandgap.models.BandgapSpec` and measured by
 :func:`~.bandgap.verify.simulate_bandgap`
-(:mod:`~circuitgenome.sizer.bandgap`).
+(:mod:`~circuitgenome.sizer.bandgap`).  A charge pump from
+``synthesize(circuit_type="charge_pump")`` is sized by
+:func:`~.charge_pump.sizer.size_charge_pump` to a
+:class:`~.charge_pump.models.ChargePumpSpec`
+(:mod:`~circuitgenome.sizer.charge_pump`).
 """
 from .loader import load_tech
 from .models import MetricDef, SizingResult, TechParams, TransistorSizing, UnsupportedTechError
@@ -89,6 +93,12 @@ from .bandgap import (
     load_bandgap_spec,
     simulate_bandgap,
     size_bandgap,
+)
+from .charge_pump import (
+    CHARGE_PUMP_METRICS,
+    ChargePumpSpec,
+    load_charge_pump_spec,
+    size_charge_pump,
 )
 
 __all__ = [
@@ -146,4 +156,8 @@ __all__ = [
     "load_bandgap_spec",
     "BandgapSpec",
     "BANDGAP_METRICS",
+    "size_charge_pump",
+    "load_charge_pump_spec",
+    "ChargePumpSpec",
+    "CHARGE_PUMP_METRICS",
 ]
