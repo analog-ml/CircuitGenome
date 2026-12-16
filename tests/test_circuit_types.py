@@ -82,7 +82,9 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    """All but the sample-and-hold, which the synthesizer builds before the
+    designer can design it (#509 ahead of #512)."""
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys() - {"sample_hold"}
     pump = CIRCUIT_TYPES["charge_pump"]
     assert (pump.spec_class, pump.metrics, pump.best_criteria) == \
         (ChargePumpSpec, CHARGE_PUMP_METRICS, CHARGE_PUMP_BEST_CRITERIA)

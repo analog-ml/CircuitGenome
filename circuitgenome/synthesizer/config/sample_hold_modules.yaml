@@ -1,0 +1,76 @@
+# Sample-and-hold module variant definitions: only the categories a
+# sample-and-hold adds.  The follower's blocks come from opamp_modules.yaml;
+# for circuit_type "sample_hold" the loader merges this file over that one.
+#
+# A sample-and-hold takes a snapshot of a voltage.  While its switch is
+# closed the hold capacitor follows the input (track).  When the switch
+# opens, the capacitor keeps the last voltage (hold), and a follower lets the
+# next circuit read it without draining it.
+#
+# Canonical port signatures by category:
+#   sampling_switch: in, out, clk, clkb, vdd, gnd
+#                      - in   : the signal
+#                      - out  : the hold capacitor
+#                      - clk  : high while tracking
+#                      - clkb : low while tracking (the other clock phase)
+#   hold_capacitor:  top, gnd
+#                      - top : the held node, which the follower reads
+
+modules:
+
+  # ── SAMPLING SWITCHES ───────────────────────────────────────────────────
+  # An NMOS switch conducts while its gate is high, so it takes `clk`; it
+  # passes low inputs well and stops conducting as the input nears
+  # `vdd` less a threshold.  A PMOS switch conducts while its gate is low,
+  # so it takes `clkb`, and is the mirror image.  A transmission gate is both
+  # in parallel and conducts over the whole supply.  A switch that does not
+  # use one of the two clock phases declares it optional.
+  - name: sampling_switch_nmos
+    category: sampling_switch
+    display_name: "NMOS Sampling Switch"
+    ports:
+      - {name: in,   role: input}
+      - {name: out,  role: output}
+      - {name: clk,  role: input}
+      - {name: clkb, role: optional}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: in, g: clk, s: out, b: gnd}
+
+  - name: sampling_switch_pmos
+    category: sampling_switch
+    display_name: "PMOS Sampling Switch"
+    ports:
+      - {name: in,   role: input}
+      - {name: out,  role: output}
+      - {name: clk,  role: optional}
+      - {name: clkb, role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mp1, type: pmos, d: in, g: clkb, s: out, b: vdd}
+
+  - name: sampling_switch_transmission_gate
+    category: sampling_switch
+    display_name: "Transmission-Gate Sampling Switch"
+    ports:
+      - {name: in,   role: input}
+      - {name: out,  role: output}
+      - {name: clk,  role: input}
+      - {name: clkb, role: input}
+      - {name: vdd,  role: supply}
+      - {name: gnd,  role: supply}
+    devices:
+      - {ref: mn1, type: nmos, d: in, g: clk,  s: out, b: gnd}
+      - {ref: mp1, type: pmos, d: in, g: clkb, s: out, b: vdd}
+
+  # ── HOLD CAPACITOR ──────────────────────────────────────────────────────
+  - name: hold_capacitor
+    category: hold_capacitor
+    display_name: "Hold Capacitor"
+    ports:
+      - {name: top, role: input}
+      - {name: gnd, role: supply}
+    devices:
+      - {ref: c1, type: capacitor, p: top, m: gnd}
