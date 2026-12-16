@@ -3,8 +3,10 @@
 A transient bench drives its circuit with :func:`pulse_source` (a clock, an
 input step, an oscillator's start-up kick) and reads the table
 :func:`~.ngspice.run` returns: :func:`crossings` finds when a waveform passes a
-level (delays, reset times, periods) and :func:`window_average` averages one
-over a stretch of time (supply current, so energy and power).  Readers only one
+level (delays, reset times, periods), :func:`window_average` averages one
+over a stretch of time (supply current, so energy and power), and
+:func:`settled_at` finds when one has come to stay near its target.  Readers
+only one
 circuit type needs stay in that type's benches.
 """
 from __future__ import annotations
@@ -85,3 +87,31 @@ def window_average(t: np.ndarray, y: np.ndarray, t_start: float, t_end: float) -
     ts = np.concatenate(([t_start], t[inside], [t_end]))
     ys = np.concatenate(([np.interp(t_start, t, y)], y[inside], [np.interp(t_end, t, y)]))
     return float(np.sum((ys[1:] + ys[:-1]) * np.diff(ts)) / 2 / (t_end - t_start))
+
+
+def settled_at(t: np.ndarray, v: np.ndarray, target: float, tolerance: float) -> float | None:
+    """The instant after which a waveform stays within a tolerance of its
+    target.
+
+    A waveform that rings may enter the band and leave it again; only its
+    last entry counts.  That entry is interpolated between the last sample
+    outside the band and the one after it.
+
+    :param t: the sample times, increasing.
+    :param v: the waveform at those times.
+    :param target: the level it settles to.
+    :param tolerance: how far from ``target`` still counts as settled.
+    :returns: the time it enters the band for the last time; ``t[0]`` when it
+        is inside from the start; ``None`` when it ends outside.
+    """
+    t, v = np.asarray(t, dtype=float), np.asarray(v, dtype=float)
+    away = np.abs(v - target)
+    outside = np.flatnonzero(away > tolerance)
+    if outside.size == 0:
+        return float(t[0])
+    last = int(outside[-1])
+    if last == len(t) - 1:
+        return None
+    return float(t[last] + (away[last] - tolerance) * (t[last + 1] - t[last])
+                 / (away[last] - away[last + 1]))
+
