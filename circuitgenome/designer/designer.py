@@ -9,15 +9,16 @@ netlists, and report statistics with the best design points.
 It designs one circuit type per run (:mod:`~.circuit_types`): op-amps, each
 evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`,
 comparators by :func:`_evaluate_comparator`, VCOs by :func:`_evaluate_vco`,
-or active filters by :func:`_evaluate_filter`.
-All five judge the measurement the same way (:func:`_judge`).  The rest of
+active filters by :func:`_evaluate_filter`, or bandgap references by
+:func:`_evaluate_bandgap`.
+All six judge the measurement the same way (:func:`_judge`).  The rest of
 this docstring describes the op-amp's evaluation; an LDO, a comparator, a
-VCO or a filter is sized from its synthesized circuit (none has a recognizer)
-and has no gain gate; of the four only the LDO has a retarget loop
+VCO, a filter or a bandgap is sized from its synthesized circuit (none has a
+recognizer) and has no gain gate; of the five only the LDO has a retarget loop
 (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`) and a knob search
 (:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`).  A comparator that
-decides the wrong way, or a VCO that does not oscillate rail to rail, is
-rejected before its metrics are judged.
+decides the wrong way, a VCO that does not oscillate rail to rail, or a
+bandgap that does not start up, is rejected before its metrics are judged.
 
 Acceptance is strict: a circuit is rejected when its sizing fails, its DC bias
 is infeasible (analytical or SPICE-grounded), the sizer's own gain estimate
@@ -76,6 +77,7 @@ from ..sizer import (
     sized_netlist,
     worst_margin,
 )
+from ..sizer.bandgap import BANDGAP_METRICS, simulate_bandgap, size_bandgap
 from ..sizer.comparator import COMPARATOR_METRICS, simulate_comparator, size_comparator
 from ..sizer.comparator.verify import DECISIONS
 from ..sizer.filter import FILTER_METRICS, simulate_filter, size_filter
@@ -431,6 +433,52 @@ def _evaluate_filter(
                         detail=f"{type(e).__name__}: {e}")
 
 
+def _evaluate_bandgap(
+    item: tuple[int, str, dict[str, str], SynthesizedCircuit],
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec,
+) -> _Outcome:
+    """Run one bandgap reference through size → simulate → gate.
+
+    The bandgap is sized from its synthesized circuit
+    (:func:`~circuitgenome.sizer.bandgap.sizer.size_bandgap`); one whose
+    op-amp the op-amp sizer cannot size is rejected before SPICE.  The bench
+    (:func:`~circuitgenome.sizer.bandgap.verify.simulate_bandgap`) then
+    measures it.  A bandgap that does not start up fails, whatever else
+    could be read; otherwise :func:`_judge` judges the measurement.
+
+    The op-amp sizer's own bias check is not a gate here.  The op-amp's
+    inputs rest at a PNP's voltage, about 0.7 V, where that check finds a
+    cascode tail under an NMOS pair short of headroom; in ngspice those
+    bandgaps regulate like the others, so the measurement decides.
+
+    :param item: ``(enumeration index, flat netlist text, variant names,
+        synthesized circuit)``.
+    :param topology: the circuit's topology template (unused: the circuit
+        carries it).
+    :param tech: the technology to size and simulate in.
+    :param spec: the target :class:`~circuitgenome.sizer.bandgap.models.BandgapSpec`.
+    :returns: the candidate's outcome.
+    """
+    index, netlist_text, variants, circuit = item
+    try:
+        result = size_bandgap(circuit, tech, spec)
+        if not result.metrics:
+            return _Outcome(index, variants, "sizing_failed", detail=result.solver_status)
+        measured = simulate_bandgap(netlist_text, result, tech, spec)
+        if not measured["started"]:
+            return _Outcome(
+                index, variants, "spec_failed",
+                metrics={m.key: measured.get(m.key) for m in BANDGAP_METRICS},
+                notes=list(measured["notes"]), detail="does not start up")
+        return _judge(index, variants, measured, spec, BANDGAP_METRICS, netlist_text,
+                      result)
+    except Exception as e:  # count, report, and keep the run going
+        return _Outcome(index, variants, "errors",
+                        detail=f"{type(e).__name__}: {e}")
+
+
 def _candidates(topology: TopologyTemplate, modules: dict,
                 limit: int | None,
                 include_infeasible: bool = False,
@@ -639,8 +687,8 @@ def design(
         0 and scikit-learn is not installed.
     :raises ValueError: for an unknown template name or circuit type,
         templates of more than one type, a spec that is not the type's, the
-        retarget loop or the knob search asked of a comparator, VCO or
-        filter run,
+        retarget loop or the knob search asked of a comparator, VCO, filter
+        or bandgap run,
         or a tech without a gm/Id LUT.
     """
     if not ngspice_available():

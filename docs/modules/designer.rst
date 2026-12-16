@@ -19,12 +19,12 @@ question: *"given a spec, which topologies actually deliver it — and what are 
 best ones?"*
 
 A run designs one **circuit type**: op-amps (the default), LDOs,
-comparators, VCOs or active filters.  The type comes from the templates (``--topology ldo_one_stage_ea``)
+comparators, VCOs, active filters or bandgap references.  The type comes from the templates (``--topology ldo_one_stage_ea``)
 or is named (``--all --type ldo``), and its record
 (:mod:`~circuitgenome.designer.circuit_types`) supplies the spec class, the
 metric table, the best-point criteria and the per-candidate evaluation
 (`Designing LDOs`_, `Designing comparators`_, `Designing VCOs`_,
-`Designing active filters`_).
+`Designing active filters`_, `Designing bandgap references`_).
 
 Entry points
 ------------
@@ -156,7 +156,8 @@ highest GBW, highest phase margin and lowest power; for an LDO lowest
 quiescent current, lowest dropout, highest loop gain and highest phase
 margin; for a comparator lowest delay and lowest energy; for a VCO lowest
 power and highest frequency; for a filter lowest power, lowest cutoff error
-and highest stopband attenuation; and for every type
+and highest stopband attenuation; for a bandgap lowest drift, lowest supply
+current and best line regulation; and for every type
 *most robust* — the design whose ``worst_margin`` across
 all constrained specs is largest.  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
@@ -356,6 +357,46 @@ the sizing and the bench.
 
    circuitgenome design --all --type filter --spec examples/filter_specs/spec_gf180.yaml \
        --output-dir filters/
+
+Designing bandgap references
+----------------------------
+
+A bandgap run takes a :class:`~circuitgenome.sizer.bandgap.models.BandgapSpec`
+(``--spec`` YAML with its fields) and evaluates each bandgap from its
+synthesized circuit:
+
+.. code-block:: text
+
+   for each bandgap template (--all --type bandgap):
+     enumerate variants ─► for each circuit:
+        1. size        size_bandgap from the synthesized circuit:
+                       the core's resistors from the PNP's table,
+                       the current sources, then the op-amp by
+                       the op-amp sizer                            ─► sizing✗   if the op-amp cannot be sized
+        2. start-up    simulate_bandgap switches it on, its
+                       supply rising from 0 V at the lowest
+                       temperature                                 ─► spec✗     if the output does not arrive
+        3. simulate    a supply sweep, a temperature sweep, an
+                       AC run on the supply and the loop           ─► unverif✗  if a spec is unmeasurable
+        4. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
+                                                                    ─► accepted + export sized netlist
+
+A bandgap that **does not start up** fails whatever else could be read: a
+reference that never switches on is no reference.  A resistor-load op-amp,
+whose gain cannot hold the loop, is rejected here.
+
+There is no bias check between sizing and simulation.  The op-amp's inputs
+rest at a PNP's voltage, about 0.7 V, where the op-amp sizer's own headroom
+check doubts a cascode tail under an NMOS pair; in ngspice those bandgaps
+regulate like the others, so the measurement decides.
+
+An accepted design's netlist carries how many unit PNPs the group has
+(``m=8`` on ``q2_pnp_core``).  :doc:`../theory/bandgap_sizing` explains the
+sizing and the predictions.
+
+.. code-block:: bash
+
+   circuitgenome design --all --type bandgap --spec bandgap_spec.yaml --output-dir bandgaps/
 
 Further reading
 ---------------
