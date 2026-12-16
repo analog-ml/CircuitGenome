@@ -435,8 +435,8 @@ and a bound on them is judged on that measurement.
 
 .. code-block:: bash
 
-   circuitgenome design --all --type charge_pump --spec charge_pump_spec.yaml \
-       --output-dir charge_pumps/
+   circuitgenome design --all --type charge_pump \
+       --spec examples/charge_pump_specs/spec_gf180.yaml --output-dir charge_pumps/
 
 Further reading
 ---------------
