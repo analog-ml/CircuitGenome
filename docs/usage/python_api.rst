@@ -73,6 +73,9 @@ Supported filter keys for ``synthesize(config)``:
    # Bandgap references (see "Bandgap reference circuits")
    bandgaps = synthesize(circuit_type="bandgap")
 
+   # Charge pumps (see "Charge pump circuits")
+   charge_pumps = synthesize(circuit_type="charge_pump")
+
 Inspecting a circuit
 ~~~~~~~~~~~~~~~~~~~~~
 

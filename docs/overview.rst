@@ -40,8 +40,9 @@ double-tail comparators: the op-amp's input pair with a clocked tail, a latch
 and reset switches (:ref:`synthesizer-comparator`), ring VCOs, current-starved
 and differential (:ref:`synthesizer-vco`), active filters: an op-amp with a
 Sallen-Key or multiple-feedback network around it (:ref:`synthesizer-filter`),
-and bandgap references: an op-amp steering PMOS current sources over a PNP
-core (:ref:`synthesizer-bandgap`).
+bandgap references: an op-amp steering PMOS current sources over a PNP
+core (:ref:`synthesizer-bandgap`), and charge pumps: a current source from
+each rail, each with a switch (:ref:`synthesizer-charge-pump`).
 
 Main components
 ~~~~~~~~~~~~~~~

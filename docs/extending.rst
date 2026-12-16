@@ -18,9 +18,11 @@ entry under the ``modules`` list.  A variant of an LDO-only category
 VCO-only category (``delay_cell``, ``vctrl_bias``, ``output_inverter``) in
 ``vco_modules.yaml`` (:ref:`synthesizer-vco`), a filter's network
 (``sallen_key_network``, ``mfb_network``) in ``filter_modules.yaml``
-(:ref:`synthesizer-filter`), and one of a bandgap-only category
+(:ref:`synthesizer-filter`), one of a bandgap-only category
 (``current_sources``, ``pnp_core``) in ``bandgap_modules.yaml``
-(:ref:`synthesizer-bandgap`).
+(:ref:`synthesizer-bandgap`), and one of a charge-pump-only category
+(``switch``, ``switched_current_source``) in ``charge_pump_modules.yaml``
+(:ref:`synthesizer-charge-pump`).
 
 Required fields:
 

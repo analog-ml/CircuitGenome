@@ -91,6 +91,11 @@ Lines are added when a type's benchmark step shows what matters.
       of the 30 bandgaps are predicted to meet the spec and measured to miss
       it (drift, phase margin near 45°, two resistor tails); none the other
       way.
+- [ ] A rule that keeps resistor-load op-amps out of the bandgap template.
+      The six built today never start up: their gain, about 20 dB, cannot
+      hold the loop. The designer rejects them; a rule would leave 24
+      circuits that all start, and needs the count page and the benchmark
+      section regenerated.
 
 ## Charge pump
 
@@ -103,6 +108,10 @@ Lines are added when a type's benchmark step shows what matters.
 - [ ] Supply sensitivity.
 - [ ] Fully differential pump.
 - [ ] sky130.
+- [ ] An inverter on UP, for a pump driven by active-high logic on both
+      inputs. Today `upb` is active low and the phase detector supplies it.
+- [ ] Dummy devices on the switches, to take up the charge a switch dumps as
+      it opens.
 
 ## Sample-and-hold
 
