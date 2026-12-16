@@ -752,7 +752,7 @@ Two things are left as they are for a plain stage:
 - **The output swing.**  A cascoded stage needs two devices saturated on
   each side of its output, but the swing bench follows the output until the
   loop's slope falls to 0.7, and the stage's gain keeps the loop tracking
-  past the cascode's knee.  The measured swing moves by about 0.03 V, so the
+  past the cascode's knee.  The measured swing moves by about 0.05 V, so the
   estimate stays at one ``Vdsat`` from each rail.
 - **The plan.**  The gain requirement is planned with the plain stage's
   output resistance, so the cascode's gain comes on top of the gain target.
@@ -760,8 +760,11 @@ Two things are left as they are for a plain stage:
 What the model does not have: the signal device's ``gm`` at the low ``Vds``
 the cascode leaves it (about 6 % under the table's on GF180, which reads
 the phase margin of an unbuffered two-stage op-amp about 2.5° high), and an
-NMOS cascode's substrate current when its drain sits above about 2 V, which
-caps the output resistance near 10 MΩ whatever the cascode's gain.
+NMOS cascode's substrate current when its drain sits above about 2 V.  That
+current adds a conductance at the drain, about 0.07 µS in one measured
+design, which no cascode multiplies; it sets a ceiling near 10 MΩ on the
+stage's output resistance.  At the 3 to 5 MΩ the short cascode gives it
+costs little.
 
 Putting it together
 ~~~~~~~~~~~~~~~~~~~~

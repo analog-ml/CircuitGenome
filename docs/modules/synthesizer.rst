@@ -260,9 +260,9 @@ from a bias rail, between the device and the stage's output.
 A cascode holds the voltage across the device under it almost still, so
 that device's current barely follows the output voltage.  Seen from the
 output, each side's resistance is multiplied by the cascode's own gain, and
-the stage's gain rises with it: by 15 to 40 dB over ``common_source_*`` on
-GF180.  The cost is output swing.  Each side now needs two devices
-saturated, about 0.2 V more per side.
+the stage's gain rises with it: by 13 to 25 dB over ``common_source_*`` on
+GF180, as the sizer sizes it.  The cost is output swing: to keep that gain,
+each side needs two devices saturated, about 0.2 V more per side.
 
 The signal enters the amplifying device's gate and leaves through the
 cascode, source to drain.  That hop does not invert, so the stage inverts

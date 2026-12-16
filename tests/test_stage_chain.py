@@ -710,7 +710,7 @@ def test_a_cascoded_stage_is_read_as_one_vdsat_from_each_rail():
     """Issue #544: a cascoded stage needs two devices saturated on each
     side, but the swing bench follows the output until the loop's slope
     falls to 0.7, and the stage's gain keeps it tracking past the cascode's
-    knee: measured swing moves by about 0.03 V.  The estimate stays at the
+    knee: measured swing moves by about 0.05 V.  The estimate stays at the
     rail-side device's Vdsat, as for the plain stage."""
     slots = {"second_stage": list(_CASCODED_SS)}
     view = CircuitView(

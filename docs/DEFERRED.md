@@ -30,8 +30,15 @@ Lines are added when a type's benchmark step shows what matters.
       a circuit, which rejects it only when the spec bounds the slew rate.
 - [ ] An NMOS cascode's substrate current in the gain model (#544). With its
       drain above about 2 V the current through the drain-bulk junction
-      (impact ionisation) caps a cascoded stage's output resistance near
-      10 MΩ on GF180; the tables carry only the channel's conductance.
+      (impact ionisation) puts a ceiling near 10 MΩ on a cascoded stage's
+      output resistance on GF180; the tables carry only the channel's
+      conductance. It matters once the stage's cascode is made longer.
+- [ ] A bare Miller capacitor around the cascoded stage (#544). In the
+      benchmark 9 of the 14 nested-Miller designs with one do not settle
+      after a step, and all 36 with a resistor in series with it do; the
+      open-loop model predicts a healthy margin for both. A rule that keeps
+      the bare capacitor off the stage, or the missing term in the model,
+      is open.
 - [ ] A signal device's gm at the low Vds a cascode leaves it (#544): about
       6 % under the table's on GF180, which reads the phase margin of an
       unbuffered two-stage op-amp about 2.5° high.
