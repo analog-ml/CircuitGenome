@@ -41,8 +41,10 @@ and reset switches (:ref:`synthesizer-comparator`), ring VCOs, current-starved
 and differential (:ref:`synthesizer-vco`), active filters: an op-amp with a
 Sallen-Key or multiple-feedback network around it (:ref:`synthesizer-filter`),
 bandgap references: an op-amp steering PMOS current sources over a PNP
-core (:ref:`synthesizer-bandgap`), and charge pumps: a current source from
-each rail, each with a switch (:ref:`synthesizer-charge-pump`).
+core (:ref:`synthesizer-bandgap`), charge pumps: a current source from
+each rail, each with a switch (:ref:`synthesizer-charge-pump`), and
+sample-and-holds: a sampling switch, a hold capacitor and an op-amp follower
+(:ref:`synthesizer-sample-hold`).
 
 Main components
 ~~~~~~~~~~~~~~~

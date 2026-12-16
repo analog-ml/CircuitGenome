@@ -1043,6 +1043,59 @@ each branch, and drops the resistor tails:
 
 .. include:: ../topology_counts_charge_pump.rst
 
+.. _synthesizer-sample-hold:
+
+Sample-and-hold circuits
+------------------------
+
+The eighth circuit type is the **sample-and-hold**: a circuit that takes a
+snapshot of a voltage.  While its switch is closed the hold capacitor follows
+the input (*track*).  When the switch opens the capacitor keeps the last
+voltage (*hold*), and a follower lets the next circuit read it without
+draining it.  Ask for it with ``synthesize(circuit_type="sample_hold")`` or
+``circuitgenome synthesize --type sample_hold``.
+
+**Modules.**  ``sample_hold_modules.yaml`` adds two categories, and the
+loader merges it over ``opamp_modules.yaml``: the sampling switch, in three
+variants, and the hold capacitor.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/sample_hold_modules.yaml
+   :language: yaml
+   :start-after: modules:
+
+**The three switches.**  An NMOS switch conducts while its gate is high.  It
+passes low inputs well and stops conducting as the input nears ``vdd`` less a
+threshold, because the input is also its source.  A PMOS switch is the mirror
+image: it conducts while its gate is low, and passes high inputs.  A
+transmission gate is the two in parallel, and conducts over the whole supply
+at the cost of a second device and a second clock phase.
+
+**Template.**  ``sample_hold_one_stage_buffer`` embeds ``one_stage_opamp``
+(:ref:`synthesizer-embeds`) as a unity-gain follower and adds the
+``sampling_switch`` and ``hold_capacitor`` slots.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/sample_hold_topologies.yaml
+   :language: yaml
+   :start-at: - name: sample_hold_one_stage_buffer
+
+**The follower.**  The op-amp's output is tied to its inverting input, ``in2``
+in ``one_stage_opamp``, so the output sits at the level of its other input:
+the held node ``net_hold``.  A one-stage op-amp settles as a single
+exponential and suits a capacitive load, which is why the follower is one.
+Its input moves with the signal, so the op-amp's input range bounds the
+signal range: an NMOS input pair covers the upper part of the supply and a
+PMOS pair the lower.
+
+**Ports.**  ``ibias``, ``clk``, ``clkb``, ``in``, ``out``, ``vdd!`` and
+``gnd!``.  ``clk`` is high and ``clkb`` low while the circuit tracks.  Both
+are ports of every circuit, whichever its switch reads, so one bench drives
+them all: an NMOS switch leaves ``clkb`` unused and a PMOS switch ``clk``.
+
+No rule of its own filters this type.  Every one-stage op-amp is built with
+each switch:
+
+.. include:: ../topology_counts_sample_hold.rst
+
 Analysis
 --------
 
