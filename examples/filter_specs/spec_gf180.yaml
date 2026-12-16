@@ -2,9 +2,9 @@
 # low-pass at 3.3 V, the input resting at mid-supply, 5 pF on the output.
 #
 # The cutoff is high on purpose.  At 100 kHz and these bounds 364 of the 432
-# filters pass; at 1 MHz the op-amp has to be fast beside the cutoff, which
-# costs bias current, so the choice of op-amp and of filter shape decides who
-# passes (#495 discussion).
+# one-stage and two-stage filters pass; at 1 MHz the op-amp has to be fast
+# beside the cutoff, which costs bias current, so the choice of op-amp and of
+# filter shape decides who passes (#495 discussion).
 #
 # f_cutoff_error_max: the frequency where the response is 3 dB down may sit
 # 5 % from 1 MHz.

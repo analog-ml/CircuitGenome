@@ -58,6 +58,9 @@ MIRROR = {"input_pair": "differential_pair_nmos", "load": "active_load_pmos",
 TWO_STAGE_MIRROR = {**MIRROR, "compensation": "miller_cap",
                     "second_stage": "common_source_pmos"}
 
+#: The follower a buffered two-stage template's circuit is taken with.
+FOLLOWER = "common_drain_pmos"
+
 
 @cache
 def _tech():
@@ -69,10 +72,13 @@ def _circuit(template: str, two_stage: bool = False):
     """The mirror-loaded circuit of a filter template.
 
     :param template: the template's name.
-    :param two_stage: take the two-stage variants.
+    :param two_stage: take the two-stage variants, with :data:`FOLLOWER` when
+        the template is a buffered one.
     :returns: the circuit.
     """
-    variants = TWO_STAGE_MIRROR if two_stage else MIRROR
+    variants = dict(TWO_STAGE_MIRROR if two_stage else MIRROR)
+    if template.endswith("_buffered"):
+        variants["output_stage"] = FOLLOWER
     return next(c for c in synthesize({"topology": template}, circuit_type="filter")
                 if all(c.variant_map[s].name == v for s, v in variants.items()))
 
@@ -292,7 +298,9 @@ def test_a_cutoff_no_network_fits_is_refused():
 
 @pytest.mark.parametrize("template, two_stage", [
     ("sallen_key_lowpass_one_stage", False), ("sallen_key_lowpass_two_stage", True),
-    ("mfb_lowpass_one_stage", False), ("mfb_lowpass_two_stage", True)])
+    ("mfb_lowpass_one_stage", False), ("mfb_lowpass_two_stage", True),
+    ("sallen_key_lowpass_two_stage_buffered", True),
+    ("mfb_lowpass_two_stage_buffered", True)])
 def test_a_sized_filter_is_predicted_to_meet_the_spec(template, two_stage):
     circuit = _circuit(template, two_stage)
     result = size_filter(circuit, _tech(), SPEC)

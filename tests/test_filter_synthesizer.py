@@ -3,8 +3,8 @@
 ``synthesize(circuit_type="filter")`` builds one op-amp with a
 resistor-capacitor network around it: a Sallen-Key low-pass, whose op-amp is a
 unity-gain follower, or a multiple-feedback low-pass, whose op-amp inverts,
-each around a one-stage or a two-stage single-ended op-amp.  The op-amp's
-devices keep the names they have in that op-amp, and with the op-amp sized and
+each around a one-stage, a two-stage or a buffered two-stage (#545)
+single-ended op-amp.  The op-amp's devices keep the names they have in that op-amp, and with the op-amp sized and
 the network set for a cutoff, the circuit filters in ngspice.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from circuitgenome.synthesizer import synthesize, to_flat_spice
 from circuitgenome.synthesizer.loader import load_circuit_type, load_modules
 
 SALLEN_KEY, MFB = "sallen_key_lowpass", "mfb_lowpass"
-ONE_STAGE, TWO_STAGE = "one_stage", "two_stage"
+ONE_STAGE, TWO_STAGE, BUFFERED = "one_stage", "two_stage", "two_stage_buffered"
 
 #: Supply, input rest level, and the cutoff and corner shape (Butterworth) the
 #: hand-set networks aim at.
@@ -46,6 +46,7 @@ MIRROR = {"input_pair": "differential_pair_nmos", "load": "active_load_pmos",
           "tail_current": "current_mirror_tail_nmos"}
 TWO_STAGE_MIRROR = {**MIRROR, "compensation": "miller_cap",
                     "second_stage": "common_source_pmos"}
+BUFFERED_MIRROR = {**TWO_STAGE_MIRROR, "output_stage": "common_drain_pmos"}
 
 
 def _network(shape: str, r_ohm: float) -> tuple[dict[str, float], dict[str, float]]:
@@ -70,7 +71,7 @@ def _circuits(shape: str, stages: str):
     """Every circuit of one filter template, built once.
 
     :param shape: ``SALLEN_KEY`` or ``MFB``.
-    :param stages: ``ONE_STAGE`` or ``TWO_STAGE``.
+    :param stages: ``ONE_STAGE``, ``TWO_STAGE`` or ``BUFFERED``.
     :returns: the circuits.
     """
     return tuple(synthesize({"topology": f"{shape}_{stages}"}, circuit_type="filter"))
@@ -80,7 +81,7 @@ def _circuit(shape: str, stages: str, variants: dict[str, str]):
     """The circuit of a template with the given op-amp variants.
 
     :param shape: ``SALLEN_KEY`` or ``MFB``.
-    :param stages: ``ONE_STAGE`` or ``TWO_STAGE``.
+    :param stages: ``ONE_STAGE``, ``TWO_STAGE`` or ``BUFFERED``.
     :param variants: slot name -> variant name.
     :returns: the circuit.
     """
@@ -104,7 +105,8 @@ def test_filter_modules_add_their_networks_to_the_op_amp_pool():
     modules, topologies = load_circuit_type("filter")
     assert [t.name for t in topologies] == [
         "sallen_key_lowpass_one_stage", "sallen_key_lowpass_two_stage",
-        "mfb_lowpass_one_stage", "mfb_lowpass_two_stage"]
+        "mfb_lowpass_one_stage", "mfb_lowpass_two_stage",
+        "sallen_key_lowpass_two_stage_buffered", "mfb_lowpass_two_stage_buffered"]
     assert [v.name for v in modules["sallen_key_network"]] == ["sallen_key_lowpass"]
     assert [v.name for v in modules["mfb_network"]] == ["mfb_lowpass"]
     assert [v.name for v in modules["input_pair"]] == \
@@ -118,6 +120,8 @@ def test_one_filter_per_op_amp(shape):
     assert len(_circuits(shape, ONE_STAGE)) == len(synthesize({"topology": "one_stage_opamp"})) == 54
     assert len(_circuits(shape, TWO_STAGE)) == \
         len(synthesize({"topology": "two_stage_opamp_single_ended"})) == 162
+    assert len(_circuits(shape, BUFFERED)) == \
+        len(synthesize({"topology": "two_stage_opamp_buffered_single_ended"})) == 324
 
 
 def test_only_the_multiple_feedback_filter_has_a_vcm_port():
@@ -128,7 +132,7 @@ def test_only_the_multiple_feedback_filter_has_a_vcm_port():
 
 
 @pytest.mark.parametrize("shape", [SALLEN_KEY, MFB])
-@pytest.mark.parametrize("stages", [ONE_STAGE, TWO_STAGE])
+@pytest.mark.parametrize("stages", [ONE_STAGE, TWO_STAGE, BUFFERED])
 def test_the_op_amp_inside_is_the_op_amp_the_template_embeds(shape, stages):
     """Built from the filter's variants, it is an op-amp the synthesizer
     builds, with the same device names as in the filter."""
@@ -139,11 +143,13 @@ def test_the_op_amp_inside_is_the_op_amp_the_template_embeds(shape, stages):
 
 
 @pytest.mark.parametrize("stages, inverting, other", [(ONE_STAGE, "m2", "m1"),
-                                                      (TWO_STAGE, "m1", "m2")])
+                                                      (TWO_STAGE, "m1", "m2"),
+                                                      (BUFFERED, "m1", "m2")])
 def test_a_sallen_key_op_amp_is_a_follower(stages, inverting, other):
     """Its inverting input is on its output, and the network drives the
     other.  A one-stage op-amp inverts from ``in2`` (``m2``); a second stage
-    inverts once more, so a two-stage op-amp inverts from ``in1`` (``m1``)."""
+    inverts once more, so a two-stage op-amp inverts from ``in1`` (``m1``),
+    and the follower of a buffered one does not invert."""
     for circuit in _circuits(SALLEN_KEY, stages):
         assert _device(circuit, f"{inverting}_input_pair").terminals["g"] == "out"
         assert _device(circuit, f"{other}_input_pair").terminals["g"] == "net_ampin"
@@ -151,7 +157,8 @@ def test_a_sallen_key_op_amp_is_a_follower(stages, inverting, other):
 
 
 @pytest.mark.parametrize("stages, inverting, other", [(ONE_STAGE, "m2", "m1"),
-                                                      (TWO_STAGE, "m1", "m2")])
+                                                      (TWO_STAGE, "m1", "m2"),
+                                                      (BUFFERED, "m1", "m2")])
 def test_a_multiple_feedback_op_amp_inverts(stages, inverting, other):
     """The network drives its inverting input, and its other input is on
     ``vcm``."""
@@ -159,6 +166,18 @@ def test_a_multiple_feedback_op_amp_inverts(stages, inverting, other):
         assert _device(circuit, f"{inverting}_input_pair").terminals["g"] == "net_ampin"
         assert _device(circuit, f"{other}_input_pair").terminals["g"] == "vcm"
         assert _device(circuit, "r2_filter_network").terminals["t2"] == "out"
+
+
+@pytest.mark.parametrize("shape", [SALLEN_KEY, MFB])
+def test_a_buffered_filters_output_is_its_followers(shape):
+    """The second stage drives only the follower (``net_ampout``); the
+    follower drives the filter's output and, through it, the network."""
+    for circuit in _circuits(shape, BUFFERED):
+        follower = next(d for ref, d in circuit.devices
+                        if ref.endswith("_output_stage") and d.terminals["g"] == "net_ampout")
+        assert follower.terminals["s"] == "out"
+        assert not any("net_ampout" in d.terminals.values() for ref, d in circuit.devices
+                       if ref.endswith("_filter_network"))
 
 
 # --- simulation (requires ngspice) -------------------------------------------
@@ -214,6 +233,8 @@ def _response(circuit, shape: str, r_ohm: float, freqs: tuple[float, ...]) -> di
     (SALLEN_KEY, TWO_STAGE, TWO_STAGE_MIRROR, 200e3),
     (MFB, ONE_STAGE, MIRROR, 2e6),
     (MFB, TWO_STAGE, TWO_STAGE_MIRROR, 200e3),
+    (SALLEN_KEY, BUFFERED, BUFFERED_MIRROR, 200e3),
+    (MFB, BUFFERED, BUFFERED_MIRROR, 200e3),
 ])
 def test_a_sized_filter_passes_low_frequencies_and_blocks_high_ones(shape, stages,
                                                                     variants, r_ohm):

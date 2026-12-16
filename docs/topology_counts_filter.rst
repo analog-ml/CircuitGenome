@@ -16,5 +16,9 @@
      - 54
    * - ``mfb_lowpass_two_stage``
      - 162
+   * - ``sallen_key_lowpass_two_stage_buffered``
+     - 324
+   * - ``mfb_lowpass_two_stage_buffered``
+     - 324
    * - **Total**
-     - **432**
+     - **1,080**

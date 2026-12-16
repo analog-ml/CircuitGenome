@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `synthesize --type filter` also builds filters around buffered two-stage op-amps ([#550](https://github.com/analog-ml/CircuitGenome/pull/550)).
 - 📝 The README lists all eight supported circuit types, not only op-amps ([#543](https://github.com/analog-ml/CircuitGenome/pull/543)).
 - ✨ A sample-and-hold benchmark spec, and its predicted vs. measured page section ([#542](https://github.com/analog-ml/CircuitGenome/pull/542)).
 - ✨ `design --type sample_hold` designs sample-and-holds to a sample-and-hold spec ([#541](https://github.com/analog-ml/CircuitGenome/pull/541)).

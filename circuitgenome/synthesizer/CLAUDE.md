@@ -92,6 +92,10 @@ SPICE netlists.
   `one_stage_opamp` or `two_stage_opamp_single_ended` through `embeds`. The
   inverting input is `in2` in a one-stage op-amp and `in1` in a two-stage one
   (the second stage inverts once more), so the `nets` entries differ.
+  `sallen_key_lowpass_two_stage_buffered` / `mfb_lowpass_two_stage_buffered`
+  (issue #545) embed `two_stage_opamp_buffered_single_ended` with the
+  two-stage `nets` entries (the output follower does not invert): 324
+  circuits each, 1,080 filters in all.
 - `config/bandgap_modules.yaml` / `config/bandgap_topologies.yaml` — the
   bandgap reference circuit type (issue #498): an op-amp steering three
   matched PMOS current sources over a PNP core. Categories `current_sources`

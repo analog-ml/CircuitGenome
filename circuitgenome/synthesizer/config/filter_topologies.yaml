@@ -11,8 +11,11 @@
 #                                 common-gate cascode); in1 does not.
 #   two_stage_opamp_single_ended  the second stage inverts once more, so
 #                                 in1 inverts and in2 does not.
+#   two_stage_opamp_buffered_single_ended
+#                                 the same: the follower after the second
+#                                 stage does not invert.
 #
-# Two shapes, each with either op-amp:
+# Two shapes, each with any of the three op-amps:
 #   Sallen-Key          the op-amp is a unity-gain follower: its inverting
 #                       input on its output, the network on the other input.
 #   multiple-feedback   the op-amp inverts: the network on its inverting
@@ -71,6 +74,40 @@ topologies:
       output_type: single_ended
     embeds:
       template: two_stage_opamp_single_ended
+      nets: {in2: vcm, in1: net_ampin}
+    external_ports: [ibias, in, out, vcm, vdd!, gnd!]
+    slots:
+      - {name: filter_network, category: mfb_network}
+    connections:
+      - {slot: filter_network, port: in,     net: in}
+      - {slot: filter_network, port: amp_in, net: net_ampin}
+      - {slot: filter_network, port: out,    net: out}
+
+  # ── SALLEN-KEY LOW-PASS, BUFFERED TWO-STAGE OP-AMP ──────────────────────
+  # The output follower drives the load and c1; the output sees no resistor,
+  # so the follower helps less here than in the multiple-feedback filter.
+  - name: sallen_key_lowpass_two_stage_buffered
+    config:
+      output_type: single_ended
+    embeds:
+      template: two_stage_opamp_buffered_single_ended
+      nets: {in2: net_ampin, in1: out}
+    external_ports: [ibias, in, out, vdd!, gnd!]
+    slots:
+      - {name: filter_network, category: sallen_key_network}
+    connections:
+      - {slot: filter_network, port: in,     net: in}
+      - {slot: filter_network, port: amp_in, net: net_ampin}
+      - {slot: filter_network, port: out,    net: out}
+
+  # ── MULTIPLE-FEEDBACK LOW-PASS, BUFFERED TWO-STAGE OP-AMP ───────────────
+  # The output follower drives r2, which loads the output at DC, so the
+  # second stage keeps its gain.
+  - name: mfb_lowpass_two_stage_buffered
+    config:
+      output_type: single_ended
+    embeds:
+      template: two_stage_opamp_buffered_single_ended
       nets: {in2: vcm, in1: net_ampin}
     external_ports: [ibias, in, out, vcm, vdd!, gnd!]
     slots:
