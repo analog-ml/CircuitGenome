@@ -243,6 +243,44 @@ role is filled by the ``noninverting_stage_{nmos,pmos}`` variants (issue
 
        Cm2 never loads the output node, which keeps the output pole high.
 
+.. _synthesizer-cascoded-stage:
+
+The cascoded common-source stage
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``cascode_common_source_{nmos,pmos}`` (issue #544) is a common-source stage
+with a **cascode** on each of its two devices: a second transistor, gated
+from a bias rail, between the device and the stage's output.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/opamp_modules.yaml
+   :language: yaml
+   :start-at: - name: cascode_common_source_nmos
+   :end-before: - name: cascode_common_source_pmos
+
+A cascode holds the voltage across the device under it almost still, so
+that device's current barely follows the output voltage.  Seen from the
+output, each side's resistance is multiplied by the cascode's own gain, and
+the stage's gain rises with it: by 15 to 40 dB over ``common_source_*`` on
+GF180.  The cost is output swing.  Each side now needs two devices
+saturated, about 0.2 V more per side.
+
+The signal enters the amplifying device's gate and leaves through the
+cascode, source to drain.  That hop does not invert, so the stage inverts
+once, like the plain one, and it fits wherever a plain common-source stage
+does: the second stage of a two-stage op-amp, the second stage under
+reversed nested Miller and the third under nested Miller
+(:ref:`compat-compensation`).  That doubles every two- and three-stage
+template.
+
+Its two cascode gates need bias levels of their own: ``bias_casc`` for the
+amplifying device's cascode and ``bias_casc_load`` for the load's.  The
+templates wire them to rails 10 and 11 for a second stage and 12 and 13 for
+a third (`Demand-driven bias construction`_); both halves of a
+fully-differential stage share them.
+
+An LDO's two-stage error amplifier does not take the stage yet
+(:ref:`compat-error-amplifier`).
+
 Modular interface contract
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -327,6 +365,9 @@ internal device structure is invisible to the template.
      - - ``in`` — stage input (gate of the signal device).
        - ``out`` — stage output.
        - ``bias`` — bias rail for the stage's current source.
+       - ``bias_casc`` / ``bias_casc_load`` — the cascode gates of a
+         cascoded stage (:ref:`synthesizer-cascoded-stage`); the other
+         variants do not have these ports.
        - ``vdd`` / ``gnd`` — supply rails.
 
 Supply ports (``vdd``, ``gnd``) are automatically connected to the global
@@ -432,7 +473,7 @@ valid ones:
      - 84
      - †
    * - valid for single-ended templates
-     - 60
+     - 54
      - ‡
    * - valid for fully-differential templates
      - 48
@@ -458,23 +499,23 @@ follows from the slots it adds:
      - Factors
      - Circuits
    * - ``one_stage_opamp``
-     - 60 core
-     - 60
+     - 54 core
+     - 54
    * - ``two_stage_opamp_single_ended``
-     - 60 × 1 ``amplification_stage`` § × 3 ``compensation`` ‖
-     - 180
+     - 54 × 2 ``amplification_stage`` § × 3 ``compensation`` ‖
+     - 324
    * - ``two_stage_opamp_fully_differential``
-     - 48 ``load``/``cmfb`` ¶ × 1 ``amplification_stage`` § †† × (3 ``compensation`` ‖)²
-     - 432
+     - 48 ``load``/``cmfb`` ¶ × 2 ``amplification_stage`` § †† × (3 ``compensation`` ‖)²
+     - 864
    * - ``three_stage_opamp_nmc_single_ended``
-     - 60 × 1 gm2 § × 2 gm3 × 9 ``compensation`` ‖
-     - 1,080
+     - 54 × 1 gm2 § × 4 gm3 × 9 ``compensation`` ‖
+     - 1,944
    * - ``three_stage_opamp_rnmc_single_ended``
-     - 60 × 1 gm2 § × 2 gm3 × 9 ``compensation`` ‖
-     - 1,080
+     - 54 × 2 gm2 § × 2 gm3 × 9 ``compensation`` ‖
+     - 1,944
    * - ``three_stage_opamp_{nmc,rnmc}_fully_differential``
-     - 48 ``load``/``cmfb`` ¶ × 1 gm2 § × 2 gm3 †† × (9 ``compensation`` ‖)²
-     - 7,776
+     - 48 ``load``/``cmfb`` ¶ × 4 gm2/gm3 § †† × (9 ``compensation`` ‖)²
+     - 15,552
 
 **Compatibility filters** (section-local symbols):
 
@@ -488,8 +529,10 @@ follows from the slots it adds:
   co-guards the ``current_source_load_*`` exclusion (issue #112).
 | **§** :ref:`Stage-interface <compat-stage-interface>` — the first-stage-sensing
   gain slot (gm2) is limited to the level-reachable ``amplification_stage``
-  variants: one CS + one non-inverting stage per input-pair polarity. (The gm3
-  slot in a 3-stage template keeps both CS variants.)
+  variants: the common-source stage, its cascoded form
+  (:ref:`synthesizer-cascoded-stage`) and one non-inverting stage per
+  input-pair polarity. (The gm3 slot in a 3-stage template keeps the
+  variants of both polarities.)
 | **¶** :ref:`CMFB <compat-cmfb>` — of the 48 fully-differential combinations,
   the 24 with a ``"differential"``-cardinality load keep both CMFB amps, each
   in the mirror form matching the load's gated devices (24 × 2 = 48 effective
@@ -499,10 +542,12 @@ follows from the slots it adds:
   variant each, only with ``config={"include_infeasible": True}``.
 | **‖** :ref:`Compensation parity <compat-compensation>` — in the 2-stage
   template the single ``compensation`` slot wraps the second stage directly, so
-  the non-inverting stage is rejected (positive feedback), leaving one CS stage
-  per polarity. The 3-stage NMC scheme's nested ``Cm1`` instead *requires* a
-  non-inverting gm2, supplied by the ``noninverting_stage_*`` variants (issue
-  #139); before they existed the NMC templates enumerated zero.
+  the non-inverting stage is rejected (positive feedback), leaving the two
+  inverting stages per polarity, plain and cascoded. The 3-stage NMC scheme's
+  nested ``Cm1`` instead *requires* a non-inverting gm2, supplied by the
+  ``noninverting_stage_*`` variants (issue #139), and an inverting gm3: the
+  plain or the cascoded stage, of either polarity (4).  RNMC is the mirror
+  image: an inverting gm2 (2 level-reachable) and a non-inverting gm3 (2).
 | **††** :ref:`Half-circuit symmetry <compat-symmetry>` — a fully-differential
   template's ``_p``/``_n`` amplification and output-stage slots must use the
   same variant; mixed halves sit at different DC levels and split the outputs
@@ -510,7 +555,9 @@ follows from the slots it adds:
 
 .. note::
 
-   ``60`` = 30 PMOS-pair + 30 NMOS-pair combinations.
+   ``54`` = 30 PMOS-pair + 24 NMOS-pair combinations: the 6 NMOS-pair
+   combinations with ``telescopic_cascode_load_nmos`` are ``bias_infeasible``
+   (issue #189) and left out by default.
 
    A `Buffered templates`_ variant's follower ``output_stage`` slot multiplies
    the base count by its follower variants — **×2**, for single-ended (one
@@ -518,10 +565,10 @@ follows from the slots it adds:
    paths use the same follower, ††).
    Both compensation schemes stay identical, exactly as in the base templates:
 
-   | ``two_stage_opamp_buffered_single_ended`` = 180 × 2 = **360**
-   | ``two_stage_opamp_buffered_fully_differential`` = 432 × 2 = **864**
-   | ``three_stage_opamp_{nmc,rnmc}_buffered_single_ended`` = 1,080 × 2 = **2,160**
-   | ``three_stage_opamp_{nmc,rnmc}_buffered_fully_differential`` = 7,776 × 2 = **15,552**
+   | ``two_stage_opamp_buffered_single_ended`` = 324 × 2 = **648**
+   | ``two_stage_opamp_buffered_fully_differential`` = 864 × 2 = **1,728**
+   | ``three_stage_opamp_{nmc,rnmc}_buffered_single_ended`` = 1,944 × 2 = **3,888**
+   | ``three_stage_opamp_{nmc,rnmc}_buffered_fully_differential`` = 15,552 × 2 = **31,104**
 
    The full per-template table (all 13 templates) is in the
    :doc:`Overview <../overview>`.
@@ -531,10 +578,13 @@ Demand-driven bias construction
 
 The bias generator is not an enumerated module: ``enumerate_circuits``
 *constructs* it per combination from what the other slots actually consume on
-each of the eight bias rails (``out1``..``out4`` feed
+each of the bias rails (``out1``..``out4`` feed
 ``load.bias1``/``bias2``/``bias3``/``bias_cmfb``, ``out5`` feeds
 ``second_stage*.bias``, ``out6`` feeds ``third_stage*.bias``, ``out7`` feeds
-``tail_current.bias``, ``out8`` feeds ``tail_current.bias_casc``). Each rail is
+``tail_current.bias``, ``out8`` feeds ``tail_current.bias_casc``, ``out9`` a
+buffered three-stage template's ``output_stage*.bias``, ``out10``/``out11``
+feed ``second_stage*.bias_casc``/``bias_casc_load`` and ``out12``/``out13``
+``third_stage*.bias_casc``/``bias_casc_load``). Each rail is
 independent, so the roles never share a bias voltage and are sized separately.
 
 Rail kinds

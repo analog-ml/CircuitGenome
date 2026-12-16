@@ -544,6 +544,11 @@ Each optional argument adds one unknown (one more row and column) per half:
      - :math:`V_m(1 + s/\omega_m) = V_{ctrl}`, and the stage is driven by
        :math:`V_m`: the stage's current passes through a current mirror
        first, which delays it by one pole.
+   * - a stage's ``pole_hz``
+     - a copy :math:`V_m` of the input of that inverting stage
+     - The same stamp, at the pole of the cascode on the stage's signal
+       device (:ref:`gmid-cascoded-stage`): the stage's current passes
+       through the cascode first.
    * - ``buffer``
      - the follower's output
      - :math:`C_L` moves onto it, :math:`C_{gs}` links it to the follower's

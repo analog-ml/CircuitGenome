@@ -252,8 +252,8 @@ The benchmark
 ``examples/filter_specs/spec_gf180.yaml`` asks for a 1 MHz Butterworth
 low-pass on GF180MCU within 2 mW.  The cutoff is high on purpose: the op-amp
 has to be fast beside it, which costs bias current, so the op-amp and the
-filter's shape decide which circuits pass.  A design run accepts 596 of the
-1,080 filters; :doc:`../prediction_error` says which, and how far each
+filter's shape decide which circuits pass.  A design run accepts 1,104 of
+the 2,052 filters; :doc:`../prediction_error` says which, and how far each
 prediction lands from its measurement.
 
 ----

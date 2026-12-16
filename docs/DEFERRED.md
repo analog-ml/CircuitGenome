@@ -16,6 +16,28 @@ Lines are added when a type's benchmark step shows what matters.
 - [ ] Placing an op-amp more than once in a circuit. Slot and device names
       collide today; needed for multi-op-amp filters and a closed-loop
       sample-and-hold.
+- [ ] The cascoded common-source stage behind an output follower in a
+      three-stage op-amp (#544). The follower leaves the stage's output with
+      almost no capacitance, so the Miller loop around the stage is fast and
+      the cascode's pole falls inside it. The sizer refuses the sizings its
+      model finds unstable; fewer of these circuits design than of their
+      plain twins. A wider-band cascode, or a small capacitor on the stage's
+      output, is open.
+- [ ] A transient stability check for single-ended op-amps (#544). The
+      open-loop AC bench does not see a loop inside the amplifier that
+      oscillates; the fully-differential bias gate has a settling check and
+      the single-ended one has none. The slew bench returns nothing for such
+      a circuit, which rejects it only when the spec bounds the slew rate.
+- [ ] An NMOS cascode's substrate current in the gain model (#544). With its
+      drain above about 2 V the current through the drain-bulk junction
+      (impact ionisation) caps a cascoded stage's output resistance near
+      10 MΩ on GF180; the tables carry only the channel's conductance.
+- [ ] A signal device's gm at the low Vds a cascode leaves it (#544): about
+      6 % under the table's on GF180, which reads the phase margin of an
+      unbuffered two-stage op-amp about 2.5° high.
+- [ ] A three-stage op-amp's output swing is read from its second stage's
+      devices, not from the stage that drives the output
+      (`_stage_swing_headroom`); noticed in #544, left as it was.
 
 ## Active filter
 
@@ -33,21 +55,21 @@ Lines are added when a type's benchmark step shows what matters.
 - [ ] Sensitivity to resistor and capacitor spread (Monte Carlo, measured only
       when the spec bounds it).
 - [ ] Retarget loop and knob search on measured metrics.  The benchmark run
-      gives the case for it: 42 of 1,080 filters are predicted to meet the spec
+      gives the case for it: 81 of 2,052 filters are predicted to meet the spec
       and measured to miss it, most by a fraction of a point of cutoff error.
       A design margin on the cutoff error would be the cheaper first step.
 - [ ] The height of the peak of an op-amp that rings in feedback is misread:
-      36 two-stage Sallen-Key filters with a resistor load and a resistor
-      tail (12 plain, 24 buffered) are predicted to peak by 4–11 dB and
-      measured to peak by 5–20 dB.
+      72 two-stage Sallen-Key filters with a resistor load and a resistor
+      tail (24 unbuffered, 48 buffered) are predicted to peak by 4–11 dB and
+      measured to peak by 4–24 dB.
 - [ ] One-stage op-amps at a high cutoff: at the 1 MHz benchmark none of the
       54 one-stage multiple-feedback filters and 5 of the 54 one-stage
       Sallen-Key filters fit the 2 mW bound.  A filter spec for them, or a
       power-aware choice of op-amp, is open.
 - [ ] The output follower at the benchmark (#545): it adds current and does
-      not bring the cutoff closer, so 82 of the 324 buffered
-      multiple-feedback filters are accepted against 82 of the 162 plain
-      ones, and only 16 of the 162 with an NMOS follower.  A benchmark with
+      not bring the cutoff closer, so 122 of the 648 buffered
+      multiple-feedback filters are accepted against 142 of the 324
+      unbuffered ones, and only 26 of the 324 with an NMOS follower.  A benchmark with
       a resistive load on the output, and a look at how the follower's
       current is chosen, are open.
 - [ ] sky130.

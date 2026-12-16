@@ -156,7 +156,7 @@ templates the synthesizer produces -- 43 patterns across eight categories:
        Connectivity scoring naturally disambiguates the overlapping 1-device
        subsets without hooks.
    * - ``amplification_stage``
-     - 5
+     - 7
      - - ``common_source`` — NMOS input + PMOS load, drains shorted to ``out``.
        - ``common_source_pmos`` — the mirror image (PMOS input + NMOS sink);
          matches the same device pair as ``common_source`` with the
@@ -167,6 +167,12 @@ templates the synthesizer produces -- 43 patterns across eight categories:
          (issue #114), the pattern still serves external netlists.
        - ``noninverting_stage_{nmos,pmos}`` — 2 PMOS + 2 NMOS non-inverting
          current-mirror gain stages.
+       - ``cascode_common_source_{nmos,pmos}`` — 2 PMOS + 2 NMOS: a rail-side
+         device and a cascode on each side of the output (issue #544).  The
+         two patterns match the same four devices with the ``in``/``bias``
+         and the two cascode-gate pins swapped, like the plain pair.  A
+         folded or telescopic cascode load's output leg has the same shape;
+         connectivity scoring tells them apart.
    * - ``output_stage``
      - 2
      - - ``common_drain`` — PMOS source follower + PMOS current source (the
@@ -284,25 +290,25 @@ introduces, and the round-trip combos that exercise it:
        (6 default + 2 parked stacked-cascode), 4 ``bias_generation``
      - 11
    * - ``two_stage_opamp_single_ended``
-     - +6 — 3 ``compensation``, 3 ``amplification_stage``
-     - 11
+     - +8 — 3 ``compensation``, 5 ``amplification_stage``
+     - 17
    * - ``two_stage_opamp_fully_differential``
      - +6 — 4 differential ``load`` (2 diff-output folded cascode + 2
        ``current_source_load_*``), 2 ``cmfb``
-     - 13
+     - 22
    * - ``three_stage_opamp_{nmc,rnmc}_single_ended``
      - +2 — ``noninverting_stage_{nmos,pmos}`` (the NMC gm2 stage, issue #139)
-     - 10
+     - 14
    * - ``three_stage_opamp_{nmc,rnmc}_fully_differential``
      - none — reuses existing patterns per output path
-     - 8
+     - 10
    * - ``*_buffered_*``
      - +2 — ``output_stage`` followers ``common_drain``/``common_drain_nmos``
        (issue #125)
      - within the 2-/3-stage rows
 
-The table's 53 combos plus 2 opt-in stacked-diode cascode-tail round-trips
-(``include_infeasible``) total **55**, all asserting
+The table's 74 combos plus 2 opt-in stacked-diode cascode-tail round-trips
+(``include_infeasible``) total **76**, all asserting
 ``unrecognized_devices == []`` and full ``variant_map`` recovery. Combos are
 hand-picked to cover every variant and to avoid a few known bias-pattern
 ambiguities that would otherwise need extra disambiguation code.

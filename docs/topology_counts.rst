@@ -11,28 +11,28 @@
    * - ``one_stage_opamp``
      - 54
    * - ``two_stage_opamp_single_ended``
-     - 162
-   * - ``two_stage_opamp_fully_differential``
-     - 432
-   * - ``two_stage_opamp_buffered_single_ended``
      - 324
-   * - ``two_stage_opamp_buffered_fully_differential``
+   * - ``two_stage_opamp_fully_differential``
      - 864
+   * - ``two_stage_opamp_buffered_single_ended``
+     - 648
+   * - ``two_stage_opamp_buffered_fully_differential``
+     - 1,728
    * - ``three_stage_opamp_nmc_single_ended``
-     - 972
+     - 1,944
    * - ``three_stage_opamp_rnmc_single_ended``
-     - 972
+     - 1,944
    * - ``three_stage_opamp_nmc_fully_differential``
-     - 7,776
+     - 15,552
    * - ``three_stage_opamp_rnmc_fully_differential``
-     - 7,776
+     - 15,552
    * - ``three_stage_opamp_nmc_buffered_single_ended``
-     - 1,944
+     - 3,888
    * - ``three_stage_opamp_rnmc_buffered_single_ended``
-     - 1,944
+     - 3,888
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 15,552
+     - 31,104
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
-     - 15,552
+     - 31,104
    * - **Total**
-     - **54,324**
+     - **108,594**

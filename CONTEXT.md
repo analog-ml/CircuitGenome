@@ -166,6 +166,16 @@ positionally as `gain_stage_N`. Common-source by structure.
 _Avoid_: Amplification stage (the code's category name — use "gain stage" in prose),
 second/third stage (those are *positions*, not the role).
 
+**Cascoded gain stage**:
+A common-source gain stage with a **cascode** on each of its two devices: a
+transistor gated from a bias rail between the device and the stage's output,
+which multiplies the output resistance and so the gain
+(`cascode_common_source_*`). The cascode on the signal device is the **stage
+cascode**: the signal current passes through it, so it is sized short and fast.
+It inverts once, like the plain common-source stage.
+_Avoid_: Cascode stage (a cascode is one device, not the stage), telescopic
+stage (that is a first-stage load), folded cascode.
+
 **Output stage**:
 A dedicated unity-gain (A ≈ 1) source-follower *buffer* placed after the last gain
 stage to drive the load without adding gain — the `output_stage` slot, appearing only

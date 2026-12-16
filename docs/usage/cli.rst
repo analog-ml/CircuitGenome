@@ -118,18 +118,18 @@ Generating circuits
 Sample output (``--stages 2 --dry-run``)::
 
    Topology: two_stage_opamp_single_ended
-     Generated 162 circuits
-
-   Topology: two_stage_opamp_fully_differential
-     Generated 432 circuits
-
-   Topology: two_stage_opamp_buffered_single_ended
      Generated 324 circuits
 
-   Topology: two_stage_opamp_buffered_fully_differential
+   Topology: two_stage_opamp_fully_differential
      Generated 864 circuits
 
-   Total: 1782 circuits (dry run — no files written)
+   Topology: two_stage_opamp_buffered_single_ended
+     Generated 648 circuits
+
+   Topology: two_stage_opamp_buffered_fully_differential
+     Generated 1728 circuits
+
+   Total: 3564 circuits (dry run — no files written)
 
 Each topology writes to its own folder under the output directory, for
 example ``circuits/two_stage_opamp_single_ended/``.  Filenames follow the

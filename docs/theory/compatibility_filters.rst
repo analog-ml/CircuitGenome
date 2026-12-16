@@ -205,7 +205,10 @@ character whose gain/GBW/PM cannot be measured (issue #114:
 measured PM 270–281°).
 
 A chain's parity is its number of common-source inversions — each
-gate-to-drain hop inverts. ``enumerate_circuits`` skips only combinations
+gate-to-drain hop inverts. A cascode in the chain is passed through without
+counting: the signal goes in at its source and out at its drain, which does
+not invert, so a cascoded common-source stage counts one inversion, like the
+plain one (:ref:`synthesizer-cascoded-stage`). ``enumerate_circuits`` skips only combinations
 where a ``compensation`` slot wraps a chain whose total inversion count is a
 *positive even* number. The check composes across slots: in the NMC
 3-stage topologies ``comp1`` wraps the second+third stage cascade, so two
@@ -419,6 +422,29 @@ The check is structural: it compares the device gated by the follower's
    ``common_drain_nmos`` for its follower; with the PMOS pass device only the
    first builds, so the template makes 54 circuits, not 108.
 
+.. _compat-error-amplifier:
+
+Error-amplifier stage rule
+--------------------------
+
+An LDO's two-stage error amplifier is the two-stage op-amp, so every gain
+stage the op-amp takes would enter the LDO with no template change.  The
+cascoded common-source stage (:ref:`synthesizer-cascoded-stage`) is held
+back.  It puts one more node, and one more pole, inside the regulation loop,
+and the LDO's loop model reads the error amplifier's second stage as a
+single node.  Until the LDO sizer has been checked against those circuits
+(issue #548), a template with a pass device does not build with a cascoded
+gain stage
+(:func:`~circuitgenome.synthesizer.compatibility.error_amplifier.is_error_amplifier_stage_supported`).
+The check is structural: a gain stage is cascoded when a device its ``in``
+port does not gate is stacked on another of its own type.
+
+.. admonition:: Example
+
+   ``two_stage_opamp_single_ended`` builds 324 circuits, half of them with a
+   cascoded second stage.  ``ldo_two_stage_ea``, which embeds it, builds the
+   other 162.
+
 .. _compat-source-gate:
 
 Current-source gate rule
@@ -542,6 +568,7 @@ the sections above; these pages are the API surface (import from the
    ../api/compatibility/tail_current
    ../api/compatibility/ring
    ../api/compatibility/pass_gate
+   ../api/compatibility/error_amplifier
    ../api/compatibility/source_gate
    ../api/compatibility/pump_branch
    ../api/compatibility/wiring

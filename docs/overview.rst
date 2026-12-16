@@ -63,8 +63,8 @@ An op-amp is assembled from these functional categories:
   its output is a diode that current-mirrors into the load (low-gain CMFB).
 - **Compensation** — Miller capacitor, Miller cap with nulling resistor, or
   indirect compensation.
-- **Amplification stage** — the second / third gain stages (common-source or
-  non-inverting current-mirror).
+- **Amplification stage** — the second / third gain stages (common-source,
+  cascoded common-source or non-inverting current-mirror).
 - **Output stage** — a source-follower buffer, used in the ``*_buffered_*``
   templates.
 
