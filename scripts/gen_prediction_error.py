@@ -16,14 +16,16 @@ snapshots the result into the docs:
 
 Each circuit type the designer designs gets its own sample and section
 (:class:`Profile`): the op-amp's (the default), the LDO's, the comparator's,
-the VCO's, the active filter's, the bandgap reference's and the charge
-pump's.  The other six's outputs live under ``docs/prediction_error/<type>/``
-and render as the page's "LDO regulators", "Comparators", "VCOs", "Active
-filters", "Bandgap references" and "Charge pumps" sections.  ``--type ldo``,
-``--type comparator``, ``--type vco``, ``--type filter``, ``--type bandgap``
-or ``--type charge_pump`` selects one; each set is every circuit the
+the VCO's, the active filter's, the bandgap reference's, the charge pump's
+and the sample-and-hold's.  The other seven's outputs live under
+``docs/prediction_error/<type>/`` and render as the page's "LDO regulators",
+"Comparators", "VCOs", "Active filters", "Bandgap references", "Charge pumps"
+and "Sample-and-holds" sections.  ``--type ldo``, ``--type comparator``,
+``--type vco``, ``--type filter``, ``--type bandgap``, ``--type charge_pump``
+or ``--type sample_hold`` selects one; each set is every circuit the
 synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 432 filters with
-``--n 162``, 30 bandgaps, 8 charge pumps) and has no interactive explorer.
+``--n 162``, 30 bandgaps, 8 charge pumps, 162 sample-and-holds with
+``--n 162``) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
 (``docs/prediction_error/ldo_capless/``).
 
@@ -35,8 +37,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump]
+    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump|sample_hold] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump|sample_hold]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -286,6 +288,33 @@ def _charge_pump_metrics() -> dict[str, tuple[str, str, str]]:
 CHARGE_PUMP_METRICS: dict[str, tuple[str, str, str]] = _charge_pump_metrics()
 
 
+# The sample-and-hold's metrics, as _ERROR_FORMS: all four relative.  The
+# pedestal and the tracking error are millivolts or less and span a hundred
+# to one across the circuits, so a difference in volts would say little.
+_SAMPLE_HOLD_ERROR_FORMS: dict[str, tuple[str, str]] = {
+    "acquisition_time_s": ("%", "rel"),
+    "pedestal_v": ("%", "rel"),
+    "tracking_error_v": ("%", "rel"),
+    "power_w": ("%", "rel"),
+}
+
+# The outcomes a sample-and-hold row can have.
+SAMPLE_HOLD_OUTCOMES = ("simulated", "sizing_failed", "bias_infeasible_sizer", "error")
+
+
+def _sample_hold_metrics() -> dict[str, tuple[str, str, str]]:
+    """key → (label, error unit, error form), the label being the
+    sample-and-hold sizer's own
+    (``circuitgenome.sizer.sample_hold.SAMPLE_HOLD_METRICS``)."""
+    from circuitgenome.sizer.sample_hold import SAMPLE_HOLD_METRICS as table
+    labels = {m.key: m.label for m in table}
+    return {key: (labels[key], unit, form)
+            for key, (unit, form) in _SAMPLE_HOLD_ERROR_FORMS.items()}
+
+
+SAMPLE_HOLD_METRICS: dict[str, tuple[str, str, str]] = _sample_hold_metrics()
+
+
 def columns(metrics: dict) -> list[str]:
     """The CSV columns of a profile's rows.
 
@@ -520,6 +549,32 @@ def _evaluate_charge_pump(template, index, netlist_text, variants, circuit, tech
         else:
             sim = simulate_charge_pump(netlist_text, result, tech, spec)
             row.update({f"meas_{k}": sim.get(k) for k in CHARGE_PUMP_METRICS})
+            row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
+    except Exception as e:  # record and keep the run going
+        row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
+    row["seconds"] = round(time.monotonic() - t0, 1)
+    return row
+
+
+def _evaluate_sample_hold(template, index, netlist_text, variants, circuit, tech, spec):
+    """Size one sample-and-hold from its synthesized circuit and, when its
+    follower sizes and biases, measure it in ngspice."""
+    from circuitgenome.sizer.sample_hold import simulate_sample_hold, size_sample_hold
+
+    row = {"template": template, "index": index,
+           "variants": ";".join(f"{s}={v}" for s, v in variants.items())}
+    t0 = time.monotonic()
+    try:
+        result = size_sample_hold(circuit, tech, spec)
+        row.update({f"pred_{k}": result.metrics.get(k) for k in SAMPLE_HOLD_METRICS})
+        if not result.metrics:
+            row.update(outcome="sizing_failed", detail=result.solver_status)
+        elif not result.bias_feasible:
+            row.update(outcome="bias_infeasible_sizer",
+                       detail=next(iter(result.warnings), ""))
+        else:
+            sim = simulate_sample_hold(netlist_text, result, tech, spec)
+            row.update({f"meas_{k}": sim.get(k) for k in SAMPLE_HOLD_METRICS})
             row.update(outcome="simulated", detail="; ".join(sim.get("notes") or []))
     except Exception as e:  # record and keep the run going
         row.update(outcome="error", detail=f"{type(e).__name__}: {e}")
@@ -1007,6 +1062,39 @@ def _charge_pump_intro(info: dict) -> list[str]:
     ]
 
 
+def _sample_hold_intro(info: dict) -> list[str]:
+    """The sample-and-hold section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "Sample-and-hold run",
+        "~~~~~~~~~~~~~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id table and I–V table,",
+        "  foundry PDK at its nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the sample-and-hold benchmark (#513):",
+        "  a 1.3 V to 2.0 V input at 3.3 V, 20 µA of bias and 1 pF on the",
+        "  output, 1 µs to track and 1 µs to hold; settled within 1 mV in at",
+        "  most 150 ns, a pedestal of at most 2 mV, a tracking error of at",
+        "  most 15 mV and at most 600 µW, sized by ``size_sample_hold``",
+        f"* **Sample:** every sample-and-hold the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 162)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which sample-and-hold pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "A sample-and-hold contributes when its follower sized and biases,",
+        "and ngspice measured the metric (``simulate_sample_hold``).  The",
+        "prediction and the bench read the acquisition time with the same",
+        "function.  The coverage table counts every circuit-level exclusion:",
+        "",
+    ]
+
+
 def render_tables(rows: list[dict], info: dict, fig_rel: str,
                   profile: Profile | None = None) -> str:
     """The generated reStructuredText: provenance, coverage, summary, per metric.
@@ -1332,6 +1420,11 @@ def _load_charge_pump_spec(path):
     return load_charge_pump_spec(path)
 
 
+def _load_sample_hold_spec(path):
+    from circuitgenome.sizer.sample_hold import load_sample_hold_spec
+    return load_sample_hold_spec(path)
+
+
 OPAMP = Profile(
     name="opamp", metrics=METRICS, spec=SPEC, load_spec=_load_opamp_spec,
     data_dir=DATA_DIR,
@@ -1430,6 +1523,20 @@ CHARGE_PUMP = Profile(
     label_prefix="pe-cp-", summary_title="Charge pump summary",
     metric_heading_prefix="Charge pump ", explorer=None, flag=" --type charge_pump")
 
+SAMPLE_HOLD = Profile(
+    name="sample_hold", metrics=SAMPLE_HOLD_METRICS,
+    spec="examples/sample_hold_specs/spec_gf180.yaml",
+    load_spec=_load_sample_hold_spec, data_dir=DATA_DIR / "sample_hold",
+    evaluate=lambda t, i, text, v, circuit, topology, tech, spec:
+        _evaluate_sample_hold(t, i, text, v, circuit, tech, spec),
+    outcomes=SAMPLE_HOLD_OUTCOMES,
+    coverage_columns=(("sampled", "Sampled"), ("sizing_failed", "Sizing failed"),
+                      ("bias_infeasible_sizer", "Bias-infeasible (sizer)"),
+                      ("error", "Error"), ("simulated", "Simulated")),
+    coverage_widths="30 12 12 16 10 12", intro=_sample_hold_intro, heading="~",
+    label_prefix="pe-sh-", summary_title="Sample-and-hold summary",
+    metric_heading_prefix="Sample-and-hold ", explorer=None, flag=" --type sample_hold")
+
 #: The profiles by circuit type.
 #: The LDOs again, at the capacitor-less benchmark (#396).
 LDO_CAPLESS = replace(
@@ -1439,7 +1546,8 @@ LDO_CAPLESS = replace(
     metric_heading_prefix="Capacitor-less LDO ", flag=" --type ldo-capless")
 
 PROFILES: dict[str, Profile] = {
-    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER, BANDGAP, CHARGE_PUMP)},
+    **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER, BANDGAP, CHARGE_PUMP,
+                           SAMPLE_HOLD)},
     "ldo-capless": LDO_CAPLESS}
 
 
