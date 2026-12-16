@@ -34,6 +34,21 @@ def _pm_plausible(pm: float | None) -> bool:
     return pm is None or 0.0 < pm <= 180.0
 
 
+def _phase_from_dc(phase_deg: np.ndarray) -> np.ndarray:
+    """An open-loop sweep's phase, measured from its DC phase.
+
+    The DC phase is 0° for a non-inverting drive and ±180° otherwise, so the
+    baseline is the multiple of 180° nearest the sweep's first point.  It is
+    not the first point's own phase: above about 190 dB of gain the dominant
+    pole sits at or under the sweep's first frequency, and the first point
+    already lags DC by tens of degrees (issue #544).
+
+    :param phase_deg: the unwrapped phase in degrees, lowest frequency first.
+    :returns: the phase in degrees relative to DC.
+    """
+    return phase_deg - 180.0 * round(float(phase_deg[0]) / 180.0)
+
+
 def _zero_db_crossings(f, gdb, phase) -> list[tuple[float, float]]:
     """``[(f_hz, pm_deg), ...]`` at every 0 dB crossing of an open-loop sweep.
 
@@ -120,10 +135,8 @@ def _measure_ac(bench: Bench):
         if len(f) < 5:
             continue
         gdb = 20 * np.log10(mag)
-        # Phase relative to DC removes the unknown inverting-input baseline
-        # (DC phase is ~0° for non-inverting drive, ~±180° otherwise).
-        phase = np.degrees(np.unwrap(np.arctan2(im, re)))
-        phase -= phase[0]
+        # Phase relative to DC removes the unknown inverting-input baseline.
+        phase = _phase_from_dc(np.degrees(np.unwrap(np.arctan2(im, re))))
         gain_db = float(gdb[0])
         gbw = pm = pm_first = None
         crossings = _zero_db_crossings(f, gdb, phase)

@@ -25,7 +25,9 @@ sizer, as five phases with explicit hand-offs:
    (:func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_follower_swing`) and
    a DDA CMFB's sense range
    (:func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_cmfb_sense_swing`).
-5. **Evaluate** (:mod:`~.gmid.evaluate`) — cascode-aware analytical metrics.
+5. **Evaluate** (:mod:`~.gmid.evaluate`) — cascode-aware analytical metrics,
+   and the verdict on a loop the open-loop model finds unstable
+   (:func:`check_loop_stability`).
 
 A CMRR target on a chain that reports the nodal CMRR re-runs phases 3-5 with
 a raised gm1 floor while the evaluated CMRR is short
@@ -69,6 +71,30 @@ from .plan import _load_seed_v, _model_for, plan_devices
 from .size.resistors import size_resistors
 from .refine import REFINERS
 from .size.stage_interface import check_stage_interface
+
+
+def check_loop_stability(metrics: dict) -> tuple[list[str], bool]:
+    """``(warnings, feasible)`` for a loop the open-loop model finds unstable.
+
+    The open-loop model reports a phase margin of exactly ``0.0`` when one of
+    its poles is in the right half plane
+    (:attr:`~circuitgenome.sizer.opamp.physics.loop.open_loop_response.OpenLoopResponse.phase_margin_deg`):
+    the amplifier is predicted to oscillate, whatever its gain and
+    bandwidth.  The open-loop AC bench cannot see that.  It linearises the
+    circuit at its operating point, and a loop inside the amplifier that
+    oscillates leaves the swept gain looking healthy.  So the sizing is
+    turned away here (issue #544: a cascode inside a fast Miller loop, behind
+    an output follower, is the case that brought it up).
+
+    :param metrics: the predicted metrics.
+    :returns: one warning and ``False`` for a predicted oscillation; no
+        warning and ``True`` otherwise.
+    """
+    if metrics.get("phase_margin_deg") != 0.0:
+        return [], True
+    return ["the open-loop model has a right-half-plane pole: a loop inside "
+            "the amplifier is predicted to oscillate at this sizing, which "
+            "the open-loop AC bench cannot see."], False
 
 
 def size_gmid(
@@ -165,6 +191,8 @@ def _size_planned(
     metrics, margins, eval_notes = evaluate_circuit(
         view, currents, plan, sizing, modifiers, spec, tech,
         resistor_ohms=extra_r)
+    loop_warnings, loop_feasible = check_loop_stability(metrics)
+    bias_feasible = bias_feasible and loop_feasible
 
     return SizingResult(
         transistors=_with_fingers(sizing, tech.width.max),
@@ -177,9 +205,10 @@ def _size_planned(
         bias_feasible=bias_feasible,
         open_loop_gain_measurable=open_loop_gain_measurable(
             metrics.get("gain_db"), gbw_hz=metrics.get("gbw_hz")),
-        # The swing and pref-mirror verdicts lead: each is decisive on its
-        # own, and the designer reports a bias rejection by the first warning.
-        warnings=(fol_warnings + cm_warnings + pref_warnings
+        # The swing, pref-mirror and loop verdicts lead: each is decisive on
+        # its own, and the designer reports a bias rejection by the first
+        # warning.
+        warnings=(fol_warnings + cm_warnings + pref_warnings + loop_warnings
                   + view.warnings + plan.all_warnings
                   + size_warnings + eval_notes
                   + adoption_warnings(view.adopted)),

@@ -21,13 +21,20 @@ below it.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from circuitgenome.synthesizer.models import Device
 
 from ...models import SizingSpec
 from ....models import TransistorSizing
-from ....devices.device_model import DeviceModel, SizedDevice, clamped_gm, sized
+from ....devices.device_model import (
+    DeviceModel,
+    SizedDevice,
+    clamped_gm,
+    node_cap_at,
+    sized,
+)
 from ..loop.compensation import CompensationRules, rules_for
 from ..loop.open_loop_response import Buffer
 from ..structure.circuit_view import CircuitView
@@ -38,6 +45,7 @@ from ..structure.conventions import (
     first_present_devices,
     is_fully_differential,
     is_signal_device,
+    stage_cascode,
 )
 from ..structure.recognition import (
     first_stage_gain_factor,
@@ -76,11 +84,15 @@ class Stage:
         (the follower's own aside: ``output_buffer`` models it) plus the
         drain junctions on it, nearly all that node carries (issue #266).
         ``0.0`` throughout a single-stage chain, which is load-compensated.
+    :param pole_hz: pole in Hz that a cascode on the signal device puts on
+        the stage's transconductance (:func:`_cascode_pole_hz`, issue #544);
+        ``None`` without a cascode.
     """
     gm: float
     rout: float
     ids: float = 0.0
     node_cap_f: float = 0.0
+    pole_hz: float | None = None
 
 
 @dataclass(frozen=True)
@@ -138,7 +150,8 @@ class StageChain:
     :param miller_cgd_f: on a two-stage chain, the second stage's
         gate-to-drain capacitance in F (:func:`_miller_cgd`).  It joins the
         same two nodes as ``Cc``, the first stage's output and the second's,
-        so the open-loop model adds it to ``Cc``; ``0.0`` otherwise.
+        so the open-loop model adds it to ``Cc``; ``0.0`` otherwise, and
+        behind a cascode, whose node the capacitance ends on instead.
     """
     # The gain stages
     stages: tuple[Stage, ...]
@@ -294,22 +307,97 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
             cap_on(last, "g", gate) + cap_on(last, "d", cdb))
 
 
-def _miller_cgd(signal_devs: list[Device | None], model: DeviceModel,
-                sizing: dict[str, TransistorSizing]) -> float:
+def _miller_cgd(signal_devs: list[Device | None], cascodes: list[Device | None],
+                model: DeviceModel, sizing: dict[str, TransistorSizing]) -> float:
     """The second stage's gate-to-drain capacitance on a two-stage chain
     (:attr:`StageChain.miller_cgd_f`).
 
     :param signal_devs: each later gain stage's signal device.
+    :param cascodes: each later gain stage's cascode, ``None`` without one.
     :param model: the device model.
     :param sizing: ref -> the device's solved sizing.
     :returns: its AC-measured ``Cgd`` in F, overlap included
         (:attr:`~.device_model.SizedDevice.gate_caps`); ``0.0`` on a chain of
-        another length or with the device unsized.
+        another length, with the device unsized, or with a cascode on it
+        (the capacitance then ends on the cascode's node, not the output).
     """
-    if len(signal_devs) != 1:
+    if len(signal_devs) != 1 or cascodes[0] is not None:
         return 0.0
     sd = sized(model, sizing, signal_devs[0]) if signal_devs[0] is not None else None
     return sd.gate_caps[1] if sd is not None else 0.0
+
+
+def _cascode_pole_hz(signal: Device, cascode: Device | None, model: DeviceModel,
+                     sizing: dict[str, TransistorSizing]) -> float | None:
+    """The pole a cascode puts on its stage's transconductance
+    (:attr:`Stage.pole_hz`).
+
+    The signal device's current reaches the output through the cascode.  The
+    node between them has the cascode's ``1/gm`` as its resistance, so the
+    current arrives behind a pole at ``gm / (2π·C)``, with ``C`` what sits
+    on that node: the cascode's gate-source capacitance, and the signal
+    device's drain junction and gate-drain capacitance.
+
+    :param signal: the stage's signal device.
+    :param cascode: the cascode stacked on it
+        (:func:`~.conventions.stage_cascode`), or ``None``.
+    :param model: the device model.
+    :param sizing: ref -> the device's solved sizing.
+    :returns: the pole in Hz; ``None`` without a cascode, or with either
+        device unsized.
+    """
+    sig = sized(model, sizing, signal)
+    casc = sized(model, sizing, cascode) if cascode is not None else None
+    if sig is None or casc is None:
+        return None
+    c_f = casc.gate_caps[0] + _drain_cap(model, signal.type, sizing[signal.ref],
+                                         sizing[signal.ref].w_um)
+    return casc.gm / (2.0 * math.pi * c_f) if c_f > 0.0 else None
+
+
+def _drain_cap(model: DeviceModel, dtype: str, s: TransistorSizing,
+               w_um: float) -> float:
+    """What a signal device puts on its drain node at a given width: its
+    drain junction and its gate-drain capacitance.
+
+    :param model: the device model.
+    :param dtype: the device's type, ``"nmos"`` or ``"pmos"``.
+    :param s: the device's sizing, for its length and current.
+    :param w_um: the width to read it at, in µm.
+    :returns: the capacitance in F.
+    """
+    return model.cdb(dtype, w_um) + model.gate_caps(dtype, w_um, s.l_um, abs(s.ids_a))[1]
+
+
+def cascode_pole_of_gm(
+    signal: Device, cascode: Device | None, model: DeviceModel,
+    sizing: dict[str, TransistorSizing], *, capped: bool = True,
+) -> Callable[[float], float] | None:
+    """A cascode's pole (:func:`_cascode_pole_hz`) as a function of the gm
+    its signal device is re-sized for.
+
+    More gm at the same current is a wider signal device, whose drain then
+    puts more capacitance on the cascode's node: the pole comes down as gm
+    goes up.  A search that raises the stage's gm must see that.
+
+    :param signal: the stage's signal device.
+    :param cascode: the cascode stacked on it, or ``None``.
+    :param model: the device model.
+    :param sizing: ref -> the device's solved sizing.
+    :param capped: keep the signal device's width at or under the widest
+        single device; ``False`` for one built from parallel fingers.
+    :returns: a function from gm in A/V to the pole in Hz; ``None`` without
+        a cascode, or with either device unsized.
+    """
+    pole_hz = _cascode_pole_hz(signal, cascode, model, sizing)
+    if pole_hz is None:
+        return None
+    s = sizing[signal.ref]
+    gm_c = sized(model, sizing, cascode).gm
+    node_cap = node_cap_at(
+        model, signal.type, s, gm_c / (2.0 * math.pi * pole_hz),
+        lambda w_um: _drain_cap(model, signal.type, s, w_um), capped=capped)
+    return lambda gm: gm_c / (2.0 * math.pi * node_cap(gm))
 
 
 def _comp_resistors(view: CircuitView,
@@ -404,6 +492,42 @@ def _mirror_pole_hz(load_devs: list[Device], mosfets: list[Device],
     return gm / (2.0 * math.pi * c_f)
 
 
+def _with_stage_output_level(levels: dict[str, float], out_net: str,
+                             follower: Device | None, model: DeviceModel,
+                             sizing: dict[str, TransistorSizing],
+                             spec: SizingSpec) -> dict[str, float]:
+    """The quiescent levels with a cascoded stage's output added, so its
+    cascodes are read at their own ``Vds``.
+
+    The level estimate leaves the amplifier output out
+    (:func:`~.first_stage.first_stage_walk`).  A stage that drives it sits at
+    :attr:`~.SizingSpec.vout_level`; one that drives an output follower's
+    gate sits the follower's ``|Vgs|`` away from that level, body effect
+    included.  A stage between two others is already placed by the next
+    stage's gate.
+
+    :param levels: net -> quiescent level in V.
+    :param out_net: the stage's output net.
+    :param follower: the output buffer's follower, or ``None`` without one.
+    :param model: the device model.
+    :param sizing: ref -> the device's solved sizing.
+    :param spec: the spec, read for the output level and the rails.
+    :returns: ``levels``, with ``out_net`` added when it was missing.
+    """
+    if out_net in levels:
+        return levels
+    level = spec.vout_level
+    if (follower is not None and follower.terminals.get("g") == out_net
+            and follower.ref in sizing):
+        vgs = abs(sizing[follower.ref].vgs_v)
+        bulk = follower.terminals.get("b")
+        if bulk in RAILS and bulk != follower.terminals.get("s"):
+            vgs += model.body_vth_shift(
+                follower.type, abs(spec.vout_level - spec.rail_v(bulk)))
+        level += vgs if follower.type == "nmos" else -vgs
+    return {**levels, out_net: level}
+
+
 def _output_buffer(follower: Device | None, bias_devs: list[Device],
                    model: DeviceModel, sizing: dict[str, TransistorSizing],
                    spec: SizingSpec) -> Buffer | None:
@@ -475,7 +599,8 @@ def build_stage_chain(
     :param bias_aware: read the first stage's output-resistance walk (its
         ``rout``) at each device's own quiescent ``Vds`` and ``Vsb``
         (:func:`~.first_stage.first_stage_walk`, issue #273).  That is where the
-        cascode stacks are.  Later gain stages keep the single-point read:
+        cascode stacks are; a cascoded later stage (issue #544) is read the
+        same way.  The other later gain stages keep the single-point read:
         their ``rout`` is taken at the signal device's drain, which on a
         non-inverting stage is its mirror's diode node rather than its
         output, and reading those devices at their own bias moved GF180
@@ -485,9 +610,12 @@ def build_stage_chain(
     :param gm1_factor: what a source-degeneration resistor leaves of the input
         pair's ``gm``, ``1/(1+gm·R)``; ``1.0`` without one.  It scales the
         first stage's ``gm``.
-    :param gd_out_extra: conductance in A/V that loads the last gain stage's
-        output node and lowers its ``rout``: a resistive-sense CMFB averager
-        on a fully-differential output.  ``0.0`` without one.
+    :param gd_out_extra: conductance in A/V that loads the amplifier's
+        output: a resistive-sense CMFB averager on a fully-differential
+        output.  It lowers the last gain stage's ``rout``, or, behind an
+        output buffer, joins the conductances on the follower's output
+        (issue #544: there it does not load the gain stage).  ``0.0``
+        without one.
     :returns: the chain.
     :raises ValueError: for a three-stage circuit whose compensation scheme
         is missing or unknown (:func:`~.compensation.rules_for`).
@@ -499,6 +627,8 @@ def build_stage_chain(
     later_devs = _later_stage_devices(slot_transistors)
     signal_devs = [next((d for d in devs if is_signal_device(d)), None)
                    for devs in later_devs]
+    cascodes = [stage_cascode(sig, devs) if sig is not None else None
+                for sig, devs in zip(signal_devs, later_devs)]
     follower, follower_bias = output_follower(slot_transistors)
     fully_differential = is_fully_differential(slot_transistors)
     k_fs = first_stage_gain_factor(slot_transistors)
@@ -520,15 +650,24 @@ def build_stage_chain(
         ids=tail_share * sum(_sized_ids(d, sizing)
                              for d in ip_devs if is_signal_device(d)),
         node_cap_f=node_caps[0])]
-    for sig, node_cap in zip(signal_devs, node_caps[1:]):
+    for sig, cascode, node_cap in zip(signal_devs, cascodes, node_caps[1:]):
+        out_net = (cascode or sig).terminals.get("d") if sig else None
+        stage_levels = (_with_stage_output_level(levels, out_net, follower, model,
+                                                 sizing, spec)
+                        if cascode is not None and levels else None)
         stages.append(Stage(
             gm=_sized_gm(sig, sizing, model),
-            rout=_stage_rout(sig.terminals.get("d") if sig else None,
-                             mosfets, model, sizing, stop, degen),
+            rout=_stage_rout(out_net, mosfets, model, sizing, stop, degen,
+                             stage_levels),
             ids=_sized_ids(sig, sizing),
-            node_cap_f=node_cap))
+            node_cap_f=node_cap,
+            pole_hz=(_cascode_pole_hz(sig, cascode, model, sizing)
+                     if sig else None)))
     last = stages[-1]
-    if gd_out_extra > 0.0 and last.rout != float("inf"):
+    buffer = _output_buffer(follower, follower_bias, model, sizing, spec)
+    if buffer is not None:
+        buffer = buffer._replace(g=buffer.g + gd_out_extra)
+    elif gd_out_extra > 0.0 and last.rout != float("inf"):
         stages[-1] = replace(last, rout=1.0 / (1.0 / last.rout + gd_out_extra))
 
     return StageChain(
@@ -543,7 +682,7 @@ def build_stage_chain(
         mirror_pole_hz=_mirror_pole_hz(
             _mirror_stage_devices(slot_transistors, later_devs, rules),
             mosfets, model, sizing),
-        output_buffer=_output_buffer(follower, follower_bias, model, sizing, spec),
+        output_buffer=buffer,
         buffer_ids=_sized_ids(follower, sizing) if follower is not None else None,
-        miller_cgd_f=_miller_cgd(signal_devs, model, sizing),
+        miller_cgd_f=_miller_cgd(signal_devs, cascodes, model, sizing),
     )

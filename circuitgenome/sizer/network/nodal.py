@@ -112,19 +112,20 @@ class Network:
         self.cap(v, None, c)
         return v
 
-    def stage(self, ctrl, gm, g, c, *, inverting=True, mirror_pole_hz=None) -> int:
+    def stage(self, ctrl, gm, g, c, *, inverting=True, pole_hz=None) -> int:
         """A gain stage driven by node ``ctrl`` into a new node with
         conductance ``g`` and capacitance ``c``.
 
-        A non-inverting stage with a current mirror passes through it first:
-        an extra node that follows ``v[ctrl]`` behind a pole at
-        ``mirror_pole_hz``.  Returns the output node.
+        A stage whose current passes through a current mirror (a
+        non-inverting stage) or a cascode before it reaches the output gets
+        an extra node that follows ``v[ctrl]`` behind a pole at ``pole_hz``.
+        Returns the output node.
         """
-        if mirror_pole_hz:
+        if pole_hz:
             m = self.node()
             self.vccs(m, ctrl, -1.0)
             self.conductance(m, None, 1.0)
-            self.cap(m, None, 1.0 / (2.0 * math.pi * mirror_pole_hz))
+            self.cap(m, None, 1.0 / (2.0 * math.pi * pole_hz))
             ctrl = m
         v = self.node()
         self.vccs(v, ctrl, gm if inverting else -gm)
