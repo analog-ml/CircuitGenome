@@ -63,7 +63,7 @@ MAY_IMPORT = {
     "bandgap": {"models", "devices", "network", "spice", "opamp/models", "opamp/gmid",
                 "opamp/embedded"},
     # the charge pump, with the op-amp's pass for the shared bias generator
-    "charge_pump": {"models", "devices", "network", "opamp/models", "opamp/gmid"},
+    "charge_pump": {"models", "devices", "network", "spice", "opamp/models", "opamp/gmid"},
 }
 
 

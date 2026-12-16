@@ -2,8 +2,8 @@ Charge Pump
 ===========
 
 The charge pump sizer: two current sources sized from the gm/Id table, two
-switches from the I–V table, and the pump's currents read from the whole
-sized circuit with its switches held.
+switches from the I–V table, the pump's currents read from the whole sized
+circuit with its switches held, and the ngspice bench that measures it.
 :doc:`../../theory/charge_pump_sizing` explains each step.
 
 .. automodule:: circuitgenome.sizer.charge_pump
@@ -29,5 +29,12 @@ The held pump
 -------------
 
 .. automodule:: circuitgenome.sizer.charge_pump.held_pump
+   :members:
+   :undoc-members:
+
+SPICE benches
+-------------
+
+.. automodule:: circuitgenome.sizer.charge_pump.verify
    :members:
    :undoc-members:

@@ -208,7 +208,9 @@ What is left out
   percent of the pulse's charge.  The time-stepping network cannot read them
   yet: it has no capacitance between a gate and a drain, and it keeps a
   gate's whole capacitance on the source even when the device is off.  The
-  two pulse metrics are therefore measured in ngspice and never predicted.
+  two pulse metrics are therefore measured in ngspice
+  (:func:`~circuitgenome.sizer.charge_pump.verify.simulate_charge_pump`) and
+  never predicted.
 - **Device mismatch.**  Two devices drawn alike differ a little, and so do
   the two currents.  The mismatch metric here is the systematic part only.
 - **Narrow and very wide devices.**  A range that leaves a cascode 0.2 V

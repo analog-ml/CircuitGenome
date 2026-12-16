@@ -129,7 +129,8 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
    │   ├── sizer.py                 size_charge_pump: the sources, the switches, the trim
    │   ├── models.py                ChargePumpSpec and the charge pump's metric table
    │   ├── loader.py                load_charge_pump_spec
-   │   └── held_pump.py             the sized pump with its switches held: its currents over the output range
+   │   ├── held_pump.py             the sized pump with its switches held: its currents over the output range
+   │   └── verify.py                simulate_charge_pump: held sweeps, and three pulses in time
    │
    └── opamp/                       OP-AMP: everything that knows it sizes an op-amp
        ├── sizer.py                 size_circuit: picks the pipeline for a technology
@@ -481,8 +482,8 @@ Thirteen rules follow from it.
     what the three have in common is in the toolbox.
 14. **The charge pump sizer borrows one pass from the gm/Id pipeline.**
     :mod:`~circuitgenome.sizer.charge_pump` imports the toolbox (the two
-    tables from ``devices/``, the time-stepping network from ``network/``),
-    the op-amp's models and the gm/Id pipeline: a charge pump has the same
+    tables from ``devices/``, the time-stepping network from ``network/``,
+    its bench through ``spice/``), the op-amp's models and the gm/Id pipeline: a charge pump has the same
     constructed bias generator as an op-amp, and its level devices are
     tuned by the pipeline's own pass
     (:func:`~circuitgenome.sizer.opamp.gmid.size.bias_levels.tune_bias_levels`).
