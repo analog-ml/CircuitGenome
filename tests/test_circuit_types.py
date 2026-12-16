@@ -64,16 +64,17 @@ from circuitgenome.sizer.sample_hold import (
     SAMPLE_HOLD_BEST_CRITERIA,
     SAMPLE_HOLD_METRICS,
     SampleHoldSpec,
+    load_sample_hold_spec,
 )
 from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from tests.test_bandgap_sizer import SPEC as BANDGAP_SPEC
 from tests.test_charge_pump_sizer import SPEC as PUMP_SPEC
 from tests.test_charge_pump_synthesizer import DRAIN, SOURCE
 from tests.test_charge_pump_synthesizer import _of as _pumps_of
-from tests.test_sample_hold_sizer import FOLDED, RESISTOR
+from tests.test_sample_hold_sizer import FOLDED, MIRROR, RESISTOR, TELESCOPIC
 from tests.test_sample_hold_sizer import SPEC as HOLD_SPEC
 from tests.test_sample_hold_sizer import _circuit as _sample_hold
-from tests.test_sample_hold_synthesizer import GATE, NMOS
+from tests.test_sample_hold_synthesizer import GATE, NMOS, PMOS
 from tests.test_bandgap_synthesizer import NMOS_MIRROR, NMOS_TELESCOPIC
 from tests.test_bandgap_synthesizer import _circuit as _bandgap
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
@@ -742,4 +743,24 @@ def test_cli_designs_sample_holds(tmp_path, capsys):
     data = json.loads((tmp_path / "out" / "report.json").read_text())
     assert data["circuit_type"] == "sample_hold"
     assert data["templates"][SAMPLE_HOLD]["enumerated"] == 4
+
+
+@ngspice
+def test_the_sample_hold_benchmark_separates_followers_and_switches():
+    """At the benchmark a folded-cascode and a mirror-load follower pass
+    behind an NMOS switch or a transmission gate; a PMOS switch misses the
+    pedestal, a telescopic follower the acquisition time, and a
+    resistor-load one the tracking error as well."""
+    spec = load_sample_hold_spec("examples/sample_hold_specs/spec_gf180.yaml")
+
+    def outcome(switch, load):
+        return _evaluate_sample_hold(_sample_hold_item(switch, load), None, _tech(), spec)
+
+    for switch, load in ((NMOS, FOLDED), (GATE, FOLDED), (GATE, MIRROR)):
+        accepted = outcome(switch, load)
+        assert accepted.stage == "accepted", (switch, load, accepted.detail)
+    assert outcome(PMOS, FOLDED).detail == "missed spec(s): pedestal_v"
+    assert outcome(GATE, TELESCOPIC).detail == "missed spec(s): acquisition_time_s"
+    assert outcome(GATE, RESISTOR).detail == \
+        "missed spec(s): acquisition_time_s, tracking_error_v"
 

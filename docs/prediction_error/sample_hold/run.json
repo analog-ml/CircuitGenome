@@ -1,0 +1,9 @@
+{
+  "tech": "gf180mcu",
+  "spec": "examples/sample_hold_specs/spec_gf180.yaml",
+  "n_per_template": 162,
+  "seed": 0,
+  "commit": "6a2ac39",
+  "ngspice": "ngspice-44.2",
+  "date": "2026-12-16"
+}

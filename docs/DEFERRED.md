@@ -157,6 +157,15 @@ Lines are added when a type's benchmark step shows what matters.
       modelled.
 - [ ] Sizing a transmission gate for cancellation (equal charges) instead of
       equal conductance mid-range.
+- [ ] The follower's input capacitance in the pedestal. It shares the
+      switch's charge with the hold capacitor, so the measured pedestal
+      varies with the follower (0.60 to 1.29 mV behind one NMOS switch at
+      the benchmark) where the prediction has one value, 1.44 mV.
+- [ ] Choosing the switch for the range. At the benchmark every PMOS switch
+      misses the pedestal bound; nothing steers a design away from it before
+      SPICE except its own predicted pedestal.
+- [ ] Retarget loop and knob search on measured metrics. At the benchmark
+      the predicted verdict already matches the measured one for all 162.
 - [ ] sky130.
 
 ## Other circuit types considered
