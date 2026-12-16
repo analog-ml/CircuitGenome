@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `design --type sample_hold` designs sample-and-holds to a sample-and-hold spec ([#541](https://github.com/analog-ml/CircuitGenome/pull/541)).
 - ✨ `simulate_sample_hold` measures a sized sample-and-hold over five cycles in ngspice ([#540](https://github.com/analog-ml/CircuitGenome/pull/540)).
 - ✨ `size_sample_hold` sizes a sample-and-hold and predicts its four metrics ([#538](https://github.com/analog-ml/CircuitGenome/pull/538)).
 - ✨ `synthesize --type sample_hold`: a sampling switch, a hold capacitor and a follower ([#536](https://github.com/analog-ml/CircuitGenome/pull/536)).

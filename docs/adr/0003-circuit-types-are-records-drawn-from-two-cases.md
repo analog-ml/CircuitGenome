@@ -82,5 +82,10 @@ before.
   predict (the two pulse charges): the record needed nothing for that, since
   the shared judging reads the measurement and takes a metric table whose
   rows a sizing may leave out.
+- **And an eighth.** The sample-and-hold (#489, #512) is a record like the
+  others, with its sizer and bench in `sizer/sample_hold/`. Its one
+  addition, failing a circuit whose output has not settled when the track
+  phase ends, lives in its evaluate function before the shared judging, like
+  the comparator's, the VCO's and the bandgap's must-work checks.
 - **The number 0002 is not reused.** `0002-walkthroughs-as-raw-html.md` was
   added and later deleted (`6f5aefa`), and its number is in the history.

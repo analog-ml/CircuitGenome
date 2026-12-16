@@ -23,6 +23,7 @@ from circuitgenome.designer.circuit_types import (
 from circuitgenome.designer.designer import (
     _evaluate_bandgap,
     _evaluate_charge_pump,
+    _evaluate_sample_hold,
     _evaluate_comparator,
     _evaluate_ldo,
     _evaluate_filter,
@@ -59,11 +60,20 @@ from circuitgenome.sizer.filter import (
     FilterSpec,
     load_filter_spec,
 )
+from circuitgenome.sizer.sample_hold import (
+    SAMPLE_HOLD_BEST_CRITERIA,
+    SAMPLE_HOLD_METRICS,
+    SampleHoldSpec,
+)
 from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from tests.test_bandgap_sizer import SPEC as BANDGAP_SPEC
 from tests.test_charge_pump_sizer import SPEC as PUMP_SPEC
 from tests.test_charge_pump_synthesizer import DRAIN, SOURCE
 from tests.test_charge_pump_synthesizer import _of as _pumps_of
+from tests.test_sample_hold_sizer import FOLDED, RESISTOR
+from tests.test_sample_hold_sizer import SPEC as HOLD_SPEC
+from tests.test_sample_hold_sizer import _circuit as _sample_hold
+from tests.test_sample_hold_synthesizer import GATE, NMOS
 from tests.test_bandgap_synthesizer import NMOS_MIRROR, NMOS_TELESCOPIC
 from tests.test_bandgap_synthesizer import _circuit as _bandgap
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
@@ -82,9 +92,10 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    """All but the sample-and-hold, which the synthesizer builds before the
-    designer can design it (#509 ahead of #512)."""
-    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys() - {"sample_hold"}
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    sample_hold = CIRCUIT_TYPES["sample_hold"]
+    assert (sample_hold.spec_class, sample_hold.metrics, sample_hold.best_criteria) == \
+        (SampleHoldSpec, SAMPLE_HOLD_METRICS, SAMPLE_HOLD_BEST_CRITERIA)
     pump = CIRCUIT_TYPES["charge_pump"]
     assert (pump.spec_class, pump.metrics, pump.best_criteria) == \
         (ChargePumpSpec, CHARGE_PUMP_METRICS, CHARGE_PUMP_BEST_CRITERIA)
@@ -655,4 +666,80 @@ def test_docs_the_charge_pump_benchmark_accepts_four_of_eight():
     assert {pulse[SOURCE, (False, False)], pulse[SOURCE, (True, False)]} == {3.6, 5.3}
     net = [outcome.metrics["net_charge_c"] for outcome in outcomes.values()]
     assert (round(min(net) * 1e15), round(max(net) * 1e15)) == (160, 382)
+
+
+# --- a sample-and-hold candidate ----------------------------------------------
+
+HOLD_YAML = ("vdd: 3.3\nibias: 2.0e-5\ncl: 1.0e-12\nvin_min: 1.3\nvin_max: 2.0\n"
+             "t_track: 1.0e-6\nt_hold: 1.0e-6\nsettle_tol: 1.0e-3\n"
+             "acquisition_time_max_s: 3.0e-7\ntracking_error_max_v: 5.0e-3\n")
+HOLD_MEASURED = {"acquisition_time_s": 8e-8, "pedestal_v": 7e-4, "tracking_error_v": 1e-4,
+                 "power_w": 5.4e-4, "notes": []}
+SAMPLE_HOLD = "sample_hold_one_stage_buffer"
+
+
+def _sample_hold_item(switch: str = GATE, load: str = FOLDED):
+    """One sample-and-hold as the designer hands it to its evaluate function."""
+    circuit = _sample_hold(switch, load)
+    return 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+
+
+def test_a_sample_hold_that_meets_its_spec_is_accepted_with_its_hold_capacitor(monkeypatch):
+    """The wiring alone: a measurement that meets the spec is accepted, and
+    the exported netlist carries the hold capacitor the sizer chose."""
+    monkeypatch.setattr(designer_module, "simulate_sample_hold", lambda *a: HOLD_MEASURED)
+    outcome = _evaluate_sample_hold(_sample_hold_item(), None, _tech(), HOLD_SPEC)
+    assert outcome.stage == "accepted" and outcome.netlist.lstrip().startswith(".subckt")
+    assert "c1_hold_capacitor net_hold gnd! 0.5000p" in outcome.netlist
+    assert set(outcome.metrics) == {m.key for m in SAMPLE_HOLD_METRICS}
+
+
+def test_a_sample_hold_that_does_not_settle_fails_whatever_else_was_read(monkeypatch):
+    """An output still moving as the track phase ends has no acquisition
+    time; that is a failure, with or without an acquisition bound."""
+    monkeypatch.setattr(designer_module, "simulate_sample_hold", lambda *a: {
+        **HOLD_MEASURED, "acquisition_time_s": None,
+        "notes": ["Acquisition time not measured"]})
+    for spec in (HOLD_SPEC, replace(HOLD_SPEC, acquisition_time_max_s=None)):
+        outcome = _evaluate_sample_hold(_sample_hold_item(), None, _tech(), spec)
+        assert (outcome.stage, outcome.detail) == \
+            ("spec_failed", "does not settle within the track phase")
+        assert outcome.netlist == ""
+
+
+def test_a_run_that_fails_is_unverified_and_not_a_failure_to_settle(monkeypatch):
+    monkeypatch.setattr(designer_module, "simulate_sample_hold", lambda *a: {
+        **dict.fromkeys(HOLD_MEASURED), "notes": ["not measured"]})
+    outcome = _evaluate_sample_hold(_sample_hold_item(), None, _tech(), HOLD_SPEC)
+    assert outcome.stage == "unverified"
+
+
+def test_the_retarget_loop_and_the_knob_search_refuse_a_sample_hold_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(designer_module, "ngspice_available", lambda: True)
+    with pytest.raises(ValueError, match="the retarget loop sizes op-amps and LDOs only"):
+        design(HOLD_SPEC, tmp_path, templates=[SAMPLE_HOLD], retarget_rounds=2)
+
+
+@ngspice
+def test_a_measured_sample_hold_is_judged_by_the_sample_hold_table():
+    """A folded-cascode follower behind an NMOS switch meets the spec on its
+    measurement; a resistor-load follower rests 51 mV off its input."""
+    accepted = _evaluate_sample_hold(_sample_hold_item(NMOS, FOLDED), None, _tech(), HOLD_SPEC)
+    assert accepted.stage == "accepted", accepted.detail
+    missed = _evaluate_sample_hold(_sample_hold_item(GATE, RESISTOR), None, _tech(), HOLD_SPEC)
+    assert missed.stage == "spec_failed" and "tracking_error_v" in missed.detail
+    assert missed.metrics["tracking_error_v"] == pytest.approx(51e-3, abs=2e-3)
+
+
+@ngspice
+def test_cli_designs_sample_holds(tmp_path, capsys):
+    spec = tmp_path / "sample_hold.yaml"
+    spec.write_text(HOLD_YAML)
+    main(["design", "--all", "--type", "sample_hold", "--spec", str(spec),
+          "-o", str(tmp_path / "out"), "--limit", "4"])
+    out = capsys.readouterr().out
+    assert "circuit type: sample_hold" in out and SAMPLE_HOLD in out
+    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    assert data["circuit_type"] == "sample_hold"
+    assert data["templates"][SAMPLE_HOLD]["enumerated"] == 4
 

@@ -9,7 +9,7 @@ structural notions are easy to conflate.
 
 **Circuit type**:
 A family of circuits the synthesizer builds, the sizer sizes and the designer
-designs: the op-amp, the LDO, the comparator, the VCO, the active filter, the bandgap reference or the charge pump. Each has its own templates, spec, metric table
+designs: the op-amp, the LDO, the comparator, the VCO, the active filter, the bandgap reference, the charge pump or the sample-and-hold. Each has its own templates, spec, metric table
 and best-point criteria; the designer reads them from one record per type
 (`CircuitType` in `designer/circuit_types.py`). A design run designs one type.
 _Avoid_: Circuit family, circuit kind, design class.
@@ -108,6 +108,26 @@ it sits from that; the **net charge** is what UP and DOWN pulsing together
 leave. Both are measured only: the sizer does not predict them.
 _Avoid_: Charge injection (that is one cause of the error, not the figure).
 
+**Sample-and-hold**:
+A circuit that takes a snapshot of a voltage: a **sampling switch**, a
+**hold capacitor** and an op-amp wired as a unity-gain **follower**. While
+the switch is closed the capacitor follows the input (**track**); once it
+opens the capacitor keeps the last voltage (**hold**). `clk` is high while
+tracking.
+_Avoid_: Track-and-hold (the same circuit; one name), S/H in prose, sampler.
+
+**Acquisition time**:
+How long after the sampling switch closes on a full-range step the output
+takes to come and stay within `settle_tol` of where it ends tracking. A
+circuit that has not settled when the track phase ends has none, and fails.
+_Avoid_: Settling time (an op-amp's own figure), aperture time (the switch's
+opening, a different thing).
+
+**Pedestal**:
+The jump in the held voltage when the sampling switch opens, from the charge
+the switch dumps on the hold capacitor.
+_Avoid_: Hold step, charge injection (the cause, not the figure).
+
 **Error amplifier**:
 The LDO's amplifier: compares the fed-back fraction of `vout` with `vref` and
 drives the pass device's gate. In CircuitGenome it is a one-stage op-amp, built
@@ -197,7 +217,8 @@ The one list of the metrics a circuit type's sizing reports (`OPAMP_METRICS` in
 `COMPARATOR_METRICS` in `sizer/comparator/models.py`, `VCO_METRICS` in
 `sizer/vco/models.py`, `FILTER_METRICS` in `sizer/filter/models.py`,
 `BANDGAP_METRICS` in `sizer/bandgap/models.py`, `CHARGE_PUMP_METRICS` in
-`sizer/charge_pump/models.py`): each row, a
+`sizer/charge_pump/models.py`, `SAMPLE_HOLD_METRICS` in
+`sizer/sample_hold/models.py`): each row, a
 `MetricDef`, holds a metric's key, the spec field that constrains it, whether
 that field is a floor or a ceiling, and its label and display unit. Predicted
 and measured metrics are keyed by its rows, and the designer and the CLI read

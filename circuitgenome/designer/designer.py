@@ -10,16 +10,18 @@ It designs one circuit type per run (:mod:`~.circuit_types`): op-amps, each
 evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`,
 comparators by :func:`_evaluate_comparator`, VCOs by :func:`_evaluate_vco`,
 active filters by :func:`_evaluate_filter`, bandgap references by
-:func:`_evaluate_bandgap`, or charge pumps by :func:`_evaluate_charge_pump`.
-All seven judge the measurement the same way (:func:`_judge`).  The rest of
+:func:`_evaluate_bandgap`, charge pumps by :func:`_evaluate_charge_pump`, or
+sample-and-holds by :func:`_evaluate_sample_hold`.
+All eight judge the measurement the same way (:func:`_judge`).  The rest of
 this docstring describes the op-amp's evaluation; an LDO, a comparator, a
-VCO, a filter, a bandgap or a charge pump is sized from its synthesized
-circuit (none has a recognizer) and has no gain gate; of the six only the LDO
-has a retarget loop
+VCO, a filter, a bandgap, a charge pump or a sample-and-hold is sized from
+its synthesized circuit (none has a recognizer) and has no gain gate; of the
+seven only the LDO has a retarget loop
 (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`) and a knob search
 (:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`).  A comparator that
-decides the wrong way, a VCO that does not oscillate rail to rail, or a
-bandgap that does not start up, is rejected before its metrics are judged.
+decides the wrong way, a VCO that does not oscillate rail to rail, a
+bandgap that does not start up, or a sample-and-hold that does not settle
+within its track phase, is rejected before its metrics are judged.
 
 Acceptance is strict: a circuit is rejected when its sizing fails, its DC bias
 is infeasible (analytical or SPICE-grounded), the sizer's own gain estimate
@@ -80,6 +82,7 @@ from ..sizer import (
 )
 from ..sizer.bandgap import BANDGAP_METRICS, simulate_bandgap, size_bandgap
 from ..sizer.charge_pump import CHARGE_PUMP_METRICS, simulate_charge_pump, size_charge_pump
+from ..sizer.sample_hold import SAMPLE_HOLD_METRICS, simulate_sample_hold, size_sample_hold
 from ..sizer.comparator import COMPARATOR_METRICS, simulate_comparator, size_comparator
 from ..sizer.comparator.verify import DECISIONS
 from ..sizer.filter import FILTER_METRICS, simulate_filter, size_filter
@@ -523,6 +526,55 @@ def _evaluate_charge_pump(
                         detail=f"{type(e).__name__}: {e}")
 
 
+def _evaluate_sample_hold(
+    item: tuple[int, str, dict[str, str], SynthesizedCircuit],
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec,
+) -> _Outcome:
+    """Run one sample-and-hold through size → simulate → gate.
+
+    The circuit is sized from its synthesized circuit
+    (:func:`~circuitgenome.sizer.sample_hold.sizer.size_sample_hold`); one
+    whose follower the op-amp sizer cannot size or bias is rejected before
+    SPICE.  The bench
+    (:func:`~circuitgenome.sizer.sample_hold.verify.simulate_sample_hold`)
+    then measures it.  A circuit whose output has not settled when the track
+    phase ends fails, whatever else was read: it samples a voltage that is
+    still moving.  Otherwise :func:`_judge` judges the measurement.
+
+    :param item: ``(enumeration index, flat netlist text, variant names,
+        synthesized circuit)``.
+    :param topology: the circuit's topology template (unused: the circuit
+        carries it).
+    :param tech: the technology to size and simulate in.
+    :param spec: the target
+        :class:`~circuitgenome.sizer.sample_hold.models.SampleHoldSpec`.
+    :returns: the candidate's outcome.
+    """
+    index, netlist_text, variants, circuit = item
+    try:
+        result = size_sample_hold(circuit, tech, spec)
+        if not result.metrics:
+            return _Outcome(index, variants, "sizing_failed", detail=result.solver_status)
+        if not result.bias_feasible:
+            return _Outcome(index, variants, "bias_infeasible",
+                            detail=next(iter(result.warnings), "bias infeasible"))
+        measured = simulate_sample_hold(netlist_text, result, tech, spec)
+        if measured["acquisition_time_s"] is None and measured["pedestal_v"] is not None:
+            return _Outcome(
+                index, variants, "spec_failed",
+                metrics={m.key: measured.get(m.key) for m in SAMPLE_HOLD_METRICS},
+                margins=table_margins(measured, spec, SAMPLE_HOLD_METRICS),
+                notes=list(measured["notes"]),
+                detail="does not settle within the track phase")
+        return _judge(index, variants, measured, spec, SAMPLE_HOLD_METRICS, netlist_text,
+                      result)
+    except Exception as e:  # count, report, and keep the run going
+        return _Outcome(index, variants, "errors",
+                        detail=f"{type(e).__name__}: {e}")
+
+
 def _candidates(topology: TopologyTemplate, modules: dict,
                 limit: int | None,
                 include_infeasible: bool = False,
@@ -732,7 +784,7 @@ def design(
     :raises ValueError: for an unknown template name or circuit type,
         templates of more than one type, a spec that is not the type's, the
         retarget loop or the knob search asked of a comparator, VCO, filter,
-        bandgap or charge pump run,
+        bandgap, charge pump or sample-and-hold run,
         or a tech without a gm/Id LUT.
     """
     if not ngspice_available():
