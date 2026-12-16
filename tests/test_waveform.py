@@ -5,7 +5,12 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run
-from circuitgenome.sizer.spice.waveform import crossings, pulse_source, window_average
+from circuitgenome.sizer.spice.waveform import (
+    crossings,
+    pulse_source,
+    settled_at,
+    window_average,
+)
 
 
 def test_pulse_source_has_a_50_percent_duty_cycle():
@@ -63,6 +68,29 @@ def test_window_average_refuses_a_window_outside_the_waveform():
         window_average([0, 1], [0, 1], 0.5, 1.5)
     with pytest.raises(ValueError, match="empty or outside"):
         window_average([0, 1], [0, 1], 0.5, 0.5)
+
+
+def test_an_exponential_settles_where_its_formula_says():
+    """1 V approaching 0 with a 10 ns time constant is within 1 mV after
+    ln(1000) time constants; the reader interpolates between samples."""
+    t = np.linspace(0.0, 200e-9, 401)
+    v = np.exp(-t / 10e-9)
+    assert settled_at(t, v, 0.0, 1e-3) == pytest.approx(10e-9 * np.log(1000.0), rel=2e-3)
+
+
+def test_only_the_last_entry_into_the_band_counts():
+    """A waveform that rings back out of the band has not settled yet."""
+    t = np.arange(8.0)
+    v = np.array([1.0, 0.05, 0.3, 0.05, -0.2, 0.05, 0.0, 0.0])
+    assert settled_at(t, v, 0.0, 0.1) == pytest.approx(4.0 + (0.2 - 0.1) / (0.2 - 0.05))
+
+
+def test_a_waveform_inside_from_the_start_settles_at_its_first_sample():
+    assert settled_at(np.array([3.0, 4.0, 5.0]), np.array([0.01, -0.02, 0.0]), 0.0, 0.1) == 3.0
+
+
+def test_a_waveform_that_ends_outside_has_not_settled():
+    assert settled_at(np.arange(4.0), np.array([1.0, 0.0, 0.0, 0.5]), 0.0, 0.1) is None
 
 
 @pytest.mark.spice

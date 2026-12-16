@@ -70,6 +70,15 @@ def test_vgs_for_turns_id_per_w_round(dtype):
         assert IV.vgs_for(dtype, 0.28, current, 1.5) == pytest.approx(vgs, abs=1e-6)
 
 
+@pytest.mark.parametrize("dtype", ("nmos", "pmos"))
+def test_a_diodes_gate_voltage_carries_its_current(dtype):
+    """A diode-connected device's drain is on its gate, so its current is the
+    table's at that one voltage on both."""
+    for density in (1e-7, 2e-6, 5e-5):
+        vgs = IV.diode_vgs(dtype, 1.0, density)
+        assert IV.id_per_w(dtype, 1.0, vgs, vgs) == pytest.approx(density, rel=1e-3)
+
+
 def test_reads_clamp_to_the_table():
     assert IV.id_per_w("nmos", 0.1, 5.0, 5.0) == IV.id_per_w("nmos", 0.28, 3.3, 3.3)
 

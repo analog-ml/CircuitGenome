@@ -40,6 +40,9 @@ _FLOOR = 1e-30
 #: How many times :meth:`IvTable.vgs_for` halves the gate range: about
 #: 0.1 µV of a 3.3 V range.
 _HALVINGS = 45
+#: Rounds of a diode's gate voltage: each reads the table at the drain voltage
+#: the round before found.
+_DIODE_ROUNDS = 6
 
 
 @cache
@@ -143,6 +146,22 @@ class IvTable:
             else:
                 high = mid
         return 0.5 * (low + high)
+
+    def diode_vgs(self, dtype: str, l_um: float, id_per_w: float) -> float:
+        """The gate voltage of a diode-connected device carrying a current.
+
+        Its drain is on its gate, so the two voltages are one:
+        :meth:`vgs_for` read at its own answer.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :param id_per_w: ``|Id|/W`` in A/µm.
+        :returns: ``|Vgs|`` in V.
+        """
+        vgs = float(self.vgs_axis[-1]) / 2.0
+        for _ in range(_DIODE_ROUNDS):
+            vgs = self.vgs_for(dtype, l_um, id_per_w, vgs)
+        return vgs
 
     def vth(self, dtype: str, l_um: float) -> float:
         """Threshold voltage: the ``|Vgs|`` at which ``Id/W`` reaches
