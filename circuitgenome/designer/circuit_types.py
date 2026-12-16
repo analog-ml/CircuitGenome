@@ -2,7 +2,7 @@
 
 A **circuit type** is a family of circuits the synthesizer builds and the
 sizer sizes: the op-amp, the LDO, the comparator, the VCO, the active
-filter, the bandgap reference.  :class:`CircuitType` holds what a design
+filter, the bandgap reference, the charge pump.  :class:`CircuitType` holds what a design
 run needs of one: how its spec is loaded and checked, its metric table, the
 criteria its best designs are ranked by, and how one candidate is sized,
 measured and judged.  :data:`CIRCUIT_TYPES` lists them by name, the same names
@@ -10,8 +10,8 @@ as the synthesizer's :data:`~circuitgenome.synthesizer.loader.CIRCUIT_TYPE_FILES
 and :func:`type_of` finds a template's type.
 
 The record holds only what every type needs; it was drawn from the op-amp
-and the LDO, and the comparator, the VCO, the active filter and the bandgap
-reference fit it unchanged.  The retarget loop and the
+and the LDO, and the comparator, the VCO, the active filter, the bandgap
+reference and the charge pump fit it unchanged.  The retarget loop and the
 knob search stay outside it, as options :func:`~.designer.design`
 takes, both for op-amps and LDOs.  Docs: ``docs/adr/0003-circuit-types-are-records-drawn-from-two-cases.md``.
 """
@@ -28,6 +28,12 @@ from ..sizer.bandgap import (
     BandgapSpec,
     load_bandgap_spec,
 )
+from ..sizer.charge_pump import (
+    CHARGE_PUMP_BEST_CRITERIA,
+    CHARGE_PUMP_METRICS,
+    ChargePumpSpec,
+    load_charge_pump_spec,
+)
 from ..sizer.comparator import (
     COMPARATOR_BEST_CRITERIA,
     COMPARATOR_METRICS,
@@ -41,6 +47,7 @@ from ..sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec, load_vco_spec
 from ..synthesizer.loader import load_circuit_type
 from .designer import (
     _evaluate_bandgap,
+    _evaluate_charge_pump,
     _evaluate_candidate,
     _evaluate_comparator,
     _evaluate_filter,
@@ -108,6 +115,9 @@ CIRCUIT_TYPES: dict[str, CircuitType] = {
                           FILTER_BEST_CRITERIA, _evaluate_filter),
     "bandgap": CircuitType("bandgap", load_bandgap_spec, BandgapSpec, BANDGAP_METRICS,
                            BANDGAP_BEST_CRITERIA, _evaluate_bandgap),
+    "charge_pump": CircuitType("charge_pump", load_charge_pump_spec, ChargePumpSpec,
+                               CHARGE_PUMP_METRICS, CHARGE_PUMP_BEST_CRITERIA,
+                               _evaluate_charge_pump),
 }
 
 
@@ -130,8 +140,8 @@ def require_opamp_template(template: str) -> None:
 
     Sizing from a netlist (``size``, ``optimize``, ``recognize``) starts from
     the recognizer, which knows the op-amp's blocks only: an LDO, a
-    comparator, a VCO, an active filter or a bandgap reference is sized from
-    its synthesized circuit, by a design run.
+    comparator, a VCO, an active filter, a bandgap reference or a charge pump
+    is sized from its synthesized circuit, by a design run.
 
     :param template: a topology template's name; an unknown one passes, for
         the caller's own lookup to report.

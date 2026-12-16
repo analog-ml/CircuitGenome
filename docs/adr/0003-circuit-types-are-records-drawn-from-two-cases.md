@@ -76,5 +76,11 @@ before.
   failing a bandgap that does not start up, lives in its evaluate function
   before the shared judging, like the comparator's and the VCO's. It skips
   the op-amp sizer's bias check, which is pessimistic at a PNP's voltage.
+- **And a seventh.** The charge pump (#489, #507) is a record like the
+  others, with its sizer and bench in `sizer/charge_pump/`. It adds no
+  must-work check. It is the first type with metrics its sizer does not
+  predict (the two pulse charges): the record needed nothing for that, since
+  the shared judging reads the measurement and takes a metric table whose
+  rows a sizing may leave out.
 - **The number 0002 is not reused.** `0002-walkthroughs-as-raw-html.md` was
   added and later deleted (`6f5aefa`), and its number is in the history.

@@ -9,7 +9,7 @@ structural notions are easy to conflate.
 
 **Circuit type**:
 A family of circuits the synthesizer builds, the sizer sizes and the designer
-designs: the op-amp, the LDO, the comparator, the VCO, the active filter or the bandgap reference. Each has its own templates, spec, metric table
+designs: the op-amp, the LDO, the comparator, the VCO, the active filter, the bandgap reference or the charge pump. Each has its own templates, spec, metric table
 and best-point criteria; the designer reads them from one record per type
 (`CircuitType` in `designer/circuit_types.py`). A design run designs one type.
 _Avoid_: Circuit family, circuit kind, design class.
@@ -90,6 +90,23 @@ to arrive at its level. A bandgap that **does not start up** fails whatever
 else could be read. No start-up *circuit* is built: in ngspice every bandgap
 whose op-amp holds the loop starts by itself.
 _Avoid_: Power-on reset, startup (one word, in prose).
+
+**Charge pump**:
+The block of a phase-locked loop that pushes a fixed current, the **pump
+current** `icp`, into the capacitor on its output while UP is active and
+pulls the same current out while DOWN is active. CircuitGenome's is a PMOS
+current source from the supply and an NMOS current sink to ground, each with
+a **switch**, at the source's drain (*drain-switched*) or at its source
+(*source-switched*). UP arrives active low, on the port `upb`.
+_Avoid_: CP (alone), charge pump for the switched-capacitor voltage
+multiplier (a different circuit, not built here).
+
+**Pulse charge**:
+The charge one UP or one DOWN pulse of length `t_pulse` delivers to the
+pump's output, ideally `icp · t_pulse`. The **pulse charge error** is how far
+it sits from that; the **net charge** is what UP and DOWN pulsing together
+leave. Both are measured only: the sizer does not predict them.
+_Avoid_: Charge injection (that is one cause of the error, not the figure).
 
 **Error amplifier**:
 The LDO's amplifier: compares the fed-back fraction of `vout` with `vref` and
@@ -179,7 +196,8 @@ The one list of the metrics a circuit type's sizing reports (`OPAMP_METRICS` in
 `sizer/opamp/models.py`, `LDO_METRICS` in `sizer/ldo/models.py`,
 `COMPARATOR_METRICS` in `sizer/comparator/models.py`, `VCO_METRICS` in
 `sizer/vco/models.py`, `FILTER_METRICS` in `sizer/filter/models.py`,
-`BANDGAP_METRICS` in `sizer/bandgap/models.py`): each row, a
+`BANDGAP_METRICS` in `sizer/bandgap/models.py`, `CHARGE_PUMP_METRICS` in
+`sizer/charge_pump/models.py`): each row, a
 `MetricDef`, holds a metric's key, the spec field that constrains it, whether
 that field is a floor or a ceiling, and its label and display unit. Predicted
 and measured metrics are keyed by its rows, and the designer and the CLI read

@@ -22,6 +22,7 @@ from circuitgenome.designer.circuit_types import (
 )
 from circuitgenome.designer.designer import (
     _evaluate_bandgap,
+    _evaluate_charge_pump,
     _evaluate_comparator,
     _evaluate_ldo,
     _evaluate_filter,
@@ -34,6 +35,11 @@ from circuitgenome.sizer.bandgap import (
     BANDGAP_METRICS,
     BandgapSpec,
     load_bandgap_spec,
+)
+from circuitgenome.sizer.charge_pump import (
+    CHARGE_PUMP_BEST_CRITERIA,
+    CHARGE_PUMP_METRICS,
+    ChargePumpSpec,
 )
 from circuitgenome.sizer.comparator import (
     COMPARATOR_BEST_CRITERIA,
@@ -54,6 +60,9 @@ from circuitgenome.sizer.filter import (
 )
 from circuitgenome.sizer.vco import VCO_BEST_CRITERIA, VCO_METRICS, VcoSpec
 from tests.test_bandgap_sizer import SPEC as BANDGAP_SPEC
+from tests.test_charge_pump_sizer import SPEC as PUMP_SPEC
+from tests.test_charge_pump_synthesizer import DRAIN, SOURCE
+from tests.test_charge_pump_synthesizer import _of as _pumps_of
 from tests.test_bandgap_synthesizer import NMOS_MIRROR, NMOS_TELESCOPIC
 from tests.test_bandgap_synthesizer import _circuit as _bandgap
 from tests.test_ldo_sizer import MIRROR_EA, PMOS_EA, SPEC, _circuit, _tech
@@ -72,9 +81,10 @@ LDO_YAML = ("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\niload_max: 5.0e-
 # --- the registry ------------------------------------------------------------
 
 def test_the_designer_knows_every_type_the_synthesizer_builds():
-    """All but the charge pump, which the synthesizer builds before the
-    designer can design it (#504 ahead of #507)."""
-    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys() - {"charge_pump"}
+    assert CIRCUIT_TYPES.keys() == CIRCUIT_TYPE_FILES.keys()
+    pump = CIRCUIT_TYPES["charge_pump"]
+    assert (pump.spec_class, pump.metrics, pump.best_criteria) == \
+        (ChargePumpSpec, CHARGE_PUMP_METRICS, CHARGE_PUMP_BEST_CRITERIA)
     bandgap = CIRCUIT_TYPES["bandgap"]
     assert (bandgap.spec_class, bandgap.metrics, bandgap.best_criteria) == \
         (BandgapSpec, BANDGAP_METRICS, BANDGAP_BEST_CRITERIA)
@@ -531,3 +541,83 @@ def test_the_bandgap_benchmark_accepts_a_cascode_bandgap_and_rejects_a_mirror_on
     assert missed.stage == "spec_failed" and "temp_drift_ppm_per_c" in missed.detail
     assert missed.metrics["temp_drift_ppm_per_c"] == pytest.approx(61.0, abs=5.0)
 
+
+
+# --- a charge pump candidate --------------------------------------------------
+
+PUMP_YAML = ("vdd: 3.3\nibias: 1.0e-5\nicp: 5.0e-5\nvout_min: 0.5\nvout_max: 2.8\n"
+             "t_pulse: 1.0e-7\ncurrent_error_max: 0.05\npulse_charge_error_max: 0.08\n")
+PUMP_MEASURED = {"current_error": 0.02, "current_mismatch": 0.01, "pulse_charge_error": 0.04,
+                 "net_charge_c": 1e-13, "power_w": 2.3e-4, "notes": []}
+
+
+def _pump_item(template: str, cascodes: int = 2):
+    """One charge pump as the designer hands it to its evaluate function.
+
+    :param template: the pump's template.
+    :param cascodes: how many of its two current sources have a cascode.
+    """
+    circuit = next(c for c in _pumps_of(template)
+                   if sum("cascode" in c.variant_map[s].name
+                          for s in ("up_source", "down_sink")) == cascodes)
+    return 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+
+
+def test_a_charge_pump_that_meets_its_spec_is_accepted(monkeypatch):
+    """The wiring alone: a measurement that meets the spec is accepted, and
+    the exported netlist is sized."""
+    monkeypatch.setattr(designer_module, "simulate_charge_pump", lambda *a: PUMP_MEASURED)
+    outcome = _evaluate_charge_pump(_pump_item(SOURCE), None, _tech(), PUMP_SPEC)
+    assert outcome.stage == "accepted" and outcome.netlist.lstrip().startswith(".subckt")
+    assert "W=5.00000u L=0.28000u" in outcome.netlist           # a switch
+    assert set(outcome.metrics) == {m.key for m in CHARGE_PUMP_METRICS}
+
+
+def test_a_charge_pump_is_judged_on_the_metrics_its_sizer_does_not_predict(monkeypatch):
+    monkeypatch.setattr(designer_module, "simulate_charge_pump",
+                        lambda *a: {**PUMP_MEASURED, "pulse_charge_error": 0.6})
+    spec = replace(PUMP_SPEC, pulse_charge_error_max=0.1)
+    outcome = _evaluate_charge_pump(_pump_item(DRAIN), None, _tech(), spec)
+    assert outcome.stage == "spec_failed" and "pulse_charge_error" in outcome.detail
+
+
+def test_a_charge_pump_with_no_room_for_a_branch_fails_sizing_and_says_which(monkeypatch):
+    monkeypatch.setattr(designer_module, "simulate_charge_pump",
+                        lambda *a: pytest.fail("an unsized pump was simulated"))
+    outcome = _evaluate_charge_pump(_pump_item(DRAIN), None, _tech(),
+                                    replace(PUMP_SPEC, vout_max=3.15))
+    assert outcome.stage == "sizing_failed" and outcome.detail.startswith("up_source: 0.15 V")
+
+
+def test_the_retarget_loop_and_the_knob_search_refuse_a_charge_pump_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(designer_module, "ngspice_available", lambda: True)
+    with pytest.raises(ValueError, match="the retarget loop sizes op-amps and LDOs only"):
+        design(PUMP_SPEC, tmp_path, templates=[DRAIN], retarget_rounds=2)
+
+
+@ngspice
+def test_a_measured_charge_pump_is_judged_by_the_charge_pump_table():
+    """A cascode pump meets a 5 % mismatch bound on its measurement and misses
+    a pulse charge bound at 10 ns, where its inner nodes' charge is a large
+    share of the pulse's."""
+    item = _pump_item(SOURCE)
+    accepted = _evaluate_charge_pump(item, None, _tech(), PUMP_SPEC)
+    assert accepted.stage == "accepted", accepted.detail
+    missed = _evaluate_charge_pump(item, None, _tech(),
+                                   replace(PUMP_SPEC, pulse_charge_error_max=0.1))
+    assert missed.stage == "spec_failed" and missed.detail.endswith("pulse_charge_error")
+
+
+@ngspice
+def test_cli_designs_charge_pumps(tmp_path, capsys):
+    spec = tmp_path / "pump.yaml"
+    spec.write_text(PUMP_YAML)
+    main(["design", "--all", "--type", "charge_pump", "--spec", str(spec),
+          "-o", str(tmp_path / "out")])
+    out = capsys.readouterr().out
+    assert "circuit type: charge_pump" in out and SOURCE in out
+    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    assert data["circuit_type"] == "charge_pump"
+    assert {t: data["templates"][t]["enumerated"] for t in (DRAIN, SOURCE)} == \
+        {DRAIN: 4, SOURCE: 4}
+    assert data["templates"][SOURCE]["accepted"] >= 1

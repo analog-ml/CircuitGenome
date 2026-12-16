@@ -9,12 +9,13 @@ netlists, and report statistics with the best design points.
 It designs one circuit type per run (:mod:`~.circuit_types`): op-amps, each
 evaluated by :func:`_evaluate_candidate`, LDOs by :func:`_evaluate_ldo`,
 comparators by :func:`_evaluate_comparator`, VCOs by :func:`_evaluate_vco`,
-active filters by :func:`_evaluate_filter`, or bandgap references by
-:func:`_evaluate_bandgap`.
-All six judge the measurement the same way (:func:`_judge`).  The rest of
+active filters by :func:`_evaluate_filter`, bandgap references by
+:func:`_evaluate_bandgap`, or charge pumps by :func:`_evaluate_charge_pump`.
+All seven judge the measurement the same way (:func:`_judge`).  The rest of
 this docstring describes the op-amp's evaluation; an LDO, a comparator, a
-VCO, a filter or a bandgap is sized from its synthesized circuit (none has a
-recognizer) and has no gain gate; of the five only the LDO has a retarget loop
+VCO, a filter, a bandgap or a charge pump is sized from its synthesized
+circuit (none has a recognizer) and has no gain gate; of the six only the LDO
+has a retarget loop
 (:func:`~circuitgenome.sizer.ldo.retarget.retarget_ldo`) and a knob search
 (:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`).  A comparator that
 decides the wrong way, a VCO that does not oscillate rail to rail, or a
@@ -78,6 +79,7 @@ from ..sizer import (
     worst_margin,
 )
 from ..sizer.bandgap import BANDGAP_METRICS, simulate_bandgap, size_bandgap
+from ..sizer.charge_pump import CHARGE_PUMP_METRICS, simulate_charge_pump, size_charge_pump
 from ..sizer.comparator import COMPARATOR_METRICS, simulate_comparator, size_comparator
 from ..sizer.comparator.verify import DECISIONS
 from ..sizer.filter import FILTER_METRICS, simulate_filter, size_filter
@@ -479,6 +481,48 @@ def _evaluate_bandgap(
                         detail=f"{type(e).__name__}: {e}")
 
 
+def _evaluate_charge_pump(
+    item: tuple[int, str, dict[str, str], SynthesizedCircuit],
+    topology: TopologyTemplate,
+    tech: TechParams,
+    spec,
+) -> _Outcome:
+    """Run one charge pump through size → simulate → gate.
+
+    The pump is sized from its synthesized circuit
+    (:func:`~circuitgenome.sizer.charge_pump.sizer.size_charge_pump`); one
+    whose output range leaves a branch too little room is rejected before
+    SPICE, with the sizer's own reason, and so is one whose bias generator
+    the sizer finds infeasible.  The bench
+    (:func:`~circuitgenome.sizer.charge_pump.verify.simulate_charge_pump`)
+    then measures it, and :func:`_judge` judges the measurement.
+
+    :param item: ``(enumeration index, flat netlist text, variant names,
+        synthesized circuit)``.
+    :param topology: the circuit's topology template (unused: the circuit
+        carries it).
+    :param tech: the technology to size and simulate in.
+    :param spec: the target
+        :class:`~circuitgenome.sizer.charge_pump.models.ChargePumpSpec`.
+    :returns: the candidate's outcome.
+    """
+    index, netlist_text, variants, circuit = item
+    try:
+        result = size_charge_pump(circuit, tech, spec)
+        if not result.transistors:
+            return _Outcome(index, variants, "sizing_failed",
+                            detail=next(iter(result.warnings), result.solver_status))
+        if not result.bias_feasible:
+            return _Outcome(index, variants, "bias_infeasible",
+                            detail=next(iter(result.warnings), "bias infeasible"))
+        measured = simulate_charge_pump(netlist_text, result, tech, spec)
+        return _judge(index, variants, measured, spec, CHARGE_PUMP_METRICS, netlist_text,
+                      result)
+    except Exception as e:  # count, report, and keep the run going
+        return _Outcome(index, variants, "errors",
+                        detail=f"{type(e).__name__}: {e}")
+
+
 def _candidates(topology: TopologyTemplate, modules: dict,
                 limit: int | None,
                 include_infeasible: bool = False,
@@ -687,8 +731,8 @@ def design(
         0 and scikit-learn is not installed.
     :raises ValueError: for an unknown template name or circuit type,
         templates of more than one type, a spec that is not the type's, the
-        retarget loop or the knob search asked of a comparator, VCO, filter
-        or bandgap run,
+        retarget loop or the knob search asked of a comparator, VCO, filter,
+        bandgap or charge pump run,
         or a tech without a gm/Id LUT.
     """
     if not ngspice_available():
