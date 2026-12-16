@@ -19,13 +19,14 @@ question: *"given a spec, which topologies actually deliver it — and what are 
 best ones?"*
 
 A run designs one **circuit type**: op-amps (the default), LDOs,
-comparators, VCOs, active filters, bandgap references or charge pumps.  The type comes from the templates (``--topology ldo_one_stage_ea``)
+comparators, VCOs, active filters, bandgap references, charge pumps or
+sample-and-holds.  The type comes from the templates (``--topology ldo_one_stage_ea``)
 or is named (``--all --type ldo``), and its record
 (:mod:`~circuitgenome.designer.circuit_types`) supplies the spec class, the
 metric table, the best-point criteria and the per-candidate evaluation
 (`Designing LDOs`_, `Designing comparators`_, `Designing VCOs`_,
 `Designing active filters`_, `Designing bandgap references`_,
-`Designing charge pumps`_).
+`Designing charge pumps`_, `Designing sample-and-holds`_).
 
 Entry points
 ------------
@@ -159,7 +160,8 @@ margin; for a comparator lowest delay and lowest energy; for a VCO lowest
 power and highest frequency; for a filter lowest power, lowest cutoff error
 and highest stopband attenuation; for a bandgap lowest drift, lowest supply
 current and best line regulation; for a charge pump lowest up/down mismatch,
-lowest pulse charge error and lowest power; and for every type
+lowest pulse charge error and lowest power; for a sample-and-hold fastest
+acquisition, lowest pedestal and lowest power; and for every type
 *most robust* — the design whose ``worst_margin`` across
 all constrained specs is largest.  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
@@ -437,6 +439,46 @@ and a bound on them is judged on that measurement.
 
    circuitgenome design --all --type charge_pump \
        --spec examples/charge_pump_specs/spec_gf180.yaml --output-dir charge_pumps/
+
+Designing sample-and-holds
+--------------------------
+
+A sample-and-hold run takes a
+:class:`~circuitgenome.sizer.sample_hold.models.SampleHoldSpec` (``--spec``
+YAML with its fields) and evaluates each circuit from its synthesized
+circuit:
+
+.. code-block:: text
+
+   for each sample-and-hold template (--all --type sample_hold):
+     enumerate variants ─► for each circuit:
+        1. size        size_sample_hold from the synthesized
+                       circuit: the follower by the op-amp sizer,
+                       then the switch and the hold capacitor     ─► sizing✗   if the follower cannot be sized
+        2. bias check  the follower's bias is feasible            ─► bias✗     if not
+        3. simulate    five track-and-hold cycles in time, the
+                       input stepping across its range            ─► unverif✗  if the run fails
+        4. settles?    the output has settled when the track
+                       phase ends                                  ─► spec✗     if not
+        5. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
+                                                                    ─► accepted + export sized netlist
+
+A circuit that **does not settle within the track phase** fails whatever
+else could be read, with or without an acquisition bound: it would sample a
+voltage that is still moving.
+
+No step fails a follower for its input range.  One whose input pair or load
+cannot work over the whole range settles slowly or rests away from its
+input, and misses the acquisition or the tracking-error bound
+(:doc:`../theory/sample_hold_sizing`).
+
+An accepted design's netlist carries the hold capacitor the sizer chose
+(``c1_hold_capacitor``).
+
+.. code-block:: bash
+
+   circuitgenome design --all --type sample_hold --spec sample_hold_spec.yaml \
+       --output-dir sample_holds/
 
 Further reading
 ---------------
