@@ -477,8 +477,8 @@ An accepted design's netlist carries the hold capacitor the sizer chose
 
 .. code-block:: bash
 
-   circuitgenome design --all --type sample_hold --spec sample_hold_spec.yaml \
-       --output-dir sample_holds/
+   circuitgenome design --all --type sample_hold \
+       --spec examples/sample_hold_specs/spec_gf180.yaml --output-dir sample_holds/
 
 Further reading
 ---------------

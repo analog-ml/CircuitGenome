@@ -14,6 +14,7 @@ import pytest
 from circuitgenome.sizer.bandgap import BANDGAP_METRICS
 from circuitgenome.sizer.charge_pump import CHARGE_PUMP_METRICS
 from circuitgenome.sizer.filter import FILTER_METRICS
+from circuitgenome.sizer.sample_hold import SAMPLE_HOLD_METRICS
 
 _TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_prediction_error.py"
 _spec = importlib.util.spec_from_file_location("gen_prediction_error", _TOOL)
@@ -223,4 +224,62 @@ def test_docs_the_charge_pump_snapshot_reads_currents_and_power_as_the_page_says
     assert max(abs(e) for e in errors["power_w"]) < 0.15
     measured = sorted(r["meas_current_mismatch"] for r in rows)
     assert (round(100 * measured[0], 1), round(100 * measured[-1], 1)) == (0.7, 5.0)
+
+
+def test_the_sample_hold_profile_reads_the_sample_hold_benchmark():
+    """Its four metrics under the sizer's own labels, every error relative."""
+    profile = pe.PROFILES["sample_hold"]
+    assert list(profile.metrics) == [m.key for m in SAMPLE_HOLD_METRICS]
+    assert [label for label, _, _ in profile.metrics.values()] == \
+        [m.label for m in SAMPLE_HOLD_METRICS]
+    assert {form for _, _, form in profile.metrics.values()} == {"rel"}
+    assert profile.spec == "examples/sample_hold_specs/spec_gf180.yaml"
+    assert profile.load_spec(pe.ROOT / profile.spec).tracking_error_max_v == 0.015
+    assert profile.data_dir == pe.DATA_DIR / "sample_hold"
+
+
+def _sample_hold_snapshot():
+    """The sample-and-hold snapshot's rows, its spec and its metric table."""
+    profile = pe.PROFILES["sample_hold"]
+    rows = pe.load_rows(profile.data_dir / "results", profile.metrics)
+    return rows, profile.load_spec(pe.ROOT / profile.spec), profile.metrics
+
+
+def _meets(row: dict, spec, which: str) -> bool:
+    """Whether a row's predicted or measured metrics meet every bound."""
+    return all(row[f"{which}_{m.key}"] is not None
+               and row[f"{which}_{m.key}"] <= getattr(spec, m.spec_field)
+               for m in SAMPLE_HOLD_METRICS)
+
+
+def test_docs_the_sample_hold_snapshot_reads_its_metrics_as_the_page_says():
+    """All 162 simulated; the acquisition time within 11 %, the tracking
+    error within 1.9 mV, the power within 10 %, and the pedestal measured at
+    0.4 to 1.5 times its prediction."""
+    rows, _, metrics = _sample_hold_snapshot()
+    assert [r["outcome"] for r in rows] == ["simulated"] * 162
+    errors = {k: [pe.error_of(r, k, metrics) for r in rows] for k in metrics}
+    assert max(abs(e) for e in errors["acquisition_time_s"]) < 11.0
+    assert max(abs(e) for e in errors["power_w"]) < 10.0
+    assert max(abs(r["meas_tracking_error_v"] - r["pred_tracking_error_v"]) for r in rows) < 1.9e-3
+    ratios = [r["meas_pedestal_v"] / r["pred_pedestal_v"] for r in rows]
+    assert 0.40 < min(ratios) and max(ratios) < 1.55
+
+
+def test_docs_the_sample_hold_benchmark_accepts_40_and_the_prediction_agrees_on_all():
+    """On the snapshot's measurements 40 of 162 meet the benchmark, on its
+    predictions the same 40; of the others 90 miss the acquisition time, 54
+    the pedestal, 36 the tracking error and 12 the power."""
+    rows, spec, _ = _sample_hold_snapshot()
+    measured = [_meets(r, spec, "meas") for r in rows]
+    predicted = [_meets(r, spec, "pred") for r in rows]
+    assert sum(measured) == 40 and measured == predicted
+    missed = {m.key: sum(r[f"meas_{m.key}"] > getattr(spec, m.spec_field) for r in rows)
+              for m in SAMPLE_HOLD_METRICS}
+    assert missed == {"acquisition_time_s": 90, "pedestal_v": 54, "tracking_error_v": 36,
+                      "power_w": 12}
+    accepted_loads = {("folded" if "folded" in r["variants"] else "mirror")
+                      for r, ok in zip(rows, measured) if ok}
+    assert accepted_loads == {"folded", "mirror"}
+    assert not any("sampling_switch_pmos" in r["variants"] for r, ok in zip(rows, measured) if ok)
 

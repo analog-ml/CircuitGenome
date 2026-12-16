@@ -829,3 +829,57 @@ These notes are hand-written; re-check them when the snapshot is regenerated.
   does.
 
 .. include:: prediction_error/charge_pump/tables.inc
+
+Sample-and-holds
+----------------
+
+The same comparison for the sample-and-holds
+(:doc:`theory/sample_hold_sizing`): every sample-and-hold the synthesizer
+builds, sized by ``size_sample_hold`` and measured by
+``simulate_sample_hold`` at the sample-and-hold benchmark
+(``examples/sample_hold_specs/spec_gf180.yaml``, #513).  Errors are *measured
+− predicted*, each as a percentage of the prediction.  Re-render with
+``python scripts/gen_prediction_error.py render --type sample_hold`` and
+re-sample with its ``run --type sample_hold --n 162``.
+
+Key sample-and-hold observations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From the run recorded below (commit ``6a2ac39``, 162 sample-and-holds, 162
+simulated).  These notes are hand-written; re-check them when the snapshot is
+regenerated.
+
+* **The acquisition time is read within 11 %**, and within 7 % between the
+  10th and 90th percentiles, with a median of +1 %.  The prediction follows
+  the sized circuit through the step in time, so it sees the followers that
+  are slow as well as the fast ones: the folded cascodes and the mirror
+  loads settle in 79 to 138 ns, the telescopic cascodes in 252 to 497 ns and
+  the resistor loads in 190 to 309 ns.
+* **The tracking error is read within 1.9 mV.**  As a percentage the errors
+  look larger, up to +49 %, because the folded cascodes' errors are a tenth
+  of a millivolt.  A folded cascode rests 0.05 to 0.21 mV from its input, a
+  telescopic cascode 2.3 to 6.5 mV, a mirror load 8.7 to 12.7 mV and a
+  resistor load 45 to 224 mV.
+* **The power is read within 2 %** between the 10th and 90th percentiles,
+  and within 10 % at worst.
+* **The pedestal is measured at 0.4 to 1.5 times its prediction.**  It is the same
+  for every follower in the prediction, which takes the switch's charge
+  alone: 1.44 mV for an NMOS switch, 12.3 mV for a PMOS switch and 1.06 mV
+  for a transmission gate.  ngspice measures 0.60 to 1.29 mV, 6.8 to 14.9 mV
+  and 0.66 to 1.63 mV.  The spread across followers is the follower's own
+  input capacitance, which shares the switch's charge with the hold
+  capacitor and is not in the model.
+* **The benchmark accepts 40 of 162.**  A design run (``design --all --type
+  sample_hold``) accepts 16 folded-cascode followers and 24 mirror-load
+  ones, half behind an NMOS switch and half behind a transmission gate.  Of
+  the 122 others, 90 are too slow (every telescopic and resistor-load
+  follower), 54 leave too large a pedestal (every PMOS switch), 36 rest too
+  far from their input (the resistor loads) and 12 draw too much power (the
+  folded cascodes on a cascode tail); many miss more than one bound.
+* **The predicted verdict is right for all 162.**  Every circuit predicted
+  to meet the spec does, and none predicted to miss it passes.  The
+  pedestal's error does not change a verdict here: an NMOS switch
+  and a transmission gate are under the 2 mV bound in both, and a PMOS switch
+  far over it in both.
+
+.. include:: prediction_error/sample_hold/tables.inc

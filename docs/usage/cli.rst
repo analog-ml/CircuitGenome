@@ -492,8 +492,8 @@ so ngspice must be on ``PATH``.
        --spec examples/charge_pump_specs/spec_gf180.yaml --output-dir charge_pumps/
 
    # Sample-and-holds, to a sample-and-hold spec
-   circuitgenome design --all --type sample_hold --spec sample_hold_spec.yaml \
-       --output-dir sample_holds/
+   circuitgenome design --all --type sample_hold \
+       --spec examples/sample_hold_specs/spec_gf180.yaml --output-dir sample_holds/
 
 The surviving sized netlists and a ``report.json`` (per-template statistics and
 the best design points) are written to the output directory.  With
