@@ -159,7 +159,8 @@ The sizer reads what the sized pump actually delivers.
 :class:`~circuitgenome.sizer.charge_pump.held_pump.HeldPump` hands the whole
 circuit to the time-stepping network
 (:class:`~circuitgenome.sizer.network.transient.Network`), holds the supply,
-the two logic inputs and the output, and lets every other node settle.  Each
+the two logic inputs and the output, and lets every other node settle
+(:meth:`~circuitgenome.sizer.network.transient.Network.settle`).  Each
 transistor then carries the current the I–V table gives it at its own gate
 and drain voltages.  The network knows only voltages, so the ``ibias`` net is
 held at the gate voltage the reference device needs to carry ``ibias``, read

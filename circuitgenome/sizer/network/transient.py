@@ -31,6 +31,10 @@ driven net, or of a transistor's threshold, would have moved each node by
 now.  They move with the same slopes that move the voltages, so they are the
 circuit's small-signal response along the path it actually takes.
 
+A circuit whose driven nets are held comes to rest, and
+:meth:`Network.settle` finds where: the direct-current operating point, read
+from the same table as the steps in time.
+
 Nothing here knows what the circuit is for.  A comparator's decision
 (:mod:`~circuitgenome.sizer.comparator.decision`) and a ring's oscillation
 (:mod:`~circuitgenome.sizer.vco.oscillation`) are both followed with it.
@@ -47,6 +51,20 @@ from circuitgenome.synthesizer.models import Device
 from ..devices.device_model import cdb, mosfet_params
 from ..devices.iv_table import IvTable
 from ..models import TechParams, TransistorSizing
+
+
+#: Settling (:meth:`Network.settle`): the first time step in s, how much
+#: longer each accepted step is than the one before, and the length at which
+#: the nodes are taken to be at rest.  The steps grow from far below a
+#: circuit's time constants to far above them.
+SETTLE_FIRST_STEP_S, SETTLE_GROWTH, SETTLE_LAST_STEP_S = 1e-11, 1.5, 1e-3
+#: The most a settling step may move any node, in V.  A step is exact only
+#: to first order in how far the voltages move, so a long one can throw a
+#: high-gain node past its resting place; such a step is taken again at half
+#: its length.
+SETTLE_MAX_MOVE_V = 0.05
+#: The most settling steps tried before the circuit is given up on.
+SETTLE_MAX_STEPS = 3000
 
 
 class Step(NamedTuple):
@@ -187,6 +205,34 @@ class Network:
         to_source = gm * (1.0 + body_slope) + gds
         return (i, np.where(reverse, to_source, gds), np.where(reverse, -gm, gm),
                 np.where(reverse, -gds, -to_source), -direction * gm)
+
+    def settle(self, x: np.ndarray, driven: np.ndarray) -> Step:
+        """Let the nodes come to rest with the driven nets held.
+
+        Time is moved forward in steps that grow, from
+        :data:`SETTLE_FIRST_STEP_S` until one as long as
+        :data:`SETTLE_LAST_STEP_S` has been taken.  A step that would move a
+        node by more than :data:`SETTLE_MAX_MOVE_V` is taken again at half
+        its length.
+
+        :param x: the nodes' voltages to start from.
+        :param driven: the driven nets' voltages, held throughout.
+        :returns: the last step: the nodes at rest, every transistor's
+            current, and what each driven net supplies.
+        :raises RuntimeError: when the nodes are not at rest after
+            :data:`SETTLE_MAX_STEPS` steps.
+        """
+        step_s, last = SETTLE_FIRST_STEP_S, None
+        for _ in range(SETTLE_MAX_STEPS):
+            trial = self.step(x, driven, driven, step_s)
+            if np.max(np.abs(trial.x - x), initial=0.0) > SETTLE_MAX_MOVE_V:
+                step_s *= 0.5
+                continue
+            last, x = trial, trial.x
+            if step_s >= SETTLE_LAST_STEP_S:
+                return last
+            step_s *= SETTLE_GROWTH
+        raise RuntimeError(f"the circuit did not settle in {SETTLE_MAX_STEPS} steps")
 
     def step(self, x: np.ndarray, driven_from: np.ndarray, driven: np.ndarray,
              step_s: float, moved: np.ndarray | None = None,

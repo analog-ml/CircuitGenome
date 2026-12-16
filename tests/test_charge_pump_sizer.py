@@ -23,7 +23,6 @@ from circuitgenome.sizer.charge_pump.held_pump import (
     HeldPump,
     current_error,
     current_mismatch,
-    diode_vgs,
     output_levels,
 )
 from circuitgenome.sizer.charge_pump.sizer import (
@@ -296,12 +295,6 @@ def test_a_held_pump_pushes_pulls_and_rests(sized):
     assert pump.output_current(False, True, SPEC.vout_mid) == pytest.approx(-SPEC.icp, rel=0.01)
     assert abs(pump.output_current(False, False, SPEC.vout_mid)) < 1e-9
     assert pump.supply_current(SPEC.vout_mid) == pytest.approx(result.metrics["power_w"] / SPEC.vdd)
-
-
-def test_a_diodes_gate_voltage_carries_its_current():
-    sizing = sizer_module.sized_transistor(MODEL, "m", "nmos", 5.0, 1.12, SPEC.ibias)
-    vgs = diode_vgs(IV, "nmos", sizing, SPEC.ibias)
-    assert IV.id_per_w("nmos", 1.12, vgs, vgs) * 5.0 == pytest.approx(SPEC.ibias, rel=1e-3)
 
 
 # --- against ngspice ---------------------------------------------------------

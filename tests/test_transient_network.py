@@ -12,6 +12,7 @@ import pytest
 from circuitgenome.sizer import load_tech
 from circuitgenome.sizer.devices.iv_table import IvTable
 from circuitgenome.sizer.models import TransistorSizing
+from circuitgenome.sizer.network import transient
 from circuitgenome.sizer.network.transient import Network
 from circuitgenome.synthesizer.models import Device
 
@@ -99,3 +100,51 @@ def test_a_threshold_disturbance_is_followed_like_the_finite_difference():
     # a rough check: the table's interpolation has kinks, which a finite
     # difference stumbles over and the followed disturbance does not.
     assert (y[0] - x[0]) / 1e-4 == pytest.approx(moved[0, 2] - moved[0, 1], rel=0.1)
+
+
+# --- settling ----------------------------------------------------------------
+
+def test_a_held_circuit_settles_where_following_it_long_enough_ends():
+    """An inverter with its input held low rests at the supply, drawing
+    nothing; with its input mid-supply, where its two currents are equal."""
+    network = _inverter()
+    high = network.settle(np.array([0.0]), np.array([VDD, 0.0, 0.0]))
+    assert high.x[0] == pytest.approx(VDD, abs=1e-3)
+    assert abs(high.supplied[0]) < 1e-9
+    mid = network.settle(np.array([0.0]), np.array([VDD, 0.0, 1.2]))
+    followed, _ = _follow(network, 0.0, 1.2, steps=4000)
+    assert mid.x[0] == pytest.approx(followed, abs=1e-3)
+    assert abs(mid.currents[0]) == pytest.approx(abs(mid.currents[1]), rel=1e-3)
+    assert mid.supplied[0] == pytest.approx(abs(mid.currents[0]), rel=1e-3)
+
+
+def test_settling_starts_anywhere_and_ends_in_the_same_place():
+    network = _inverter()
+    held = np.array([VDD, 0.0, 1.2])
+    ends = [network.settle(np.array([start]), held).x[0] for start in (0.0, 1.65, VDD)]
+    assert ends == pytest.approx([ends[0]] * 3, abs=1e-6)
+
+
+def test_a_settling_step_never_moves_a_node_far(monkeypatch):
+    """A step that would is taken again at half its length, so a node cannot
+    be thrown past its resting place."""
+    network, moves = _inverter(), []
+    step = network.step
+
+    def recorded(x, driven_from, driven, step_s, *args):
+        result = step(x, driven_from, driven, step_s, *args)
+        moves.append(abs(result.x[0] - x[0]))
+        return result
+
+    monkeypatch.setattr(network, "step", recorded)
+    end = network.settle(np.array([0.0]), np.array([VDD, 0.0, 0.0]))
+    accepted = [m for m in moves if m <= transient.SETTLE_MAX_MOVE_V]
+    assert len(accepted) < len(moves)                  # some steps were halved
+    assert sum(accepted) == pytest.approx(end.x[0], abs=1e-6)
+
+
+def test_a_circuit_that_does_not_come_to_rest_is_reported(monkeypatch):
+    monkeypatch.setattr(transient, "SETTLE_MAX_STEPS", 5)
+    with pytest.raises(RuntimeError, match="did not settle in 5 steps"):
+        _inverter().settle(np.array([0.0]), np.array([VDD, 0.0, 0.0]))
+

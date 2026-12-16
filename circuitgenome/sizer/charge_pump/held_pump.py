@@ -42,13 +42,6 @@ MASTER_REF = "mnref_bias_gen"
 #: How many output voltages the currents are read at, from ``vout_min`` to
 #: ``vout_max``.
 OUTPUT_LEVELS = 11
-#: Settling: the first time step in s, how much longer each next one is, and
-#: how many are taken.  The steps grow from far below the circuit's time
-#: constants to far above them, so the last ones leave the nodes at rest.
-FIRST_STEP_S, STEP_GROWTH, SETTLE_STEPS = 1e-11, 1.4, 90
-#: Rounds of a diode's gate voltage: each reads the table at the drain
-#: voltage the round before found.
-_DIODE_ROUNDS = 6
 
 
 def output_levels(spec: ChargePumpSpec) -> np.ndarray:
@@ -59,23 +52,6 @@ def output_levels(spec: ChargePumpSpec) -> np.ndarray:
         ``vout_min`` to ``vout_max``; the middle one is ``vout_mid``.
     """
     return np.linspace(spec.vout_min, spec.vout_max, OUTPUT_LEVELS)
-
-
-def diode_vgs(iv: IvTable, dtype: str, sizing: TransistorSizing, ids_a: float) -> float:
-    """The gate voltage of a diode-connected transistor carrying a current.
-
-    Its drain is on its gate, so the two voltages are one.
-
-    :param iv: the technology's I–V table.
-    :param dtype: ``"nmos"`` or ``"pmos"``.
-    :param sizing: the transistor's sizing.
-    :param ids_a: the current it carries, in A.
-    :returns: ``|Vgs|`` in V.
-    """
-    vgs = float(iv.vgs_axis[-1]) / 2.0
-    for _ in range(_DIODE_ROUNDS):
-        vgs = iv.vgs_for(dtype, sizing.l_um, ids_a / sizing.w_um, vgs)
-    return vgs
 
 
 class HeldPump:
@@ -94,7 +70,8 @@ class HeldPump:
         iv = IvTable(tech.iv_table)
         self.spec = spec
         self._network = Network(circuit.devices, transistors, resistors, tech, iv, DRIVEN, {})
-        self._ibias_v = diode_vgs(iv, "nmos", transistors[MASTER_REF], spec.ibias)
+        master = transistors[MASTER_REF]
+        self._ibias_v = iv.diode_vgs("nmos", master.l_um, spec.ibias / master.w_um)
 
     def _at_rest(self, up: bool, down: bool, vout: float) -> Step:
         """Settle the pump's nodes with its inputs and output held.
@@ -107,12 +84,7 @@ class HeldPump:
         spec = self.spec
         held = np.array([spec.vdd, spec.vss, spec.vss if up else spec.vdd,
                          spec.vdd if down else spec.vss, vout, self._ibias_v])
-        x = np.full(self._network.n_nodes, spec.vdd / 2.0)
-        step_s = FIRST_STEP_S
-        for _ in range(SETTLE_STEPS):
-            step = self._network.step(x, held, held, step_s)
-            x, step_s = step.x, step_s * STEP_GROWTH
-        return step
+        return self._network.settle(np.full(self._network.n_nodes, spec.vdd / 2.0), held)
 
     def output_current(self, up: bool, down: bool, vout: float) -> float:
         """The current the pump pushes into its output.

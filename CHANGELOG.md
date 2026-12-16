@@ -76,6 +76,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ♻️ The time-stepping network settles a held circuit itself; the charge pump uses it ([#537](https://github.com/analog-ml/CircuitGenome/pull/537)).
 - ♻️ A loop's phase-margin reading is shared in `network/`, for any circuit type ([#526](https://github.com/analog-ml/CircuitGenome/pull/526)).
 - ♻️ The whole-transistor small-signal network the LDO reads is shared in `network/` ([#517](https://github.com/analog-ml/CircuitGenome/pull/517)).
 - ♻️ A template names the op-amp it embeds in one entry; LDO templates use it ([#515](https://github.com/analog-ml/CircuitGenome/pull/515)).
