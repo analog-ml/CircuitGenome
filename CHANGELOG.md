@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `size_charge_pump` sizes a charge pump and predicts its currents and power ([#532](https://github.com/analog-ml/CircuitGenome/pull/532)).
 - ✨ `synthesize --type charge_pump`: PLL charge pumps, switched at the drain or source ([#531](https://github.com/analog-ml/CircuitGenome/pull/531)).
 - ✨ A bandgap benchmark spec, and the bandgaps' predicted vs. measured page section ([#530](https://github.com/analog-ml/CircuitGenome/pull/530)).
 - ✨ `design --type bandgap` designs bandgap references to a bandgap spec ([#529](https://github.com/analog-ml/CircuitGenome/pull/529)).

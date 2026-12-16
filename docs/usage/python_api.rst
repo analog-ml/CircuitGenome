@@ -570,6 +570,34 @@ its supply rising from 0 V at the spec's lowest temperature; one whose
 output does not arrive has ``started`` false, every metric ``None`` and the
 note ``"does not start up"``.
 
+Sizing a charge pump
+~~~~~~~~~~~~~~~~~~~~
+
+A charge pump from ``synthesize(circuit_type="charge_pump")`` is sized from
+the synthesized circuit as well: its current sources from the gm/Id table,
+its switches from the I–V table, and a trim on the currents it predicts
+(:doc:`../theory/charge_pump_sizing`).
+
+.. code-block:: python
+
+   from circuitgenome.sizer import ChargePumpSpec, load_tech, size_charge_pump
+   from circuitgenome.synthesizer import synthesize
+
+   spec = ChargePumpSpec(vdd=3.3, ibias=10e-6, icp=50e-6, vout_min=0.5, vout_max=2.8,
+                         t_pulse=10e-9, current_mismatch_max=0.05)
+   tech = load_tech("gf180mcu")
+   for circuit in synthesize(circuit_type="charge_pump"):
+       result = size_charge_pump(circuit, tech, spec)
+       print(circuit.name, result.metrics["current_mismatch"], result.margins)
+
+``result.metrics`` holds the predicted ``current_error``,
+``current_mismatch`` and ``power_w``.  The other two of
+:data:`~circuitgenome.sizer.charge_pump.models.CHARGE_PUMP_METRICS`,
+``pulse_charge_error`` and ``net_charge_c``, are not predicted.  The
+technology must have a gm/Id table and an I–V table.  An output range that
+leaves a branch too little room gives a result with no sizes and a warning
+that names the branch.
+
 Designer (DES)
 --------------
 

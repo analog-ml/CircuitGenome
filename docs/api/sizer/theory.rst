@@ -34,7 +34,9 @@ StrongARM comparator is sized from one tail current, and
 :doc:`../../theory/vco_sizing` how a current-starved ring VCO is sized, and
 :doc:`../../theory/filter_sizing` how an active filter's op-amp and network are
 sized, and :doc:`../../theory/bandgap_sizing` how a bandgap reference's
-resistors, current sources and op-amp are sized.  Which path runs for a given technology is decided in
+resistors, current sources and op-amp are sized, and
+:doc:`../../theory/charge_pump_sizing` how a charge pump's current sources
+and switches are sized.  Which path runs for a given technology is decided in
 :doc:`../../modules/sizer`, *Path selection*.
 
 .. toctree::
@@ -58,3 +60,4 @@ resistors, current sources and op-amp are sized.  Which path runs for a given te
    ../../theory/vco_sizing
    ../../theory/filter_sizing
    ../../theory/bandgap_sizing
+   ../../theory/charge_pump_sizing

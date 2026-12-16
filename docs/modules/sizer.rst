@@ -360,3 +360,4 @@ Further reading
    ../api/sizer/vco
    ../api/sizer/filter
    ../api/sizer/bandgap
+   ../api/sizer/charge_pump
