@@ -19,12 +19,13 @@ question: *"given a spec, which topologies actually deliver it — and what are 
 best ones?"*
 
 A run designs one **circuit type**: op-amps (the default), LDOs,
-comparators, VCOs, active filters or bandgap references.  The type comes from the templates (``--topology ldo_one_stage_ea``)
+comparators, VCOs, active filters, bandgap references or charge pumps.  The type comes from the templates (``--topology ldo_one_stage_ea``)
 or is named (``--all --type ldo``), and its record
 (:mod:`~circuitgenome.designer.circuit_types`) supplies the spec class, the
 metric table, the best-point criteria and the per-candidate evaluation
 (`Designing LDOs`_, `Designing comparators`_, `Designing VCOs`_,
-`Designing active filters`_, `Designing bandgap references`_).
+`Designing active filters`_, `Designing bandgap references`_,
+`Designing charge pumps`_).
 
 Entry points
 ------------
@@ -157,7 +158,8 @@ quiescent current, lowest dropout, highest loop gain and highest phase
 margin; for a comparator lowest delay and lowest energy; for a VCO lowest
 power and highest frequency; for a filter lowest power, lowest cutoff error
 and highest stopband attenuation; for a bandgap lowest drift, lowest supply
-current and best line regulation; and for every type
+current and best line regulation; for a charge pump lowest up/down mismatch,
+lowest pulse charge error and lowest power; and for every type
 *most robust* — the design whose ``worst_margin`` across
 all constrained specs is largest.  Each accepted
 :class:`~circuitgenome.designer.models.DesignSolution` also carries its measured
@@ -398,6 +400,43 @@ sizing and the predictions.
 
    circuitgenome design --all --type bandgap --spec examples/bandgap_specs/spec_gf180.yaml \
        --output-dir bandgaps/
+
+Designing charge pumps
+----------------------
+
+A charge pump run takes a
+:class:`~circuitgenome.sizer.charge_pump.models.ChargePumpSpec` (``--spec``
+YAML with its fields) and evaluates each pump from its synthesized circuit:
+
+.. code-block:: text
+
+   for each charge pump template (--all --type charge_pump):
+     enumerate variants ─► for each circuit:
+        1. size        size_charge_pump from the synthesized
+                       circuit: the current sources, the switches,
+                       the bias generator's levels, then a trim on
+                       the currents it predicts                    ─► sizing✗   if a branch has no room
+        2. bias check  the bias generator's own mirrors stay
+                       saturated                                   ─► bias✗     if not
+        3. simulate    the output swept with each switch held,
+                       then three pulses in time                   ─► unverif✗  if a spec is unmeasurable
+        4. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
+                                                                    ─► accepted + export sized netlist
+
+A pump whose output range **leaves a branch no room** fails sizing, and the
+rejection says which branch: between its rail and the far end of the range
+the branch must fit its switch's drop and its stacked devices' saturation
+voltages.
+
+Two of the five metrics, the pulse charge error and the net charge, have no
+prediction: the sizer predicts the currents and the power only
+(:doc:`../theory/charge_pump_sizing`).  They are measured like the others,
+and a bound on them is judged on that measurement.
+
+.. code-block:: bash
+
+   circuitgenome design --all --type charge_pump --spec charge_pump_spec.yaml \
+       --output-dir charge_pumps/
 
 Further reading
 ---------------
