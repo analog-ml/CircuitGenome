@@ -91,6 +91,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 Settling the time-stepping network no longer stalls on a node with no capacitance ([#539](https://github.com/analog-ml/CircuitGenome/pull/539)).
 - 🐛 LDO dropout is predicted from the whole loop, and measured when the output rises ([#486](https://github.com/analog-ml/CircuitGenome/pull/486)).
 - 🐛 `size_ldo` reads the pass gate's light-load level from the I–V table ([#484](https://github.com/analog-ml/CircuitGenome/pull/484)).
 - 🐛 `size_ldo` turns away an LDO whose resistor load cannot lift the gate at light load ([#479](https://github.com/analog-ml/CircuitGenome/pull/479)).
