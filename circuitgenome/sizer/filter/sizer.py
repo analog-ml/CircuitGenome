@@ -38,7 +38,7 @@ from ..opamp.embedded import EmbeddedOpamp, recognize_embedded_opamp, size_embed
 from ..opamp.gmid.intent import intent_for_tech
 from ..opamp.models import SizingSpec
 from .models import FILTER_METRICS, FilterSpec
-from .network import MFB, ideal_attenuation_db, network_values, shape_of
+from .network import MFB, ideal_attenuation_db, is_highpass, network_values, shape_of
 from .response import predicted_response, read_response
 
 #: The resistances tried for the network, in Ω: 10 kΩ to 10 MΩ, four a decade.
@@ -95,7 +95,8 @@ def response_aims(spec: FilterSpec) -> FilterSpec:
     :param spec: the filter spec.
     :returns: a spec with all four response bounds set.
     """
-    ideal = ideal_attenuation_db(spec.f_cutoff_hz, spec.q, spec.stopband_hz)
+    ideal = ideal_attenuation_db(spec.f_cutoff_hz, spec.q, spec.stopband_hz,
+                                 spec.highpass)
     aims = {"f_cutoff_error_max": CUTOFF_AIM, "gain_error_max_db": GAIN_AIM_DB,
             "peaking_max_db": PEAKING_AIM_DB,
             "stopband_atten_min_db": ideal - STOPBAND_SHORTFALL_DB}
@@ -204,12 +205,18 @@ def size_filter(circuit: SynthesizedCircuit, tech: TechParams, spec: FilterSpec,
         sizer returns no sizes the network is left unsized and every metric
         is missing.
     :raises UnsupportedTechError: when ``tech`` has no gm/Id table.
-    :raises ValueError: when no network fits the cutoff
-        (:func:`resistances`).
+    :raises ValueError: when the spec asks for the other response than the
+        circuit's (a low-pass spec for a high-pass filter, or the reverse),
+        or no network fits the cutoff (:func:`resistances`).
     """
     if not getattr(tech, "gmid_lut", None):
         raise UnsupportedTechError(
             f"Filter sizing needs a gm/Id table; technology '{tech.name}' has none.")
+    if is_highpass(circuit) != spec.highpass:
+        built, asked = (("high-pass", "low-pass") if is_highpass(circuit)
+                        else ("low-pass", "high-pass"))
+        raise ValueError(f"'{circuit.topology}' is a {built} filter; the spec asks "
+                         f"for a {asked}.")
     opamp = opamp or recognize_embedded_opamp(circuit)
     shape = shape_of(circuit)
     grid = resistances(tech, shape, spec)

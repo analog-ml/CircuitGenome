@@ -533,6 +533,12 @@ for the cutoff and the corner (:doc:`../theory/filter_sizing`).
 ``result.ibias_a`` the bias current the sizer kept, which may be above the
 spec's ``ibias``.  A cutoff no network of on-chip resistors and capacitors
 makes raises ``ValueError``.
+
+A high-pass template (``sallen_key_highpass_two_stage`` and its like) takes
+a spec with ``response="highpass"``; its passband gain is then read at
+``passband_freq_hz``, a decade above the cutoff by default, and its stopband
+a decade below (:ref:`filter-sizing-highpass`).  A spec for the other
+response than the template's raises ``ValueError``.
 :func:`~circuitgenome.sizer.filter.verify.simulate_filter` returns the
 measured metrics under the same keys, read off the same frequencies by the
 same reader as the prediction.

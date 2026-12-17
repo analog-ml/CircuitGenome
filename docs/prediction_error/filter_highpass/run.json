@@ -1,0 +1,9 @@
+{
+  "tech": "gf180mcu",
+  "spec": "examples/filter_specs/spec_gf180_highpass.yaml",
+  "n_per_template": 648,
+  "seed": 0,
+  "commit": "b779f18",
+  "ngspice": "ngspice-44.2",
+  "date": "2026-12-17"
+}

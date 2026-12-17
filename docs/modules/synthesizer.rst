@@ -898,15 +898,16 @@ resistors and capacitors around it.  Ask for it with
 ``synthesize(circuit_type="filter")`` or ``circuitgenome synthesize --type
 filter``.
 
-Both shapes built here are second-order low-pass filters: they pass a signal
-below a cutoff frequency and attenuate it above, by 40 dB for every tenfold
-increase in frequency.  The network's resistors and capacitors set the cutoff
-and the shape of the corner; the op-amp isolates the network from whatever
-the filter drives.
+Both shapes built here are second-order filters, each as a **low-pass** and
+as a **high-pass**.  A low-pass passes a signal below a cutoff frequency and
+attenuates it above, by 40 dB for every tenfold increase in frequency; a
+high-pass does the reverse.  The network's resistors and capacitors set the
+cutoff and the shape of the corner; the op-amp isolates the network from
+whatever the filter drives.
 
-**Modules.**  ``filter_modules.yaml`` adds one category per shape, since each
-shape wires the op-amp's inputs its own way and a template takes only the
-networks that fit its wiring:
+**Modules.**  ``filter_modules.yaml`` adds one category per shape and
+response, since each wires the op-amp's inputs and sets their DC level its
+own way, and a template takes only the networks that fit its wiring:
 
 .. literalinclude:: ../../circuitgenome/synthesizer/config/filter_modules.yaml
    :language: yaml
@@ -929,6 +930,26 @@ networks that fit its wiring:
    :language: yaml
    :start-at: - name: sallen_key_lowpass_one_stage
    :end-before: # ── SALLEN-KEY LOW-PASS, TWO-STAGE OP-AMP
+
+**High-pass templates.**  Each low-pass template has a high-pass twin
+(issue #546): ``sallen_key_highpass_one_stage``, ``_two_stage`` and
+``_two_stage_buffered``, and ``mfb_highpass_one_stage``, ``_two_stage`` and
+``_two_stage_buffered``.  The network is the low-pass one with every
+resistor and capacitor swapped, and the op-amp is wired as in the low-pass
+twin: a follower in a Sallen-Key, inverting in a multiple-feedback filter.
+
+One thing changes.  Only a capacitor touches the input, and a capacitor
+passes no DC, so the input no longer sets where the op-amp's inputs rest.
+The Sallen-Key high-pass therefore has the ``vcm`` port too: the template
+puts the network's reference node on it, so ``r2`` holds the op-amp's input
+at ``vcm`` instead of at ground, where no op-amp input could work.  In the
+multiple-feedback high-pass ``r2`` runs from the output to the inverting
+input, and that DC feedback holds both at ``vcm``.
+
+.. literalinclude:: ../../circuitgenome/synthesizer/config/filter_topologies.yaml
+   :language: yaml
+   :start-at: - name: sallen_key_highpass_one_stage
+   :end-before: # ── SALLEN-KEY HIGH-PASS, TWO-STAGE OP-AMP
 
 **Which input inverts.**  It follows from the op-amp template's wiring, not
 from a setting.  In ``one_stage_opamp`` the device on ``in2`` has its drain
@@ -956,8 +977,8 @@ signal current from the output; a Sallen-Key filter's output sees only
 capacitors, so it gains less, and is built so that both shapes cover the same
 op-amps.
 
-Each shape has one network, so a template makes one filter per op-amp of the
-template it embeds:
+Each shape and response has one network, so a template makes one filter per
+op-amp of the template it embeds:
 
 .. include:: ../topology_counts_filter.rst
 

@@ -97,9 +97,15 @@ SPICE netlists.
   (the second stage inverts once more), so the `nets` entries differ.
   `sallen_key_lowpass_two_stage_buffered` / `mfb_lowpass_two_stage_buffered`
   (issue #545) embed `two_stage_opamp_buffered_single_ended` with the
-  two-stage `nets` entries (the output follower does not invert). A template
-  builds one filter per op-amp of the template it embeds, the cascoded
-  second stage of issue #544 included: 54 / 324 / 648, 2,052 filters in all.
+  two-stage `nets` entries (the output follower does not invert). Each
+  low-pass template has a high-pass twin (issue #546, `…_highpass_…`):
+  categories `sallen_key_highpass_network` and `mfb_highpass_network`, the
+  networks with resistors and capacitors swapped. A capacitor on `in`
+  blocks DC, so the Sallen-Key high-pass also has the `vcm` port and wires
+  the network's `gnd` port to it (its `r2` sets the op-amp input's level).
+  A template builds one filter per op-amp of the template it embeds, the
+  cascoded second stage of issue #544 included: 54 / 324 / 648 per shape
+  and response, 4,104 filters in all.
 - `config/bandgap_modules.yaml` / `config/bandgap_topologies.yaml` — the
   bandgap reference circuit type (issue #498): an op-amp steering three
   matched PMOS current sources over a PNP core. Categories `current_sources`

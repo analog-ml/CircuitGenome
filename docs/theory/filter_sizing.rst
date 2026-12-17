@@ -40,6 +40,13 @@ is read off that formula (:func:`~circuitgenome.sizer.filter.network.ideal_cutof
 :func:`~circuitgenome.sizer.filter.network.ideal_peaking_db`,
 :func:`~circuitgenome.sizer.filter.network.ideal_attenuation_db`).
 
+A **high-pass filter** does the opposite: it holds slow signals back and
+lets fast ones through.  It is the same network with every resistor and
+capacitor swapped, and the same formula with ``f/f0`` turned over into
+``f0/f``: what the low-pass does a decade above ``f0``, the high-pass does a
+decade below it.  The spec's ``response`` says which one is wanted, and a
+template is one or the other (:ref:`filter-sizing-highpass`).
+
 ----
 
 The network's values
@@ -211,20 +218,67 @@ differ only in how the gain was obtained.
      - How it is read
    * - Passband gain error
      - The gain at the lowest frequency of the sweep, two decades below the
-       cutoff, against the spec's ``gain``.
+       cutoff, against the spec's ``gain``.  For a high-pass, the gain at
+       the passband frequency.
    * - Cutoff error
-     - The first frequency where the gain is 3 dB below the passband,
-       against the ideal response's, as a fraction of it.  Missing when the
-       gain never falls that far.
+     - The first frequency where the gain is 3 dB below the passband (going
+       up for a low-pass, going down from the passband frequency for a
+       high-pass), against the ideal response's, as a fraction of it.
+       Missing when the gain never falls that far.
    * - Peaking
      - The highest gain above the passband, beyond the bump the ideal
        response has for the spec's ``q``.  The sweep runs four decades above
        the cutoff, so an op-amp close to ringing in feedback shows here too.
    * - Stopband attenuation
      - How far below the passband the gain is at the spec's stopband
-       frequency: a decade above the cutoff unless the spec names another.
+       frequency: a decade from the cutoff, above it for a low-pass and
+       below it for a high-pass, unless the spec names another.
    * - Power
      - The op-amp sizer's predicted power at the bias current kept.
+
+----
+
+.. _filter-sizing-highpass:
+
+High-pass filters
+-----------------
+
+A high-pass template (issue #546) is sized by the same steps, to a spec
+whose ``response`` is ``highpass``.  Three things differ.
+
+**The network.**  ``R`` is now the resistance every capacitor is sized
+against, ``C = 1/(2π·f0·R)``: all the capacitors are equal (a
+multiple-feedback filter's input capacitor is ``gain`` times that), and the
+two resistors are spread about ``R``.  For a 100 kHz Butterworth high-pass
+at ``R`` = 100 kΩ every capacitor is 15.9 pF; a Sallen-Key network's
+resistors are 71 kΩ and 141 kΩ, and a multiple-feedback network's of gain 1
+are 47 kΩ and 212 kΩ.
+
+**Where the op-amp's input rests.**  A capacitor is the only thing on the
+input, and it blocks DC.  The network sets the level of the op-amp's input
+itself: a Sallen-Key's ``r2`` ties it to the ``vcm`` port, and a
+multiple-feedback's ``r2`` ties it to the output, which the feedback holds at
+``vcm``.
+
+**How the response is read.**  A low-pass filter's passband starts at DC, so
+its level is the gain at the bottom of the sweep.  A high-pass filter's
+passband has an upper end: above the cutoff it passes everything, until its
+op-amp stops amplifying.  Its level is therefore read at one frequency, the
+spec's ``passband_freq_hz``, a decade above the cutoff by default, and the
+cutoff is looked for below that frequency.  The stopband attenuation is read
+a decade below the cutoff.
+
+So the op-amp of a high-pass filter must be fast beside the *passband*
+frequency, ten times the cutoff, not only beside the cutoff.  Its own
+behaviour near its bandwidth is also in plain view: the bump an op-amp makes
+in feedback when its phase margin is short counts as the filter's peaking.
+The buffered two-stage op-amp that gives a low-pass Sallen-Key filter under
+0.1 dB of peaking at 100 kHz gives the high-pass one 1.1 dB.
+
+The prediction drives the network through that input capacitor.  A
+capacitor from a driven net pushes a current that grows with frequency, a
+term the node equations keep apart from the DC stimulus
+(:meth:`~circuitgenome.sizer.network.nodal.Network.capacitive_stimulus`).
 
 ----
 
@@ -253,8 +307,14 @@ The benchmark
 low-pass on GF180MCU within 2 mW.  The cutoff is high on purpose: the op-amp
 has to be fast beside it, which costs bias current, so the op-amp and the
 filter's shape decide which circuits pass.  A design run accepts 1,104 of
-the 2,052 filters; :doc:`../prediction_error` says which, and how far each
-prediction lands from its measurement.
+the 2,052 low-pass filters; :doc:`../prediction_error` says which, and how
+far each prediction lands from its measurement.
+
+``examples/filter_specs/spec_gf180_highpass.yaml`` is the high-pass
+benchmark: a 300 kHz Butterworth high-pass within 2 mW, its passband gain
+read at 3 MHz.  A design run accepts 1,001 of the 2,052 high-pass filters.
+At 100 kHz about four in five would pass; 300 kHz is where the op-amp and
+the shape decide.
 
 ----
 

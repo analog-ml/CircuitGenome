@@ -38,6 +38,27 @@ def loop_gain(G, C, b, out, w):
     return read(v) * np.sign(read(np.linalg.solve(G, b)))
 
 
+def driven_response(G, C, b, b_c, out, w):
+    """A network's output at each angular frequency in ``w``, for a drive
+    that reaches it through conductances and through capacitors.
+
+    Unlike :func:`loop_gain` it applies no sign: a drive through a capacitor
+    gives no output at DC to take a sign from.
+
+    :param G: the conductance matrix, in A/V.
+    :param C: the capacitance matrix, in F.
+    :param b: the part of the stimulus that comes in through conductances
+        (:meth:`~.nodal.Network.matrices`).
+    :param b_c: the part that comes in through capacitors, per unit of
+        ``jω`` (:meth:`~.nodal.Network.capacitive_stimulus`).
+    :param out: the output node.
+    :param w: the angular frequencies in rad/s, as an array.
+    :returns: the complex output at each frequency.
+    """
+    rhs = (b[None, :] + 1j * w[:, None] * b_c[None, :])[..., None]
+    return np.linalg.solve(G + 1j * w[:, None, None] * C, rhs)[:, out, 0]
+
+
 def gain_sweep(G, C, b, out, poles, w_t):
     """Loop gain on a 4000-point log sweep, from two decades below the
     lowest of the poles and ``w_t`` (the nominal crossover in rad/s) to two

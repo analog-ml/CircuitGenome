@@ -61,6 +61,11 @@ Lines are added when a type's benchmark step shows what matters.
       resistor loads the op-amp's output. (#545)
 - [x] High-pass versions: the same networks with resistors and capacitors
       swapped. (#546)
+- [ ] A high-pass filter's cutoff is predicted less closely than a
+      low-pass filter's: its passband level is read a decade above the
+      cutoff, where the op-amp has little gain to spare. At the 300 kHz
+      benchmark 308 of 2,052 filters are predicted to meet the spec and miss
+      it on the bench. A retarget loop for filters would catch them. (#546)
 - [ ] Tow-Thomas biquad and higher orders (need an op-amp placed more than
       once).
 - [ ] Gm-C filter (needs the Gm cell).

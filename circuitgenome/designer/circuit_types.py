@@ -41,6 +41,7 @@ from ..sizer.comparator import (
     load_comparator_spec,
 )
 from ..sizer.filter import FILTER_BEST_CRITERIA, FILTER_METRICS, FilterSpec, load_filter_spec
+from ..sizer.filter.network import template_is_highpass
 from ..sizer.ldo import LDO_BEST_CRITERIA, LDO_METRICS, LdoSpec, load_ldo_spec
 from ..sizer.models import MetricDef
 from ..sizer.sample_hold import (
@@ -80,6 +81,10 @@ class CircuitType:
     :param evaluate: sizes, measures and judges one candidate: called with
         ``(item, topology=, tech=, spec=)`` and returning the designer's
         outcome.  A module-level function, so a worker process can run it.
+    :param suits: whether a template can be designed to a spec at all,
+        called with ``(template, spec)``.  A run over every template of the
+        type leaves out the ones that cannot; every template suits by
+        default.
     """
     name: str
     load_spec: Callable[[str | Path], object]
@@ -87,6 +92,7 @@ class CircuitType:
     metrics: tuple[MetricDef, ...]
     best_criteria: dict[str, tuple[str | None, bool]]
     evaluate: Callable
+    suits: Callable[[object, object], bool] = lambda template, spec: True
 
     def spec_for(self, spec) -> object:
         """The spec a run of this type designs to.
@@ -118,8 +124,11 @@ CIRCUIT_TYPES: dict[str, CircuitType] = {
                               _evaluate_comparator),
     "vco": CircuitType("vco", load_vco_spec, VcoSpec, VCO_METRICS, VCO_BEST_CRITERIA,
                        _evaluate_vco),
+    # A filter template is a low-pass or a high-pass; the spec says which.
     "filter": CircuitType("filter", load_filter_spec, FilterSpec, FILTER_METRICS,
-                          FILTER_BEST_CRITERIA, _evaluate_filter),
+                          FILTER_BEST_CRITERIA, _evaluate_filter,
+                          suits=lambda template, spec:
+                              template_is_highpass(template) == spec.highpass),
     "bandgap": CircuitType("bandgap", load_bandgap_spec, BandgapSpec, BANDGAP_METRICS,
                            BANDGAP_BEST_CRITERIA, _evaluate_bandgap),
     "charge_pump": CircuitType("charge_pump", load_charge_pump_spec, ChargePumpSpec,

@@ -68,7 +68,7 @@ ngspice benches. Pick one with `--type`:
 | Low-dropout regulator (LDO) | `ldo` | One- or two-stage error amplifier with a PMOS or NMOS pass device; buffered and capacitor-less variants | Dropout, loop gain, phase margin, line and load regulation, quiescent current, PSRR, load-transient droop, output error |
 | Clocked comparator | `comparator` | StrongARM and double-tail latches, with or without output buffers | Decision delay, energy per decision, reset time, offset, noise, input common-mode range, kickback charge |
 | Ring VCO | `vco` | Current-starved rings of 3 or 5 stages; differential rings of 3 or 4 stages | Frequency range, power, tuning gain and linearity, supply sensitivity, period jitter, phase noise |
-| Active filter | `filter` | Second-order Sallen-Key and multiple-feedback low-pass, around a one-stage, two-stage or buffered two-stage op-amp | Cutoff error, passband gain error, peaking, stopband attenuation, power |
+| Active filter | `filter` | Second-order Sallen-Key and multiple-feedback, low-pass and high-pass, around a one-stage, two-stage or buffered two-stage op-amp | Cutoff error, passband gain error, peaking, stopband attenuation, power |
 | Bandgap reference | `bandgap` | A one-stage op-amp steering PMOS current sources over a PNP core | Output error, temperature drift, line regulation, PSRR, supply current, phase margin |
 | Charge pump | `charge_pump` | Up and down current sources, switched at the drain or at the source | Current error, up/down mismatch, pulse charge error, net charge, power |
 | Sample-and-hold | `sample_hold` | A sampling switch, a hold capacitor, and a one-stage op-amp follower | Acquisition time, pedestal, tracking error, power |

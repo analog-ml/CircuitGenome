@@ -23,6 +23,7 @@ from circuitgenome.sizer.filter.network import (
     ideal_attenuation_db,
     ideal_cutoff_hz,
     ideal_peaking_db,
+    is_highpass,
     network_values,
     shape_of,
 )
@@ -41,7 +42,7 @@ from circuitgenome.sizer.filter.sizer import (
 from circuitgenome.sizer.opamp.embedded import recognize_embedded_opamp, size_embedded_opamp
 from circuitgenome.sizer.opamp.gmid.intent import intent_for_tech
 from circuitgenome.sizer.models import UnsupportedTechError, worst_margin
-from circuitgenome.sizer.network.frequency_response import loop_gain
+from circuitgenome.sizer.network.frequency_response import driven_response
 from circuitgenome.sizer.network.nodal import Network
 from circuitgenome.synthesizer import synthesize
 
@@ -51,6 +52,10 @@ BUTTERWORTH = 1 / math.sqrt(2)
 SPEC = FilterSpec(vdd=3.3, f_cutoff_hz=100e3, ibias=20e-6, cl=5e-12,
                   f_cutoff_error_max=0.05, gain_error_max_db=0.5, peaking_max_db=1.0,
                   stopband_atten_min_db=35.0, power_max_w=2e-3)
+
+#: The same filter as a high-pass (#546): it passes what is above 100 kHz, its
+#: gain is read at 1 MHz and its stopband at 10 kHz.
+HP_SPEC = replace(SPEC, response="highpass")
 
 #: An op-amp with a mirror load, and its two-stage form.
 MIRROR = {"input_pair": "differential_pair_nmos", "load": "active_load_pmos",
@@ -84,34 +89,51 @@ def _circuit(template: str, two_stage: bool = False):
 
 
 def _ideal_response(shape: str, spec: FilterSpec, r_ohm: float):
-    """The response of a network around an op-amp of a million gain.
+    """The response of a network around an op-amp of ten million gain.
 
     :param shape: ``SALLEN_KEY`` or ``MFB``.
-    :param spec: the filter spec.
+    :param spec: the filter spec; a high-pass one builds the high-pass network.
     :param r_ohm: the network's resistance.
     :returns: ``(frequencies in Hz, gain in dB)``.
     """
     r, c = ({k.split("_")[0]: v for k, v in values.items()}
             for values in network_values(shape, spec, r_ohm))
-    net, gain = Network(), 1e6
+    net, gain = Network(), 1e7
     mid, amp_in, out = net.node(), net.node(), net.node()
     net.conductance(out, None, 1.0)
-    net.conductance("in", mid, 1 / r["r1"])
     if shape == SALLEN_KEY:
-        net.conductance(mid, amp_in, 1 / r["r2"])
-        net.cap(mid, out, c["c1"])
-        net.cap(amp_in, None, c["c2"])
         net.vccs(out, amp_in, -gain)          # a follower: out = amp_in
         net.vccs(out, out, gain)
     else:
+        net.vccs(out, amp_in, gain)           # inverting: amp_in held at ground
+    if spec.highpass and shape == SALLEN_KEY:
+        net.cap("in", mid, c["c1"])
+        net.cap(mid, amp_in, c["c2"])
+        net.conductance(mid, out, 1 / r["r1"])
+        net.conductance(amp_in, None, 1 / r["r2"])
+    elif spec.highpass:
+        net.cap("in", mid, c["c1"])
+        net.cap(mid, out, c["c2"])
+        net.cap(mid, amp_in, c["c3"])
+        net.conductance(mid, None, 1 / r["r1"])
+        net.conductance(amp_in, out, 1 / r["r2"])
+    elif shape == SALLEN_KEY:
+        net.conductance("in", mid, 1 / r["r1"])
+        net.conductance(mid, amp_in, 1 / r["r2"])
+        net.cap(mid, out, c["c1"])
+        net.cap(amp_in, None, c["c2"])
+    else:
+        net.conductance("in", mid, 1 / r["r1"])
         net.conductance(mid, out, 1 / r["r2"])
         net.conductance(mid, amp_in, 1 / r["r3"])
         net.cap(mid, None, c["c1"])
         net.cap(amp_in, out, c["c2"])
-        net.vccs(out, amp_in, gain)           # inverting: amp_in held at ground
-    G, C, b = net.matrices(({"in": 1.0},))
+    drive = ({"in": 1.0},)
+    G, C, b = net.matrices(drive)
     freq = sweep_frequencies(spec)
-    return freq, 20 * np.log10(np.abs(loop_gain(G, C, b[:, 0], out, 2 * math.pi * freq)))
+    response = driven_response(G, C, b[:, 0], net.capacitive_stimulus(drive)[:, 0], out,
+                               2 * math.pi * freq)
+    return freq, 20 * np.log10(np.abs(response))
 
 
 # --- the spec ----------------------------------------------------------------
@@ -139,6 +161,24 @@ def test_a_spec_that_asks_for_no_filter_is_refused(field):
         replace(SPEC, **{field: 0.0})
     with pytest.raises(ValueError, match="above the cutoff"):
         replace(SPEC, stopband_freq_hz=SPEC.f_cutoff_hz)
+
+
+def test_a_high_pass_spec_reads_its_stopband_below_and_its_passband_above():
+    """A decade each way unless the spec names the frequencies; each must be
+    on its own side of the cutoff, and a low-pass spec takes no passband
+    frequency."""
+    assert (SPEC.response, SPEC.highpass, HP_SPEC.highpass) == ("lowpass", False, True)
+    assert (HP_SPEC.stopband_hz, HP_SPEC.passband_hz) == (pytest.approx(1e4), 1e6)
+    moved = replace(HP_SPEC, stopband_freq_hz=3e4, passband_freq_hz=4e5)
+    assert (moved.stopband_hz, moved.passband_hz) == (3e4, 4e5)
+    with pytest.raises(ValueError, match="below the cutoff"):
+        replace(HP_SPEC, stopband_freq_hz=1e6)
+    with pytest.raises(ValueError, match="passband frequency must be above"):
+        replace(HP_SPEC, passband_freq_hz=5e4)
+    with pytest.raises(ValueError, match="passband_freq_hz is for a high-pass"):
+        replace(SPEC, passband_freq_hz=1e6)
+    with pytest.raises(ValueError, match="'lowpass' or 'highpass'"):
+        replace(SPEC, response="bandpass")
 
 
 def test_the_spec_rests_at_mid_supply_and_reads_the_stopband_a_decade_up():
@@ -170,21 +210,35 @@ def test_the_ideal_response_is_the_textbook_one():
     assert ideal_peaking_db(2.0) == pytest.approx(6.30, abs=0.01)
 
 
+def test_the_ideal_high_pass_response_mirrors_the_low_pass_one():
+    """About ``f0``: the two cutoffs multiply to ``f0²``, and what the
+    low-pass does a decade above, the high-pass does a decade below."""
+    assert ideal_cutoff_hz(1e5, BUTTERWORTH, highpass=True) == pytest.approx(1e5)
+    assert ideal_cutoff_hz(1e5, 1.0, highpass=True) * ideal_cutoff_hz(1e5, 1.0) == \
+        pytest.approx(1e10)
+    assert ideal_attenuation_db(1e5, BUTTERWORTH, 1e4, highpass=True) == \
+        pytest.approx(ideal_attenuation_db(1e5, BUTTERWORTH, 1e6))
+    assert ideal_attenuation_db(1e5, 0.5, 1e6, highpass=True) == pytest.approx(0.086, abs=1e-3)
+
+
+@pytest.mark.parametrize("base", [SPEC, HP_SPEC], ids=["lowpass", "highpass"])
 @pytest.mark.parametrize("shape, q, gain", [
     (SALLEN_KEY, BUTTERWORTH, 1.0), (SALLEN_KEY, 2.0, 1.0),
     (MFB, BUTTERWORTH, 1.0), (MFB, 1.0, 4.0), (MFB, 0.5, 0.5)])
-def test_the_networks_values_make_the_filter_asked_for(shape, q, gain):
+def test_the_networks_values_make_the_filter_asked_for(base, shape, q, gain):
     """Around an ideal op-amp, the network gives the spec's cutoff, corner
-    and gain, at any resistance.  The cutoff is read between two sweep
-    points, which is good to half a percent on the softest corner."""
-    spec = replace(SPEC, q=q, gain=gain)
+    and gain, at any resistance, as a low-pass and as a high-pass.  The
+    cutoff is read between two sweep points, which is good to half a percent
+    on the softest corner."""
+    spec = replace(base, q=q, gain=gain)
     for r_ohm in (20e3, 1e6):
         read = read_response(*_ideal_response(shape, spec, r_ohm), spec)
         assert read["f_cutoff_error"] == pytest.approx(0.0, abs=5e-3)
         assert read["gain_error_db"] == pytest.approx(0.0, abs=1e-3)
         assert read["peaking_db"] == pytest.approx(0.0, abs=0.02)
         assert read["stopband_atten_db"] == pytest.approx(
-            ideal_attenuation_db(spec.f_cutoff_hz, q, spec.stopband_hz), abs=0.01)
+            ideal_attenuation_db(spec.f_cutoff_hz, q, spec.stopband_hz, spec.highpass),
+            abs=0.01)
 
 
 def test_the_capacitors_scale_against_the_resistance():
@@ -206,15 +260,36 @@ def test_a_circuits_shape_is_its_networks_category():
     assert shape_of(_circuit("mfb_lowpass_two_stage", two_stage=True)) == MFB
 
 
+def test_a_high_pass_circuit_has_its_low_pass_twins_shape():
+    low, high = _circuit("mfb_lowpass_one_stage"), _circuit("mfb_highpass_one_stage")
+    assert (shape_of(high), is_highpass(high), is_highpass(low)) == (MFB, True, False)
+    assert shape_of(_circuit("sallen_key_highpass_two_stage", two_stage=True)) == SALLEN_KEY
+
+
+def test_a_high_pass_network_has_equal_capacitors_and_spread_resistors():
+    """At 100 kHz and 100 kΩ every capacitor is 15.9 pF; a Butterworth
+    Sallen-Key spreads its two resistors by 2 (2·Q each way, squared), and a
+    multiple-feedback one of gain 1 by 4.5."""
+    resistors, capacitors = network_values(SALLEN_KEY, HP_SPEC, 100e3)
+    assert [round(c * 1e12, 1) for c in capacitors.values()] == [15.9, 15.9]
+    assert resistors["r2_filter_network"] / resistors["r1_filter_network"] == pytest.approx(2.0)
+    resistors, capacitors = network_values(MFB, replace(HP_SPEC, gain=4.0), 100e3)
+    assert [round(c * 1e12, 1) for c in capacitors.values()] == [63.7, 15.9, 15.9]
+    resistors, _ = network_values(MFB, HP_SPEC, 100e3)
+    assert resistors["r2_filter_network"] / resistors["r1_filter_network"] == pytest.approx(4.5)
+
+
 # --- the response reader -----------------------------------------------------
 
 def _curve(spec: FilterSpec, f0_hz: float, q: float, gain_db: float = 0.0):
     """An ideal response at another natural frequency, corner or level.
 
-    :returns: ``(frequencies in Hz, gain in dB)`` on the spec's sweep.
+    :returns: ``(frequencies in Hz, gain in dB)`` on the spec's sweep, as
+        the spec's response: a low-pass or a high-pass.
     """
     freq = sweep_frequencies(spec)
-    return freq, gain_db - np.array([ideal_attenuation_db(f0_hz, q, f) for f in freq])
+    return freq, gain_db - np.array([ideal_attenuation_db(f0_hz, q, f, spec.highpass)
+                                     for f in freq])
 
 
 def test_the_sweep_runs_from_two_decades_below_the_cutoff_to_four_above():
@@ -247,6 +322,50 @@ def test_a_bump_the_spec_asks_for_is_not_peaking():
     read = read_response(*_curve(sharp, 1e5, 2.0), sharp)
     assert read["peaking_db"] == pytest.approx(0.0, abs=0.02)
     assert read["f_cutoff_error"] == pytest.approx(0.0, abs=5e-3)
+
+
+def test_a_high_pass_sweep_reaches_below_its_stopband_and_above_its_passband():
+    freq = sweep_frequencies(HP_SPEC)
+    assert (freq[0], freq[-1]) == (pytest.approx(1e3), pytest.approx(1e9))
+    wide = sweep_frequencies(replace(HP_SPEC, stopband_freq_hz=1e2, passband_freq_hz=1e9))
+    assert (wide[0], wide[-1]) == (pytest.approx(1e1), pytest.approx(1e10))
+
+
+def test_the_reader_finds_no_error_on_the_ideal_high_pass_response():
+    read = read_response(*_curve(HP_SPEC, HP_SPEC.f_cutoff_hz, HP_SPEC.q), HP_SPEC)
+    assert read == {"f_cutoff_error": pytest.approx(0.0, abs=5e-3),
+                    "gain_error_db": pytest.approx(0.0, abs=1e-3),
+                    "peaking_db": pytest.approx(0.0, abs=1e-3),
+                    "stopband_atten_db": pytest.approx(40.0, abs=0.01)}
+
+
+def test_the_reader_measures_a_high_pass_filters_moved_cutoff_lost_gain_and_bump():
+    assert read_response(*_curve(HP_SPEC, 1.1e5, HP_SPEC.q), HP_SPEC)["f_cutoff_error"] == \
+        pytest.approx(0.10, abs=5e-3)
+    assert read_response(*_curve(HP_SPEC, 1e5, HP_SPEC.q, -0.7), HP_SPEC)["gain_error_db"] == \
+        pytest.approx(0.7, abs=1e-3)
+    # The sharp corner's tail still lifts the gain 0.08 dB at the passband
+    # frequency, a decade up, so the bump reads that much lower.
+    assert read_response(*_curve(HP_SPEC, 1e5, 2.0), HP_SPEC)["peaking_db"] == \
+        pytest.approx(ideal_peaking_db(2.0) - 0.08, abs=0.05)
+    sharp = replace(HP_SPEC, q=2.0)
+    assert read_response(*_curve(sharp, 1e5, 2.0), sharp)["peaking_db"] == \
+        pytest.approx(0.0, abs=0.02)
+
+
+def test_a_high_pass_filters_level_is_read_at_its_passband_frequency():
+    """An op-amp stops amplifying somewhere above the cutoff.  A response
+    that rolls off again from 30 MHz reads as the ideal filter at the default
+    1 MHz, and a passband frequency of 100 MHz sees the 10.8 dB it has lost
+    there, and so no cutoff 3 dB under that level."""
+    freq, gain_db = _curve(HP_SPEC, 1e5, HP_SPEC.q)
+    rolled = gain_db - 10 * np.log10(1 + (freq / 3e7) ** 2)
+    read = read_response(freq, rolled, HP_SPEC)
+    assert read["gain_error_db"] == pytest.approx(0.0, abs=0.01)
+    assert read["f_cutoff_error"] == pytest.approx(0.0, abs=5e-3)
+    late = read_response(freq, rolled, replace(HP_SPEC, passband_freq_hz=1e8))
+    assert late["gain_error_db"] == pytest.approx(10.8, abs=0.1)
+    assert late["peaking_db"] == pytest.approx(10.8, abs=0.1)
 
 
 def test_a_response_that_never_falls_has_no_cutoff():
@@ -312,6 +431,43 @@ def test_a_sized_filter_is_predicted_to_meet_the_spec(template, two_stage):
     assert result.ibias_a >= SPEC.ibias
 
 
+@pytest.mark.parametrize("template, two_stage", [
+    ("sallen_key_highpass_one_stage", False), ("sallen_key_highpass_two_stage", True),
+    ("mfb_highpass_one_stage", False), ("mfb_highpass_two_stage", True),
+    ("mfb_highpass_two_stage_buffered", True)])
+def test_a_sized_high_pass_filter_is_predicted_to_meet_the_spec(template, two_stage):
+    circuit = _circuit(template, two_stage)
+    result = size_filter(circuit, _tech(), HP_SPEC)
+    assert set(result.metrics) == {m.key for m in FILTER_METRICS}
+    assert min(result.margins.values()) >= 0.0 and not result.warnings
+    sized = set(result.transistors) | set(result.resistors) | set(result.capacitors)
+    assert {ref for ref, _ in circuit.devices} <= sized
+
+
+def test_a_high_pass_filter_shows_its_op_amps_own_peak():
+    """A high-pass passes everything up to the op-amp's bandwidth, so the
+    bump an op-amp makes in feedback near that bandwidth is in the filter's
+    response: the buffered Sallen-Key's op-amp peaks by 1.1 dB, over the
+    1 dB bound, where the same op-amp in the low-pass meets every bound."""
+    high = size_filter(_circuit("sallen_key_highpass_two_stage_buffered", True),
+                       _tech(), HP_SPEC)
+    assert high.metrics["peaking_db"] == pytest.approx(1.1, abs=0.1)
+    assert high.margins["peaking_db"] < 0.0 < min(
+        v for k, v in high.margins.items() if k != "peaking_db")
+    low = size_filter(_circuit("sallen_key_lowpass_two_stage_buffered", True),
+                      _tech(), SPEC)
+    assert low.metrics["peaking_db"] < 0.1
+
+
+def test_a_spec_for_the_other_response_is_refused():
+    with pytest.raises(ValueError, match="is a low-pass filter; the spec asks for a "
+                                         "high-pass"):
+        size_filter(_circuit("sallen_key_lowpass_one_stage"), _tech(), HP_SPEC)
+    with pytest.raises(ValueError, match="is a high-pass filter; the spec asks for a "
+                                         "low-pass"):
+        size_filter(_circuit("mfb_highpass_one_stage"), _tech(), SPEC)
+
+
 def test_a_one_stage_op_amp_gets_larger_resistors_than_a_two_stage_one():
     """Its output resistance is high, so a small network would load it and
     let the signal leak past it; a two-stage op-amp takes the smallest
@@ -366,6 +522,18 @@ def test_docs_filter_sizing_network_example():
     resistors, capacitors = network_values(MFB, SPEC, r_mfb)
     assert [round(r / 1e3) for r in resistors.values()] == [316, 316, 158]
     assert [round(c * 1e12, 1) for c in capacitors.values()] == [14.2, 3.6]
+
+
+def test_docs_filter_sizing_highpass_network_example():
+    """The page's two high-pass networks for 100 kHz at 100 kΩ: every
+    capacitor 15.9 pF, a Sallen-Key's resistors 71 kΩ and 141 kΩ, and a
+    multiple-feedback one's of gain 1 47 kΩ and 212 kΩ."""
+    resistors, capacitors = network_values(SALLEN_KEY, HP_SPEC, 100e3)
+    assert [round(r / 1e3) for r in resistors.values()] == [71, 141]
+    assert [round(c * 1e12, 1) for c in capacitors.values()] == [15.9, 15.9]
+    resistors, capacitors = network_values(MFB, HP_SPEC, 100e3)
+    assert [round(r / 1e3) for r in resistors.values()] == [47, 212]
+    assert [round(c * 1e12, 1) for c in capacitors.values()] == [15.9, 15.9, 15.9]
 
 
 def test_docs_filter_sizing_resistance_and_bias_table():

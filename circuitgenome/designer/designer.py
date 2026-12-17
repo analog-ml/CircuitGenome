@@ -745,7 +745,9 @@ def design(
     :param output_dir: where the sized netlists (one ``<topology>/`` folder per
         template) and ``report.json`` are written.  Created if missing.
     :param templates: topology template names to design, all of one circuit
-        type, or ``None`` for every template of ``circuit_type``.
+        type, or ``None`` for every template of ``circuit_type`` that suits
+        the spec (a filter spec takes the templates of its own response,
+        low-pass or high-pass).
     :param tech: technology (``TechParams``, built-in name or YAML path).  Must
         carry a gm/Id LUT — this pipeline sizes with the gm/Id sizer.
     :param limit: evaluate at most this many circuits per template
@@ -801,6 +803,8 @@ def design(
     if knob_search_budget:
         require_scikit_learn()
     spec = ctype.spec_for(spec)
+    if templates is None:
+        selected = [t for t in selected if ctype.suits(t, spec)]
     if not isinstance(tech, TechParams):
         tech = load_tech(tech)
     if not tech.gmid_lut:
