@@ -42,6 +42,12 @@ Lines are added when a type's benchmark step shows what matters.
 - [ ] A signal device's gm at the low Vds a cascode leaves it (#544): about
       6 % under the table's on GF180, which reads the phase margin of an
       unbuffered two-stage op-amp about 2.5° high.
+- [ ] A resistor-loaded first stage's voltage drop is seeded before the
+      second stage is settled, and can end 0.1–0.2 V from the gate voltage
+      that stage needs. The op-amp makes up for it with an input offset,
+      which no op-amp bench reads; a sample-and-hold's two-stage follower
+      rests 94–301 mV off its input because of it (#547). Re-seeding the
+      resistor from the settled second stage would close it.
 - [ ] A three-stage op-amp's output swing is read from its second stage's
       devices, not from the stage that drives the output
       (`_stage_swing_headroom`); noticed in #544, left as it was.

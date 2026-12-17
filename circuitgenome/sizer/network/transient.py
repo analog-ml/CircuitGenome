@@ -18,8 +18,9 @@ over its capacitance.
   ``gamma`` and ``phi``.
 - **The capacitors.**  Each transistor adds three: its gate's ``W·L·Cox``
   between gate and source, and a junction's between the bulk and each of
-  drain and source.  The caller adds the loads.  A net that moves pushes
-  charge through the capacitors on it.
+  drain and source.  The caller adds the loads, and names the circuit's own
+  capacitors that count (an op-amp's compensation capacitor).  A net that
+  moves pushes charge through the capacitors on it.
 - **The driven nets** are the ones the bench holds: the rails, a clock, an
   input.  The caller says what each is at, step by step.
 
@@ -94,7 +95,7 @@ class Network:
     def __init__(self, devices: Sequence[tuple[str, Device]],
                  transistors: dict[str, TransistorSizing], resistors: dict[str, float],
                  tech: TechParams, iv: IvTable, driven: Sequence[str],
-                 loads: dict[str, float]):
+                 loads: dict[str, float], capacitors: dict[str, float] | None = None):
         """Read the circuit's devices and nodes.
 
         :param devices: the circuit's devices, each with its ref.
@@ -106,6 +107,9 @@ class Network:
         :param driven: the nets the bench holds; the first two are the supply
             and ground.
         :param loads: the capacitance from a net to ground, in F, by net.
+        :param capacitors: the value in F of each capacitor device to put
+            between its own two nets, by ref; the capacitor devices it leaves
+            out are not in the network.
         """
         mosfets = [(ref, dev, mosfet_params(tech, dev.type), transistors[ref])
                    for ref, dev in devices if dev.type in ("nmos", "pmos")]
@@ -135,14 +139,16 @@ class Network:
         self._device = np.arange(len(mosfets))
 
         # Every capacitor, between the two nets it joins.
-        capacitors = [(index[net], index[driven[1]], farads) for net, farads in loads.items()]
+        joined = [(index[net], index[driven[1]], farads) for net, farads in loads.items()]
+        joined += [(index[dev.terminals["p"]], index[dev.terminals["m"]], capacitors[ref])
+                   for ref, dev in devices if ref in (capacitors or {})]
         for _, dev, params, size in mosfets:
             gate, drain, source, bulk = (index[dev.terminals[name]] for name in "gdsb")
             junction = cdb(params.cdb, size.w_um)
-            capacitors += [(gate, source, size.w_um * size.l_um * params.cox),
-                           (drain, bulk, junction), (source, bulk, junction)]
+            joined += [(gate, source, size.w_um * size.l_um * params.cox),
+                       (drain, bulk, junction), (source, bulk, junction)]
         self._capacitance = np.zeros((n_nets, n_nets))
-        for a, b, c in capacitors:
+        for a, b, c in joined:
             self._capacitance[[a, b], [a, b]] += c
             self._capacitance[[a, b], [b, a]] -= c
 

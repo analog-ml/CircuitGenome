@@ -641,7 +641,8 @@ switch and its hold capacitor (:doc:`../theory/sample_hold_sizing`).
 ``result.metrics`` holds the predicted ``acquisition_time_s``, ``pedestal_v``,
 ``tracking_error_v`` and ``power_w``
 (:data:`~circuitgenome.sizer.sample_hold.models.SAMPLE_HOLD_METRICS`), and
-``result.capacitors`` the hold capacitor the sizer chose.  A follower that is
+``result.capacitors`` the hold capacitor the sizer chose, with a two-stage
+follower's compensation capacitor beside it.  A follower that is
 still moving when the track phase ends has an acquisition time of ``None``.
 :func:`~circuitgenome.sizer.sample_hold.verify.simulate_sample_hold` returns
 the measured metrics under the same keys, from five track-and-hold cycles.

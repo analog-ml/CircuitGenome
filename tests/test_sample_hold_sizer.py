@@ -3,6 +3,7 @@
 the switch and capacitor choice, and the track phase it predicts."""
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -19,10 +20,12 @@ from circuitgenome.sizer.sample_hold import (
     size_sample_hold,
 )
 from circuitgenome.sizer.sample_hold.sizer import (
+    FOLLOWER_PHASE_MARGIN_DEG,
     HOLD_FLOOR_F,
     HOLD_REF,
     SWITCH_SHARE,
     _Switch,
+    follower_bandwidth_hz,
     opamp_spec,
     pedestal,
     size_switch_and_capacitor,
@@ -33,7 +36,7 @@ from circuitgenome.sizer.sample_hold.tracking import TrackingCircuit
 from circuitgenome.sizer.spice.netlist import parse_subckt, unsized_mos_refs
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
-from tests.test_sample_hold_synthesizer import GATE, NMOS, PMOS, _circuits, _devices
+from tests.test_sample_hold_synthesizer import GATE, NMOS, PMOS, TWO_STAGE, _circuits, _devices
 
 TECH = load_tech("gf180mcu")
 #: A 0.7 V input range mid-supply, 1 µs to track and 1 µs to hold, 1 pF on
@@ -63,6 +66,22 @@ def _circuit(switch: str, load: str = FOLDED):
                 if all(c.variant_map[slot].name == name for slot, name in wanted.items()))
 
 
+def _two_stage(switch: str, load: str = MIRROR):
+    """One sample-and-hold with a two-stage follower (#547): the same input
+    pair and tail, a Miller capacitor and a PMOS common-source second stage.
+
+    :param switch: the sampling switch's variant.
+    :param load: the follower's first-stage load variant.
+    :returns: the circuit.
+    """
+    wanted = {"sampling_switch": switch, "load": load,
+              "input_pair": "differential_pair_nmos",
+              "tail_current": "current_mirror_tail_nmos",
+              "compensation": "miller_cap", "second_stage": "common_source_pmos"}
+    return next(c for c in _circuits(TWO_STAGE)
+                if all(c.variant_map[slot].name == name for slot, name in wanted.items()))
+
+
 def _switch_devices(switch: str) -> list:
     """The transistors of one sampling switch."""
     return list(_devices(_circuit(switch), "sampling_switch").values())
@@ -74,6 +93,14 @@ def sized():
     wanted = [(NMOS, FOLDED), (PMOS, FOLDED), (GATE, FOLDED), (GATE, MIRROR),
               (GATE, TELESCOPIC), (GATE, RESISTOR)]
     return {key: size_sample_hold(_circuit(*key), TECH, SPEC) for key in wanted}
+
+
+@pytest.fixture(scope="module")
+def sized_two_stage():
+    """One two-stage follower per first-stage load, behind a transmission
+    gate, sized to :data:`SPEC`."""
+    return {load: size_sample_hold(_two_stage(GATE, load), TECH, SPEC)
+            for load in (FOLDED, MIRROR, TELESCOPIC, RESISTOR)}
 
 
 # --- the spec ----------------------------------------------------------------
@@ -113,6 +140,27 @@ def test_the_follower_is_sized_to_rest_mid_range_on_the_specs_load():
     assert (opamp.vcm_v, opamp.vout_level_v, opamp.cl, opamp.ibias) == \
         (SPEC.vin_mid, SPEC.vin_mid, SPEC.cl, SPEC.ibias)
     assert opamp.gain_min_db is None and opamp.gbw_min_hz is None
+
+
+def test_docs_sample_hold_sizing_follower_bandwidth():
+    """The page's worked number: 0.75 of the 300 ns bound is 225 ns, a
+    0.7 V step settles to 1 mV in ln(700) = 6.55 time constants, so the time
+    constant is 34 ns and the bandwidth 4.6 MHz."""
+    assert math.log(700) == pytest.approx(6.55, abs=0.01)
+    assert 1.0 / (2 * math.pi * follower_bandwidth_hz(SPEC)) == pytest.approx(34.3e-9, rel=0.01)
+    assert follower_bandwidth_hz(SPEC) == pytest.approx(4.63e6, rel=0.01)
+    unbounded = replace(SPEC, acquisition_time_max_s=None)
+    assert follower_bandwidth_hz(unbounded) == pytest.approx(
+        follower_bandwidth_hz(SPEC) * 300e-9 / SPEC.t_track)
+
+
+def test_a_two_stage_follower_is_asked_for_a_bandwidth_and_a_phase_margin():
+    """Its compensation is planned for them; everything else is the
+    one-stage follower's spec."""
+    opamp = opamp_spec(SPEC, two_stage=True)
+    assert opamp.gbw_min_hz == follower_bandwidth_hz(SPEC)
+    assert opamp.phase_margin_min_deg == FOLLOWER_PHASE_MARGIN_DEG == 60.0
+    assert replace(opamp, gbw_min_hz=None, phase_margin_min_deg=None) == opamp_spec(SPEC)
 
 
 # --- the switch --------------------------------------------------------------
@@ -250,6 +298,55 @@ def test_docs_sample_hold_sizing_followers_differ_by_their_load(sized):
     assert error[RESISTOR] == pytest.approx(51.4, abs=1.0)
 
 
+def test_a_two_stage_follower_is_sized_with_its_compensation_capacitor(sized_two_stage):
+    for load, result in sized_two_stage.items():
+        _, _, body = parse_subckt(to_flat_spice(_two_stage(GATE, load)))
+        assert unsized_mos_refs(body, result) == [], load
+        assert set(result.capacitors) == {HOLD_REF, "c1_compensation"}
+        assert set(result.metrics) == {m.key for m in SAMPLE_HOLD_METRICS}
+
+
+def test_docs_sample_hold_sizing_two_stage_followers(sized, sized_two_stage):
+    """The page's second table.  The second stage's gain brings a mirror
+    load's 8 mV down to 0.1 mV and a telescopic load's 2.8 mV to under
+    0.1 mV, and the telescopic follower settles in 89 ns, not 319 ns.  It
+    costs 0.2 mW.  A resistor load is left 97 mV off: its fixed voltage drop
+    does not match what the second stage's gate needs."""
+    error = {load: r.metrics["tracking_error_v"] * 1e3 for load, r in sized_two_stage.items()}
+    acquisition = {load: r.metrics["acquisition_time_s"] * 1e9
+                   for load, r in sized_two_stage.items()}
+    assert error[MIRROR] == pytest.approx(0.11, abs=0.03)
+    assert error[TELESCOPIC] < 0.1 and error[FOLDED] < 0.1
+    assert error[RESISTOR] == pytest.approx(97, abs=3)
+    assert acquisition[MIRROR] == pytest.approx(76, abs=3)
+    assert acquisition[TELESCOPIC] == pytest.approx(89, abs=3)
+    assert acquisition[FOLDED] == pytest.approx(104, abs=4)
+    assert acquisition[RESISTOR] == pytest.approx(71, abs=3)
+    for load in (FOLDED, MIRROR, TELESCOPIC, RESISTOR):
+        extra_w = sized_two_stage[load].metrics["power_w"] - sized[GATE, load].metrics["power_w"]
+        assert extra_w == pytest.approx(0.2e-3, abs=0.01e-3)
+    for load in (FOLDED, MIRROR, TELESCOPIC):
+        assert min(sized_two_stage[load].margins.values()) >= 0.0
+    # the resistor load's fixed drop against the second stage's gate voltage
+    resistor = sized_two_stage[RESISTOR]
+    drop = resistor.resistors["r2_load"] * SPEC.ibias / 2.0
+    gate = abs(resistor.transistors["mp1_second_stage"].vgs_v)
+    assert gate - drop == pytest.approx(0.2, abs=0.03)
+
+
+def test_the_compensation_capacitor_is_in_the_followed_circuit(sized_two_stage):
+    """Without it the two-stage follower's model rings on with nothing to
+    damp it and never settles; with it, it settles in 76 ns."""
+    result, circuit = sized_two_stage[MIRROR], _two_stage(GATE, MIRROR)
+    compensation = {"c1_compensation": result.capacitors["c1_compensation"]}
+    with_cap, without = (
+        TrackingCircuit(circuit, result.transistors, result.resistors, caps,
+                        result.capacitors[HOLD_REF], TECH, SPEC).acquisition_time()
+        for caps in (compensation, {}))
+    assert with_cap == pytest.approx(result.metrics["acquisition_time_s"])
+    assert without is None or without > 1.5 * with_cap
+
+
 def test_a_follower_still_moving_when_the_track_phase_ends_has_no_acquisition_time():
     result = size_sample_hold(_circuit(GATE, FOLDED), TECH,
                               replace(SPEC, t_track=50e-9, acquisition_time_max_s=None))
@@ -265,7 +362,7 @@ def test_a_technology_without_the_tables_is_refused():
 def test_the_tracking_circuit_rests_on_its_input_and_draws_the_followers_current(sized):
     result = sized[GATE, FOLDED]
     tracking = TrackingCircuit(_circuit(GATE, FOLDED), result.transistors, result.resistors,
-                               result.capacitors[HOLD_REF], TECH, SPEC)
+                               {}, result.capacitors[HOLD_REF], TECH, SPEC)
     for vin in SPEC.levels:
         assert abs(tracking.tracking_error(vin)) < 1e-4
     assert SPEC.vdd * tracking.supply_current() == pytest.approx(result.metrics["power_w"])
@@ -306,3 +403,19 @@ def test_docs_sample_hold_sizing_predictions_hold_in_ngspice(sized):
             assert 0.40e-3 < measured["pedestal_v"] < 0.70e-3, load
         else:
             assert predicted["pedestal_v"] == pytest.approx(measured["pedestal_v"], rel=0.25)
+
+
+@pytest.mark.spice
+@pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
+def test_docs_sample_hold_sizing_two_stage_predictions_hold_in_ngspice(sized_two_stage):
+    """The two-stage followers against ngspice: the acquisition time within
+    20 % (read low: 76 ns against 89 ns for the mirror load), the tracking
+    error within 0.05 mV, or 6 mV for the resistor load's 0.1 V, and the
+    power within 1 %."""
+    for load, result in sized_two_stage.items():
+        predicted, measured = result.metrics, _measured(_two_stage(GATE, load), result)
+        assert predicted["acquisition_time_s"] == pytest.approx(
+            measured["acquisition_time_s"], rel=0.20), load
+        assert abs(predicted["tracking_error_v"] - measured["tracking_error_v"]) < \
+            (6e-3 if load == RESISTOR else 0.05e-3), load
+        assert predicted["power_w"] == pytest.approx(measured["power_w"], rel=0.01)

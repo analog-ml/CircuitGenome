@@ -13,6 +13,8 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `synthesize --type sample_hold` also builds a two-stage follower, 1,134 circuits ([#553](https://github.com/analog-ml/CircuitGenome/pull/553)).
+- ✨ `size_sample_hold` sizes a two-stage follower, compensated for unity gain ([#553](https://github.com/analog-ml/CircuitGenome/pull/553)).
 - ✨ `synthesize --type filter` also builds high-pass filters, 4,104 filters in all ([#552](https://github.com/analog-ml/CircuitGenome/pull/552)).
 - ✨ A filter spec's `response: highpass` sizes and measures a high-pass filter ([#552](https://github.com/analog-ml/CircuitGenome/pull/552)).
 - ✨ A high-pass filter benchmark spec, and its predicted vs. measured page section ([#552](https://github.com/analog-ml/CircuitGenome/pull/552)).

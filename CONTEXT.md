@@ -115,7 +115,7 @@ A circuit that takes a snapshot of a voltage: a **sampling switch**, a
 **hold capacitor** and an op-amp wired as a unity-gain **follower**. While
 the switch is closed the capacitor follows the input (**track**); once it
 opens the capacitor keeps the last voltage (**hold**). `clk` is high while
-tracking.
+tracking. The follower is a one-stage op-amp or a two-stage one.
 _Avoid_: Track-and-hold (the same circuit; one name), S/H in prose, sampler.
 
 **Acquisition time**:

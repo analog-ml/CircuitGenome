@@ -74,6 +74,7 @@ from tests.test_charge_pump_synthesizer import _of as _pumps_of
 from tests.test_sample_hold_sizer import FOLDED, MIRROR, RESISTOR, TELESCOPIC
 from tests.test_sample_hold_sizer import SPEC as HOLD_SPEC
 from tests.test_sample_hold_sizer import _circuit as _sample_hold
+from tests.test_sample_hold_sizer import _two_stage as _two_stage_sample_hold
 from tests.test_sample_hold_synthesizer import GATE, NMOS, PMOS
 from tests.test_bandgap_synthesizer import NMOS_MIRROR, NMOS_TELESCOPIC
 from tests.test_bandgap_synthesizer import _circuit as _bandgap
@@ -819,4 +820,26 @@ def test_the_sample_hold_benchmark_separates_followers_and_switches():
     assert outcome(GATE, TELESCOPIC).detail == "missed spec(s): acquisition_time_s"
     assert outcome(GATE, RESISTOR).detail == \
         "missed spec(s): acquisition_time_s, tracking_error_v"
+
+
+@ngspice
+def test_the_sample_hold_benchmark_takes_two_stage_followers_within_its_power():
+    """A two-stage follower (#547) with a mirror load passes behind an NMOS
+    switch or a transmission gate.  A cascode first stage adds 0.13 mW of
+    bias legs and misses the 0.6 mW bound, a PMOS switch misses the
+    pedestal, and a resistor load rests 0.1 V off its input."""
+    spec = load_sample_hold_spec("examples/sample_hold_specs/spec_gf180.yaml")
+
+    def outcome(switch, load):
+        circuit = _two_stage_sample_hold(switch, load)
+        item = 1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit
+        return _evaluate_sample_hold(item, None, _tech(), spec)
+
+    for switch in (NMOS, GATE):
+        accepted = outcome(switch, MIRROR)
+        assert accepted.stage == "accepted", (switch, accepted.detail)
+        assert "c1_compensation " in accepted.netlist
+    assert outcome(GATE, TELESCOPIC).detail == "missed spec(s): power_w"
+    assert outcome(PMOS, MIRROR).detail == "missed spec(s): pedestal_v"
+    assert outcome(GATE, RESISTOR).detail == "missed spec(s): tracking_error_v"
 
