@@ -5,7 +5,7 @@
 # A high-pass filter passes everything above its cutoff, up to where its
 # op-amp stops amplifying.  So the op-amp has to be fast beside the passband,
 # not only beside the cutoff: the passband gain is read a decade above the
-# cutoff, at 3 MHz.  At 100 kHz about three quarters of the high-pass filters
+# cutoff, at 3 MHz.  At 100 kHz about four in five of the high-pass filters
 # pass these bounds; at 300 kHz under half do, and the choice of op-amp and
 # of filter shape decides who passes.
 #
