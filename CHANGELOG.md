@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ A cascoded common-source gain stage doubles the two- and three-stage op-amps ([#551](https://github.com/analog-ml/CircuitGenome/pull/551)).
 - ✨ `synthesize --type filter` also builds filters around buffered two-stage op-amps ([#550](https://github.com/analog-ml/CircuitGenome/pull/550)).
 - 📝 The README lists all eight supported circuit types, not only op-amps ([#543](https://github.com/analog-ml/CircuitGenome/pull/543)).
 - ✨ A sample-and-hold benchmark spec, and its predicted vs. measured page section ([#542](https://github.com/analog-ml/CircuitGenome/pull/542)).
@@ -96,6 +97,9 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 The AC bench reads phase margin from the true DC phase at very high gain ([#551](https://github.com/analog-ml/CircuitGenome/pull/551)).
+- 🐛 A buffered op-amp's predicted gain counts its output follower's gain ([#551](https://github.com/analog-ml/CircuitGenome/pull/551)).
+- 🐛 The sizer turns away a sizing whose open-loop model predicts an oscillation ([#551](https://github.com/analog-ml/CircuitGenome/pull/551)).
 - 🐛 Settling the time-stepping network no longer stalls on a node with no capacitance ([#539](https://github.com/analog-ml/CircuitGenome/pull/539)).
 - 🐛 LDO dropout is predicted from the whole loop, and measured when the output rises ([#486](https://github.com/analog-ml/CircuitGenome/pull/486)).
 - 🐛 `size_ldo` reads the pass gate's light-load level from the I–V table ([#484](https://github.com/analog-ml/CircuitGenome/pull/484)).

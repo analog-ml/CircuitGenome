@@ -13,9 +13,9 @@ Filter run
   at least 35 dB down at 10 MHz and at most 2 mW, sized by
   ``size_filter``, which may raise the op-amp's bias current above the
   spec's 20 µA
-* **Sample:** every filter the synthesizer builds, 324
-  at most per template (all 1,080)
-* **Run:** commit ``2049c46``, ngspice-44.2,
+* **Sample:** every filter the synthesizer builds, 648
+  at most per template (all 2,052)
+* **Run:** commit ``4b0236f``, ngspice-44.2,
   2026-12-16
 
 Which filter pairs count
@@ -45,17 +45,17 @@ coverage table counts every circuit-level exclusion:
      - 0
      - 54
    * - ``mfb_lowpass_two_stage``
-     - 162
+     - 324
      - 0
      - 0
      - 0
-     - 162
+     - 324
    * - ``mfb_lowpass_two_stage_buffered``
-     - 324
+     - 648
      - 0
      - 0
      - 0
-     - 324
+     - 648
    * - ``sallen_key_lowpass_one_stage``
      - 54
      - 0
@@ -63,23 +63,23 @@ coverage table counts every circuit-level exclusion:
      - 0
      - 54
    * - ``sallen_key_lowpass_two_stage``
-     - 162
+     - 324
      - 0
      - 0
      - 0
-     - 162
+     - 324
    * - ``sallen_key_lowpass_two_stage_buffered``
-     - 324
+     - 648
      - 0
      - 0
      - 0
-     - 324
+     - 648
    * - **All templates**
-     - **1080**
+     - **2052**
      - **0**
      - **0**
      - **0**
-     - **1080**
+     - **2052**
 
 Filter summary
 ~~~~~~~~~~~~~~
@@ -100,38 +100,38 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Cutoff error <pe-filter-f_cutoff_error>`
      - points
-     - 1080
-     - +0.28
-     - +0.05
+     - 2052
+     - +0.27
+     - +0.04
      - +0.75
-     - +27.81
+     - +30.41
    * - :ref:`Passband gain error <pe-filter-gain_error_db>`
      - dB
-     - 1080
+     - 2052
      - +0.0
      - -0.0
      - +0.0
-     - +5.2
+     - +5.6
    * - :ref:`Peaking <pe-filter-peaking_db>`
      - dB
-     - 1080
+     - 2052
      - +0.0
      - +0.0
      - +0.0
-     - +11.8
+     - +15.3
    * - :ref:`Stopband attenuation <pe-filter-stopband_atten_db>`
      - dB
-     - 1080
+     - 2052
      - +0.1
-     - -0.2
+     - -0.3
      - +0.3
-     - +5.8
+     - +6.2
    * - :ref:`Power <pe-filter-power_w>`
      - %
-     - 1080
-     - +1.9
-     - +0.7
-     - +3.5
+     - 2052
+     - +1.6
+     - +0.4
+     - +2.8
      - -10.2
 
 .. _pe-filter-f_cutoff_error:
@@ -160,17 +160,17 @@ Filter Cutoff error (points)
      - +0.75
      - +1.20
    * - ``mfb_lowpass_two_stage``
-     - 162
-     - +0.20
-     - +0.03
-     - +0.59
-     - +3.45
-   * - ``mfb_lowpass_two_stage_buffered``
      - 324
-     - +0.27
+     - +0.19
+     - +0.01
+     - +0.60
+     - +5.32
+   * - ``mfb_lowpass_two_stage_buffered``
+     - 648
+     - +0.29
      - +0.08
-     - +0.63
-     - +5.10
+     - +0.68
+     - +6.34
    * - ``sallen_key_lowpass_one_stage``
      - 54
      - +0.43
@@ -178,23 +178,23 @@ Filter Cutoff error (points)
      - +0.87
      - +1.16
    * - ``sallen_key_lowpass_two_stage``
-     - 162
-     - +0.28
-     - +0.04
-     - +0.76
-     - +19.14
-   * - ``sallen_key_lowpass_two_stage_buffered``
      - 324
+     - +0.24
+     - +0.00
+     - +0.67
+     - +24.96
+   * - ``sallen_key_lowpass_two_stage_buffered``
+     - 648
      - +0.32
-     - +0.07
+     - +0.06
      - +0.86
-     - +27.81
+     - +30.41
    * - **All templates**
-     - **1080**
-     - **+0.28**
-     - **+0.05**
+     - **2052**
+     - **+0.27**
+     - **+0.04**
      - **+0.75**
-     - **+27.81**
+     - **+30.41**
 
 .. _pe-filter-gain_error_db:
 
@@ -222,17 +222,17 @@ Filter Passband gain error (dB)
      - +0.0
      - +0.0
    * - ``mfb_lowpass_two_stage``
-     - 162
+     - 324
      - -0.0
      - -0.0
      - +0.0
      - +0.0
    * - ``mfb_lowpass_two_stage_buffered``
-     - 324
+     - 648
      - +0.0
      - -0.0
      - +0.0
-     - +0.2
+     - +0.8
    * - ``sallen_key_lowpass_one_stage``
      - 54
      - +0.0
@@ -240,23 +240,23 @@ Filter Passband gain error (dB)
      - +0.0
      - +0.1
    * - ``sallen_key_lowpass_two_stage``
-     - 162
-     - +0.0
-     - -0.0
-     - +0.1
-     - +4.5
-   * - ``sallen_key_lowpass_two_stage_buffered``
      - 324
      - +0.0
      - -0.0
      - +0.1
-     - +5.2
+     - +5.1
+   * - ``sallen_key_lowpass_two_stage_buffered``
+     - 648
+     - +0.0
+     - -0.0
+     - +0.1
+     - +5.6
    * - **All templates**
-     - **1080**
+     - **2052**
      - **+0.0**
      - **-0.0**
      - **+0.0**
-     - **+5.2**
+     - **+5.6**
 
 .. _pe-filter-peaking_db:
 
@@ -284,17 +284,17 @@ Filter Peaking (dB)
      - +0.0
      - +0.0
    * - ``mfb_lowpass_two_stage``
-     - 162
+     - 324
      - +0.0
      - +0.0
      - +0.0
      - +0.0
    * - ``mfb_lowpass_two_stage_buffered``
-     - 324
+     - 648
      - +0.0
-     - -0.0
      - +0.0
-     - -0.0
+     - +0.0
+     - -0.1
    * - ``sallen_key_lowpass_one_stage``
      - 54
      - +0.0
@@ -302,23 +302,23 @@ Filter Peaking (dB)
      - +0.0
      - +0.0
    * - ``sallen_key_lowpass_two_stage``
-     - 162
-     - +0.0
-     - +0.0
-     - +0.0
-     - +8.3
-   * - ``sallen_key_lowpass_two_stage_buffered``
      - 324
      - +0.0
      - +0.0
      - +0.0
-     - +11.8
+     - +9.6
+   * - ``sallen_key_lowpass_two_stage_buffered``
+     - 648
+     - +0.0
+     - +0.0
+     - +0.0
+     - +15.3
    * - **All templates**
-     - **1080**
+     - **2052**
      - **+0.0**
      - **+0.0**
      - **+0.0**
-     - **+11.8**
+     - **+15.3**
 
 .. _pe-filter-stopband_atten_db:
 
@@ -346,16 +346,16 @@ Filter Stopband attenuation (dB)
      - +0.3
      - +0.4
    * - ``mfb_lowpass_two_stage``
-     - 162
-     - +0.1
-     - -0.0
-     - +0.2
-     - +1.5
-   * - ``mfb_lowpass_two_stage_buffered``
      - 324
+     - +0.0
+     - -0.1
+     - +0.2
+     - +1.9
+   * - ``mfb_lowpass_two_stage_buffered``
+     - 648
      - +0.1
      - +0.0
-     - +0.2
+     - +0.3
      - +1.4
    * - ``sallen_key_lowpass_one_stage``
      - 54
@@ -364,23 +364,23 @@ Filter Stopband attenuation (dB)
      - -0.0
      - -2.0
    * - ``sallen_key_lowpass_two_stage``
-     - 162
-     - +0.0
-     - -0.4
-     - +0.4
-     - +4.8
-   * - ``sallen_key_lowpass_two_stage_buffered``
      - 324
+     - -0.2
+     - -0.9
+     - +0.3
+     - +5.2
+   * - ``sallen_key_lowpass_two_stage_buffered``
+     - 648
      - +0.1
-     - -0.1
-     - +0.4
-     - +5.8
+     - -0.2
+     - +0.3
+     - +6.2
    * - **All templates**
-     - **1080**
+     - **2052**
      - **+0.1**
-     - **-0.2**
+     - **-0.3**
      - **+0.3**
-     - **+5.8**
+     - **+6.2**
 
 .. _pe-filter-power_w:
 
@@ -408,16 +408,16 @@ Filter Power (%)
      - +2.1
      - -9.1
    * - ``mfb_lowpass_two_stage``
-     - 162
-     - +1.8
-     - +0.4
-     - +3.5
+     - 324
+     - +1.4
+     - +0.2
+     - +3.2
      - +4.1
    * - ``mfb_lowpass_two_stage_buffered``
-     - 324
-     - +1.9
-     - +0.8
-     - +3.7
+     - 648
+     - +1.7
+     - +0.5
+     - +2.8
      - +4.5
    * - ``sallen_key_lowpass_one_stage``
      - 54
@@ -426,20 +426,20 @@ Filter Power (%)
      - +2.0
      - -10.2
    * - ``sallen_key_lowpass_two_stage``
-     - 162
-     - +1.9
-     - +0.7
-     - +3.6
+     - 324
+     - +1.4
+     - +0.4
+     - +3.3
      - +4.1
    * - ``sallen_key_lowpass_two_stage_buffered``
-     - 324
-     - +2.0
-     - +1.1
-     - +3.8
+     - 648
+     - +1.7
+     - +0.6
+     - +2.7
      - +4.5
    * - **All templates**
-     - **1080**
-     - **+1.9**
-     - **+0.7**
-     - **+3.5**
+     - **2052**
+     - **+1.6**
+     - **+0.4**
+     - **+2.8**
      - **-10.2**

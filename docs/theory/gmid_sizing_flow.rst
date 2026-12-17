@@ -201,6 +201,12 @@ current-source load — they resolve to different blocks
      - CASCODE
      - 8
      - Increase output resistance with a small ``Vdsat``.
+   * - ``stage_cascode``
+     - CASCODE
+     - 8
+     - The cascode on a gain stage's signal device: the shortest channel, so
+       the pole at its source stays above the Miller loop around the stage
+       (:ref:`gmid-cascoded-stage`).
 
 .. note::
 
@@ -673,6 +679,92 @@ poor ``cmrr_db`` traces straight back to Phase 4c: the resistor tail's finite
 conductance (``gd_tail_override``) is a leaky current source, which the CMRR term
 penalises heavily — a concrete example of a Phase-4c modifier shaping a Phase-5
 metric.
+
+.. _gmid-cascoded-stage:
+
+A cascoded gain stage
+~~~~~~~~~~~~~~~~~~~~~
+
+``cascode_common_source_{nmos,pmos}`` (:ref:`synthesizer-cascoded-stage`,
+issue #544) is sized like the plain common-source stage: the same gm
+requirement on its signal device, the same current.  Its two cascodes add
+gain on top.  Four things are read differently for it.
+
+**Its output resistance is read at the cascode's drain.**  The stage's
+output is no longer the signal device's drain but the cascode's
+(:func:`~circuitgenome.sizer.opamp.physics.structure.conventions.stage_output_net`),
+and the walk there is the cascode-aware one the first stage uses, with each
+device at its own bias.  The stage's output level is added to the level
+estimate for it: the amplifier's output level, or one follower ``|Vgs|``
+away from it behind an output buffer.
+
+**Its cascode adds a pole.**  The signal device's current reaches the output
+through the cascode, and the node between them has the cascode's ``1/gm`` as
+its resistance.  The current arrives behind a pole at ``gm / (2π·C)``, with
+``C`` the cascode's gate-source capacitance and the signal device's drain
+junction and gate-drain capacitance
+(:attr:`~circuitgenome.sizer.opamp.physics.extract.stage_chain.Stage.pole_hz`).
+The open-loop model puts that pole on the stage's transconductance
+(:doc:`open_loop_model`).
+
+**The cascode on the signal device is short.**  That pole sits inside the
+Miller loop around the stage.  Behind an output follower the stage's output
+carries only the follower's gate, so that loop is fast, hundreds of MHz, and
+a slow cascode inside it makes the stage ring.  The cascode therefore has a
+block of its own, ``stage_cascode``, at the shortest channel length, and so
+does the bias generator's level diode on its gate rail, which it is a ratio
+copy of.  The load's cascode is not in the signal path and keeps the
+``cascode`` block's length.
+
+.. admonition:: Example
+
+   A PMOS pair into an NMOS mirror load, with a 1.25 pF Miller cap, sized on
+   GF180 for 50 dB, 1 MHz and 55° at 20 µA into 5 pF.  With
+   ``common_source_nmos`` the second stage's output resistance is 0.40 MΩ
+   and its gain 44 dB; the op-amp's is 81.3 dB.  With
+   ``cascode_common_source_nmos`` the cascode is 3.6 µm wide and 0.28 µm
+   long, the output resistance is 3.2 MΩ and the stage's gain 63 dB; the
+   op-amp's is 99.6 dB.  The cascode's pole is at 5.3 GHz, far above the
+   6.8 MHz GBW, and the phase margin is the same 55.6°
+   (``tests/test_stage_chain.py``).
+
+**A search that raises the stage's gm sees the pole move.**  More gm at the
+same current is a wider signal device, and a wider device loads the
+cascode's node.  The reversed-nested-Miller search raises the second
+stage's gm to damp its inner loop, so it is given the pole as a function of
+that gm
+(:func:`~circuitgenome.sizer.opamp.physics.extract.stage_chain.cascode_pole_of_gm`);
+with a fixed pole it widened the device until the node was slower than the
+loop it was trying to damp.
+
+**A predicted oscillation is refused.**  When the open-loop model has a pole
+in the right half plane, it reports a phase margin of exactly 0°.  The
+open-loop AC bench cannot confirm that: it linearises the circuit at its
+operating point, and a loop inside the amplifier that oscillates leaves the
+swept gain looking healthy.  So the sizer marks such a sizing infeasible
+itself
+(:func:`~circuitgenome.sizer.opamp.gmid.pipeline.check_loop_stability`).
+Most of the sizings it turns away are three-stage op-amps with this stage
+behind an output follower; :doc:`../prediction_error` has the numbers.
+
+Two things are left as they are for a plain stage:
+
+- **The output swing.**  A cascoded stage needs two devices saturated on
+  each side of its output, but the swing bench follows the output until the
+  loop's slope falls to 0.7, and the stage's gain keeps the loop tracking
+  past the cascode's knee.  The measured swing moves by about 0.05 V, so the
+  estimate stays at one ``Vdsat`` from each rail.
+- **The plan.**  The gain requirement is planned with the plain stage's
+  output resistance, so the cascode's gain comes on top of the gain target.
+
+What the model does not have: the signal device's ``gm`` at the low ``Vds``
+the cascode leaves it (about 6 % under the table's on GF180, which reads
+the phase margin of an unbuffered two-stage op-amp about 2.5° high), and an
+NMOS cascode's substrate current when its drain sits above about 2 V.  That
+current adds a conductance at the drain, about 0.07 µS in one measured
+design, which no cascode multiplies; it sets a ceiling near 10 MΩ on the
+stage's output resistance.  At the 3 to 5 MΩ the short cascode gives it
+costs little.
 
 Putting it together
 ~~~~~~~~~~~~~~~~~~~~

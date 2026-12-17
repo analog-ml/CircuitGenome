@@ -55,7 +55,10 @@ from __future__ import annotations
 
 from .models import BiasLegLibrary, Device, ModuleVariant, PortDef, TopologyTemplate
 
-_BIAS_NET_INDEX = {f"net_bias{i}": i for i in range(1, 10)}
+#: The highest bias rail a template wires: rails 10-13 are the cascoded
+#: gain stages' cascode gates (issue #544).
+LAST_BIAS_RAIL = 13
+_BIAS_NET_INDEX = {f"net_bias{i}": i for i in range(1, LAST_BIAS_RAIL + 1)}
 _SUPPLIES = ("vdd", "gnd")
 
 #: Rail kinds whose legs mirror from the PMOS-side reference gate. Present
@@ -135,7 +138,7 @@ def required_rail_kinds(
     """Return ``{rail_index: kind}`` for every bias rail actually consumed.
 
     A rail is consumed when any device terminal of the slot's variant
-    references the port the topology wires to ``net_bias1``..``net_bias8``
+    references the port the topology wires to ``net_bias1``..``net_bias13``
     (declared-but-unwired ``optional`` ports are ignored, exactly like the
     retired ``needed_bias_outputs``). The kind combines the per-device votes
     of :func:`_device_votes` across all consuming slots:

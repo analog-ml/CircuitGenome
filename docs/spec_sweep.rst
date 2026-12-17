@@ -12,7 +12,9 @@ circuit with the gm/Id sizer, check that it biases, measure it in ngspice, and
 
 The same random sample of circuits (100 per template) is tried against every
 spec, so the specs compare like for like.  A sample, not the full enumeration
-of 54,324 circuits, keeps the sweep to hours; the acceptance rates are
+(54,324 circuits when the sweep was run, before the cascoded gain stage of
+#544 doubled the two- and three-stage templates), keeps the sweep to hours;
+the acceptance rates are
 estimates for each template, and a template with no accepted design in its
 sample may still have a few among its unsampled circuits.
 

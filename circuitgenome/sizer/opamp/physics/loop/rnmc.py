@@ -94,9 +94,14 @@ class RnmcAmplifier(Amplifier):
     :param c2_of_gm3: second-stage output parasitic in F for a given gm3 (the
         third stage's gate).  ``None`` scales ``stages[1].c`` in proportion
         to gm3.
+    :param pole2_of_gm2: pole in Hz of a cascode on the second stage's signal
+        device for a given gm2 (a larger gm2 widens that device, which loads
+        the cascode's node, issue #544).  ``None`` keeps it at
+        ``stages[1].pole_hz``.
     """
     c1_of_gm2: Callable[[float], float] | None = None
     c2_of_gm3: Callable[[float], float] | None = None
+    pole2_of_gm2: Callable[[float], float] | None = None
 
 
 def stabilize_rnmc(
@@ -144,9 +149,12 @@ def stabilize_rnmc(
         the least damped half's: the CMFB loop's own poles are not the pair
         ``DAMPING_TARGET`` is for (#315)."""
         c1_f = amplifier.c1_of_gm2(gm2) if amplifier.c1_of_gm2 else first.c
+        pole2_hz = (amplifier.pole2_of_gm2(gm2) if amplifier.pole2_of_gm2
+                    else second.pole_hz)
         trial = replace(amplifier, caps_f=(cc1_f, cc2_f),
                         stages=(first._replace(c=c1_f),
-                                second._replace(gm=gm2, c=c2_at(gm3)),
+                                second._replace(gm=gm2, c=c2_at(gm3),
+                                                pole_hz=pole2_hz),
                                 third._replace(gm=gm3)))
         damping = REVERSED_NESTED_MILLER.solve(replace(trial, cmfb=None)).damping
         pm = REVERSED_NESTED_MILLER.solve(trial).phase_margin_deg

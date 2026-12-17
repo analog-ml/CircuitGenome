@@ -47,11 +47,15 @@ class SmallSignalStage(NamedTuple):
         DC gain stays finite.
     :param c: Parasitic capacitance from its output to ground in F, besides
         the load ``CL``.
+    :param pole_hz: Pole in Hz on its transconductance from a cascode on its
+        signal device: the output current follows the input voltage behind
+        it.  ``None`` without a cascode.
     """
 
     gm: float
     g: float = 0.0
     c: float = 0.0
+    pole_hz: float | None = None
 
 
 class Buffer(NamedTuple):
@@ -256,7 +260,7 @@ def _floored(stages):
     """``stages`` with each output conductance floored at ``1e-9·gm``: a zero
     one would make the DC gain infinite, and the floor keeps it finite
     without moving anything near crossover."""
-    return tuple(SmallSignalStage(s.gm, max(s.g, 1e-9 * s.gm), s.c) for s in stages)
+    return tuple(s._replace(g=max(s.g, 1e-9 * s.gm)) for s in stages)
 
 
 def _half_circuit(net, drive, scheme, stages, caps_f, cl_f, mirror_pole_hz,
@@ -282,7 +286,7 @@ def _half_circuit(net, drive, scheme, stages, caps_f, cl_f, mirror_pole_hz,
     nodes = [net.input_stage(drive, first.g, first.c)]
     for s, inverting in zip(later, scheme.inverting):
         nodes.append(net.stage(nodes[-1], s.gm, s.g, s.c, inverting=inverting,
-                               mirror_pole_hz=None if inverting else mirror_pole_hz))
+                               pole_hz=s.pole_hz if inverting else mirror_pole_hz))
     for (start, end), c_f, r_ohm in zip(scheme.cap_nodes, caps_f, comp_r):
         net.branch(nodes[start], nodes[end], c_f, r_ohm)
     return nodes[0], net.load(nodes[-1], cl_f, buffer)

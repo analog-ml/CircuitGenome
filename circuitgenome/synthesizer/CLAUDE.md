@@ -20,7 +20,8 @@ SPICE netlists.
 - `config/opamp_modules.yaml` — module variant definitions, grouped by
   category (input_pair, load, tail_current, cmfb, compensation,
   amplification_stage — the voltage-gain stages common_source_nmos/
-  common_source_pmos/noninverting_stage_nmos/noninverting_stage_pmos/
+  common_source_pmos/cascode_common_source_nmos/cascode_common_source_pmos/
+  noninverting_stage_nmos/noninverting_stage_pmos/
   differential_ota_second_stage — and output_stage — the
   source followers common_drain_pmos/common_drain_nmos). The bias_generation
   category has **no** variants here — the bias generator is constructed per
@@ -49,6 +50,8 @@ SPICE netlists.
   device's type, since the other could never turn the pass device off.
   `ldo_two_stage_ea` (issue #398) embeds `two_stage_opamp_single_ended`
   instead; its second stage inverts once more, so there `fb` drives `in2`.
+  Neither two-stage LDO template takes the cascoded gain stage yet
+  (`compatibility/error_amplifier.py`, issue #548), so each stays at 162.
   `ldo_one_stage_ea_capless` (issue #396) is `ldo_one_stage_ea` with a
   `compensation` slot from the pass gate to `vout`.
   `loader.CIRCUIT_TYPE_FILES` maps each circuit type to its files;
@@ -94,8 +97,9 @@ SPICE netlists.
   (the second stage inverts once more), so the `nets` entries differ.
   `sallen_key_lowpass_two_stage_buffered` / `mfb_lowpass_two_stage_buffered`
   (issue #545) embed `two_stage_opamp_buffered_single_ended` with the
-  two-stage `nets` entries (the output follower does not invert): 324
-  circuits each, 1,080 filters in all.
+  two-stage `nets` entries (the output follower does not invert). A template
+  builds one filter per op-amp of the template it embeds, the cascoded
+  second stage of issue #544 included: 54 / 324 / 648, 2,052 filters in all.
 - `config/bandgap_modules.yaml` / `config/bandgap_topologies.yaml` — the
   bandgap reference circuit type (issue #498): an op-amp steering three
   matched PMOS current sources over a PNP core. Categories `current_sources`
@@ -163,6 +167,10 @@ SPICE netlists.
     predicate `has_cm_control` (bias-infeasible gate, issue #208).
   - `compatibility/tail_current.py` — tail_current-slot compatibility filter
     and pruning (`is_tail_current_compatible`, `prune_tail_current`).
+  - `compatibility/error_amplifier.py` — error-amplifier stage rule
+    (`is_error_amplifier_stage_supported`, helper `is_cascoded`): a template
+    with a pass device (an LDO) does not take a cascoded gain stage until the
+    LDO sizer is checked against it (issue #548).
 - `bias_construction.py` — demand-driven bias construction
   (`required_rail_kinds`, `construct_bias_generation`; helper
   `rail_flavor_from_diode`). Not a filter: it *builds* the bias_generation
@@ -206,7 +214,13 @@ list is current.
   `third_stage*.bias` (shared by `_p`/`_n` instances in fully-differential
   topologies); `net_bias7` connects `out7` to `tail_current.bias`;
   `net_bias8` connects `out8` to `tail_current.bias_casc` (the cascode
-  tails' wide-swing cascode-gate level, issue #111). All of
+  tails' wide-swing cascode-gate level, issue #111); `net_bias9` connects
+  `out9` to a buffered three-stage template's `output_stage*.bias`;
+  `net_bias10`/`net_bias11` connect `out10`/`out11` to
+  `second_stage*.bias_casc`/`bias_casc_load` and `net_bias12`/`net_bias13`
+  connect `out12`/`out13` to `third_stage*.bias_casc`/`bias_casc_load`, the
+  cascode gates of a cascoded common-source stage (issue #544; only that
+  variant has the ports, so the rails get a leg only for it). All of
   these connections are static (no per-combination rewiring).
   `resistor_tail_vdd/gnd` declare `bias` as `optional` and are never wired.
   In `fully_differential` topologies, `net_bias4` also feeds the `cmfb`
@@ -277,7 +291,9 @@ measured 270–281°). Chain parity = the number of common-source inversions
 along the `in -> out` device path (`stage_inversions`: gate→drain hop
 inverts, a follower's gate→source hop doesn't; a diode-connected device is
 skipped at a fork, so the walk follows a current mirror's *output* device —
-issue #139); `is_compensation_compatible`
+issue #139; a net that gates nothing but is a device's source is a cascode's,
+and the walk steps through to that device's drain without counting, so
+`cascode_common_source_*` counts 1 — issue #544); `is_compensation_compatible`
 rejects a combination when a compensation slot's wrapped chain has a
 **positive even** inversion count. Followers alone (zero inversions, zero
 gain — the Miller cap bootstraps to ~0, benign) are deliberately allowed: a
@@ -587,7 +603,9 @@ than variant-level tag. Currently tagged variants:
    variants" above). Without `include_infeasible`, FD combinations failing
    `has_cm_control` are skipped here too, before `build_circuit`.
 2. `is_combination_valid(variant_map)` — skip on polarity mismatch. (After
-   the pass-gate rule, `is_source_gate_reachable(topology, variant_map)`
+   the pass-gate rule, `is_error_amplifier_stage_supported(topology,
+   variant_map)` skips an LDO whose error amplifier has a cascoded gain
+   stage, `is_source_gate_reachable(topology, variant_map)`
    skips a bandgap whose op-amp output cannot reach the current sources'
    gate, `is_pump_branch_valid(topology, variant_map)` skips a charge pump
    with a block of the wrong transistor type for its branch, and
@@ -648,5 +666,5 @@ relevant slot's entry in `variant_map`" pattern.
 - Broad coverage uses `pytest.mark.parametrize` over variant names / expected
   sets.
 - Full-enumeration count tests are exact for 1- and 2-stage topologies; the
-  3-stage fully-differential topology (7,776 circuits) is only checked via
+  3-stage fully-differential topology (15,552 circuits) is only checked via
   `next()` (non-empty) for speed, never materialized in full.

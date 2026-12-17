@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from circuitgenome.recognizer import parse, recognize
@@ -1184,6 +1185,19 @@ def test_pm_plausible_range():
     assert not ac._pm_plausible(285.0)
 
 
+def test_the_phase_baseline_is_the_nearest_multiple_of_180_degrees():
+    """Issue #544: near 200 dB of gain the dominant pole is at the sweep's
+    first frequency, so the first point already lags DC by 45°.  Measured
+    from that point, a 60° margin would read as 105°."""
+    lagging = np.array([-45.0, -89.0, -90.0, -120.0])
+    assert ac._phase_from_dc(lagging).tolist() == lagging.tolist()
+    inverting = 180.0 + lagging
+    assert ac._phase_from_dc(inverting).tolist() == lagging.tolist()
+    assert ac._phase_from_dc(lagging - 180.0).tolist() == lagging.tolist()
+    # A sweep that starts well below the pole is left as it was.
+    assert ac._phase_from_dc(np.array([179.6, 100.0]))[1] == pytest.approx(-80.0)
+
+
 # Miller compensation wrapped around differential_ota_second_stage (two
 # cascaded common-source stages -- a non-inverting composite): the variant
 # is parked as unsupported AND the compensation parity filter makes the
@@ -1867,3 +1881,69 @@ def test_se_cmrr_psrr_model_tracks_spice(template, want):
     assert cmrr is not None and psrr is not None
     assert result.metrics["cmrr_db"] == pytest.approx(cmrr, abs=4.0)
     assert result.metrics["psrr_db"] == pytest.approx(psrr, abs=4.0)
+
+
+# --- the cascoded common-source stage (issue #544) ---------------------------
+
+def _sized_op_amp(template: str, want: dict[str, str]):
+    """Size a GF180 op-amp of one template with the given variants.
+
+    :param template: the op-amp template's name.
+    :param want: slot name -> variant name.
+    :returns: ``(flat netlist, sizing, tech, spec)``.
+    """
+    topo = next(t for t in load_topologies() if t.name == template)
+    circ = next(c for c in enumerate_circuits(topo, load_modules())
+                if all(c.variant_map[k].name == v for k, v in want.items()))
+    text = to_flat_spice(circ, name="dut")
+    parsed = parse(text)
+    sr = recognize(parsed)
+    tech = load_tech("gf180mcu")
+    spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=50,
+                      gbw_min_hz=1e6, phase_margin_min_deg=55)
+    return text, size_circuit(parsed, sr, assign_slots(sr, topo), topo, tech, spec), tech, spec
+
+
+@ngspice
+@pytest.mark.parametrize("pair, load, tail, stage, twin", [
+    ("differential_pair_pmos", "active_load_nmos", "current_mirror_tail_pmos",
+     "cascode_common_source_nmos", "common_source_nmos"),
+    ("differential_pair_nmos", "active_load_pmos", "current_mirror_tail_nmos",
+     "cascode_common_source_pmos", "common_source_pmos"),
+])
+def test_a_cascoded_second_stage_adds_gain_and_measures_as_predicted(pair, load, tail,
+                                                                     stage, twin):
+    """The stage biases with every device saturated, measures 12 dB or more
+    above its plain twin, and its gain, GBW and phase margin land where the
+    sizer predicts (within 3 dB, 12 % and 6°)."""
+    from circuitgenome.sizer.opamp.verify import op, simulate
+    want = {"input_pair": pair, "load": load, "tail_current": tail,
+            "compensation": "miller_cap_with_nulling_resistor"}
+    two_stage = "two_stage_opamp_single_ended"
+    text, result, tech, spec = _sized_op_amp(two_stage, {**want, "second_stage": stage})
+    assert result.bias_feasible and not result.warnings
+    assert op.check_bias_soundness(text, result, tech, spec) == (True, None)
+    measured = simulate.simulate_metrics(text, result, tech, spec)
+    plain = simulate.simulate_metrics(*_sized_op_amp(two_stage, {**want, "second_stage": twin}))
+    assert measured["gain_db"] > plain["gain_db"] + 12.0
+    assert measured["gain_db"] == pytest.approx(result.metrics["gain_db"], abs=3.0)
+    assert measured["gbw_hz"] == pytest.approx(result.metrics["gbw_hz"], rel=0.12)
+    assert measured["phase_margin_deg"] == pytest.approx(
+        result.metrics["phase_margin_deg"], abs=6.0)
+
+
+@ngspice
+def test_a_cascoded_stage_behind_a_follower_settles_in_a_unity_buffer():
+    """Behind an output follower the Miller loop around the stage is fast;
+    with the cascode on the signal device at the shortest length the
+    amplifier still steps cleanly, so the slew bench reads it."""
+    from circuitgenome.sizer.opamp.verify import simulate
+    text, result, tech, spec = _sized_op_amp("two_stage_opamp_buffered_single_ended", {
+        "input_pair": "differential_pair_nmos", "load": "active_load_pmos",
+        "tail_current": "current_mirror_tail_nmos", "compensation": "miller_cap",
+        "second_stage": "cascode_common_source_pmos", "output_stage": "common_drain_nmos"})
+    assert result.bias_feasible and result.metrics["phase_margin_deg"] > 45.0
+    measured = simulate.simulate_metrics(text, result, tech, spec)
+    assert measured["slew_rate_vps"] == pytest.approx(result.metrics["slew_rate_vps"], rel=0.15)
+    assert measured["phase_margin_deg"] == pytest.approx(
+        result.metrics["phase_margin_deg"], abs=6.0)

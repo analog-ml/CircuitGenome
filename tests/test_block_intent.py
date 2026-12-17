@@ -58,6 +58,14 @@ def test_functional_block_mapping():
     assert functional_block("bias_gen", False, False) == "bias_generator"
     # Cascode modifier (never a signal device).
     assert functional_block("load", False, True) == "cascode"
+    # The cascode on a gain stage's signal device has a block of its own, and
+    # so does the bias generator's level diode it is a ratio copy of (#544).
+    assert functional_block("second_stage", False, True, on_signal_device=True) == \
+        "stage_cascode"
+    assert functional_block("bias_gen", False, False, on_signal_device=True) == \
+        "stage_cascode"
+    assert functional_block("second_stage", True, False, on_signal_device=True) == \
+        "gain_stage"
 
 
 def test_registry_is_complete_and_documented():
@@ -178,3 +186,33 @@ def test_size_circuit_refuses_an_intent_on_the_square_law_path(sized):
     with pytest.raises(ValueError, match="intent"):
         size_circuit(parsed, sr, fbr, topo, load_tech("generic"), _spec(),
                      intent=DEFAULT_INTENT)
+
+
+def test_a_stage_cascode_and_its_rails_diode_are_sized_short():
+    """Issue #544: the cascode on a gain stage's signal device passes the
+    stage's signal current, so it takes the shortest channel, and so does the
+    bias generator's level diode on its gate rail, which it is a ratio copy
+    of.  The load's cascode is not in the signal path and keeps the cascode
+    block's length."""
+    from circuitgenome.sizer.opamp.gmid.intent import stage_cascode_refs
+    from circuitgenome.sizer.opamp.gmid.structure import analyze_circuit
+    from circuitgenome.sizer import SizingSpec, load_tech, size_circuit
+
+    topo = next(t for t in load_topologies() if t.name == "two_stage_opamp_single_ended")
+    circ = next(c for c in enumerate_circuits(topo, load_modules())
+                if c.variant_map["second_stage"].name == "cascode_common_source_nmos")
+    parsed = parse(to_flat_spice(circ))
+    sr = recognize(parsed)
+    fbr = assign_slots(sr, topo)
+    view = analyze_circuit(fbr, topo)
+    refs = stage_cascode_refs(view.all_transistors)
+    assert "mn2_second_stage" in refs and "mp2_second_stage" not in refs
+    assert [r for r in refs if r.endswith("_bias_gen")] == ["mn10_bias_gen"]
+
+    tech = load_tech("gf180mcu")
+    spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=50,
+                      gbw_min_hz=1e6, phase_margin_min_deg=55)
+    sizing = size_circuit(parsed, sr, fbr, topo, tech, spec).transistors
+    assert sizing["mn2_second_stage"].l_um == pytest.approx(tech.length.min)
+    assert sizing["mn10_bias_gen"].l_um == pytest.approx(tech.length.min)
+    assert sizing["mp2_second_stage"].l_um > 2 * tech.length.min

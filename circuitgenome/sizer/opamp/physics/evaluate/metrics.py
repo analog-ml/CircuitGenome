@@ -32,12 +32,12 @@ from . import closed_forms
 def _loop_stages(chain: StageChain, gm1_loop: float,
                  n: int) -> tuple[olr.SmallSignalStage, ...]:
     """The chain's first ``n`` stages as the open-loop model sees them: each
-    stage's gm (``gm1_loop`` for the input pair), output conductance and
-    output-node capacitance."""
+    stage's gm (``gm1_loop`` for the input pair), output conductance,
+    output-node capacitance and cascode pole."""
     s = chain.stages[:n]
     gms = (gm1_loop, *(st.gm for st in s[1:]))
     return tuple(olr.SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0,
-                                      st.node_cap_f)
+                                      st.node_cap_f, st.pole_hz)
                  for gm, st in zip(gms, s))
 
 
@@ -286,6 +286,9 @@ def evaluate_metrics(
     if gain_measurable and usable:
         stage_gains = [s.gm * s.rout for s in stages[:usable]]
         stage_gains[0] *= k_fs
+        if chain.output_buffer is not None:   # a follower passes a little under 1
+            buffer = chain.output_buffer
+            stage_gains.append(buffer.gm / (buffer.gm + buffer.g))
         if all(g > 0 for g in stage_gains):
             _record("gain_db", closed_forms.open_loop_gain_db(stage_gains))
 

@@ -291,7 +291,10 @@ class SizingResult:
     :param bias_feasible: ``False`` when the gm/Id DC operating-point check finds
         a current source that cannot stay saturated (e.g. a cascode tail with no
         headroom) — the assumed bias current won't flow, so the frequency-domain
-        metrics are optimistic. Always ``True`` for the square-law path.
+        metrics are optimistic.  Also ``False`` when the op-amp sizer's
+        open-loop model finds the loop unstable
+        (:func:`~circuitgenome.sizer.opamp.gmid.pipeline.check_loop_stability`).
+        Always ``True`` for the square-law path.
     :param open_loop_gain_measurable: ``False`` when the predicted ``gain_db``
         exceeds the open-loop-bench ceiling, ``20·log10(GBW / 1 mHz)`` of the
         predicted GBW capped at the bench's ≈ 212 dB DC-loop limit (see

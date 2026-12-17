@@ -58,6 +58,9 @@ Design-intent table (defaults):
    * - Cascode
      - 8 (strong)
      - Increase output resistance with a small Vdsat
+   * - Stage cascode
+     - 8 (strong)
+     - The cascode on a gain stage's signal device: short, so it stays fast
 
 "solved" = gm/Id is not a free knob for signal devices; it is set to
 ``gm_required / Id`` to meet the spec (see :meth:`GmIdModel.geometry_for`).  Before
@@ -73,7 +76,7 @@ from dataclasses import dataclass, field, replace
 
 from ...devices.device_model import CASCODE, CURRENT_SOURCE, SIGNAL
 from ...devices.gmid_model import GmIdPolicy
-from ..physics.structure.conventions import is_signal_device
+from ..physics.structure.conventions import STAGE_SLOTS, is_signal_device, stage_cascode
 
 # --- gm/Id inversion regions used as the block defaults (1/V) ----------------
 _MODERATE = 14.0        # signal nominal (pre-geometry estimate); real gm/Id is solved
@@ -86,6 +89,7 @@ _L_SIGNAL = 2.0         # signal: balance gain and ft
 _L_CS = 4.0             # current source: longer L → higher output resistance
 _L_CASCODE = 3.0        # cascode
 _L_FOLLOWER = 1.0       # follower: no gain to protect → short L for ft / output-pole speed
+_L_STAGE_CASCODE = 1.0  # a gain stage's own cascode: short L keeps its pole above the Miller loop
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,12 @@ DEFAULT_BLOCK_INTENTS: dict[str, BlockIntent] = {
         CASCODE, _STRONG_CASCODE, _L_CASCODE,
         "Increase output resistance while preserving the stacked headroom. "
         "Strong inversion for a small Vdsat; a moderate L."),
+    "stage_cascode": BlockIntent(
+        CASCODE, _STRONG_CASCODE, _L_STAGE_CASCODE,
+        "The cascode on a gain stage's signal device. The stage's signal "
+        "current passes through it, inside the Miller loop around the stage, "
+        "so the pole at its source must stay above that loop's bandwidth: the "
+        "shortest L. Strong inversion for a small Vdsat."),
     "current_source": BlockIntent(
         CURRENT_SOURCE, _STRONG, _L_CS,
         "Generic current source: accurate current with high output resistance. "
@@ -204,17 +214,52 @@ _CS_BLOCK = {
 }
 
 
-def functional_block(slot: str, is_signal: bool, is_cascode: bool) -> str:
+def functional_block(slot: str, is_signal: bool, is_cascode: bool,
+                     on_signal_device: bool = False) -> str:
     """Functional-building-block name for a device in ``slot`` with its role.
 
     Signal takes precedence (a cascode is never a signal device), matching the
     role assignment the sizer used before this registry existed.
+
+    :param slot: the FBR slot the device is in.
+    :param is_signal: the device's gate is driven by a signal net.
+    :param is_cascode: the device is stacked on another of its slot.
+    :param on_signal_device: the device is sized as the cascode on a gain
+        stage's signal device (:func:`stage_cascode_refs`, issue #544), which
+        passes the stage's signal current.
+    :returns: the block's name, a key of :data:`DEFAULT_BLOCK_INTENTS`.
     """
     if is_signal:
         return _SIGNAL_BLOCK.get(slot, "gain_stage")
+    if on_signal_device:
+        return "stage_cascode"
     if is_cascode:
         return "cascode"
     return _CS_BLOCK.get(slot, "current_source")
+
+
+def stage_cascode_refs(all_transistors: dict[str, tuple]) -> set[str]:
+    """Refs of the devices sized as a gain stage's own cascode.
+
+    They are the cascode stacked on a second or third stage's signal device
+    (:func:`~circuitgenome.sizer.opamp.physics.structure.conventions.stage_cascode`),
+    and every device of its type on its gate net: the bias generator's level
+    diode for that rail, which the geometry pass sizes the cascode as a
+    ratio copy of.
+
+    :param all_transistors: ref -> ``(device, slot)``, each device once.
+    :returns: the refs.
+    """
+    stages: dict[str, list] = {}
+    for device, slot in all_transistors.values():
+        if slot in STAGE_SLOTS:
+            stages.setdefault(slot, []).append(device)
+    gates = {(cascode.terminals.get("g"), cascode.type)
+             for devs in stages.values() for device in devs
+             if is_signal_device(device)
+             and (cascode := stage_cascode(device, devs)) is not None}
+    return {device.ref for device, _slot in all_transistors.values()
+            if (device.terminals.get("g"), device.type) in gates}
 
 
 def resolve_transistor_intents(
@@ -224,8 +269,10 @@ def resolve_transistor_intents(
 ) -> dict[str, TransistorIntent]:
     """Resolve the block registry onto every device (Level 2 → Level 3)."""
     out: dict[str, TransistorIntent] = {}
+    on_signal_device = stage_cascode_refs(all_transistors)
     for ref, (device, slot) in all_transistors.items():
-        block = functional_block(slot, is_signal_device(device), ref in cascode_refs)
+        block = functional_block(slot, is_signal_device(device), ref in cascode_refs,
+                                 ref in on_signal_device)
         bi = block_intents[block]
         out[ref] = TransistorIntent(ref=ref, block=block, role=bi.role,
                                     gm_id=bi.gm_id, l_mult=bi.l_mult,
@@ -300,7 +347,9 @@ def make_intent(
     block of that role in :data:`DEFAULT_BLOCK_INTENTS`.
 
     Signal-block gm/Id stays *solved* (``None``); the follower ``output_stage``
-    keeps its own fixed gm/Id and (short) L, tunable via ``follower_*``.
+    keeps its own fixed gm/Id and (short) L, tunable via ``follower_*``.  The
+    ``stage_cascode`` block takes the cascode gm/Id and keeps its own short L,
+    which is a stability choice, not a role's.
 
     :param signal_l_mult: L multiple of the signal blocks.
     :param cs_l_mult: L multiple of the current-source blocks.
@@ -320,6 +369,8 @@ def make_intent(
             return replace(bi, l_mult=signal_l_mult, nominal_gm_id=signal_gm_id)
         if bi.role == SIGNAL:                        # gm/Id solved → leave None
             return replace(bi, l_mult=signal_l_mult)
+        if name == "stage_cascode":                # keeps its own short L
+            return replace(bi, gm_id=cascode_gm_id)
         if bi.role == CASCODE:
             return replace(bi, l_mult=cascode_l_mult, gm_id=cascode_gm_id)
         return replace(bi, l_mult=cs_l_mult, gm_id=cs_gm_id)   # current sources

@@ -161,6 +161,10 @@ size once, refine while a re-plan asks for it, then finish and evaluate.
        # EXTRACT and EVALUATE
        metrics, margins ←
            :obj:`~circuitgenome.sizer.opamp.gmid.evaluate.evaluate_circuit`\ (view, currents, plan, sizing, modifiers, spec, resistors)
+       # a loop the open-loop model finds unstable: the AC bench cannot see
+       # it, so it only rejects
+       loop_stable ← :obj:`~circuitgenome.sizer.opamp.gmid.pipeline.check_loop_stability`\ (metrics)
+       feasible ← feasible **and** loop_stable
 
        # a device wider than the widest the PDK allows becomes parallel fingers
        transistors ← :obj:`~circuitgenome.sizer.opamp.gmid.pipeline._with_fingers`\ (sizing, tech)
@@ -614,9 +618,14 @@ is set.
        gm2_max ← the gm2 it has **if** hold_gm2 **else** :obj:`model.gm_ceiling <circuitgenome.sizer.devices.gmid_model.GmIdModel.gm_ceiling>`\ (second)
        # or the gm3 it has, once an earlier pass has already lowered its target
        gm3_min ← the least gm the table gives the third stage at its current
+       # the cascode on the second stage's signal device, when it has one
+       second_stage ← :obj:`~circuitgenome.sizer.opamp.physics.structure.conventions.first_present_devices`\ (view, the second-stage slots)
+       cascode ← :obj:`~circuitgenome.sizer.opamp.physics.structure.conventions.stage_cascode`\ (second, second_stage)
        # re-sizing a device changes its gate capacitance, and so the node it loads
        c1_of_gm2, c2_of_gm3 ← :obj:`~circuitgenome.sizer.opamp.gmid.refine.rnmc._node_cap_at`\ (second), _node_cap_at(third)
-       amplifier ← :obj:`~circuitgenome.sizer.opamp.physics.loop.rnmc.RnmcAmplifier`\ (chain's stages, the caps, spec.cl, c1_of_gm2, c2_of_gm3)
+       # a wider second-stage device also loads the cascode's node, which lowers its pole
+       pole2_of_gm2 ← :obj:`~circuitgenome.sizer.opamp.physics.extract.stage_chain.cascode_pole_of_gm`\ (second, cascode)
+       amplifier ← :obj:`~circuitgenome.sizer.opamp.physics.loop.rnmc.RnmcAmplifier`\ (chain's stages, the caps, spec.cl, c1_of_gm2, c2_of_gm3, pole2_of_gm2)
 
        # raise gm2 first, then Cc2, and lower gm3 only as a last resort
        candidate ← :obj:`~circuitgenome.sizer.opamp.physics.loop.rnmc.stabilize_rnmc`\ (amplifier, gm2_max, gm3_min, the phase-margin target)

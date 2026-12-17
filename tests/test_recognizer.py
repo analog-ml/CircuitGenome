@@ -206,6 +206,15 @@ _TWO_STAGE_COMBOS = [
     ("differential_pair_nmos_degenerated", "folded_cascode_load_nmos_input_single_output", "resistor_tail_gnd",        "indirect_compensation",            "common_source_pmos",  "common_drain_nmos"),
     ("differential_pair_pmos_degenerated", "folded_cascode_load_pmos_input_single_output", "resistor_tail_vdd",        "miller_cap",                       "common_source_nmos",       None),
     ("inverter_based_input",               "folded_cascode_load_pmos_input_single_output", _CANONICAL_TAIL,            "miller_cap_with_nulling_resistor", "common_source_nmos",       "common_drain_pmos"),
+    # The cascoded common-source stages (issue #544).  A folded or telescopic
+    # cascode load's output leg has the same four-device shape (a rail-side
+    # device and a cascode on each side of one node), so those loads are here.
+    ("differential_pair_pmos",             "active_load_nmos",                             "current_mirror_tail_pmos", "miller_cap",                       "cascode_common_source_nmos", None),
+    ("differential_pair_nmos",             "active_load_pmos",                             "resistor_tail_gnd",        "indirect_compensation",            "cascode_common_source_pmos", None),
+    ("differential_pair_pmos",             "folded_cascode_load_pmos_input_single_output", "cascode_current_mirror_tail_pmos", "miller_cap_with_nulling_resistor", "cascode_common_source_nmos", None),
+    ("differential_pair_nmos_degenerated", "folded_cascode_load_nmos_input_single_output", "current_mirror_tail_nmos", "miller_cap",                       "cascode_common_source_pmos", "common_drain_nmos"),
+    ("differential_pair_pmos",             "telescopic_cascode_load_wideswing_pmos",       "resistor_tail_vdd",        "indirect_compensation",            "cascode_common_source_nmos", "common_drain_pmos"),
+    ("differential_pair_nmos",             "resistor_load_vdd",                            "cascode_current_mirror_tail_nmos", "miller_cap",               "cascode_common_source_pmos", "common_drain_pmos"),
     # fmt: on
 ]
 
@@ -330,6 +339,10 @@ _TWO_STAGE_FULLY_DIFF_COMBOS = [
     ("differential_pair_nmos",              "active_load_pmos",                                     "current_mirror_tail_nmos",          "resistive_sense_cmfb_pmos_mirror",  "miller_cap",                       "miller_cap",                       "common_source_pmos",  None),
     ("differential_pair_pmos",              "active_load_nmos",                                     "current_mirror_tail_pmos",          "resistive_sense_cmfb_pmos_mirror",  "miller_cap",                       "miller_cap",                       "common_source_nmos",       "common_drain_pmos"),
     ("differential_pair_nmos",              "active_load_pmos",                                     "current_mirror_tail_nmos",          "resistive_sense_cmfb_pmos_mirror",  "miller_cap",                       "miller_cap",                       "common_source_pmos",  "common_drain_nmos"),
+    # The cascoded common-source stages (issue #544), plain and buffered.
+    ("differential_pair_pmos",              "folded_cascode_load_pmos_input_differential_output",  "current_mirror_tail_pmos",          "resistive_sense_cmfb_pmos_mirror",  "miller_cap",                       "indirect_compensation",            "cascode_common_source_nmos", None),
+    ("differential_pair_nmos",              "folded_cascode_load_nmos_input_differential_output",  "cascode_current_mirror_tail_nmos",  "dda_cmfb_nmos_mirror",              "miller_cap_with_nulling_resistor",  "miller_cap",                       "cascode_common_source_pmos", "common_drain_nmos"),
+    ("differential_pair_nmos",              "current_source_load_pmos",                             "current_mirror_tail_nmos",          "resistive_sense_cmfb_pmos_mirror",  "miller_cap",                       "miller_cap",                       "cascode_common_source_pmos", None),
     # fmt: on
 ]
 
@@ -435,6 +448,19 @@ _THREE_STAGE_SE_COMBOS = [
      "common_source_nmos", "noninverting_stage_nmos", None, "miller_cap", "miller_cap"),
     (_RNMC_SE_PLAIN, "differential_pair_nmos", "active_load_pmos", "resistor_tail_gnd",
      "common_source_pmos", "noninverting_stage_pmos", None, "indirect_compensation", "indirect_compensation"),
+    # The cascoded common-source stage (issue #544) in each scheme's inverting
+    # slot: the second stage under RNMC, the third under NMC.
+    (_RNMC_SE_PLAIN, "differential_pair_pmos", "folded_cascode_load_pmos_input_single_output",
+     "current_mirror_tail_pmos", "cascode_common_source_nmos", "noninverting_stage_nmos", None,
+     "miller_cap", "miller_cap_with_nulling_resistor"),
+    (_RNMC_SE_BUF, "differential_pair_nmos", "active_load_pmos", "current_mirror_tail_nmos",
+     "cascode_common_source_pmos", "noninverting_stage_pmos", "common_drain_nmos",
+     "indirect_compensation", "miller_cap"),
+    (_NMC_SE_PLAIN, "differential_pair_pmos", "active_load_nmos", "resistor_tail_vdd",
+     "noninverting_stage_nmos", "cascode_common_source_nmos", None, "miller_cap", "miller_cap"),
+    (_NMC_SE, "differential_pair_nmos", "folded_cascode_load_nmos_input_single_output",
+     "cascode_current_mirror_tail_nmos", "noninverting_stage_pmos", "cascode_common_source_pmos",
+     "common_drain_pmos", "miller_cap_with_nulling_resistor", "indirect_compensation"),
     (_RNMC_SE_PLAIN, "differential_pair_nmos", "active_load_pmos", "cascode_current_mirror_tail_nmos",
      "common_source_pmos", "noninverting_stage_nmos", None, "indirect_compensation", "miller_cap"),
     # Buffered RNMC (CS ss + non-inverting ts + follower output_stage):
@@ -472,6 +498,13 @@ _THREE_STAGE_FD_COMBOS = [
     # Covers both cmfb variants, all 3 comp variants, CS/ota gain stages and
     # both followers, both polarities, degenerated pairs. Topology selection
     # mirrors the SE combos.
+    # The cascoded common-source stage (issue #544), in the inverting slot:
+    (_RNMC_FD_PLAIN, "differential_pair_pmos", "folded_cascode_load_pmos_input_differential_output",
+     "current_mirror_tail_pmos", "resistive_sense_cmfb_pmos_mirror",
+     "cascode_common_source_nmos", "noninverting_stage_nmos", None, "miller_cap", "miller_cap"),
+    (_NMC_FD_PLAIN, "differential_pair_nmos", "folded_cascode_load_nmos_input_differential_output",
+     "current_mirror_tail_nmos", "dda_cmfb_nmos_mirror",
+     "noninverting_stage_pmos", "cascode_common_source_pmos", None, "miller_cap", "indirect_compensation"),
     # Plain RNMC FD (CS ss + non-inverting ts; issue #236):
     (_RNMC_FD_PLAIN, "differential_pair_pmos", "folded_cascode_load_pmos_input_differential_output",
      "current_mirror_tail_pmos", "resistive_sense_cmfb_pmos_mirror",

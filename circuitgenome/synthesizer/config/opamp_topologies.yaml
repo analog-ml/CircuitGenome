@@ -118,9 +118,13 @@ topologies:
       - {slot: bias_gen,     port: out6,  net: net_bias6}
       - {slot: bias_gen,     port: out7,  net: net_bias7}
       - {slot: bias_gen,     port: out8,  net: net_bias8}
+      - {slot: bias_gen,     port: out10, net: net_bias10}
+      - {slot: bias_gen,     port: out11, net: net_bias11}
       - {slot: second_stage, port: in,    net: net_mid}
       - {slot: second_stage, port: out,   net: out}
       - {slot: second_stage, port: bias,  net: net_bias5}
+      - {slot: second_stage, port: bias_casc,      net: net_bias10}
+      - {slot: second_stage, port: bias_casc_load, net: net_bias11}
       - {slot: compensation, port: in,    net: net_mid}
       - {slot: compensation, port: out,   net: out}
 
@@ -166,6 +170,8 @@ topologies:
       - {slot: bias_gen,        port: out6,  net: net_bias6}
       - {slot: bias_gen,        port: out7,  net: net_bias7}
       - {slot: bias_gen,        port: out8,  net: net_bias8}
+      - {slot: bias_gen,        port: out10, net: net_bias10}
+      - {slot: bias_gen,        port: out11, net: net_bias11}
       - {slot: cmfb,            port: in1,   net: outp}
       - {slot: cmfb,            port: in2,   net: outn}
       - {slot: cmfb,            port: vref,  net: vcm_ref}
@@ -175,12 +181,16 @@ topologies:
       - {slot: second_stage_p,  port: in,    net: net_loadout2}
       - {slot: second_stage_p,  port: out,   net: outp}
       - {slot: second_stage_p,  port: bias,  net: net_bias5}
+      - {slot: second_stage_p,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_p,  port: bias_casc_load, net: net_bias11}
       - {slot: comp_p,          port: in,    net: net_loadout2}
       - {slot: comp_p,          port: out,   net: outp}
       # Negative output: second stage driven by diff pair output1
       - {slot: second_stage_n,  port: in,    net: net_loadout1}
       - {slot: second_stage_n,  port: out,   net: outn}
       - {slot: second_stage_n,  port: bias,  net: net_bias5}
+      - {slot: second_stage_n,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_n,  port: bias_casc_load, net: net_bias11}
       - {slot: comp_n,          port: in,    net: net_loadout1}
       - {slot: comp_n,          port: out,   net: outn}
 
@@ -231,12 +241,20 @@ topologies:
       - {slot: bias_gen,     port: out6,  net: net_bias6}
       - {slot: bias_gen,     port: out7,  net: net_bias7}
       - {slot: bias_gen,     port: out8,  net: net_bias8}
+      - {slot: bias_gen,     port: out10, net: net_bias10}
+      - {slot: bias_gen,     port: out11, net: net_bias11}
+      - {slot: bias_gen,     port: out12, net: net_bias12}
+      - {slot: bias_gen,     port: out13, net: net_bias13}
       - {slot: second_stage, port: in,    net: net_mid1}
       - {slot: second_stage, port: out,   net: net_mid2}
       - {slot: second_stage, port: bias,  net: net_bias5}
+      - {slot: second_stage, port: bias_casc,      net: net_bias10}
+      - {slot: second_stage, port: bias_casc_load, net: net_bias11}
       - {slot: third_stage,  port: in,    net: net_mid2}
       - {slot: third_stage,  port: out,   net: out}
       - {slot: third_stage,  port: bias,  net: net_bias6}
+      - {slot: third_stage,  port: bias_casc,      net: net_bias12}
+      - {slot: third_stage,  port: bias_casc_load, net: net_bias13}
       - {slot: comp1,        port: in,    net: net_mid1}
       - {slot: comp1,        port: out,   net: out}
       - {slot: comp2,        port: in,    net: net_mid2}
@@ -291,12 +309,20 @@ topologies:
       - {slot: bias_gen,     port: out6,  net: net_bias6}
       - {slot: bias_gen,     port: out7,  net: net_bias7}
       - {slot: bias_gen,     port: out8,  net: net_bias8}
+      - {slot: bias_gen,     port: out10, net: net_bias10}
+      - {slot: bias_gen,     port: out11, net: net_bias11}
+      - {slot: bias_gen,     port: out12, net: net_bias12}
+      - {slot: bias_gen,     port: out13, net: net_bias13}
       - {slot: second_stage, port: in,    net: net_mid1}
       - {slot: second_stage, port: out,   net: net_mid2}
       - {slot: second_stage, port: bias,  net: net_bias5}
+      - {slot: second_stage, port: bias_casc,      net: net_bias10}
+      - {slot: second_stage, port: bias_casc_load, net: net_bias11}
       - {slot: third_stage,  port: in,    net: net_mid2}
       - {slot: third_stage,  port: out,   net: out}
       - {slot: third_stage,  port: bias,  net: net_bias6}
+      - {slot: third_stage,  port: bias_casc,      net: net_bias12}
+      - {slot: third_stage,  port: bias_casc_load, net: net_bias13}
       - {slot: comp1,        port: in,    net: net_mid1}
       - {slot: comp1,        port: out,   net: out}
       - {slot: comp2,        port: in,    net: net_mid1}
@@ -351,6 +377,10 @@ topologies:
       - {slot: bias_gen,        port: out6,  net: net_bias6}
       - {slot: bias_gen,        port: out7,  net: net_bias7}
       - {slot: bias_gen,        port: out8,  net: net_bias8}
+      - {slot: bias_gen,        port: out10, net: net_bias10}
+      - {slot: bias_gen,        port: out11, net: net_bias11}
+      - {slot: bias_gen,        port: out12, net: net_bias12}
+      - {slot: bias_gen,        port: out13, net: net_bias13}
       - {slot: cmfb,            port: in1,   net: outp}
       - {slot: cmfb,            port: in2,   net: outn}
       - {slot: cmfb,            port: vref,  net: vcm_ref}
@@ -360,9 +390,13 @@ topologies:
       - {slot: second_stage_p,  port: in,    net: net_loadout2}
       - {slot: second_stage_p,  port: out,   net: net_mid2_p}
       - {slot: second_stage_p,  port: bias,  net: net_bias5}
+      - {slot: second_stage_p,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_p,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_p,   port: in,    net: net_mid2_p}
       - {slot: third_stage_p,   port: out,   net: outp}
       - {slot: third_stage_p,   port: bias,  net: net_bias6}
+      - {slot: third_stage_p,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_p,   port: bias_casc_load, net: net_bias13}
       - {slot: comp1_p,         port: in,    net: net_loadout2}
       - {slot: comp1_p,         port: out,   net: outp}
       - {slot: comp2_p,         port: in,    net: net_mid2_p}
@@ -371,9 +405,13 @@ topologies:
       - {slot: second_stage_n,  port: in,    net: net_loadout1}
       - {slot: second_stage_n,  port: out,   net: net_mid2_n}
       - {slot: second_stage_n,  port: bias,  net: net_bias5}
+      - {slot: second_stage_n,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_n,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_n,   port: in,    net: net_mid2_n}
       - {slot: third_stage_n,   port: out,   net: outn}
       - {slot: third_stage_n,   port: bias,  net: net_bias6}
+      - {slot: third_stage_n,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_n,   port: bias_casc_load, net: net_bias13}
       - {slot: comp1_n,         port: in,    net: net_loadout1}
       - {slot: comp1_n,         port: out,   net: outn}
       - {slot: comp2_n,         port: in,    net: net_mid2_n}
@@ -428,6 +466,10 @@ topologies:
       - {slot: bias_gen,        port: out6,  net: net_bias6}
       - {slot: bias_gen,        port: out7,  net: net_bias7}
       - {slot: bias_gen,        port: out8,  net: net_bias8}
+      - {slot: bias_gen,        port: out10, net: net_bias10}
+      - {slot: bias_gen,        port: out11, net: net_bias11}
+      - {slot: bias_gen,        port: out12, net: net_bias12}
+      - {slot: bias_gen,        port: out13, net: net_bias13}
       - {slot: cmfb,            port: in1,   net: outp}
       - {slot: cmfb,            port: in2,   net: outn}
       - {slot: cmfb,            port: vref,  net: vcm_ref}
@@ -437,9 +479,13 @@ topologies:
       - {slot: second_stage_p,  port: in,    net: net_loadout2}
       - {slot: second_stage_p,  port: out,   net: net_mid2_p}
       - {slot: second_stage_p,  port: bias,  net: net_bias5}
+      - {slot: second_stage_p,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_p,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_p,   port: in,    net: net_mid2_p}
       - {slot: third_stage_p,   port: out,   net: outp}
       - {slot: third_stage_p,   port: bias,  net: net_bias6}
+      - {slot: third_stage_p,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_p,   port: bias_casc_load, net: net_bias13}
       - {slot: comp1_p,         port: in,    net: net_loadout2}
       - {slot: comp1_p,         port: out,   net: outp}
       - {slot: comp2_p,         port: in,    net: net_loadout2}
@@ -448,9 +494,13 @@ topologies:
       - {slot: second_stage_n,  port: in,    net: net_loadout1}
       - {slot: second_stage_n,  port: out,   net: net_mid2_n}
       - {slot: second_stage_n,  port: bias,  net: net_bias5}
+      - {slot: second_stage_n,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_n,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_n,   port: in,    net: net_mid2_n}
       - {slot: third_stage_n,   port: out,   net: outn}
       - {slot: third_stage_n,   port: bias,  net: net_bias6}
+      - {slot: third_stage_n,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_n,   port: bias_casc_load, net: net_bias13}
       - {slot: comp1_n,         port: in,    net: net_loadout1}
       - {slot: comp1_n,         port: out,   net: outn}
       - {slot: comp2_n,         port: in,    net: net_loadout1}
@@ -506,9 +556,13 @@ topologies:
       - {slot: bias_gen,     port: out6,  net: net_bias6}
       - {slot: bias_gen,     port: out7,  net: net_bias7}
       - {slot: bias_gen,     port: out8,  net: net_bias8}
+      - {slot: bias_gen,     port: out10, net: net_bias10}
+      - {slot: bias_gen,     port: out11, net: net_bias11}
       - {slot: second_stage, port: in,    net: net_mid}
       - {slot: second_stage, port: out,   net: net_ampout}
       - {slot: second_stage, port: bias,  net: net_bias5}
+      - {slot: second_stage, port: bias_casc,      net: net_bias10}
+      - {slot: second_stage, port: bias_casc_load, net: net_bias11}
       - {slot: output_stage, port: in,    net: net_ampout}
       - {slot: output_stage, port: out,   net: out}
       - {slot: output_stage, port: bias,  net: net_bias6}
@@ -559,6 +613,8 @@ topologies:
       - {slot: bias_gen,        port: out6,  net: net_bias6}
       - {slot: bias_gen,        port: out7,  net: net_bias7}
       - {slot: bias_gen,        port: out8,  net: net_bias8}
+      - {slot: bias_gen,        port: out10, net: net_bias10}
+      - {slot: bias_gen,        port: out11, net: net_bias11}
       - {slot: cmfb,            port: in1,   net: outp}
       - {slot: cmfb,            port: in2,   net: outn}
       - {slot: cmfb,            port: vref,  net: vcm_ref}
@@ -568,6 +624,8 @@ topologies:
       - {slot: second_stage_p,  port: in,    net: net_loadout2}
       - {slot: second_stage_p,  port: out,   net: net_ampout_p}
       - {slot: second_stage_p,  port: bias,  net: net_bias5}
+      - {slot: second_stage_p,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_p,  port: bias_casc_load, net: net_bias11}
       - {slot: output_stage_p,  port: in,    net: net_ampout_p}
       - {slot: output_stage_p,  port: out,   net: outp}
       - {slot: output_stage_p,  port: bias,  net: net_bias6}
@@ -577,6 +635,8 @@ topologies:
       - {slot: second_stage_n,  port: in,    net: net_loadout1}
       - {slot: second_stage_n,  port: out,   net: net_ampout_n}
       - {slot: second_stage_n,  port: bias,  net: net_bias5}
+      - {slot: second_stage_n,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_n,  port: bias_casc_load, net: net_bias11}
       - {slot: output_stage_n,  port: in,    net: net_ampout_n}
       - {slot: output_stage_n,  port: out,   net: outn}
       - {slot: output_stage_n,  port: bias,  net: net_bias6}
@@ -631,12 +691,20 @@ topologies:
       - {slot: bias_gen,     port: out7,  net: net_bias7}
       - {slot: bias_gen,     port: out8,  net: net_bias8}
       - {slot: bias_gen,     port: out9,  net: net_bias9}
+      - {slot: bias_gen,     port: out10, net: net_bias10}
+      - {slot: bias_gen,     port: out11, net: net_bias11}
+      - {slot: bias_gen,     port: out12, net: net_bias12}
+      - {slot: bias_gen,     port: out13, net: net_bias13}
       - {slot: second_stage, port: in,    net: net_mid1}
       - {slot: second_stage, port: out,   net: net_mid2}
       - {slot: second_stage, port: bias,  net: net_bias5}
+      - {slot: second_stage, port: bias_casc,      net: net_bias10}
+      - {slot: second_stage, port: bias_casc_load, net: net_bias11}
       - {slot: third_stage,  port: in,    net: net_mid2}
       - {slot: third_stage,  port: out,   net: net_ampout}
       - {slot: third_stage,  port: bias,  net: net_bias6}
+      - {slot: third_stage,  port: bias_casc,      net: net_bias12}
+      - {slot: third_stage,  port: bias_casc_load, net: net_bias13}
       - {slot: output_stage, port: in,    net: net_ampout}
       - {slot: output_stage, port: out,   net: out}
       - {slot: output_stage, port: bias,  net: net_bias9}
@@ -690,12 +758,20 @@ topologies:
       - {slot: bias_gen,     port: out7,  net: net_bias7}
       - {slot: bias_gen,     port: out8,  net: net_bias8}
       - {slot: bias_gen,     port: out9,  net: net_bias9}
+      - {slot: bias_gen,     port: out10, net: net_bias10}
+      - {slot: bias_gen,     port: out11, net: net_bias11}
+      - {slot: bias_gen,     port: out12, net: net_bias12}
+      - {slot: bias_gen,     port: out13, net: net_bias13}
       - {slot: second_stage, port: in,    net: net_mid1}
       - {slot: second_stage, port: out,   net: net_mid2}
       - {slot: second_stage, port: bias,  net: net_bias5}
+      - {slot: second_stage, port: bias_casc,      net: net_bias10}
+      - {slot: second_stage, port: bias_casc_load, net: net_bias11}
       - {slot: third_stage,  port: in,    net: net_mid2}
       - {slot: third_stage,  port: out,   net: net_ampout}
       - {slot: third_stage,  port: bias,  net: net_bias6}
+      - {slot: third_stage,  port: bias_casc,      net: net_bias12}
+      - {slot: third_stage,  port: bias_casc_load, net: net_bias13}
       - {slot: output_stage, port: in,    net: net_ampout}
       - {slot: output_stage, port: out,   net: out}
       - {slot: output_stage, port: bias,  net: net_bias9}
@@ -754,6 +830,10 @@ topologies:
       - {slot: bias_gen,        port: out7,  net: net_bias7}
       - {slot: bias_gen,        port: out8,  net: net_bias8}
       - {slot: bias_gen,        port: out9,  net: net_bias9}
+      - {slot: bias_gen,        port: out10, net: net_bias10}
+      - {slot: bias_gen,        port: out11, net: net_bias11}
+      - {slot: bias_gen,        port: out12, net: net_bias12}
+      - {slot: bias_gen,        port: out13, net: net_bias13}
       - {slot: cmfb,            port: in1,   net: outp}
       - {slot: cmfb,            port: in2,   net: outn}
       - {slot: cmfb,            port: vref,  net: vcm_ref}
@@ -763,9 +843,13 @@ topologies:
       - {slot: second_stage_p,  port: in,    net: net_loadout2}
       - {slot: second_stage_p,  port: out,   net: net_mid2_p}
       - {slot: second_stage_p,  port: bias,  net: net_bias5}
+      - {slot: second_stage_p,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_p,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_p,   port: in,    net: net_mid2_p}
       - {slot: third_stage_p,   port: out,   net: net_ampout_p}
       - {slot: third_stage_p,   port: bias,  net: net_bias6}
+      - {slot: third_stage_p,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_p,   port: bias_casc_load, net: net_bias13}
       - {slot: output_stage_p,  port: in,    net: net_ampout_p}
       - {slot: output_stage_p,  port: out,   net: outp}
       - {slot: output_stage_p,  port: bias,  net: net_bias9}
@@ -777,9 +861,13 @@ topologies:
       - {slot: second_stage_n,  port: in,    net: net_loadout1}
       - {slot: second_stage_n,  port: out,   net: net_mid2_n}
       - {slot: second_stage_n,  port: bias,  net: net_bias5}
+      - {slot: second_stage_n,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_n,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_n,   port: in,    net: net_mid2_n}
       - {slot: third_stage_n,   port: out,   net: net_ampout_n}
       - {slot: third_stage_n,   port: bias,  net: net_bias6}
+      - {slot: third_stage_n,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_n,   port: bias_casc_load, net: net_bias13}
       - {slot: output_stage_n,  port: in,    net: net_ampout_n}
       - {slot: output_stage_n,  port: out,   net: outn}
       - {slot: output_stage_n,  port: bias,  net: net_bias9}
@@ -838,6 +926,10 @@ topologies:
       - {slot: bias_gen,        port: out7,  net: net_bias7}
       - {slot: bias_gen,        port: out8,  net: net_bias8}
       - {slot: bias_gen,        port: out9,  net: net_bias9}
+      - {slot: bias_gen,        port: out10, net: net_bias10}
+      - {slot: bias_gen,        port: out11, net: net_bias11}
+      - {slot: bias_gen,        port: out12, net: net_bias12}
+      - {slot: bias_gen,        port: out13, net: net_bias13}
       - {slot: cmfb,            port: in1,   net: outp}
       - {slot: cmfb,            port: in2,   net: outn}
       - {slot: cmfb,            port: vref,  net: vcm_ref}
@@ -847,9 +939,13 @@ topologies:
       - {slot: second_stage_p,  port: in,    net: net_loadout2}
       - {slot: second_stage_p,  port: out,   net: net_mid2_p}
       - {slot: second_stage_p,  port: bias,  net: net_bias5}
+      - {slot: second_stage_p,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_p,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_p,   port: in,    net: net_mid2_p}
       - {slot: third_stage_p,   port: out,   net: net_ampout_p}
       - {slot: third_stage_p,   port: bias,  net: net_bias6}
+      - {slot: third_stage_p,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_p,   port: bias_casc_load, net: net_bias13}
       - {slot: output_stage_p,  port: in,    net: net_ampout_p}
       - {slot: output_stage_p,  port: out,   net: outp}
       - {slot: output_stage_p,  port: bias,  net: net_bias9}
@@ -861,9 +957,13 @@ topologies:
       - {slot: second_stage_n,  port: in,    net: net_loadout1}
       - {slot: second_stage_n,  port: out,   net: net_mid2_n}
       - {slot: second_stage_n,  port: bias,  net: net_bias5}
+      - {slot: second_stage_n,  port: bias_casc,      net: net_bias10}
+      - {slot: second_stage_n,  port: bias_casc_load, net: net_bias11}
       - {slot: third_stage_n,   port: in,    net: net_mid2_n}
       - {slot: third_stage_n,   port: out,   net: net_ampout_n}
       - {slot: third_stage_n,   port: bias,  net: net_bias6}
+      - {slot: third_stage_n,   port: bias_casc,      net: net_bias12}
+      - {slot: third_stage_n,   port: bias_casc_load, net: net_bias13}
       - {slot: output_stage_n,  port: in,    net: net_ampout_n}
       - {slot: output_stage_n,  port: out,   net: outn}
       - {slot: output_stage_n,  port: bias,  net: net_bias9}

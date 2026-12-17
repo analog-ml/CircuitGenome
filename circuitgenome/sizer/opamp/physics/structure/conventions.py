@@ -6,7 +6,8 @@ This file holds every naming assumption the sizer makes:
 
 It also answers the structural questions those names settle -- how many gain
 stages, whether the outputs are fully differential, which device drives the
-first stage's output -- so each is decided in one place.  Questions that need
+first stage's output, which net a gain stage's signal leaves on -- so each is
+decided in one place.  Questions that need
 the wiring rather than the names are in :mod:`.recognition`.  The rail net
 names, which any circuit type shares, are in
 :mod:`~circuitgenome.sizer.network.rails`.
@@ -27,6 +28,7 @@ from collections.abc import Collection
 from circuitgenome.synthesizer.models import Device
 
 from ....models import TransistorSizing
+from ....network.rails import RAILS
 
 # KCL
 # -----------
@@ -131,6 +133,37 @@ def next_stage_signal_device(slot_transistors: dict[str, list[Device]]) -> Devic
     return None
 
 
+def stage_cascode(signal: Device, stage_devs: list[Device]) -> Device | None:
+    """The cascode stacked on a gain stage's signal device.
+
+    A cascoded common-source stage (issue #544) puts a device of the signal
+    device's own type between it and the stage's output: its source on the
+    signal device's drain, its gate on a bias rail.
+
+    :param signal: the stage's signal device.
+    :param stage_devs: the devices of the stage's slot.
+    :returns: the cascode, or ``None`` when the signal device drives the
+        stage's output itself.
+    """
+    drain = signal.terminals.get("d")
+    return next((d for d in stage_devs
+                 if d is not signal and d.type == signal.type
+                 and d.terminals.get("s") == drain and drain not in RAILS), None)
+
+
+def stage_output_net(signal: Device, stage_devs: list[Device]) -> str | None:
+    """The net a gain stage's signal current leaves on.
+
+    :param signal: the stage's signal device.
+    :param stage_devs: the devices of the stage's slot.
+    :returns: the drain of the cascode on the signal device
+        (:func:`stage_cascode`), or the signal device's own drain without
+        one.  On a non-inverting stage that is its mirror's diode node: its
+        signal device has no cascode.
+    """
+    return (stage_cascode(signal, stage_devs) or signal).terminals.get("d")
+
+
 # Structure read from the deduplicated device map
 # -----------
 # ``all_transistors`` is ref -> (device, owning slot), each device once.
@@ -164,9 +197,13 @@ def third_stage_input_refs(all_transistors: dict[str, tuple[Device, str]]) -> li
     :param all_transistors: ref -> ``(device, slot)``, each device once.
     :returns: the refs, in ``all_transistors`` order.
     """
+    second_stages: dict[str, list[Device]] = {}
+    for device, slot in all_transistors.values():
+        if slot in SECOND_STAGE_SLOTS:
+            second_stages.setdefault(slot, []).append(device)
     second_stage_outputs = {
-        device.terminals.get("d") for device, slot in all_transistors.values()
-        if slot in SECOND_STAGE_SLOTS and is_signal_device(device)}
+        stage_output_net(device, devs) for devs in second_stages.values()
+        for device in devs if is_signal_device(device)}
     return [ref for ref, (device, slot) in all_transistors.items()
             if slot in THIRD_STAGE_SLOTS
             and device.terminals.get("g") in second_stage_outputs]

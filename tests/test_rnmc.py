@@ -442,6 +442,24 @@ def test_stabilize_raises_gm2_first():
     assert candidate.phase_margin_deg >= 60
 
 
+def test_stabilize_sees_a_cascode_pole_that_falls_as_gm2_rises():
+    """Issue #544: more gm2 is a wider signal device, which loads the node of
+    the cascode on it.  The search reads the pole at each gm2 it tries: a
+    pole that stays fast gives the plain search's answer, and one that
+    collapses as gm2 grows leaves no gm2 that meets the targets."""
+    start = rnmc.RnmcAmplifier(loop(20e-6, 0.23e-3, GM3, c=(0.0, C2, 0.0)),
+                               (CC1, CC2), CL)
+    plain = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)
+    fast = rnmc.stabilize_rnmc(replace(start, pole2_of_gm2=lambda gm2: 1e12),
+                               gm2_max=20e-3, phase_margin_min_deg=60)
+    assert (fast.gm2, fast.cc2_f, fast.gm3) == pytest.approx(
+        (plain.gm2, plain.cc2_f, plain.gm3))
+    slow = rnmc.stabilize_rnmc(
+        replace(start, pole2_of_gm2=lambda gm2: 1e6 * (0.23e-3 / gm2) ** 2),
+        gm2_max=20e-3, phase_margin_min_deg=60)
+    assert plain.meets_targets and not slow.meets_targets
+
+
 def test_stabilize_leaves_a_stable_amplifier_alone():
     start = rnmc.RnmcAmplifier(loop(20e-6, 10e-3, 1e-3), (CC1, CC2), CL)
     candidate = rnmc.stabilize_rnmc(start, gm2_max=20e-3, phase_margin_min_deg=60)

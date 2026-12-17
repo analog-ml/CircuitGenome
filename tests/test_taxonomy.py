@@ -9,6 +9,8 @@ from circuitgenome.sizer.opamp.physics.structure.conventions import (
     is_fully_differential,
     next_stage_signal_device,
     sized_signal_device,
+    stage_cascode,
+    stage_output_net,
     third_stage_input_refs,
 )
 from circuitgenome.sizer import TransistorSizing
@@ -24,6 +26,15 @@ def D(ref, t, **term):
 def _stage(name, gate):
     return [D(f"m1_{name}", "nmos", g=gate, d=f"o_{name}", s="vss!"),
             D(f"m2_{name}", "pmos", g="net_bias1", d=f"o_{name}", s="vdd!")]
+
+
+# A cascoded common-source stage (#544): a cascode on the signal device and
+# one on the load, each gated from its own bias net.
+def _cascoded_stage(name, gate):
+    return [D(f"m1_{name}", "nmos", g=gate, d=f"casn_{name}", s="vss!"),
+            D(f"m2_{name}", "nmos", g="net_bias10", d=f"o_{name}", s=f"casn_{name}"),
+            D(f"m3_{name}", "pmos", g="net_bias5", d=f"casp_{name}", s="vdd!"),
+            D(f"m4_{name}", "pmos", g="net_bias11", d=f"o_{name}", s=f"casp_{name}")]
 
 
 def test_gain_stage_count():
@@ -100,3 +111,36 @@ def test_third_stage_input_refs_are_the_devices_a_second_stage_output_gates():
     all_transistors = {d.ref: (d, "second_stage") for d in second}
     all_transistors.update({d.ref: (d, "third_stage") for d in third})
     assert third_stage_input_refs(all_transistors) == ["m1_third_stage"]
+
+
+def test_a_cascoded_second_stage_gates_the_third_stage_from_its_cascodes_drain():
+    """The second stage's output is its cascode's drain, not the signal
+    device's (#544): the RNMC search must still find the third stage's input."""
+    second = _cascoded_stage("second_stage", "net_o1")
+    third = [D("m1_third_stage", "nmos", g="o_second_stage", d="net_x", s="vss!"),
+             D("m2_third_stage", "pmos", g="net_x", d="net_x", s="vdd!"),
+             D("m3_third_stage", "pmos", g="net_x", d="out", s="vdd!")]
+    all_transistors = {d.ref: (d, "second_stage") for d in second}
+    all_transistors.update({d.ref: (d, "third_stage") for d in third})
+    assert third_stage_input_refs(all_transistors) == ["m1_third_stage"]
+
+
+def test_a_stages_cascode_is_the_same_type_device_on_the_signal_devices_drain():
+    signal, cascode, load, load_cascode = _cascoded_stage("second_stage", "net_o1")
+    devs = [signal, cascode, load, load_cascode]
+    assert stage_cascode(signal, devs) is cascode
+    assert stage_output_net(signal, devs) == "o_second_stage"
+    # The load's cascode is not the signal device's, whatever the order.
+    assert stage_cascode(signal, [load_cascode, load, signal]) is None
+
+
+def test_a_plain_or_non_inverting_stage_has_no_cascode():
+    """Its output net is the signal device's own drain: the output of a
+    common-source stage, the mirror's diode node of a non-inverting one."""
+    plain = _stage("second_stage", "net_o1")
+    assert stage_cascode(plain[0], plain) is None
+    assert stage_output_net(plain[0], plain) == "o_second_stage"
+    mirror = [D("m1", "nmos", g="net_o1", d="net_x", s="vss!"),
+              D("m2", "pmos", g="net_x", d="net_x", s="vdd!"),
+              D("m3", "pmos", g="net_x", d="out", s="vdd!")]
+    assert stage_output_net(mirror[0], mirror) == "net_x"

@@ -23,73 +23,100 @@ docstring.
 Key observations
 ----------------
 
-From the run recorded below (commit ``3622e05``, 1,254 circuits, 942
+From the run recorded below (commit ``4b0236f``, 1,254 circuits, 909
 simulated).  These notes are hand-written; re-check them when the snapshot is
 regenerated.
 
 * **Fully-differential results cover only resistive-sense CMFB designs.**
   The sizer knows a difference-difference (DDA) CMFB holds the output
-  common mode only within ±0.24 V of mid-supply (#276), so it rejects all 307
+  common mode only within ±0.24 V of mid-supply (#276), so it rejects all 311
   sampled DDA designs against this page's 1.1 V / 2.0 V swing spec — they
-  are the *Bias-infeasible (sizer)* column below.  Each fully-differential
-  template keeps the 45–53 resistive-sense designs of its 100.
-* **Every simulated circuit now counts for gain, GBW and phase margin**
-  (942, was 617).  47 single-ended designs with a resistor first-stage load
-  had their gain withheld by a railing check that misfired in weak inversion
-  (#289), and 278 three-stage designs sat above a stale 150 dB open-loop
-  bench ceiling that now follows each design's GBW (#292).
-* **Gain lands within ~3 dB (median) on every template** (pooled −0.7 dB,
-  p10 −4.8 dB).  One-stage designs moved from −3.1 to −1.4 dB once their
-  resistor loads were biased at the input common mode (#288).  Buffered
-  single-ended templates still read 2–3 dB low, and the buffered RNMC
-  templates keep a tail to −11…−12 dB.
+  are most of the *Bias-infeasible (sizer)* column below.  Each
+  fully-differential template keeps 38–54 resistive-sense designs of its
+  100.
+* **Half of the multi-stage sample has the cascoded gain stage** (#544,
+  :ref:`gmid-cascoded-stage`): 616 of the 1,200 two- and three-stage
+  circuits, 422 of them simulated, against 433 of the 584 without it.  The
+  stage measures a median gain of 138 dB where the plain stage's designs
+  measure 120 dB, and it is read as closely: gain −0.2 dB at the median
+  (p10 −3.8 dB), GBW −5 %, phase margin −0.5° (p10–p90 −3.0…+1.0°), power
+  +1.3 %, output swing within 0.15 V.  Three things are particular to it:
+
+  - The sizer turns away 29 of its sizings because its open-loop model
+    predicts an oscillation: 13 nested-Miller and 4 reversed-nested-Miller
+    buffered single-ended designs, and 5 and 7 of their fully-differential
+    forms.  Behind an output follower the stage's output carries almost no
+    capacitance, the Miller loop around the stage is fast, and the
+    cascode's pole falls inside it.
+  - 26 of the 422 simulated designs do not settle after the slew bench's
+    step, so they have no slew rate, though the open-loop sweep reads a
+    healthy phase margin.  Nine are unbuffered nested-Miller designs, each
+    with a bare Miller capacitor around the cascoded third stage (all 36
+    such designs with a resistor in series with that capacitor settle);
+    15 are buffered three-stage designs and 2 are unbuffered
+    fully-differential nested-Miller ones.
+  - Five unbuffered nested-Miller designs measure a phase margin far under
+    their prediction: four predicted at 98° measure 28–39°, and one
+    predicted at 34° measures 12°.
+* **Every simulated circuit counts for gain and GBW** (909), and 897 for
+  phase margin: 12 one-stage designs with a resistor load have no mirror
+  pole to place one from.  No design sits above the open-loop bench
+  ceiling, which follows each design's GBW (#292); the highest measured
+  gain is 190 dB.
+* **Gain lands within ~2 dB (median) on every template** (pooled −0.5 dB,
+  p10 −4.1 dB), from −2.1 dB on the buffered two-stage and nested-Miller
+  fully-differential templates to +1.4 dB on unbuffered RNMC single-ended.
+  One-stage designs read 1.4 dB low.  A buffered design's prediction now
+  counts its output follower's gain, 0.2 to 1.1 dB under 1 (#544): the
+  buffered single-ended templates read 1.3, 1.8 and 0.2 dB low (were 2–3 dB).
+  The buffered RNMC templates keep a tail to −11…−13 dB.
 * **GBW is within 3–7 % (median) on every template** (pooled −5 %).  The
   5 % does not come from the gate capacitances: reading each gate's
   AC-measured ``Cgs``, overlaps included, in place of the intrinsic one from
   ``fT``, and a two-stage amplifier's second-stage ``Cgd`` across ``Cc``,
-  moves no template's median by more than 0.3 points (#469).  The
-  one-stage tail is gone (p10 −8 %, worst −15 %; was −65 % and −92 %): it was
-  the resistor-loaded designs' broken bias (#288).  42 single-ended designs
-  with a resistor first-stage load now read the other way, measuring 10–25 %
-  above the prediction; half of them are newly counted (#289).
-* **Phase margin is within ±1.5° (median) on every multi-stage template**
-  (pooled 0.0°, p10–p90 −2.1…+1.5°).  One-stage designs read 2.8° low.
-  Fully-differential RNMC designs now read both halves together through the
-  CMFB (#331): their medians are +1.2° buffered and 0.0° unbuffered (were
-  +1.4° and +0.8° before it), and their worst +2.1°.  Six unbuffered NMC
-  designs, counted since #292, are predicted at 40–48° but measure 95–96°
-  (worst +55°).
+  moves no template's median by more than 0.3 points (#469).  37
+  single-ended designs with a resistor first-stage load read the other
+  way, measuring 10–25 % above the prediction.
+* **Phase margin is within ±1.8° (median) on every template** (pooled
+  −0.4°, p10–p90 −2.6…+1.2°).  One-stage designs read 1.8° low.  Unbuffered
+  two-stage designs read 1.7° low, and it is the cascoded stage's doing:
+  3.1° low with it and 0.8° without on the single-ended template, because
+  the signal device under a cascode has about 6 % less ``gm`` than the
+  table says (:ref:`gmid-cascoded-stage`).  Five unbuffered nested-Miller
+  designs with the plain stage are predicted at 40–45° but measure 93–94°
+  (worst +55°).  The bench now measures phase from the true DC phase
+  (#544): its sweep starts at 1 mHz, and a design above about 160 dB
+  already lags there, which used to read its margin 1° or more high.
 * **Slew rate is within ±5 % (median) on 10 of 13 templates** (pooled +3 %,
-  p90 +11 %, worst +48 %; was +13 % and +70 %).  The bench now resolves fast
-  edges and gives no slew rate to an output that oscillates after the step —
-  5 unbuffered NMC designs (#295).  The misses — two-stage and unbuffered NMC
-  single-ended at +9 % and +12 %, unbuffered RNMC single-ended at −5 % — come
+  p90 +10 %, worst +57 %).  The bench gives no slew rate to an output that
+  oscillates after the step: 4 one-stage designs and the 26 with the
+  cascoded stage above.  The misses — two-stage and unbuffered NMC
+  single-ended at +8 % and +12 %, unbuffered RNMC single-ended at −7 % — come
   from multi-phase large-signal edges rather than a missing current limit.
-  One-stage resistor-loaded designs now read up to ~30 % low (p10 −27 %),
+  One-stage resistor-loaded designs read up to ~30 % low (p10 −27 %),
   likely the current the load resistor itself draws during the edge.
-* **Power is within 1.5–3.5 % (median) on every template** (pooled +2.1 %,
-  p10–p90 +1.1…+3.9 %, worst +5.3 %; was −24 %).  The prediction now sums
-  the current leaving the positive rail, as the bench measures it, instead
-  of one branch per slot (#291); the off-chip reference current is left out
-  of both.
+* **Power is within 1.3–2.4 % (median) on every template** (pooled +1.8 %,
+  p10–p90 +0.6…+3.5 %, worst +5.3 %).  The prediction sums the current
+  leaving the positive rail, as the bench measures it (#291); the off-chip
+  reference current is left out of both.
 * **Output swing is within 0.25 V (median) on every template**, and on the
   safe side: the model predicts slightly less swing than SPICE measures
-  (pooled +0.15 V at the top, −0.16 V at the bottom).  Buffered
-  fully-differential designs used to miss by 0.6–0.8 V on one side; their
-  two outputs swing as mirror images around mid-supply, so the follower's
-  tighter side bounds both, and the model now says so (#283).  The largest
-  remaining misses, up to ~0.5 V, are single-ended NMC designs.
+  (pooled +0.14 V at the top, −0.15 V at the bottom).  A buffered
+  fully-differential design's two outputs swing as mirror images around
+  mid-supply, so the follower's tighter side bounds both (#283).  The
+  cascoded stage is read like the plain one: the bench follows the output
+  past the cascode's knee, and its swing moves by about 0.05 V.  The
+  largest misses, up to ~0.45 V, are three single-ended designs.
 * **Single-ended CMRR and PSRR+ are within ~2 dB (median) on every
-  single-ended template**, one-stage PSRR+ aside at −3.4 dB (were 16–48 dB
-  and 17–27 dB under-predicted).  They now come
-  from a DC solve of the whole sized circuit (#294): on the 430 single-ended
+  single-ended template**, one-stage PSRR+ aside at −3.4 dB.  They come
+  from a DC solve of the whole sized circuit (#294): on the 416 single-ended
   designs without a telescopic cascode load, CMRR lands at −1.0 dB median
-  (p10–p90 −17…+6 dB) and PSRR+ at −0.7 dB (−5…+4 dB).  The 219 telescopic
+  (p10–p90 −19…+8 dB) and PSRR+ at −0.7 dB (−5…+4 dB).  The 217 telescopic
   designs are deliberately kept on the old closed form, which under-predicts
-  them (+40 dB CMRR, +41 dB PSRR+ median) — the solve cannot see the ~1 mV
+  them (+40 dB CMRR, +40 dB PSRR+ median) — the solve cannot see the ~1 mV
   drain imbalance that sets their floor and would over-predict them instead.
 * **Fully-differential CMRR and PSRR stay under-predicted** by 27–34 dB and
-  12–23 dB (median).  The bench reports the worst of eight PDK mismatch
+  8–24 dB (median).  The bench reports the worst of eight PDK mismatch
   draws (#261); the model has no mismatch term, and the technology files
   carry no mismatch coefficients to build one from.
 
@@ -660,29 +687,29 @@ predicted*: the cutoff error's in percentage points (the metric is itself a
 fraction of the cutoff), the passband gain error's, the peaking's and the
 stopband attenuation's in dB, and the power's as a percentage of the
 prediction.  Re-render with ``python scripts/gen_prediction_error.py render
---type filter`` and re-sample with its ``run --type filter --n 324``.
+--type filter`` and re-sample with its ``run --type filter --n 648``.
 
 Key filter observations
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``2049c46``, 1,080 filters, all 1,080
+From the run recorded below (commit ``4b0236f``, 2,052 filters, all 2,052
 simulated).  These notes are hand-written; re-check them when the snapshot is
 regenerated.
 
-* **The response is read closely.**  Over all 1,080 filters the cutoff error
-  is measured 0.28 points above its prediction at the median, and +0.05 to
+* **The response is read closely.**  Over all 2,052 filters the cutoff error
+  is measured 0.27 points above its prediction at the median, and +0.04 to
   +0.75 points between the 10th and 90th percentiles.  Between the same
   percentiles the stopband attenuation is within 0.3 dB, and the passband
   gain error and the peaking within 0.02 dB.  The
   prediction is the whole sized circuit's node equations, and the bench
   reads its sweep with the same function, so little is left to differ.
 * **The model is slightly optimistic about the cutoff.**  The measured
-  cutoff error is the larger of the two in 1,029 of the 1,080 filters.  The
+  cutoff error is the larger of the two in 1,943 of the 2,052 filters.  The
   benchmark's 5 % bound sits where many two-stage multiple-feedback filters
-  land (their measured median is 4.8 %, and 5.0 % with a buffered op-amp),
-  so the quarter point matters: 42 filters are predicted to meet the spec
-  and measured to miss it, 33 of them two-stage multiple-feedback (25 of
-  those buffered), and 1 the other way.  For the other 1,037 the prediction
+  land (their measured median is 4.7 %, and 5.2 % with a buffered op-amp),
+  so the quarter point matters: 81 filters are predicted to meet the spec
+  and measured to miss it, 53 of them two-stage multiple-feedback (45 of
+  those buffered), and 4 the other way.  For the other 1,967 the prediction
   and the measurement agree on the verdict.
 * **A one-stage op-amp's leak in a Sallen-Key filter is read 0.3 dB low.**
   The stopband attenuation of the one-stage Sallen-Key filters is measured
@@ -690,48 +717,61 @@ regenerated.
   signal leaking through ``c1`` past the op-amp's output, which the model
   has, a little too small.
 * **An op-amp that rings in feedback is seen, but its height is misread.**
-  Thirty-six two-stage Sallen-Key filters (12 plain, 24 buffered), all with
-  a resistor load and a resistor tail in their op-amp, are predicted to
-  peak by 4–11 dB and measured to peak by 5–20 dB: 28 higher than
-  predicted, by 2–12 dB, and 8 lower, by 2–6 dB.  They carry the worst
-  errors of the run: +28 points of cutoff error, +5.2 dB of gain error,
-  +11.8 dB of peaking.  Fifty-eight filters in all are off by more than
-  2 points of cutoff error or 0.5 dB of gain error or peaking, every one
-  two-stage with a resistor-loaded op-amp, and none changes its verdict:
-  53 are rejected and 5 accepted on either reading.
-* **The power is read 1.9 % low**, +0.7 to +3.5 % between the 10th and 90th
+  Seventy-two two-stage Sallen-Key filters (24 unbuffered, 48 buffered),
+  all with a resistor load and a resistor tail in their op-amp, are
+  predicted to peak by 4–11 dB and measured to peak by 4–24 dB: 57 higher
+  than predicted, by 1–15 dB, and 15 lower, by 2–6 dB.  They carry the worst
+  errors of the run: +30 points of cutoff error, +5.6 dB of gain error,
+  +15 dB of peaking.  In all, 119 filters are off by more than 2 points of
+  cutoff error or 0.5 dB of gain error or peaking, every one two-stage with
+  a resistor-loaded op-amp, and none changes its verdict: 114 are rejected
+  and 5 accepted on either reading.
+* **The power is read 1.6 % low**, +0.4 to +2.8 % between the 10th and 90th
   percentiles.  The filters whose op-amp has a resistor tail are the ones
   read high, by up to 10 %: their current is set by a resistor, not mirrored
   from the bias current.
-* **The benchmark accepts 596 of 1,080, and the shape of the op-amp
-  decides.**  A design run (``design --all --type filter``) accepts 144 of
-  the 162 two-stage Sallen-Key filters and 283 of the 324 buffered ones,
-  82 of the 162 two-stage multiple-feedback filters and 82 of the 324
+* **The benchmark accepts 1,104 of 2,052, and the shape of the op-amp
+  decides.**  A design run (``design --all --type filter``) accepts 272 of
+  the 324 two-stage Sallen-Key filters and 563 of the 648 buffered ones,
+  142 of the 324 two-stage multiple-feedback filters and 122 of the 648
   buffered ones, 5 of the 54 one-stage Sallen-Key filters and none of the
   54 one-stage multiple-feedback filters.  At 1 MHz a one-stage op-amp
   needs more bias current than the 2 mW bound allows: the sizer raises the
   current until the power reaches the bound (the one-stage filters' median
   is 2.0 mW) and the cutoff error is still 7 % (Sallen-Key) or 12 %
   (multiple-feedback) at the median.  A two-stage Sallen-Key filter meets
-  the spec at a median of 0.68 mW.  The two-stage multiple-feedback filters
-  that fail miss the power bound alone (40), the cutoff and the power (29)
-  or the cutoff alone (11).
+  the spec at a median of 0.80 mW.  The two-stage multiple-feedback filters
+  that fail miss the power bound alone (100), the cutoff and the power (62)
+  or the cutoff alone (20).
 * **At this benchmark the output follower costs more than it gives**
   (#545).  The follower's branch adds current: a buffered Sallen-Key filter
-  draws 0.91 mW at the median against 0.68 mW, and a buffered
-  multiple-feedback filter 2.1 mW against 1.8 mW.  It does not bring the
-  cutoff closer: the multiple-feedback median is 5.0 % against 4.8 %.  So
-  310 of
-  the 324 buffered Sallen-Key filters fit the 2 mW bound, and 113 of the
-  324 buffered multiple-feedback filters, where 93 of the 162 plain ones
-  do.  The buffered multiple-feedback filters that fail miss the cutoff and
-  the power (133), the power alone (78) or the cutoff alone (31).  The
-  follower's type matters there: 66 of the 162 with a PMOS follower are
-  accepted, and 16 of the 162 with an NMOS one.  The resistor the follower
-  is there to drive is 32 kΩ or more at this cutoff, which a second stage
-  drives without help.  A smaller resistor, or a resistive load on the
-  filter's output, is where a follower would earn its current; this
-  benchmark has neither.
+  draws 1.0 mW at the median against 0.80 mW, and a buffered
+  multiple-feedback filter 2.3 mW against 2.0 mW.  It does not bring the
+  cutoff closer: the multiple-feedback median is 5.2 % against 4.7 %.  So
+  616 of the 648 buffered Sallen-Key filters fit the 2 mW bound, and 173 of
+  the 648 buffered multiple-feedback filters, where 162 of the 324
+  unbuffered ones do.  The buffered multiple-feedback filters that fail
+  miss the cutoff and the power (314), the power alone (158) or the cutoff
+  alone (51).  The follower's type matters there: 96 of the 324 with a PMOS
+  follower are accepted, and 26 of the 324 with an NMOS one.  The resistor
+  the follower is there to drive is 32 kΩ or more at this cutoff, which a
+  second stage drives without help.  A smaller resistor, or a resistive
+  load on the filter's output, is where a follower would earn its current;
+  this benchmark has neither.
+* **A cascoded second stage costs power and changes little else** (#544).
+  Half of the two-stage filters have the cascoded common-source stage
+  (:ref:`synthesizer-cascoded-stage`) in their op-amp: 508 of those 972 are
+  accepted, against 596 of the 1,080 without it.  The gain it adds does
+  nothing for a filter whose op-amp already has 80 dB.  Its two cascode
+  bias legs draw about 0.2 mW: a two-stage Sallen-Key filter takes 0.89 mW
+  at the median with it and 0.68 mW without.  The Sallen-Key filters can
+  spare that (128 of 162 accepted against 144, and 280 of 324 buffered
+  against 283).  The multiple-feedback filters, already near the 2 mW
+  bound, cannot (60 of 162 against 82, and 40 of 324 buffered against 82).
+  The response is read as closely as without it, with one difference: the
+  stopband attenuation of the unbuffered Sallen-Key filters that have it is
+  measured 0.5 dB under its prediction at the median.  The 1,080 filters
+  without the stage measure exactly as they did before it was added.
 
 .. include:: prediction_error/filter/tables.inc
 

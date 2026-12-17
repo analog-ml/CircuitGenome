@@ -108,6 +108,17 @@ def test_no_gain_reported_when_the_first_stage_is_open():
     assert "gain_db" not in m
 
 
+def test_gain_counts_the_output_followers_gain():
+    """A follower passes gm/(gm + g) of its gate's swing (#544): with a body
+    effect of 0.125·gm that is 1.02 dB under the gain stages' product."""
+    bare = evaluate_metrics(_chain((1e-3, 1e6), (2e-3, 5e5)), _spec())[0]
+    buffered = evaluate_metrics(
+        _chain((1e-3, 1e6), (2e-3, 5e5),
+               output_buffer=olr.Buffer(0.1, 10e-15, 12.5e-3)), _spec())[0]
+    assert buffered["gain_db"] == pytest.approx(
+        bare["gain_db"] - 20 * math.log10(1.125))
+
+
 # --------------------------------------------------------------------------- #
 # GBW / PM / slew: what the Miller cap gates
 # --------------------------------------------------------------------------- #
@@ -142,6 +153,22 @@ def test_a_nulling_resistor_cancels_the_output_pole():
     m, _ = evaluate_metrics(_two_stage(14e-3, resistor=True), _spec())
     assert m["phase_margin_deg"] > 85
     assert m["gbw_hz"] / closed_forms.unity_gain_bw(1e-3, 2e-12) == pytest.approx(1.0, abs=0.02)
+
+
+def test_a_cascode_pole_on_the_second_stage_takes_phase_margin():
+    """Issue #544: the second stage's current reaches the output through its
+    cascode, behind a pole.  Far above the crossover it costs nothing; the
+    closer it comes, the more phase margin it takes."""
+    crossover = closed_forms.unity_gain_bw(1e-3, 2e-12)
+
+    def margin(pole_hz):
+        chain = StageChain(
+            stages=(Stage(1e-3, 1e6), Stage(14e-3, 5e5, pole_hz=pole_hz)),
+            cc_pf=2.0, comp_resistors=((True, False),))
+        return evaluate_metrics(chain, _spec())[0]["phase_margin_deg"]
+    assert margin(1000 * crossover) == pytest.approx(margin(None), abs=0.1)
+    assert margin(None) - margin(10 * crossover) > 2.0
+    assert margin(10 * crossover) - margin(3 * crossover) > 2.0
 
 
 def test_gbw_scales_with_the_output_followers_gain():
@@ -670,6 +697,29 @@ def test_unbuffered_headroom_is_the_second_stage_vdsat():
     assert head == pytest.approx((0.15, 0.10))
 
 
+# The same stage with a cascode on each device (#544).
+_CASCODED_SS = [_dev("mn_ss", "nmos", "casn", "mid", "gnd!"),
+                _dev("mn_casc", "nmos", "amp", "net_bias10", "casn"),
+                _dev("mp_ss", "pmos", "casp", "net_bias5", "vdd!"),
+                _dev("mp_casc", "pmos", "amp", "net_bias11", "casp")]
+_CASCODED_SIZING = {**_SIZING, "mn_casc": _sz("mn_casc", 0.12),
+                    "mp_casc": _sz("mp_casc", 0.13)}
+
+
+def test_a_cascoded_stage_is_read_as_one_vdsat_from_each_rail():
+    """Issue #544: a cascoded stage needs two devices saturated on each
+    side, but the swing bench follows the output until the loop's slope
+    falls to 0.7, and the stage's gain keeps it tracking past the cascode's
+    knee: measured swing moves by about 0.05 V.  The estimate stays at the
+    rail-side device's Vdsat, as for the plain stage."""
+    slots = {"second_stage": list(_CASCODED_SS)}
+    view = CircuitView(
+        slot_transistors=slots,
+        all_transistors={d.ref: (d, sl) for sl, devs in slots.items() for d in devs})
+    head = output_swing_headroom(view, _CASCODED_SIZING, _BodyModel(), _spec())
+    assert head == pytest.approx((0.15, 0.10))
+
+
 def test_pmos_follower_lifts_the_low_edge_by_its_vgs():
     """out = in + |Vgs|: the low edge is the driver's Vdsat plus |Vgs|; the
     high edge is the follower's own current source leaving saturation.  The
@@ -1100,6 +1150,95 @@ def test_output_loading_lowers_the_last_stage_rout(monkeypatch):
     assert loaded.stages[0] == bare.stages[0]
     assert loaded.stages[1].rout == pytest.approx(
         1.0 / (1.0 / bare.stages[1].rout + 1e-6))
+
+
+def test_output_loading_behind_a_buffer_loads_the_follower(monkeypatch):
+    """Behind an output follower the averager sits on the follower's output
+    (#544): the gain stage's rout is untouched, and the conductance joins the
+    follower's."""
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import build_stage_chain
+    _, _, args, kw = _sized_build(
+        monkeypatch, "two_stage_opamp_buffered_fully_differential", {})
+    bare = build_stage_chain(*args, **{**kw, "gd_out_extra": 0.0})
+    loaded = build_stage_chain(*args, **{**kw, "gd_out_extra": 1e-6})
+    assert loaded.stages == bare.stages
+    assert loaded.output_buffer.g == pytest.approx(bare.output_buffer.g + 1e-6)
+
+
+_MIRROR_PAIR = {"input_pair": "differential_pair_pmos", "load": "active_load_nmos",
+                "tail_current": "current_mirror_tail_pmos",
+                "compensation": "miller_cap"}
+
+
+def test_a_cascoded_stage_is_read_at_its_cascodes_drain(monkeypatch):
+    """Issue #544: the cascode multiplies the stage's output resistance (eight
+    times here, with the cascode at the shortest length), puts a pole on its
+    transconductance, and takes the signal device's gate-drain capacitance
+    off the Miller cap."""
+    two_stage = "two_stage_opamp_single_ended"
+    _, plain = _sized_chain(monkeypatch, two_stage, {
+        **_MIRROR_PAIR, "second_stage": "common_source_nmos"})
+    m, cascoded = _sized_chain(monkeypatch, two_stage, {
+        **_MIRROR_PAIR, "second_stage": "cascode_common_source_nmos"})
+    assert cascoded.stages[0].rout == pytest.approx(plain.stages[0].rout, rel=0.01)
+    assert cascoded.stages[1].gm == pytest.approx(plain.stages[1].gm, rel=0.05)
+    assert cascoded.stages[1].rout > 5 * plain.stages[1].rout
+    assert plain.stages[1].pole_hz is None and plain.miller_cgd_f > 0.0
+    assert cascoded.stages[1].pole_hz > 50 * m["gbw_hz"]
+    assert cascoded.miller_cgd_f == 0.0
+
+
+def test_docs_gmid_sizing_flow_cascoded_stage(monkeypatch):
+    """The worked example of docs/theory/gmid_sizing_flow.rst, "A cascoded
+    gain stage": the plain and the cascoded second stage of one op-amp."""
+    two_stage = "two_stage_opamp_single_ended"
+    plain_m, plain = _sized_chain(monkeypatch, two_stage, {
+        **_MIRROR_PAIR, "second_stage": "common_source_nmos"})
+    m, chain, (_view, sizing, _model, _spec_), _ = _sized_build(monkeypatch, two_stage, {
+        **_MIRROR_PAIR, "second_stage": "cascode_common_source_nmos"})
+
+    def stage_gain_db(stage):
+        return 20 * math.log10(stage.gm * stage.rout)
+    assert plain.stages[1].rout == pytest.approx(0.40e6, rel=0.02)
+    assert stage_gain_db(plain.stages[1]) == pytest.approx(44.4, abs=0.2)
+    assert plain_m["gain_db"] == pytest.approx(81.3, abs=0.1)
+    cascode = sizing["mn2_second_stage"]
+    assert (cascode.w_um, cascode.l_um) == pytest.approx((3.6, 0.28))
+    assert chain.stages[1].rout == pytest.approx(3.2e6, rel=0.02)
+    assert stage_gain_db(chain.stages[1]) == pytest.approx(62.7, abs=0.2)
+    assert m["gain_db"] == pytest.approx(99.6, abs=0.1)
+    assert chain.stages[1].pole_hz == pytest.approx(5.3e9, rel=0.02)
+    assert m["gbw_hz"] == pytest.approx(6.8e6, rel=0.01)
+    assert (plain_m["phase_margin_deg"], m["phase_margin_deg"]) == pytest.approx(
+        (55.6, 55.6), abs=0.05)
+
+
+def test_a_cascodes_pole_falls_as_its_signal_device_widens(monkeypatch):
+    """Issue #544: at twice the gm the signal device is wider and puts more
+    capacitance on the cascode's node, so the pole is lower; at its sized gm
+    the function returns the chain's own pole."""
+    from circuitgenome.sizer.opamp.physics.extract.stage_chain import cascode_pole_of_gm
+    _, chain, (view, sizing, model, _spec_), _ = _sized_build(
+        monkeypatch, "two_stage_opamp_single_ended",
+        {**_MIRROR_PAIR, "second_stage": "cascode_common_source_nmos"})
+    devs = {d.ref: d for d in view.slot_transistors["second_stage"]}
+    signal, cascode = devs["mn1_second_stage"], devs["mn2_second_stage"]
+    pole_of_gm = cascode_pole_of_gm(signal, cascode, model, sizing)
+    gm = model.gm("nmos", sizing[signal.ref].w_um, sizing[signal.ref].l_um,
+                  sizing[signal.ref].ids_a)
+    assert pole_of_gm(gm) == pytest.approx(chain.stages[1].pole_hz, rel=0.02)
+    assert pole_of_gm(2 * gm) < 0.8 * pole_of_gm(gm)
+    assert cascode_pole_of_gm(signal, None, model, sizing) is None
+
+
+def test_a_predicted_oscillation_makes_the_sizing_infeasible():
+    """The open-loop model reports exactly 0° for a right-half-plane pole
+    (#544); any other margin, or none, passes."""
+    from circuitgenome.sizer.opamp.gmid.pipeline import check_loop_stability
+    warnings, feasible = check_loop_stability({"phase_margin_deg": 0.0})
+    assert not feasible and "right-half-plane pole" in warnings[0]
+    assert check_loop_stability({"phase_margin_deg": 12.0}) == ([], True)
+    assert check_loop_stability({"gain_db": 80.0}) == ([], True)
 
 
 def test_a_resistor_tail_stands_in_only_without_a_transistor_tail(monkeypatch):
