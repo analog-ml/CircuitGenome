@@ -60,9 +60,10 @@ range, driving the spec's load capacitor.  The load is not optional: a
 one-stage op-amp's output settles against it, and without one the cascode
 followers ring.
 
-The derived spec asks for no gain and no speed.  A one-stage op-amp's speed
-follows its bias current, not a target, and what the sized follower reaches
-is read from the sized circuit in step 3.
+For a one-stage op-amp the derived spec asks for no gain and no speed.  Its
+speed follows its bias current, not a target, and what the sized follower
+reaches is read from the sized circuit in step 3.  A two-stage op-amp is
+asked for a bandwidth and a phase margin (:ref:`sample-hold-sizing-two-stage`).
 
 Step 2: the switch and the hold capacitor
 -----------------------------------------
@@ -179,6 +180,67 @@ level.  A telescopic cascode has gain only in a narrow window around the
 level it was sized for; a 0.7 V range reaches past it at both ends, where it
 is slow.  Resistor loads have very little gain.
 
+.. _sample-hold-sizing-two-stage:
+
+A two-stage follower
+--------------------
+
+The ``sample_hold_two_stage_buffer`` template (issue #547) uses a two-stage
+op-amp as the follower.  A second stage multiplies the gain, and a
+follower's tracking error is about its input step divided by its gain, so
+the output rests much closer to the held value.
+
+The cost is stability.  A follower feeds its whole output back, the hardest
+case for an op-amp, and a two-stage op-amp is only stable in feedback with a
+**compensation capacitor** that slows its first stage on purpose.  The
+op-amp sizer plans that capacitor for a bandwidth and a phase margin, so the
+two-stage follower is asked for both: a phase margin of
+:data:`~circuitgenome.sizer.sample_hold.sizer.FOLLOWER_PHASE_MARGIN_DEG`, and
+the bandwidth that lets it settle in its share of the acquisition time:
+
+.. literalinclude:: ../../circuitgenome/sizer/sample_hold/sizer.py
+   :pyobject: follower_bandwidth_hz
+
+At the example's 300 ns bound the follower's share is 225 ns.  A 0.7 V step
+settles to 1 mV in ``ln(700)`` = 6.55 time constants, so the time constant
+is 34 ns and the bandwidth 4.6 MHz.
+
+Nothing else changes.  The track phase is read from the same time-stepping
+network, which now also carries the compensation capacitor between the two
+nodes it joins.  With the same input pair and tail as in the table above, a
+Miller capacitor and a PMOS common-source second stage:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 22
+
+   * - Follower's first-stage load
+     - Acquisition time
+     - Tracking error
+   * - Folded cascode
+     - 104 ns
+     - under 0.1 mV
+   * - Current mirror
+     - 76 ns
+     - 0.1 mV
+   * - Telescopic cascode
+     - 89 ns
+     - under 0.1 mV
+   * - Resistors
+     - 71 ns
+     - 97 mV
+
+The mirror load's 8 mV is gone, and the telescopic cascode no longer has to
+swing its own output across the range, so it is fast again.  Each follower
+draws 0.2 mW more: the second stage's branch.
+
+The resistor load is worse than with one stage.  Its resistors drop a fixed
+voltage, and the second stage's gate needs a voltage of its own.  The two
+differ by about 0.2 V here, and the follower makes up for it by shifting
+current between its two input devices, which shows as an offset between
+input and output.  The op-amp sizer seeds the resistors before it settles
+the second stage (:doc:`gmid_sizing_flow`), so it does not close this gap.
+
 How well it predicts
 --------------------
 
@@ -195,6 +257,11 @@ on each of the four loads above):
   6.1 mV and 7.6 mV.  A transmission gate's two charges partly cancel, and
   what is left is read less well: 0.30 mV predicted, 0.45 to 0.66 mV
   measured.
+
+On the four two-stage followers of the second table the acquisition time is
+predicted within 20 %, and read low (76 ns against 89 ns for the mirror
+load); the tracking error within 0.05 mV, or 6 mV for the resistor load's
+0.1 V; and the power within 1 %.
 
 What is left out
 ----------------

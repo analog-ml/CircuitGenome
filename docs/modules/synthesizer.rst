@@ -1151,13 +1151,16 @@ image: it conducts while its gate is low, and passes high inputs.  A
 transmission gate is the two in parallel, and conducts over the whole supply
 at the cost of a second device and a second clock phase.
 
-**Template.**  ``sample_hold_one_stage_buffer`` embeds ``one_stage_opamp``
+**Templates.**  ``sample_hold_one_stage_buffer`` embeds ``one_stage_opamp``
 (:ref:`synthesizer-embeds`) as a unity-gain follower and adds the
 ``sampling_switch`` and ``hold_capacitor`` slots.
+``sample_hold_two_stage_buffer`` (issue #547) does the same around
+``two_stage_opamp_single_ended``.
 
 .. literalinclude:: ../../circuitgenome/synthesizer/config/sample_hold_topologies.yaml
    :language: yaml
    :start-at: - name: sample_hold_one_stage_buffer
+   :end-before: # ── TWO-STAGE FOLLOWER
 
 **The follower.**  The op-amp's output is tied to its inverting input, ``in2``
 in ``one_stage_opamp``, so the output sits at the level of its other input:
@@ -1167,13 +1170,21 @@ Its input moves with the signal, so the op-amp's input range bounds the
 signal range: an NMOS input pair covers the upper part of the supply and a
 PMOS pair the lower.
 
+**The two-stage follower.**  A second stage multiplies the op-amp's gain, so
+the output rests closer to the held value: a tenth of a millivolt where a
+mirror-loaded one-stage follower is several millivolts off.  The second
+stage inverts once more, so the inverting input is ``in1`` and the template's
+``nets`` entry is the other way round.  The op-amp's compensation capacitor
+keeps it stable with its whole output fed back, and the sizer plans it for
+that (:ref:`sample-hold-sizing-two-stage`).
+
 **Ports.**  ``ibias``, ``clk``, ``clkb``, ``in``, ``out``, ``vdd!`` and
 ``gnd!``.  ``clk`` is high and ``clkb`` low while the circuit tracks.  Both
 are ports of every circuit, whichever its switch reads, so one bench drives
 them all: an NMOS switch leaves ``clkb`` unused and a PMOS switch ``clk``.
 
-No rule of its own filters this type.  Every one-stage op-amp is built with
-each switch:
+No rule of its own filters this type.  Every one-stage op-amp and every
+two-stage single-ended op-amp is built with each switch:
 
 .. include:: ../topology_counts_sample_hold.rst
 

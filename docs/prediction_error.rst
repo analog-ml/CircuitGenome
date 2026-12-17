@@ -957,14 +957,17 @@ builds, sized by ``size_sample_hold`` and measured by
 (``examples/sample_hold_specs/spec_gf180.yaml``, #513).  Errors are *measured
 − predicted*, each as a percentage of the prediction.  Re-render with
 ``python scripts/gen_prediction_error.py render --type sample_hold`` and
-re-sample with its ``run --type sample_hold --n 162``.
+re-sample with its ``run --type sample_hold --n 972``.
 
 Key sample-and-hold observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``6a2ac39``, 162 sample-and-holds, 162
-simulated).  These notes are hand-written; re-check them when the snapshot is
-regenerated.
+From the run recorded below (commit ``b6b9cca``, 1,134 sample-and-holds, all
+simulated: 162 with a one-stage follower and 972 with a two-stage one,
+#547).  These notes are hand-written; re-check them when the snapshot is
+regenerated.  The first group is about the one-stage followers, whose 162
+rows are the same, to the last digit, as before the two-stage template was
+added; the second about the two-stage ones.
 
 * **The acquisition time is read within 11 %**, and within 7 % between the
   10th and 90th percentiles, with a median of +1 %.  The prediction follows
@@ -998,5 +1001,46 @@ regenerated.
   pedestal's error does not change a verdict here: an NMOS switch
   and a transmission gate are under the 2 mV bound in both, and a PMOS switch
   far over it in both.
+
+The 972 two-stage followers (``sample_hold_two_stage_buffer``):
+
+* **A second stage takes the tracking error away.**  A two-stage follower
+  with a mirror load rests 0.06 to 0.9 mV from its input, where the
+  one-stage one is 8.7 to 12.7 mV off; with a telescopic load 0.03 to
+  2.4 mV, and with a folded cascode 0.03 to 0.12 mV.  The prediction is
+  within 0.25 mV on all 756 of them.
+* **It is fast.**  The mirror loads settle in 59 to 109 ns and the
+  telescopic loads in 56 to 147 ns, where a one-stage telescopic follower
+  takes 252 to 497 ns: the first stage no longer has to swing its own
+  output across the input range.  The acquisition time is read 2 % low at
+  the median, between 3.5 % high and 12 % low from the 10th to the 90th
+  percentile, and off by more than 20 % on 14 circuits (22 % high to 43 %
+  low).  A two-stage follower rings a little before it settles, and how
+  long that takes is harder to read than a single exponential.
+* **The resistor loads rest 0.1 to 1.3 V off, and the prediction says so.**
+  A resistor load drops a fixed voltage, and the second stage's gate needs
+  a voltage of its own; the two differ by 0.1 to 0.2 V
+  (:ref:`sample-hold-sizing-two-stage`).  The follower makes up for it with
+  an offset between input and output, at least 0.1 V on all 216 and up to
+  the whole range where a resistor tail's current also moves with the
+  input.  The prediction reads it within 11 mV.  None is accepted.
+* **The power is the bound that decides.**  A second stage adds its branch,
+  0.2 mW here, and the benchmark's 600 µW was set for one stage: 657 of the
+  972 are over it, every folded cascode among them (0.67 to 0.94 mW).  The
+  power is read within 2.1 % between the 10th and 90th percentiles, and
+  within 12 % at worst.
+* **The pedestal is the switch's, as with one stage**: 1.27 to 1.30 mV
+  measured behind an NMOS switch against 1.44 mV predicted, 1.62 mV behind a
+  transmission gate against 1.06 mV, and 14.5 to 14.9 mV behind a PMOS
+  switch against 12.3 mV (the resistor loads aside, whose output moves too
+  far for the reading to be the switch's alone).
+* **The benchmark accepts 120 of 972**: 72 with a mirror load and 48 with a
+  telescopic one, half behind an NMOS switch and half behind a transmission
+  gate, spread evenly over the three compensation networks.  Only 12 have
+  the cascoded second stage (#544), whose two bias legs lift the median
+  power from 0.59 mW to 0.74 mW.
+* **The predicted verdict is right for 960 of 972.**  The twelve it gets
+  wrong are within 1 % of the power bound: six predicted to fit it that do
+  not, and six the other way.
 
 .. include:: prediction_error/sample_hold/tables.inc
