@@ -473,6 +473,51 @@ def test_the_filter_benchmark_accepts_a_buffered_two_stage_filter(template):
     assert accepted.stage == "accepted", accepted.detail
 
 
+def test_a_filter_of_the_other_response_is_a_sizing_failure():
+    """A template is a low-pass or a high-pass (#546); a spec for the other
+    one turns it away before any sizing."""
+    low_pass_spec = FILTER_SPEC
+    high_pass_spec = replace(FILTER_SPEC, response="highpass")
+    outcome = _evaluate_filter(_filter_item("mfb_highpass_one_stage"), None, _tech(),
+                               low_pass_spec)
+    assert (outcome.stage, outcome.detail) == (
+        "sizing_failed",
+        "'mfb_highpass_one_stage' is a high-pass filter; the spec asks for a low-pass.")
+    outcome = _evaluate_filter(_filter_item("mfb_lowpass_one_stage"), None, _tech(),
+                               high_pass_spec)
+    assert outcome.stage == "sizing_failed" and "is a low-pass filter" in outcome.detail
+    assert type_of("sallen_key_highpass_two_stage_buffered").name == "filter"
+
+
+def test_a_run_over_every_filter_template_keeps_the_specs_response():
+    """``design --all --type filter`` designs the low-pass templates to a
+    low-pass spec and the high-pass ones to a high-pass spec; every other
+    type's templates suit any of its specs."""
+    filters = CIRCUIT_TYPES["filter"]
+    templates = load_circuit_type("filter")[1]
+    high_pass_spec = replace(FILTER_SPEC, response="highpass")
+    low = [t.name for t in templates if filters.suits(t, FILTER_SPEC)]
+    high = [t.name for t in templates if filters.suits(t, high_pass_spec)]
+    assert len(low) == len(high) == 6 and not set(low) & set(high)
+    assert all("lowpass" in name for name in low)
+    assert all("highpass" in name for name in high)
+    ldo = load_circuit_type("ldo")[1][0]
+    assert CIRCUIT_TYPES["ldo"].suits(ldo, None)
+
+
+@ngspice
+def test_the_high_pass_benchmark_accepts_a_two_stage_filter_and_rejects_a_one_stage_one():
+    """At 300 kHz within 2 mW a two-stage multiple-feedback high-pass meets
+    the spec on its measurement; a one-stage op-amp cannot be made fast
+    enough for the passband inside the power bound."""
+    spec = load_filter_spec("examples/filter_specs/spec_gf180_highpass.yaml")
+    accepted = _evaluate_filter(_filter_item("mfb_highpass_two_stage", True), None,
+                                _tech(), spec)
+    assert accepted.stage == "accepted", accepted.detail
+    missed = _evaluate_filter(_filter_item("mfb_highpass_one_stage"), None, _tech(), spec)
+    assert missed.stage == "spec_failed" and "power_w" in missed.detail
+
+
 # --- a bandgap candidate ------------------------------------------------------
 
 BANDGAP_YAML = ("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\nvref_error_max_v: 0.02\n"
