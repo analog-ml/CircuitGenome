@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "circuitgenome"
-version = "0.4.0"
-description = "A Python toolkit for analog circuit topology synthesis and recognition, focused on op-amp design."
+version = "0.5.0"
+description = "A Python toolkit for analog circuit topology synthesis, sizing, and recognition: op-amps, LDOs, comparators, VCOs, filters, bandgaps, charge pumps, and sample-and-holds."
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [{name = "Analog ML"}]
 maintainers = [{name = "Analog ML"}]
-keywords = ["analog", "circuit-design", "spice", "eda", "op-amp", "topology-synthesis"]
+keywords = ["analog", "circuit-design", "spice", "eda", "op-amp", "ldo", "comparator", "vco", "filter", "bandgap", "charge-pump", "sample-and-hold", "topology-synthesis", "sizing"]
 requires-python = ">=3.9"
 dependencies = ["pyyaml>=6.0", "ortools>=9.8", "numpy>=1.21"]
 classifiers = [

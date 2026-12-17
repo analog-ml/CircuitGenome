@@ -11,10 +11,19 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-12-17
+
+Seven circuit types join the op-amp: low-dropout regulators (LDOs), clocked
+comparators, ring VCOs, active filters, bandgap references, charge pumps and
+sample-and-holds. Each one is synthesized, sized, measured in ngspice and
+designed to a spec (`synthesize --type`, `design --type`), and has a benchmark
+section on the predicted vs. measured page. A cascoded gain stage doubles the
+two- and three-stage op-amps, so the eight types now build more than 100,000
+circuits. LDOs, comparators and ring VCOs also run on sky130. `synthesize`
+writes each topology into its own folder, which moves its output files.
+
 ### Added
 
-- 📝 The Overview and landing pages describe all eight circuit types, not only op-amps ([#556](https://github.com/analog-ml/CircuitGenome/pull/556)).
-- 📝 The README leads with 100,000+ circuits; the docs count them per circuit type ([#555](https://github.com/analog-ml/CircuitGenome/pull/555)).
 - ✨ `synthesize --type ldo` also builds LDOs with the cascoded gain stage, 972 in all ([#554](https://github.com/analog-ml/CircuitGenome/pull/554)).
 - ✨ `synthesize --type sample_hold` also builds a two-stage follower, 1,134 circuits ([#553](https://github.com/analog-ml/CircuitGenome/pull/553)).
 - ✨ `size_sample_hold` sizes a two-stage follower, compensated for unity gain ([#553](https://github.com/analog-ml/CircuitGenome/pull/553)).
@@ -23,7 +32,6 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ A high-pass filter benchmark spec, and its predicted vs. measured page section ([#552](https://github.com/analog-ml/CircuitGenome/pull/552)).
 - ✨ A cascoded common-source gain stage doubles the two- and three-stage op-amps ([#551](https://github.com/analog-ml/CircuitGenome/pull/551)).
 - ✨ `synthesize --type filter` also builds filters around buffered two-stage op-amps ([#550](https://github.com/analog-ml/CircuitGenome/pull/550)).
-- 📝 The README lists all eight supported circuit types, not only op-amps ([#543](https://github.com/analog-ml/CircuitGenome/pull/543)).
 - ✨ A sample-and-hold benchmark spec, and its predicted vs. measured page section ([#542](https://github.com/analog-ml/CircuitGenome/pull/542)).
 - ✨ `design --type sample_hold` designs sample-and-holds to a sample-and-hold spec ([#541](https://github.com/analog-ml/CircuitGenome/pull/541)).
 - ✨ `simulate_sample_hold` measures a sized sample-and-hold over five cycles in ngspice ([#540](https://github.com/analog-ml/CircuitGenome/pull/540)).
@@ -47,7 +55,6 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ `simulate_filter` measures a sized active filter's response and power in ngspice ([#519](https://github.com/analog-ml/CircuitGenome/pull/519)).
 - ✨ `size_filter` sizes an active filter's op-amp and network and predicts its response ([#518](https://github.com/analog-ml/CircuitGenome/pull/518)).
 - ✨ `synthesize --type filter`: Sallen-Key and multiple-feedback low-pass filters ([#516](https://github.com/analog-ml/CircuitGenome/pull/516)).
-- 📝 The LDO docs list narrow devices and starved current sources as known gaps ([#487](https://github.com/analog-ml/CircuitGenome/pull/487)).
 - ✨ LDOs report how far the output sits from its target, and the benchmarks bound it ([#485](https://github.com/analog-ml/CircuitGenome/pull/485)).
 - ✨ `ldo_two_stage_ea_nmos_pass`: an NMOS-pass LDO with a two-stage error amplifier ([#480](https://github.com/analog-ml/CircuitGenome/pull/480)).
 - ✨ `ldo_one_stage_ea_nmos_pass`: an LDO with an NMOS pass device and a second rail ([#477](https://github.com/analog-ml/CircuitGenome/pull/477)).
@@ -65,14 +72,12 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ `ldo_one_stage_ea_capless`: an LDO template for an output with no large capacitor ([#463](https://github.com/analog-ml/CircuitGenome/pull/463)).
 - ✨ `size_comparator` predicts offset, sizes to `offset_max_v`; the bench measures it ([#449](https://github.com/analog-ml/CircuitGenome/pull/449)).
 - ✨ `synthesize`, `size_comparator` and `design` gain a double-tail comparator ([#457](https://github.com/analog-ml/CircuitGenome/pull/457)).
-- 📝 The prediction-error page gains a VCO section; the VCO benchmark accepts 1 of 4 ([#447](https://github.com/analog-ml/CircuitGenome/pull/447)).
 - ✨ `design --type vco` designs ring VCOs, rejecting any that does not swing fully ([#446](https://github.com/analog-ml/CircuitGenome/pull/446)).
 - ✨ `simulate_vco` measures ring VCOs and reports any that fail to swing rail to rail ([#445](https://github.com/analog-ml/CircuitGenome/pull/445)).
 - ✨ `size_vco` sizes ring VCOs and predicts their frequency range and power ([#444](https://github.com/analog-ml/CircuitGenome/pull/444)).
 - ✨ LDOs get a load-transient droop: predicted, measured and bounded by `droop_max_v` ([#450](https://github.com/analog-ml/CircuitGenome/pull/450)).
 - ✨ `synthesize --type vco` builds current-starved ring VCOs of three and five stages ([#443](https://github.com/analog-ml/CircuitGenome/pull/443)).
 - ✨ `ldo_one_stage_ea_buffered` puts a source follower in front of the LDO's pass gate ([#451](https://github.com/analog-ml/CircuitGenome/pull/451)).
-- 📝 The prediction-error page gains a comparator section; the benchmark accepts 8 of 16 ([#442](https://github.com/analog-ml/CircuitGenome/pull/442)).
 - ✨ `design --type comparator` designs StrongARMs, rejecting any that decides wrong ([#441](https://github.com/analog-ml/CircuitGenome/pull/441)).
 - ✨ `simulate_comparator` measures StrongARMs in ngspice and counts wrong decisions ([#440](https://github.com/analog-ml/CircuitGenome/pull/440)).
 - ✨ `size_comparator` sizes StrongARMs and predicts delay, energy and reset time ([#439](https://github.com/analog-ml/CircuitGenome/pull/439)).
@@ -80,7 +85,6 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - ✨ `synthesize --type comparator` builds 16 clocked StrongARM comparators ([#437](https://github.com/analog-ml/CircuitGenome/pull/437)).
 - ✨ Comparators report the input common-mode range they work over, with spec bounds ([#452](https://github.com/analog-ml/CircuitGenome/pull/452)).
 - ✨ The SPICE toolbox can write clock pulses and read crossings and averages ([#435](https://github.com/analog-ml/CircuitGenome/pull/435)).
-- 📝 The prediction-error page gains an LDO section; the LDO benchmark accepts 2 of 54 ([#412](https://github.com/analog-ml/CircuitGenome/pull/412)).
 - ✨ `design --all --type ldo` designs LDOs end to end ([#411](https://github.com/analog-ml/CircuitGenome/pull/411)).
 - ✨ `simulate_ldo` measures a sized LDO's metrics in ngspice ([#409](https://github.com/analog-ml/CircuitGenome/pull/409)).
 - ✨ `size_ldo` predicts phase margin and raises the error amp's bias to meet it ([#408](https://github.com/analog-ml/CircuitGenome/pull/408)).
@@ -116,6 +120,16 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - 🐛 `size_ldo` drops a bias-current raise that gains too little phase margin ([#466](https://github.com/analog-ml/CircuitGenome/pull/466)).
 - 🐛 `size_comparator` picks the smallest current, not the largest, when both are fast ([#454](https://github.com/analog-ml/CircuitGenome/pull/454)).
 - 🐛 **Breaking:** `synthesize` puts each topology in its own folder, so none is lost ([#436](https://github.com/analog-ml/CircuitGenome/pull/436)).
+
+### Docs
+
+- 📝 The Overview and landing pages describe all eight circuit types, not only op-amps ([#556](https://github.com/analog-ml/CircuitGenome/pull/556)).
+- 📝 The README leads with 100,000+ circuits; the docs count them per circuit type ([#555](https://github.com/analog-ml/CircuitGenome/pull/555)).
+- 📝 The README lists all eight supported circuit types, not only op-amps ([#543](https://github.com/analog-ml/CircuitGenome/pull/543)).
+- 📝 The LDO docs list narrow devices and starved current sources as known gaps ([#487](https://github.com/analog-ml/CircuitGenome/pull/487)).
+- 📝 The prediction-error page gains a VCO section; the VCO benchmark accepts 1 of 4 ([#447](https://github.com/analog-ml/CircuitGenome/pull/447)).
+- 📝 The prediction-error page gains a comparator section; the benchmark accepts 8 of 16 ([#442](https://github.com/analog-ml/CircuitGenome/pull/442)).
+- 📝 The prediction-error page gains an LDO section; the LDO benchmark accepts 2 of 54 ([#412](https://github.com/analog-ml/CircuitGenome/pull/412)).
 
 ## [0.4.0] – 2026-12-07
 
@@ -468,7 +482,8 @@ the `recognize` CLI.
 - 📝 SR Milestone 2 design doc — primitive patterns & multi-level composition ([#43](https://github.com/analog-ml/CircuitGenome/pull/43)).
 - 📝 Remove MVP references and update recognizer coverage ([#50](https://github.com/analog-ml/CircuitGenome/pull/50)).
 
-[Unreleased]: https://github.com/analog-ml/CircuitGenome/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/analog-ml/CircuitGenome/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.5.0
 [0.4.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.4.0
 [0.3.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.3.0
 [0.2.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.2.0
