@@ -278,8 +278,8 @@ templates wire them to rails 10 and 11 for a second stage and 12 and 13 for
 a third (`Demand-driven bias construction`_); both halves of a
 fully-differential stage share them.
 
-An LDO's two-stage error amplifier does not take the stage yet
-(:ref:`compat-error-amplifier`).
+An LDO's two-stage error amplifier takes the stage too (issue #548), since
+it is the two-stage op-amp.
 
 Modular interface contract
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

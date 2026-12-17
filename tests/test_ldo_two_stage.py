@@ -42,6 +42,8 @@ TWO_STAGE = "ldo_two_stage_ea"
 MIRROR = ("differential_pair_nmos", "active_load_pmos", "current_mirror_tail_nmos",
           "common_source_pmos")
 WITH_RESISTOR, PLAIN = "miller_cap_with_nulling_resistor", "miller_cap"
+#: :data:`MIRROR` with the cascoded second stage (#544, in LDOs since #548).
+CASCODED = (*MIRROR[:3], "cascode_common_source_pmos")
 R_REF, C_REF = "r1_compensation", "c1_compensation"
 
 
@@ -187,14 +189,48 @@ def test_the_loop_model_reads_the_compensation_capacitor():
 
 def test_the_two_stage_error_amplifier_reaches_the_pass_gate():
     """A common-source second stage swings nearly rail to rail, so the reach
-    check that stops most one-stage LDOs passes here."""
+    check that stops most one-stage LDOs passes here, with the cascoded
+    second stage (#548) as with the plain one."""
     spec = _benchmark()
     sized = [size_ldo(c, _tech(), spec)
              for c in synthesize({"topology": TWO_STAGE}, circuit_type="ldo")[::9]]
     # The only thing that stops one is a cascode tail with no headroom.
     assert all("cascode tail current source" in r.warnings[0]
                for r in sized if not r.bias_feasible)
-    assert sum(r.bias_feasible for r in sized) >= 14 and len(sized) == 18
+    assert sum(r.bias_feasible for r in sized) >= 28 and len(sized) == 36
+
+
+def test_a_cascoded_second_stage_keeps_the_compensation_and_adds_loop_gain():
+    """Issue #548.  The compensation rule reads the stage's transconductance
+    and the capacitances beside it, which the cascode leaves as they were,
+    so the network is the plain stage's.  The loop model has the cascode's
+    node in it: it reads 13 dB more loop gain at the same phase margin.  The
+    two cascode bias legs draw 20 µA each."""
+    spec = _benchmark()
+    plain, cascoded = (size_ldo(_circuit(*variants, WITH_RESISTOR), _tech(), spec)
+                       for variants in (MIRROR, CASCODED))
+    assert {"mp2_second_stage", "mn2_second_stage"} <= set(cascoded.transistors)
+    assert cascoded.resistors[R_REF] == pytest.approx(plain.resistors[R_REF], rel=1e-3)
+    assert cascoded.capacitors[C_REF] == pytest.approx(plain.capacitors[C_REF], rel=1e-3)
+    assert cascoded.metrics["loop_gain_db"] - plain.metrics["loop_gain_db"] == \
+        pytest.approx(12.8, abs=0.5)
+    assert cascoded.metrics["phase_margin_deg"] == pytest.approx(
+        plain.metrics["phase_margin_deg"], abs=0.5)
+    assert cascoded.metrics["iq_a"] - plain.metrics["iq_a"] == pytest.approx(40e-6, rel=0.01)
+    assert cascoded.bias_feasible and plain.bias_feasible
+
+
+def test_a_cascoded_stages_block_is_a_knob_of_the_ldo():
+    """The knob search turns the error amplifier's own block knobs, so the
+    cascoded stage's block (``stage_cascode``) comes with it."""
+    from circuitgenome.sizer.ldo.knob_search import ldo_knobs
+
+    def names(variants):
+        circuit = _circuit(*variants, WITH_RESISTOR)
+        return {k.name for k in ldo_knobs(circuit, recognize_embedded_opamp(circuit),
+                                          _tech(), SPEC)}
+
+    assert names(CASCODED) - names(MIRROR) == {"stage_cascode.l_mult", "stage_cascode.gm_id"}
 
 
 def test_the_compensations_placements_are_knobs():
@@ -280,3 +316,38 @@ def test_the_designer_accepts_a_two_stage_ldo():
     missed = _evaluate_ldo((1, to_flat_spice(plain, name="circuit_0001"), {}, plain),
                            None, _tech(), spec)
     assert missed.stage == "spec_failed" and "phase_margin_deg" in missed.detail
+
+
+@pytest.mark.spice
+@spice
+def test_a_cascoded_two_stage_ldo_measures_close_to_its_prediction():
+    """Issue #548, on the benchmark: 71.2° measured against 72.4° predicted,
+    and 110.4 dB of loop gain against 116.1 dB (the model reads a cascoded
+    stage's gain high, as it does in the op-amp).  It draws 206 µA, over the
+    200 µA bound its plain twin meets at 168 µA."""
+    spec, circuit = _benchmark(), _circuit(*CASCODED, WITH_RESISTOR)
+    sizing = size_ldo(circuit, _tech(), spec)
+    measured = simulate_ldo(to_flat_spice(circuit), sizing, _tech(), spec)
+    assert measured["notes"] == []
+    assert measured["phase_margin_deg"] == pytest.approx(
+        sizing.metrics["phase_margin_deg"], abs=2.0)
+    assert sizing.metrics["loop_gain_db"] - measured["loop_gain_db"] == \
+        pytest.approx(5.7, abs=1.0)
+    assert measured["iq_a"] == pytest.approx(sizing.metrics["iq_a"], rel=0.02)
+    item = (1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit)
+    outcome = _evaluate_ldo(item, None, _tech(), spec)
+    assert (outcome.stage, outcome.detail) == ("spec_failed", "missed spec(s): iq_a")
+
+
+@pytest.mark.spice
+@spice
+def test_the_designer_accepts_a_cascoded_two_stage_ldo_on_a_resistor_tail():
+    """A resistor tail has no bias leg of its own, which leaves room under
+    the quiescent-current bound for the cascoded stage's two."""
+    spec = _benchmark()
+    circuit = _circuit("differential_pair_nmos", "active_load_pmos", "resistor_tail_gnd",
+                       "cascode_common_source_pmos", WITH_RESISTOR)
+    item = (1, to_flat_spice(circuit, name="circuit_0001"), {}, circuit)
+    outcome = _evaluate_ldo(item, None, _tech(), spec)
+    assert outcome.stage == "accepted", outcome.detail
+    assert outcome.metrics["iq_a"] == pytest.approx(186e-6, rel=0.02)

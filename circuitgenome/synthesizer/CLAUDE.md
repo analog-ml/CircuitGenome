@@ -50,8 +50,8 @@ SPICE netlists.
   device's type, since the other could never turn the pass device off.
   `ldo_two_stage_ea` (issue #398) embeds `two_stage_opamp_single_ended`
   instead; its second stage inverts once more, so there `fb` drives `in2`.
-  Neither two-stage LDO template takes the cascoded gain stage yet
-  (`compatibility/error_amplifier.py`, issue #548), so each stays at 162.
+  Both two-stage LDO templates take the cascoded gain stage with the op-amp
+  they embed (issue #548), so each builds 324.
   `ldo_one_stage_ea_capless` (issue #396) is `ldo_one_stage_ea` with a
   `compensation` slot from the pass gate to `vout`.
   `loader.CIRCUIT_TYPE_FILES` maps each circuit type to its files;
@@ -167,10 +167,6 @@ SPICE netlists.
     predicate `has_cm_control` (bias-infeasible gate, issue #208).
   - `compatibility/tail_current.py` — tail_current-slot compatibility filter
     and pruning (`is_tail_current_compatible`, `prune_tail_current`).
-  - `compatibility/error_amplifier.py` — error-amplifier stage rule
-    (`is_error_amplifier_stage_supported`, helper `is_cascoded`): a template
-    with a pass device (an LDO) does not take a cascoded gain stage until the
-    LDO sizer is checked against it (issue #548).
 - `bias_construction.py` — demand-driven bias construction
   (`required_rail_kinds`, `construct_bias_generation`; helper
   `rail_flavor_from_diode`). Not a filter: it *builds* the bias_generation
@@ -603,9 +599,7 @@ than variant-level tag. Currently tagged variants:
    variants" above). Without `include_infeasible`, FD combinations failing
    `has_cm_control` are skipped here too, before `build_circuit`.
 2. `is_combination_valid(variant_map)` — skip on polarity mismatch. (After
-   the pass-gate rule, `is_error_amplifier_stage_supported(topology,
-   variant_map)` skips an LDO whose error amplifier has a cascoded gain
-   stage, `is_source_gate_reachable(topology, variant_map)`
+   the pass-gate rule, `is_source_gate_reachable(topology, variant_map)`
    skips a bandgap whose op-amp output cannot reach the current sources'
    gate, `is_pump_branch_valid(topology, variant_map)` skips a charge pump
    with a block of the wrong transistor type for its branch, and
