@@ -71,7 +71,7 @@ ngspice benches. Pick one with `--type`:
 | Active filter | `filter` | Second-order Sallen-Key and multiple-feedback, low-pass and high-pass, around a one-stage, two-stage or buffered two-stage op-amp | Cutoff error, passband gain error, peaking, stopband attenuation, power |
 | Bandgap reference | `bandgap` | A one-stage op-amp steering PMOS current sources over a PNP core | Output error, temperature drift, line regulation, PSRR, supply current, phase margin |
 | Charge pump | `charge_pump` | Up and down current sources, switched at the drain or at the source | Current error, up/down mismatch, pulse charge error, net charge, power |
-| Sample-and-hold | `sample_hold` | A sampling switch, a hold capacitor, and a one-stage op-amp follower | Acquisition time, pedestal, tracking error, power |
+| Sample-and-hold | `sample_hold` | A sampling switch, a hold capacitor, and a one-stage or two-stage op-amp follower | Acquisition time, pedestal, tracking error, power |
 
 - `circuitgenome synthesize --type <type> --list-topologies` prints a type's
   template names.

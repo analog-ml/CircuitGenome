@@ -12,10 +12,10 @@ Sample-and-hold run
   output, 1 µs to track and 1 µs to hold; settled within 1 mV in at
   most 150 ns, a pedestal of at most 2 mV, a tracking error of at
   most 15 mV and at most 600 µW, sized by ``size_sample_hold``
-* **Sample:** every sample-and-hold the synthesizer builds, 162
-  at most per template (all 162)
-* **Run:** commit ``6a2ac39``, ngspice-44.2,
-  2026-12-16
+* **Sample:** every sample-and-hold the synthesizer builds, 972
+  at most per template (all 1,134)
+* **Run:** commit ``b6b9cca``, ngspice-44.2,
+  2026-12-17
 
 Which sample-and-hold pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -41,12 +41,18 @@ function.  The coverage table counts every circuit-level exclusion:
      - 0
      - 0
      - 162
+   * - ``sample_hold_two_stage_buffer``
+     - 972
+     - 0
+     - 0
+     - 0
+     - 972
    * - **All templates**
-     - **162**
+     - **1134**
      - **0**
      - **0**
      - **0**
-     - **162**
+     - **1134**
 
 Sample-and-hold summary
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -67,32 +73,32 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Acquisition time <pe-sh-acquisition_time_s>`
      - %
-     - 162
-     - +1.0
-     - -3.2
-     - +6.5
-     - +10.9
+     - 1125
+     - +1.7
+     - -3.5
+     - +11.4
+     - +42.6
    * - :ref:`Pedestal <pe-sh-pedestal_v>`
      - %
-     - 162
-     - +19.3
-     - -25.5
-     - +52.5
-     - -58.0
+     - 1134
+     - +21.0
+     - -10.6
+     - +66.3
+     - +660.9
    * - :ref:`Tracking error <pe-sh-tracking_error_v>`
      - %
-     - 162
-     - +2.2
-     - -8.3
-     - +30.2
-     - +48.9
+     - 1134
+     - +0.0
+     - -29.8
+     - +20.4
+     - -60.4
    * - :ref:`Power <pe-sh-power_w>`
      - %
-     - 162
+     - 1134
      - -0.1
      - -1.8
-     - +0.9
-     - +9.3
+     - +0.3
+     - -11.8
 
 .. _pe-sh-acquisition_time_s:
 
@@ -119,12 +125,18 @@ Sample-and-hold Acquisition time (%)
      - -3.2
      - +6.5
      - +10.9
+   * - ``sample_hold_two_stage_buffer``
+     - 963
+     - +2.0
+     - -3.5
+     - +12.1
+     - +42.6
    * - **All templates**
-     - **162**
-     - **+1.0**
-     - **-3.2**
-     - **+6.5**
-     - **+10.9**
+     - **1125**
+     - **+1.7**
+     - **-3.5**
+     - **+11.4**
+     - **+42.6**
 
 .. _pe-sh-pedestal_v:
 
@@ -151,12 +163,18 @@ Sample-and-hold Pedestal (%)
      - -25.5
      - +52.5
      - -58.0
+   * - ``sample_hold_two_stage_buffer``
+     - 972
+     - +21.1
+     - -10.5
+     - +80.9
+     - +660.9
    * - **All templates**
-     - **162**
-     - **+19.3**
-     - **-25.5**
-     - **+52.5**
-     - **-58.0**
+     - **1134**
+     - **+21.0**
+     - **-10.6**
+     - **+66.3**
+     - **+660.9**
 
 .. _pe-sh-tracking_error_v:
 
@@ -183,12 +201,18 @@ Sample-and-hold Tracking error (%)
      - -8.3
      - +30.2
      - +48.9
+   * - ``sample_hold_two_stage_buffer``
+     - 972
+     - -0.5
+     - -29.9
+     - +19.8
+     - -60.4
    * - **All templates**
-     - **162**
-     - **+2.2**
-     - **-8.3**
-     - **+30.2**
-     - **+48.9**
+     - **1134**
+     - **+0.0**
+     - **-29.8**
+     - **+20.4**
+     - **-60.4**
 
 .. _pe-sh-power_w:
 
@@ -215,9 +239,15 @@ Sample-and-hold Power (%)
      - -1.8
      - +0.9
      - +9.3
+   * - ``sample_hold_two_stage_buffer``
+     - 972
+     - -0.2
+     - -2.1
+     - +0.3
+     - -11.8
    * - **All templates**
-     - **162**
+     - **1134**
      - **-0.1**
      - **-1.8**
-     - **+0.9**
-     - **+9.3**
+     - **+0.3**
+     - **-11.8**

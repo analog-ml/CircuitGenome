@@ -321,10 +321,17 @@ def test_docs_sample_hold_sizing_two_stage_followers(sized, sized_two_stage):
     assert acquisition[MIRROR] == pytest.approx(76, abs=3)
     assert acquisition[TELESCOPIC] == pytest.approx(89, abs=3)
     assert acquisition[FOLDED] == pytest.approx(104, abs=4)
-    for load in (FOLDED, MIRROR, TELESCOPIC):
+    assert acquisition[RESISTOR] == pytest.approx(71, abs=3)
+    for load in (FOLDED, MIRROR, TELESCOPIC, RESISTOR):
         extra_w = sized_two_stage[load].metrics["power_w"] - sized[GATE, load].metrics["power_w"]
         assert extra_w == pytest.approx(0.2e-3, abs=0.01e-3)
+    for load in (FOLDED, MIRROR, TELESCOPIC):
         assert min(sized_two_stage[load].margins.values()) >= 0.0
+    # the resistor load's fixed drop against the second stage's gate voltage
+    resistor = sized_two_stage[RESISTOR]
+    drop = resistor.resistors["r2_load"] * SPEC.ibias / 2.0
+    gate = abs(resistor.transistors["mp1_second_stage"].vgs_v)
+    assert gate - drop == pytest.approx(0.2, abs=0.03)
 
 
 def test_the_compensation_capacitor_is_in_the_followed_circuit(sized_two_stage):

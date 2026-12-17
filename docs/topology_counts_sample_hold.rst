@@ -10,5 +10,7 @@
      - Circuits generated
    * - ``sample_hold_one_stage_buffer``
      - 162
+   * - ``sample_hold_two_stage_buffer``
+     - 972
    * - **Total**
-     - **162**
+     - **1,134**

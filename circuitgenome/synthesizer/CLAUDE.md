@@ -135,14 +135,18 @@ SPICE netlists.
   `down_*` slot's an NMOS, which also drops the resistor tails; 8 circuits.
 - `config/sample_hold_modules.yaml` / `config/sample_hold_topologies.yaml` —
   the sample-and-hold circuit type (issue #509): a sampling switch, a hold
-  capacitor and a one-stage op-amp as a unity-gain follower. Categories
+  capacitor and an op-amp as a unity-gain follower. Categories
   `sampling_switch` (NMOS on `clk`, PMOS on `clkb`, transmission gate on
   both; the phase a variant does not read is declared `optional`) and
   `hold_capacitor` (`c1` from the port `top` to ground). Template
   `sample_hold_one_stage_buffer` embeds `one_stage_opamp` with `in1` on the
   held node `net_hold` and `in2`, the inverting input, on `out`; ports
-  `[ibias, clk, clkb, in, out, vdd!, gnd!]` (`clk` high while tracking). No
-  rule of its own: 3 switches × 54 op-amps = 162 circuits.
+  `[ibias, clk, clkb, in, out, vdd!, gnd!]` (`clk` high while tracking).
+  `sample_hold_two_stage_buffer` (issue #547) embeds
+  `two_stage_opamp_single_ended` with the inputs the other way round (`in2`
+  on `net_hold`, `in1` on `out`: the second stage inverts once more). No
+  rule of its own: 3 switches × 54 one-stage op-amps = 162 circuits, and
+  3 × 324 two-stage ones = 972; 1,134 in all.
 - `synthesizer.py` — `enumerate_circuits`/`synthesize`, the orchestration
   pipeline. **Primary integration point for any new per-combination
   filter/transform.**
