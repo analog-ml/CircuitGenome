@@ -14,8 +14,8 @@ jobs:
   tests:
     name: Test suite
     runs-on: ubuntu-latest
-    # The suite takes 25-30 minutes on a hosted runner (December 2026).
-    timeout-minutes: 45
+    # The suite takes 35-45 minutes on a hosted runner (December 2026).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       # Without ngspice the tests marked `spice` skip, and the run proves little.
