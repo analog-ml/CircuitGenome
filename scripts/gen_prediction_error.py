@@ -24,8 +24,8 @@ and "Sample-and-holds" sections.  ``--type ldo``, ``--type comparator``,
 ``--type vco``, ``--type filter``, ``--type bandgap``, ``--type charge_pump``
 or ``--type sample_hold`` selects one; each set is every circuit the
 synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 2,052 low-pass filters
-with ``--n 648``, 30 bandgaps, 8 charge pumps, 162 sample-and-holds with
-``--n 162``) and has no interactive explorer.
+with ``--n 648``, 30 bandgaps, 8 charge pumps, 1,134 sample-and-holds with
+``--n 972``) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
 (``docs/prediction_error/ldo_capless/``), and ``--type filter-highpass`` the
 2,052 high-pass filters at the high-pass benchmark
@@ -1117,7 +1117,7 @@ def _sample_hold_intro(info: dict) -> list[str]:
         "  most 150 ns, a pedestal of at most 2 mV, a tracking error of at",
         "  most 15 mV and at most 600 µW, sized by ``size_sample_hold``",
         f"* **Sample:** every sample-and-hold the synthesizer builds, {info['n_per_template']}",
-        "  at most per template (all 162)",
+        "  at most per template (all 1,134)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
         "",

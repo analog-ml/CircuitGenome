@@ -258,10 +258,16 @@ def test_the_sample_hold_profile_reads_the_sample_hold_benchmark():
     assert profile.data_dir == pe.DATA_DIR / "sample_hold"
 
 
-def _sample_hold_snapshot():
-    """The sample-and-hold snapshot's rows, its spec and its metric table."""
+def _sample_hold_snapshot(template: str = "sample_hold_one_stage_buffer"):
+    """One template's rows of the sample-and-hold snapshot, its spec and its
+    metric table.
+
+    :param template: the template; the one-stage follower's by default.
+    :returns: ``(rows, spec, metrics)``.
+    """
     profile = pe.PROFILES["sample_hold"]
-    rows = pe.load_rows(profile.data_dir / "results", profile.metrics)
+    rows = [r for r in pe.load_rows(profile.data_dir / "results", profile.metrics)
+            if r["template"] == template]
     return rows, profile.load_spec(pe.ROOT / profile.spec), profile.metrics
 
 
@@ -303,3 +309,43 @@ def test_docs_the_sample_hold_benchmark_accepts_40_and_the_prediction_agrees_on_
     assert accepted_loads == {"folded", "mirror"}
     assert not any("sampling_switch_pmos" in r["variants"] for r, ok in zip(rows, measured) if ok)
 
+
+def test_docs_the_sample_hold_snapshot_reads_the_two_stage_followers_as_the_page_says():
+    """All 972 simulated (#547).  Without a resistor load the tracking error
+    is under 2.4 mV and predicted within 0.25 mV; with one it is at least
+    0.1 V and predicted within 12 mV.  The acquisition time is read within
+    12 % from the 10th to the 90th percentile, the power within 12 %."""
+    rows, _, metrics = _sample_hold_snapshot("sample_hold_two_stage_buffer")
+    assert [r["outcome"] for r in rows] == ["simulated"] * 972
+    resistor = [r for r in rows if "resistor_load" in r["variants"]]
+    others = [r for r in rows if "resistor_load" not in r["variants"]]
+    assert (len(resistor), len(others)) == (216, 756)
+
+    def misread(r):
+        return abs(r["meas_tracking_error_v"] - r["pred_tracking_error_v"])
+
+    assert max(r["meas_tracking_error_v"] for r in others) < 2.4e-3
+    assert max(misread(r) for r in others) < 0.25e-3
+    assert min(r["meas_tracking_error_v"] for r in resistor) > 0.1
+    assert max(misread(r) for r in resistor) < 12e-3
+    errors = sorted(pe.error_of(r, "acquisition_time_s", metrics) for r in rows
+                    if r["meas_acquisition_time_s"] is not None)
+    assert len(errors) == 963
+    assert -3.6 < errors[len(errors) // 10] and errors[9 * len(errors) // 10] < 12.2
+    assert sum(abs(e) > 20 for e in errors) == 14
+    assert max(abs(pe.error_of(r, "power_w", metrics)) for r in rows) < 12.0
+
+
+def test_docs_the_sample_hold_benchmark_accepts_120_two_stage_followers():
+    """72 mirror loads and 48 telescopic ones, none behind a PMOS switch, 12
+    with the cascoded second stage; 657 of the 972 are over the power bound.
+    The prediction's verdict differs on 12."""
+    rows, spec, _ = _sample_hold_snapshot("sample_hold_two_stage_buffer")
+    accepted = [r for r in rows if _meets(r, spec, "meas")]
+    assert len(accepted) == 120
+    assert sum("load=active_load" in r["variants"] for r in accepted) == 72
+    assert sum("load=telescopic" in r["variants"] for r in accepted) == 48
+    assert not any("sampling_switch_pmos" in r["variants"] for r in accepted)
+    assert sum("second_stage=cascode" in r["variants"] for r in accepted) == 12
+    assert sum(r["meas_power_w"] > spec.power_max_w for r in rows) == 657
+    assert sum(_meets(r, spec, "meas") != _meets(r, spec, "pred") for r in rows) == 12
