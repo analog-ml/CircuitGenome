@@ -29,16 +29,21 @@ University of Munich (TUM) (see :doc:`references`) — with three goals:
 What it does today
 ------------------
 
-The current release targets **op-amps** end to end.  From a pool of independent
-functional building blocks it can:
+The current release covers **eight circuit types**: op-amps, low-dropout
+regulators (LDOs), clocked comparators, ring VCOs, active filters, bandgap
+references, charge pumps, and sample-and-holds
+(:ref:`overview-circuit-types`).  From one pool of independent functional
+building blocks it can:
 
-- **Synthesize** thousands of structurally distinct op-amp netlists by enumerating
-  every valid module combination for a topology template;
-- **Recognize** the functional blocks in a flat SPICE netlist;
-- **Size** a circuit to a performance spec (a card-less square-law CP-SAT path and a
-  SPICE-characterized gm/Id path); and
+- **Synthesize** more than 100,000 structurally distinct netlists by enumerating
+  every valid module combination of every topology template
+  (:ref:`count per circuit type <overview-circuit-counts>`);
+- **Recognize** the functional blocks in a flat op-amp SPICE netlist;
+- **Size** a circuit to a performance spec — each circuit type has its own
+  sizer, and the op-amp's has a card-less square-law CP-SAT path and a
+  SPICE-characterized gm/Id path; and
 - **Design** — chain the above against a target spec, SPICE-verify each candidate,
-  and export the designs that meet it.
+  and export the designs that meet it, for every circuit type.
 
 Browse these in the sidebar; each module has its own landing page.
 
@@ -47,12 +52,13 @@ Browse these in the sidebar; each module has its own landing page.
 Roadmap
 -------
 
-CircuitGenome currently synthesizes op-amps.  The modular, slot-based design is
-meant to generalize, and the direction is to support **more analog circuit
-classes** — voltage regulators, comparators, integrators, data converters (DACs),
-and beyond — reusing the same enumerate → recognize → size → verify machinery.
-Longer term, the aim is to reach **analog-computing building blocks**.  These are
-planned directions, not shipped features; the current version is op-amp-focused.
+CircuitGenome began with op-amps, and its modular, slot-based design has since
+carried over to seven more circuit types.  The direction is to support **more
+analog circuit classes** — integrators, data converters (DACs), and beyond —
+reusing the same enumerate → size → verify machinery.  Longer term, the aim is
+to reach **analog-computing building blocks**.  These are planned directions,
+not shipped features.  Within the shipped types, the recognizer and the
+Visualizer still cover op-amps only.
 
 Contributing
 ------------
