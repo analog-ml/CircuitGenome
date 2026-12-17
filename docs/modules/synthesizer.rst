@@ -1,30 +1,42 @@
 Topology Synthesizer
 ====================
 
-The **Topology Synthesizer (SYN)** constructs op-amp circuits from modular functional
-building blocks and emits SPICE netlists.  It models an op-amp as a composition
-of **module slots** (input pair, load, tail current, bias, compensation,
-amplification/output stage); each slot is filled by a concrete **module
-variant**, and :func:`~circuitgenome.synthesizer.synthesizer.enumerate_circuits`
+The **Topology Synthesizer (SYN)** constructs circuits from modular functional
+building blocks and emits SPICE netlists.  It models a circuit as a composition
+of **module slots** (for an op-amp: input pair, load, tail current, bias,
+compensation, amplification/output stage); each slot is filled by a concrete
+**module variant**, and
+:func:`~circuitgenome.synthesizer.synthesizer.enumerate_circuits`
 iterates over every valid combination, wiring them together according to a
 **topology template**.  Cross-slot *compatibility filters* prune combinations
 that are non-functional or electrically invalid, so the enumeration yields only
 structurally sound circuits — thousands of them, for dataset generation, design
 exploration, or topology studies.
 
+It builds eight circuit types (:ref:`overview-circuit-types`).  The op-amp
+comes first on this page and takes most of it: it has the most slots, and the
+other types reuse its blocks, its templates and its rules.  Each other type
+then has a section of its own, on what it adds: `LDO circuits`_,
+`Comparator circuits`_, `VCO circuits`_, `Active filter circuits`_,
+`Bandgap reference circuits`_, `Charge pump circuits`_ and
+`Sample-and-hold circuits`_.
+
 The :doc:`../overview` gives the higher-level tour — the module summary, the
 category figures, and the supported-template list with per-template circuit
 counts.  This page holds the full detail: the complete variant catalogue, how
 the topology templates wire those modules into circuits, the demand-driven bias
-construction, the enumeration and compatibility analysis, and the SPICE output
-formats.
+construction, the enumeration and compatibility analysis, the SPICE output
+formats, and the section on each circuit type.
 
 Entry points
 ------------
 
 - :func:`~circuitgenome.synthesizer.synthesizer.enumerate_circuits` — generate
   every valid circuit for a topology template.
-- :func:`~circuitgenome.synthesizer.synthesizer.synthesize` — build a single
+- :func:`~circuitgenome.synthesizer.synthesizer.synthesize` — generate every
+  circuit of one circuit type (op-amps by default; ``circuit_type="ldo"``
+  picks another).
+- :func:`~circuitgenome.synthesizer.synthesizer.build_circuit` — build a single
   circuit from an explicit variant map.
 - :func:`~circuitgenome.synthesizer.netlist.to_flat_spice` /
   :func:`~circuitgenome.synthesizer.netlist.to_hierarchical_spice` — export a

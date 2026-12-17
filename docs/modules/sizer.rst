@@ -4,12 +4,31 @@ Sizer
 Overview
 --------
 
-The **Sizer (SZ)** takes an FBR slot assignment plus a performance specification and
-returns minimum transistor W/L values for every device in the circuit.  It
-supports every op-amp topology template the synthesizer produces and targets DC
-specs — gain, GBW, phase margin, slew rate, CMRR, power, and output swing.
+The **Sizer (SZ)** turns a circuit and a performance specification into device
+sizes: W/L for every transistor, and the values of the resistors and
+capacitors the circuit needs.  Each circuit type has its own sizer and its own
+spec; the :ref:`Overview <overview-sizer>` lists what each type's spec can
+bound.
 
-The sizer has two paths, selected by technology:
+This page describes the **op-amp sizer**.  It takes an FBR slot assignment plus
+a performance specification and returns minimum transistor W/L values for every
+device in the circuit.  It supports every op-amp topology template the
+synthesizer produces and targets DC specs — gain, GBW, phase margin, slew rate,
+CMRR, power, and output swing.
+
+The other types' sizers work on the circuit the synthesizer built, inside a
+design run (:doc:`designer`), and each has a theory page of its own:
+:doc:`LDO <../theory/ldo_sizing>`,
+:doc:`comparator <../theory/comparator_sizing>`,
+:doc:`ring VCO <../theory/vco_sizing>`,
+:doc:`active filter <../theory/filter_sizing>`,
+:doc:`bandgap reference <../theory/bandgap_sizing>`,
+:doc:`charge pump <../theory/charge_pump_sizing>` and
+:doc:`sample-and-hold <../theory/sample_hold_sizing>`.  A type that contains an
+op-amp (LDO, active filter, bandgap reference, sample-and-hold) sizes that
+op-amp with the op-amp sizer described here, and its own parts around it.
+
+The op-amp sizer has two paths, selected by technology:
 
 - The card-less ``generic`` tech uses the **analytical square-law sizer**: a
   square-law device model whose ``gm`` constraints linearise into an integer

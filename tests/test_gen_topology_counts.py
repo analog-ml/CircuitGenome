@@ -67,7 +67,8 @@ def test_docs_the_small_types_tables_match_the_synthesizer():
 
 def test_docs_the_readme_headline_is_under_the_recorded_total():
     """The README says "100,000+ circuits" and "more than 100,000"; the
-    overview page says the same above its table."""
+    overview page says the same above its table, and the landing page in its
+    list of what the toolkit does."""
     total = sum(n for rows in _recorded().values() for _, n in rows)
     assert total > 100_000
     readme = (ROOT / "README.md").read_text()
@@ -75,3 +76,5 @@ def test_docs_the_readme_headline_is_under_the_recorded_total():
     assert "more than 100,000 structurally distinct netlists" in readme
     assert "more than 100,000 structurally distinct circuits" in \
         (ROOT / "docs" / "overview.rst").read_text()
+    assert "more than 100,000 structurally distinct netlists" in \
+        (ROOT / "docs" / "index.rst").read_text()
