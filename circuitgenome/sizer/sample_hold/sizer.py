@@ -46,21 +46,51 @@ HOLD_FLOOR_F = 0.5e-12
 #: The gm/Id at which the table's gate-to-drain capacitance is read as the
 #: overlap capacitance: a saturated device's is nothing else.
 _OVERLAP_GM_ID = 10.0
+#: The phase margin a two-stage follower is compensated for.  It has its
+#: whole output fed back, the hardest case for an op-amp's stability.
+FOLLOWER_PHASE_MARGIN_DEG = 60.0
+#: The slot only a two-stage op-amp has.
+SECOND_STAGE_SLOT = "second_stage"
 #: The sampling switch's slot, and the hold capacitor's ref in the netlist.
 SWITCH_SLOT, HOLD_REF = "sampling_switch", "c1_hold_capacitor"
 
 
-def opamp_spec(spec: SampleHoldSpec) -> SizingSpec:
+def follower_bandwidth_hz(spec: SampleHoldSpec) -> float:
+    """The bandwidth a follower needs to settle in its share of the
+    acquisition time.
+
+    A follower of bandwidth ``f`` closes on its input with the time constant
+    ``1/(2π·f)``, and needs ``ln(step / settle_tol)`` of them to be within
+    the tolerance.  Its share is what :data:`SWITCH_SHARE` leaves of the
+    acquisition bound (of the track phase when there is no bound).
+
+    :param spec: the sample-and-hold spec.
+    :returns: the bandwidth in Hz.
+    """
+    budget_s = (1.0 - SWITCH_SHARE) * (spec.acquisition_time_max_s or spec.t_track)
+    time_constants = math.log((spec.vin_max - spec.vin_min) / spec.settle_tol)
+    return time_constants / (2.0 * math.pi * budget_s)
+
+
+def opamp_spec(spec: SampleHoldSpec, two_stage: bool = False) -> SizingSpec:
     """The op-amp spec a sample-and-hold's follower is sized to.
 
     :param spec: the sample-and-hold spec.
+    :param two_stage: the follower is a two-stage op-amp.
     :returns: an op-amp spec at the same supply, bias current and load, its
-        input and its output resting at the middle of the input range.  It
-        asks for no gain or speed: a one-stage op-amp's speed follows its
-        bias current, and what it reaches is read from the sized circuit.
+        input and its output resting at the middle of the input range.  For
+        a one-stage op-amp it asks for no gain or speed: its speed follows
+        its bias current, and what it reaches is read from the sized
+        circuit.  A two-stage op-amp's compensation is planned for a
+        bandwidth and a phase margin, so it is asked for
+        :func:`follower_bandwidth_hz` and :data:`FOLLOWER_PHASE_MARGIN_DEG`.
     """
-    return SizingSpec(vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias, cl=spec.cl,
+    base = SizingSpec(vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias, cl=spec.cl,
                       vcm_v=spec.vin_mid, vout_level_v=spec.vin_mid)
+    if not two_stage:
+        return base
+    return replace(base, gbw_min_hz=follower_bandwidth_hz(spec),
+                   phase_margin_min_deg=FOLLOWER_PHASE_MARGIN_DEG)
 
 
 class _Switch:
@@ -252,7 +282,7 @@ def size_sample_hold(circuit: SynthesizedCircuit, tech: TechParams, spec: Sample
         for ref, w_um in widths.items()}
 
     sized = size_embedded_opamp(opamp or recognize_embedded_opamp(circuit), tech,
-                                opamp_spec(spec))
+                                opamp_spec(spec, SECOND_STAGE_SLOT in circuit.variant_map))
     warnings = [f"op-amp: {w}" for w in sized.warnings]
     capacitors = {**sized.capacitors, HOLD_REF: hold_f}
     if not sized.transistors:
@@ -260,7 +290,8 @@ def size_sample_hold(circuit: SynthesizedCircuit, tech: TechParams, spec: Sample
                        margins={}, warnings=warnings)
     transistors = {**sized.transistors, **switches}
 
-    tracking = TrackingCircuit(circuit, transistors, sized.resistors, hold_f, tech, spec)
+    tracking = TrackingCircuit(circuit, transistors, sized.resistors, sized.capacitors,
+                               hold_f, tech, spec)
     metrics = {
         "acquisition_time_s": tracking.acquisition_time(),
         "pedestal_v": worst_pedestal(switch, devices, widths, hold_f),

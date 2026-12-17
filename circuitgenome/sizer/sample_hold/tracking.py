@@ -78,13 +78,16 @@ class TrackingCircuit:
     """A sized sample-and-hold with its switch closed."""
 
     def __init__(self, circuit: SynthesizedCircuit, transistors: dict[str, TransistorSizing],
-                 resistors: dict[str, float], hold_f: float, tech: TechParams,
-                 spec: SampleHoldSpec):
+                 resistors: dict[str, float], compensation: dict[str, float], hold_f: float,
+                 tech: TechParams, spec: SampleHoldSpec):
         """Read the sized circuit.
 
         :param circuit: a sample-and-hold circuit.
         :param transistors: every transistor's sizing, by ref.
         :param resistors: every resistor's value in Ω, by ref.
+        :param compensation: the follower's own capacitors in F, by ref: a
+            two-stage follower's compensation capacitor; empty for a
+            one-stage one.
         :param hold_f: the hold capacitor in F.
         :param tech: the technology; it must have an I–V table.
         :param spec: the sample-and-hold spec.
@@ -92,7 +95,7 @@ class TrackingCircuit:
         iv = IvTable(tech.iv_table)
         self.spec = spec
         self._network = Network(circuit.devices, transistors, resistors, tech, iv, DRIVEN,
-                                {HOLD_NET: hold_f, OUT_NET: spec.cl})
+                                {HOLD_NET: hold_f, OUT_NET: spec.cl}, compensation)
         master = transistors[MASTER_REF]
         self._ibias_v = iv.diode_vgs("nmos", master.l_um, spec.ibias / master.w_um)
         self._out = self._network.nodes.index(OUT_NET)

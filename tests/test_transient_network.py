@@ -67,6 +67,28 @@ def test_the_supply_delivers_the_charge_the_output_node_takes():
     assert charge == pytest.approx((LOAD + junction) * VDD, rel=0.02)
 
 
+def test_a_capacitor_device_is_in_the_network_only_when_it_is_given_a_value():
+    """A capacitor device from the output to ground with the load's value
+    slows the output exactly as twice the load does; left out of
+    ``capacitors`` it is not there."""
+    devices = [
+        ("mp1", Device("mp1", "pmos", {"d": "out", "g": "in", "s": "vdd!", "b": "vdd!"})),
+        ("mn1", Device("mn1", "nmos", {"d": "out", "g": "in", "s": "gnd!", "b": "gnd!"})),
+        ("c1", Device("c1", "capacitor", {"p": "out", "m": "gnd!"}))]
+    sizes = {ref: TransistorSizing(ref=ref, w_um=w_um, l_um=0.28, ids_a=0.0, vgs_v=0.0,
+                                   vds_sat_v=0.0)
+             for ref, w_um in (("mp1", 2.0), ("mn1", 1.0))}
+
+    def after_a_while(loads, capacitors=None):
+        network = Network(devices, sizes, {}, TECH, IV, ("vdd!", "gnd!", "in"), loads,
+                          capacitors)
+        return _follow(network, 0.0, 0.0, 20)[0]
+
+    assert after_a_while({"out": LOAD}, {"c1": LOAD}) == after_a_while({"out": 2 * LOAD})
+    assert after_a_while({"out": LOAD}) == _follow(_inverter(), 0.0, 0.0, 20)[0]
+    assert after_a_while({"out": LOAD}, {"c1": LOAD}) < after_a_while({"out": LOAD})
+
+
 def test_the_currents_slopes_are_the_currents_own():
     """The step is implicit, so it needs each current's slope against its
     three nets and its threshold: they must match a finite difference."""
