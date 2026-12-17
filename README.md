@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <strong>100,000+ circuits</strong> across eight circuit types, built from one pool of building blocks.
+</p>
+
+<p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"/></a>
   <a href="https://circuitgenome.readthedocs.io/en/latest/index.html"><img src="https://img.shields.io/readthedocs/circuitgenome" alt="Documentation"/></a>
   <a href="https://pypi.org/project/circuitgenome/"><img src="https://img.shields.io/pypi/v/circuitgenome" alt="PyPI"/></a>
@@ -17,9 +21,10 @@ CircuitGenome is a Python toolkit for **analog circuit topology synthesis,
 sizing, and recognition**. It takes a modular approach: a complete circuit is
 assembled from independent *functional building blocks* — for an op-amp, the
 differential pair, load, tail current, bias, compensation, and output stage. By
-enumerating every valid combination of block implementations, the tool can
-quickly generate thousands of structurally distinct netlists for dataset
-generation, automated design exploration, or topology studies.
+enumerating every valid combination of block implementations, the tool
+generates **more than 100,000 structurally distinct netlists** for dataset
+generation, automated design exploration, or topology studies
+([count per circuit type](https://circuitgenome.readthedocs.io/en/latest/overview.html#overview-circuit-counts)).
 
 It started with op-amps and now covers **eight circuit types**: op-amps,
 low-dropout regulators (LDOs), clocked comparators, ring VCOs, active filters,

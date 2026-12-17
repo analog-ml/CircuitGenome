@@ -169,6 +169,22 @@ Topology templates
    compensation scheme.  See the :doc:`Topology Synthesizer module page
    <modules/synthesizer>` for the full output-stage catalogue.
 
+.. _overview-circuit-counts:
+
+.. rubric:: Circuits generated per circuit type
+
+Counting every valid combination of every template, the synthesizer builds
+more than 100,000 structurally distinct circuits.  Nearly all of them are
+op-amps, since an op-amp has the most slots to vary; the other types reuse
+the op-amp's blocks around a few parts of their own.  These are the circuits
+the synthesizer can *build*.  How many of them meet a given spec is a
+separate question, answered by a design run (:doc:`prediction_error`).
+
+.. include:: circuit_counts.rst
+
+Each type's count per template is on the :doc:`Topology Synthesizer module
+page <modules/synthesizer>`; the op-amp's follows.
+
 .. rubric:: Circuits generated per template
 
 A **topology template** fixes the *skeleton* of an op-amp — which module slots

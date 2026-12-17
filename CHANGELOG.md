@@ -13,6 +13,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- 📝 The README leads with 100,000+ circuits; the docs count them per circuit type ([#555](https://github.com/analog-ml/CircuitGenome/pull/555)).
 - ✨ `synthesize --type ldo` also builds LDOs with the cascoded gain stage, 972 in all ([#554](https://github.com/analog-ml/CircuitGenome/pull/554)).
 - ✨ `synthesize --type sample_hold` also builds a two-stage follower, 1,134 circuits ([#553](https://github.com/analog-ml/CircuitGenome/pull/553)).
 - ✨ `size_sample_hold` sizes a two-stage follower, compensated for unity gain ([#553](https://github.com/analog-ml/CircuitGenome/pull/553)).
