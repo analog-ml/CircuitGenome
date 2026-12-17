@@ -9,7 +9,8 @@
 # The follower.  The op-amp's output is tied to its inverting input, so the
 # output sits at the level of the other input, the held node.  In
 # one_stage_opamp's wiring the inverting input is in2 (its device has its
-# drain on the output node, see ldo_topologies.yaml).
+# drain on the output node, see ldo_topologies.yaml).  A two-stage op-amp's
+# second stage inverts once more, so there the inverting input is in1.
 #
 # Ports.  `clk` is high and `clkb` low while the circuit tracks.  Both are
 # ports of every circuit, whichever its switch reads, so one bench drives
@@ -24,6 +25,27 @@ topologies:
     embeds:
       template: one_stage_opamp
       nets: {in1: net_hold, in2: out}
+    external_ports: [ibias, clk, clkb, in, out, vdd!, gnd!]
+    slots:
+      - {name: sampling_switch, category: sampling_switch}
+      - {name: hold_capacitor,  category: hold_capacitor}
+    connections:
+      - {slot: sampling_switch, port: in,   net: in}
+      - {slot: sampling_switch, port: out,  net: net_hold}
+      - {slot: sampling_switch, port: clk,  net: clk}
+      - {slot: sampling_switch, port: clkb, net: clkb}
+      - {slot: hold_capacitor,  port: top,  net: net_hold}
+
+  # ── TWO-STAGE FOLLOWER (two_stage_opamp_single_ended's slots and wiring) ─
+  # Issue #547.  More gain than the one-stage follower, so the output rests
+  # closer to the held value; its compensation capacitor makes it stable
+  # with the whole output fed back.
+  - name: sample_hold_two_stage_buffer
+    config:
+      output_type: single_ended
+    embeds:
+      template: two_stage_opamp_single_ended
+      nets: {in2: net_hold, in1: out}
     external_ports: [ibias, clk, clkb, in, out, vdd!, gnd!]
     slots:
       - {name: sampling_switch, category: sampling_switch}

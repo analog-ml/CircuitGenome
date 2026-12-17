@@ -1,10 +1,11 @@
 """The sample-and-hold circuit type in the synthesizer (issue #509).
 
 ``synthesize(circuit_type="sample_hold")`` builds a sampling switch, a hold
-capacitor and a one-stage op-amp wired as a unity-gain follower.  The
-op-amp's devices keep the names they have in that op-amp.  With the op-amp
-sized and the switch set by hand, every circuit follows its input while its
-clock is high and keeps the voltage once the clock falls.
+capacitor and an op-amp wired as a unity-gain follower: a one-stage op-amp,
+or a two-stage one (issue #547).  The op-amp's devices keep the names they
+have in that op-amp.  With the op-amp sized and the switch set by hand,
+every circuit follows its input while its clock is high and keeps the
+voltage once the clock falls.
 """
 from __future__ import annotations
 
@@ -29,23 +30,38 @@ from circuitgenome.synthesizer import synthesize, to_flat_spice
 from circuitgenome.synthesizer.loader import load_builtin_template, load_circuit_type
 
 TEMPLATE = "sample_hold_one_stage_buffer"
+TWO_STAGE = "sample_hold_two_stage_buffer"
 NMOS, PMOS, GATE = ("sampling_switch_nmos", "sampling_switch_pmos",
                     "sampling_switch_transmission_gate")
+#: The slots the sample-and-hold adds to its op-amp.
+OWN_SLOTS = ("sampling_switch", "hold_capacitor")
 
 
 @cache
-def _circuits():
-    """Every sample-and-hold circuit, built once."""
-    return tuple(synthesize(circuit_type="sample_hold"))
+def _circuits(template: str = TEMPLATE):
+    """Every sample-and-hold circuit of a template, built once.
+
+    :param template: the template's name; the one-stage follower's by default.
+    :returns: the circuits.
+    """
+    return tuple(synthesize({"topology": template}, circuit_type="sample_hold"))
 
 
-def _with_switch(switch: str):
+def _with_switch(switch: str, template: str = TEMPLATE):
     """The circuits with one sampling switch.
 
     :param switch: the switch variant's name.
+    :param template: the template's name.
     :returns: the circuits.
     """
-    return tuple(c for c in _circuits() if c.variant_map["sampling_switch"].name == switch)
+    return tuple(c for c in _circuits(template)
+                 if c.variant_map["sampling_switch"].name == switch)
+
+
+def _opamp_variants(circuit) -> tuple[str, ...]:
+    """The variants of a circuit's op-amp: every slot but the switch and the
+    hold capacitor."""
+    return tuple(v.name for slot, v in circuit.variant_map.items() if slot not in OWN_SLOTS)
 
 
 def _devices(circuit, slot: str) -> dict:
@@ -113,9 +129,38 @@ def test_each_switch_joins_the_input_to_the_held_node_on_its_own_clock_phase():
                 assert d.terminals["b"] == bulks[d.type]
 
 
+def test_one_circuit_per_switch_and_two_stage_op_amp():
+    """The two-stage follower (#547): three switches on each of the 324
+    two-stage single-ended op-amps, 972 circuits, with the one-stage
+    follower's ports."""
+    opamps = list(synthesize({"topology": "two_stage_opamp_single_ended"}))
+    assert len(opamps) == 324 and len(_circuits(TWO_STAGE)) == 3 * 324
+    assert load_builtin_template(TWO_STAGE).embeds.name == "two_stage_opamp_single_ended"
+    for switch in (NMOS, PMOS, GATE):
+        circuits = _with_switch(switch, TWO_STAGE)
+        assert {_opamp_variants(c) for c in circuits} == \
+            {tuple(v.name for v in o.variant_map.values()) for o in opamps}
+    for circuit in _circuits(TWO_STAGE):
+        assert circuit.external_ports == ["ibias", "clk", "clkb", "in", "out", "vdd!", "gnd!"]
+    assert len(synthesize(circuit_type="sample_hold")) == 162 + 972
+
+
+def test_the_two_stage_op_amp_is_a_follower_on_the_held_node():
+    """Its second stage inverts once more, so the output is tied to the
+    other input device than in the one-stage follower, and the output is
+    the second stage's."""
+    for circuit in _circuits(TWO_STAGE):
+        pair = _devices(circuit, "input_pair")
+        assert pair["m1_input_pair"].terminals["g"] == "out"
+        assert pair["m2_input_pair"].terminals["g"] == "net_hold"
+        assert any(d.terminals.get("d") == "out"
+                   for d in _devices(circuit, "second_stage").values())
+
+
 def test_cli_synthesizes_the_sample_and_holds(capsys, tmp_path):
     main(["synthesize", "--type", "sample_hold", "--output-dir", str(tmp_path)])
-    assert "Total: 162 circuits written" in capsys.readouterr().out
+    assert "Total: 1134 circuits written" in capsys.readouterr().out
+    assert len(list((tmp_path / TWO_STAGE).glob("*_flat.ckt"))) == 972
     netlists = sorted((tmp_path / TEMPLATE).glob("*_flat.ckt"))
     assert len(netlists) == 162
     assert ".subckt circuit_0001 ibias clk clkb in out vdd! gnd!" in netlists[0].read_text()
@@ -141,22 +186,27 @@ def _pair_type(circuit) -> str:
     return "nmos" if "nmos" in circuit.variant_map["input_pair"].name else "pmos"
 
 
+#: What a two-stage follower's compensation is planned for.
+TWO_STAGE_TARGETS = {"gbw_min_hz": 10e6, "phase_margin_min_deg": 60.0}
+
+
 @cache
-def _follower_sizing(opamp_variants: tuple[str, ...]):
+def _follower_sizing(template: str, opamp_variants: tuple[str, ...]):
     """The op-amp sizer's sizing of one follower, at its pair's level.
 
     The three circuits that differ only in their switch share it.
 
-    :param opamp_variants: the op-amp's input pair, load and tail current.
+    :param template: the sample-and-hold template.
+    :param opamp_variants: the op-amp's variants (:func:`_opamp_variants`).
     :returns: the sizing.
     """
-    circuit = next(c for c in _circuits()
-                   if tuple(c.variant_map[s].name
-                            for s in ("input_pair", "load", "tail_current")) == opamp_variants)
+    circuit = next(c for c in _circuits(template) if _opamp_variants(c) == opamp_variants)
     level = LEVEL[_pair_type(circuit)]
+    targets = TWO_STAGE_TARGETS if template == TWO_STAGE else {}
     return size_embedded_opamp(
         recognize_embedded_opamp(circuit), load_tech("gf180mcu"),
-        SizingSpec(vdd=VDD, vss=0.0, ibias=IBIAS, cl=C_LOAD, vcm_v=level, vout_level_v=level))
+        SizingSpec(vdd=VDD, vss=0.0, ibias=IBIAS, cl=C_LOAD, vcm_v=level, vout_level_v=level,
+                   **targets))
 
 
 def _tracked_and_held(circuit) -> tuple[float, float]:
@@ -168,8 +218,7 @@ def _tracked_and_held(circuit) -> tuple[float, float]:
         holding − output at the end of tracking)``, in V.
     """
     level = LEVEL[_pair_type(circuit)]
-    sizing = _follower_sizing(tuple(circuit.variant_map[s].name
-                                    for s in ("input_pair", "load", "tail_current")))
+    sizing = _follower_sizing(circuit.topology, _opamp_variants(circuit))
     switch = {ref: TransistorSizing(ref, *SWITCH_SIZE[d.type], 0.0, 0.0, 0.0)
               for ref, d in _devices(circuit, "sampling_switch").items()}
     sizing = replace(sizing, transistors={**sizing.transistors, **switch})
@@ -200,4 +249,20 @@ def test_every_circuit_tracks_its_input_and_holds_it(switch):
     for circuit in _with_switch(switch):
         track_error, moved = _tracked_and_held(circuit)
         assert abs(track_error) < 0.015, circuit.name
+        assert abs(moved) < 0.006, circuit.name
+
+
+@pytest.mark.spice
+@pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
+@pytest.mark.parametrize("switch", (NMOS, PMOS, GATE))
+def test_two_stage_followers_track_their_input_and_hold_it(switch):
+    """One circuit in twelve of the 324 behind each switch (all 972 were run
+    once for #547).  A two-stage follower with a mirror or a cascode load
+    rests within 3 mV of its input; one with a resistor load has too little
+    gain in its first stage for that and is left out here."""
+    for circuit in _with_switch(switch, TWO_STAGE)[::12]:
+        if "resistor_load" in circuit.variant_map["load"].name:
+            continue
+        track_error, moved = _tracked_and_held(circuit)
+        assert abs(track_error) < 0.003, circuit.name
         assert abs(moved) < 0.006, circuit.name
