@@ -13,6 +13,9 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Added
 
+- ✨ `synthesize --type filter` also builds high-pass filters, 4,104 filters in all ([#552](https://github.com/analog-ml/CircuitGenome/pull/552)).
+- ✨ A filter spec's `response: highpass` sizes and measures a high-pass filter ([#552](https://github.com/analog-ml/CircuitGenome/pull/552)).
+- ✨ A high-pass filter benchmark spec, and its predicted vs. measured page section ([#552](https://github.com/analog-ml/CircuitGenome/pull/552)).
 - ✨ A cascoded common-source gain stage doubles the two- and three-stage op-amps ([#551](https://github.com/analog-ml/CircuitGenome/pull/551)).
 - ✨ `synthesize --type filter` also builds filters around buffered two-stage op-amps ([#550](https://github.com/analog-ml/CircuitGenome/pull/550)).
 - 📝 The README lists all eight supported circuit types, not only op-amps ([#543](https://github.com/analog-ml/CircuitGenome/pull/543)).

@@ -20,7 +20,7 @@ low-dropout regulators instead (:ref:`synthesizer-ldo`), and
 ``--type comparator`` clocked StrongARM and double-tail comparators
 (:ref:`synthesizer-comparator`), ``--type vco`` ring VCOs,
 current-starved and differential (:ref:`synthesizer-vco`), ``--type
-filter`` active low-pass filters (:ref:`synthesizer-filter`), ``--type
+filter`` active low-pass and high-pass filters (:ref:`synthesizer-filter`), ``--type
 bandgap`` bandgap references (:ref:`synthesizer-bandgap`), ``--type
 charge_pump`` charge pumps (:ref:`synthesizer-charge-pump`), and ``--type
 sample_hold`` sample-and-holds (:ref:`synthesizer-sample-hold`).
@@ -103,7 +103,7 @@ Generating circuits
    # Ring VCOs: current-starved, and differential
    circuitgenome synthesize --type vco --output-dir ./vcos/
 
-   # Active filters: Sallen-Key and multiple-feedback low-pass
+   # Active filters: Sallen-Key and multiple-feedback, low-pass and high-pass
    circuitgenome synthesize --type filter --output-dir ./filters/
 
    # Bandgap references: an op-amp, PMOS current sources and a PNP core
@@ -479,9 +479,12 @@ so ngspice must be on ``PATH``.
    # Ring VCOs, to a VCO spec
    circuitgenome design --all --type vco --spec vco_spec.yaml --output-dir vcos/
 
-   # Active filters, to a filter spec
+   # Active filters, to a filter spec: the low-pass templates to a low-pass
+   # spec, the high-pass ones to a spec whose response is highpass
    circuitgenome design --all --type filter --spec examples/filter_specs/spec_gf180.yaml \
        --output-dir filters/
+   circuitgenome design --all --type filter \
+       --spec examples/filter_specs/spec_gf180_highpass.yaml --output-dir highpass_filters/
 
    # Bandgap references, to a bandgap spec
    circuitgenome design --all --type bandgap --spec examples/bandgap_specs/spec_gf180.yaml \

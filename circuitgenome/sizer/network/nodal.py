@@ -164,7 +164,8 @@ class Network:
         A held net's own equation is left out, and a current that depends on
         its voltage moves to ``b``: ``x·V`` leaving a node is ``−x·V``
         pushed in.  A capacitor carries no current at DC, so only ``G``'s
-        entries move.
+        entries move; what a stimulus pushes in through a capacitor is
+        :meth:`capacitive_stimulus`.
 
         :param stimuli: ``None``, or one ``{net name: volts}`` per DC drive
             of the held nets; a held net a stimulus leaves out is at 0 V.
@@ -186,6 +187,29 @@ class Network:
                 elif stimuli and m is G:
                     b[i] -= [x * v.get(col, 0.0) for v in stimuli]
         return G, C, b
+
+    def capacitive_stimulus(self, stimuli):
+        """What each stimulus pushes into the nodes through the capacitors
+        on the held nets it drives.
+
+        A capacitor ``c`` from a held net at ``V`` to a node pushes the
+        current ``s·c·V`` into it, which grows with frequency, so it has no
+        place in the DC vector ``b``.  At ``s = jω`` the right-hand side is
+        ``b + jω·b_c``, with ``b_c`` returned here.  A filter driven through
+        a capacitor needs it: a high-pass filter's whole signal enters this
+        way.
+
+        :param stimuli: one ``{net name: volts}`` per drive of the held nets;
+            a held net a stimulus leaves out is at 0 V.
+        :returns: ``b_c``, in F·V: one row per node and one column per
+            stimulus.
+        """
+        b_c = np.zeros((self.n, len(stimuli)))
+        for row, col, x in self._c:
+            i = self._index(row)
+            if i is not None and self._index(col) is None and col is not None:
+                b_c[i] -= [x * v.get(col, 0.0) for v in stimuli]
+        return b_c
 
     def solve(self, stimuli):
         """The node voltages at DC under each stimulus.

@@ -177,6 +177,26 @@ def test_the_filter_profile_reads_the_filter_benchmark():
     assert profile.data_dir == pe.DATA_DIR / "filter"
 
 
+def test_the_filter_profiles_split_the_templates_by_response():
+    """The low-pass benchmark samples the low-pass templates and the
+    high-pass benchmark (#546) the high-pass ones: the sizer turns away a
+    template of the other response."""
+    from circuitgenome.synthesizer.loader import load_circuit_type
+    templates = load_circuit_type("filter")[1]
+    names = [t.name for t in templates]
+    low, high = pe.PROFILES["filter"], pe.PROFILES["filter-highpass"]
+    in_low = [t.name for t in templates if low.templates(t)]
+    in_high = [t.name for t in templates if high.templates(t)]
+    assert in_low == [n for n in names if "lowpass" in n]
+    assert in_high == [n for n in names if "highpass" in n]
+    assert len(in_low) == 6 == len(in_high)
+    spec = high.load_spec(pe.ROOT / high.spec)
+    assert (spec.response, spec.f_cutoff_hz, spec.passband_hz, spec.stopband_hz) == \
+        ("highpass", 3e5, 3e6, pytest.approx(3e4))
+    assert high.data_dir == pe.DATA_DIR / "filter_highpass"
+    assert pe.PROFILES["opamp"].templates(load_circuit_type("opamp")[1][0])
+
+
 def test_the_bandgap_profile_reads_the_bandgap_benchmark():
     """Its six metrics under the sizer's own labels, and a bandgap that does
     not start up as an outcome of its own, counted but never paired."""

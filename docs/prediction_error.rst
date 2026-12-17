@@ -680,7 +680,7 @@ Active filters
 --------------
 
 The same comparison for the active filters (:doc:`theory/filter_sizing`):
-every filter the synthesizer builds, sized by ``size_filter`` and measured by
+every low-pass filter the synthesizer builds, sized by ``size_filter`` and measured by
 ``simulate_filter`` at the filter benchmark
 (``examples/filter_specs/spec_gf180.yaml``, #495).  Errors are *measured −
 predicted*: the cutoff error's in percentage points (the metric is itself a
@@ -774,6 +774,65 @@ regenerated.
   without the stage measure exactly as they did before it was added.
 
 .. include:: prediction_error/filter/tables.inc
+
+High-pass filters
+~~~~~~~~~~~~~~~~~
+
+The high-pass filters (#546) are sized and measured against a benchmark of
+their own (``examples/filter_specs/spec_gf180_highpass.yaml``): a 300 kHz
+Butterworth high-pass, its passband gain read at 3 MHz.  The sample is every
+high-pass filter the synthesizer builds; the low-pass benchmark above
+samples the low-pass ones.  Re-render with ``python
+scripts/gen_prediction_error.py render --type filter-highpass`` and
+re-sample with its ``run --type filter-highpass --n 648``.
+
+From the run recorded below (commit ``b779f18``, 2,052 filters, all 2,052
+simulated):
+
+* **The benchmark accepts 1,001 of 2,052.**  A high-pass filter passes
+  everything above its cutoff until its op-amp stops amplifying, so the
+  op-amp must be fast beside 3 MHz, ten times the cutoff.  A one-stage
+  op-amp is not, inside 2 mW: 8 of the 54 one-stage Sallen-Key filters are
+  accepted and none of the 54 multiple-feedback ones.  Of the two-stage
+  filters the multiple-feedback shape does better here, the reverse of the
+  low-pass benchmark: 219 of 324 and 416 of 648 buffered, against 146 of
+  324 and 212 of 648 buffered for the Sallen-Key.  The Sallen-Key filters
+  need more current for the same response (1.7 mW at the median against
+  1.0 mW, 2.1 mW against 1.1 mW buffered), and 474 of the 972 do not fit
+  the 2 mW bound.  No filter whose op-amp has both a resistor load and a
+  resistor tail is accepted (144 two-stage ones).
+* **The cutoff is read less closely than a low-pass filter's.**  The
+  measured cutoff error is 0.6 points above its prediction at the median
+  and 3.4 points at the 90th percentile; the buffered multiple-feedback
+  filters are the worst, at 1.7 and 4.7 points.  A high-pass filter's
+  cutoff is found 3 dB under its passband level, and that level is read at
+  3 MHz, where the op-amp has little gain to spare: what the model misses
+  of the op-amp's speed, it misses there.  In five of the six templates the
+  misread cutoff moves with the misread passband gain (correlation 0.5 to
+  0.8).  Against a 5 % bound this changes verdicts: 308 filters predicted
+  to meet the spec miss it on the bench (259 on the cutoff alone, 48 on
+  the cutoff and the passband gain, 1 on the gain), and 5 go the other way.
+  The passband gain itself is read within 0.2 dB (10th to 90th percentile),
+  the stopband attenuation is measured 0.08 dB under its prediction at the
+  median, and the peaking is read within 0.12 dB.
+* **An op-amp that rings in feedback shows in the passband.**  The same 72
+  two-stage Sallen-Key op-amps that ring in the low-pass filters (a
+  resistor load and a resistor tail; 24 unbuffered, 48 buffered) are
+  predicted to peak by 4–17 dB and measured to peak by 1–15 dB: 54 higher
+  than predicted, by 1–8 dB, and 18 lower, by 2–15 dB.  All 72 are rejected
+  on either reading.
+* **A cascoded second stage costs acceptance here too** (#544): 449 of the
+  972 two-stage filters with it are accepted, against 544 of the 972
+  without.  The buffered multiple-feedback filters are indifferent (208 of
+  324 either way); the others lose (99 against 120 of 162, 61 against 85 of
+  162, and 81 against 131 of 324 for the buffered Sallen-Key).
+* **The follower's type matters little**: a PMOS follower is accepted in
+  122 of 324 buffered Sallen-Key filters and an NMOS one in 90; in the
+  buffered multiple-feedback filters 202 and 214.
+* **The power is read 1.6 % low**, +0.4 to +2.8 % between the 10th and 90th
+  percentiles, as for the low-pass filters.
+
+.. include:: prediction_error/filter_highpass/tables.inc
 
 Bandgap references
 ------------------

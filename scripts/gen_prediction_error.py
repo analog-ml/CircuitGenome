@@ -23,11 +23,13 @@ and the sample-and-hold's.  The other seven's outputs live under
 and "Sample-and-holds" sections.  ``--type ldo``, ``--type comparator``,
 ``--type vco``, ``--type filter``, ``--type bandgap``, ``--type charge_pump``
 or ``--type sample_hold`` selects one; each set is every circuit the
-synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 2,052 filters with
-``--n 648``, 30 bandgaps, 8 charge pumps, 162 sample-and-holds with
+synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 2,052 low-pass filters
+with ``--n 648``, 30 bandgaps, 8 charge pumps, 162 sample-and-holds with
 ``--n 162``) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
-(``docs/prediction_error/ldo_capless/``).
+(``docs/prediction_error/ldo_capless/``), and ``--type filter-highpass`` the
+2,052 high-pass filters at the high-pass benchmark
+(``docs/prediction_error/filter_highpass/``, with ``--n 648``).
 
 Sizing and simulating the sample takes ~1 s of ngspice per circuit -- minutes
 with one process per template on an idle machine, hours on a busy one -- so the
@@ -37,8 +39,8 @@ circuits already present, so a killed run resumes where it stopped, and
 templates can run as separate processes in parallel.  ``render`` rebuilds the
 tables, figures and explorer from those CSVs in seconds::
 
-    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump|sample_hold] [--template NAME ...]
-    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter|bandgap|charge_pump|sample_hold]
+    python scripts/gen_prediction_error.py run [--type ldo|ldo-capless|comparator|vco|filter|filter-highpass|bandgap|charge_pump|sample_hold] [--template NAME ...]
+    python scripts/gen_prediction_error.py render [--type ldo|ldo-capless|comparator|vco|filter|filter-highpass|bandgap|charge_pump|sample_hold]
 
 ``render`` needs matplotlib (``uv sync --group docs-data``); the Sphinx build
 itself does not -- it only includes the checked-in outputs.
@@ -628,7 +630,8 @@ def run(templates: list[str] | None, n: int, seed: int,
     tech, spec = load_tech(TECH), profile.load_spec(ROOT / profile.spec)
     modules, topologies = load_circuit_type(profile.name)
     for topology in topologies:
-        if templates and topology.name not in templates:
+        if not profile.templates(topology) or (
+                templates and topology.name not in templates):
             continue
         path = results_dir / f"{topology.name}.csv"
         done = {int(r["index"]) for r in _read_csv(path)}
@@ -974,7 +977,7 @@ def _filter_intro(info: dict) -> list[str]:
         "  at least 35 dB down at 10 MHz and at most 2 mW, sized by",
         "  ``size_filter``, which may raise the op-amp's bias current above the",
         "  spec's 20 µA",
-        f"* **Sample:** every filter the synthesizer builds, {info['n_per_template']}",
+        f"* **Sample:** every low-pass filter the synthesizer builds, {info['n_per_template']}",
         "  at most per template (all 2,052)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
@@ -988,6 +991,40 @@ def _filter_intro(info: dict) -> list[str]:
         "frequencies, so an error here is the model's, not the reader's.  A",
         "cutoff error counts only where the response falls 3 dB in both.  The",
         "coverage table counts every circuit-level exclusion:",
+        "",
+    ]
+
+
+def _filter_highpass_intro(info: dict) -> list[str]:
+    """The high-pass filter section's "Run" and "Which pairs count" prose.
+
+    :param info: the run's provenance (``run.json``).
+    :returns: reStructuredText lines, ending where the coverage table starts.
+    """
+    return [
+        "High-pass filter run",
+        "~~~~~~~~~~~~~~~~~~~~",
+        "",
+        f"* **Technology:** ``{info['tech']}`` (gm/Id table, foundry PDK at its",
+        "  nominal corner)",
+        f"* **Spec:** ``{info['spec']}``, the high-pass filter benchmark (#546):",
+        "  a 300 kHz Butterworth high-pass at 3.3 V with 5 pF on the output, the",
+        "  cutoff within 5 %, the passband gain (read at 3 MHz) within 0.5 dB, at",
+        "  most 1 dB of peaking, at least 35 dB down at 30 kHz and at most 2 mW,",
+        "  sized by ``size_filter``, which may raise the op-amp's bias current",
+        "  above the spec's 20 µA",
+        f"* **Sample:** every high-pass filter the synthesizer builds, {info['n_per_template']}",
+        "  at most per template (all 2,052)",
+        f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
+        f"  {info['date']}",
+        "",
+        "Which high-pass filter pairs count",
+        "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+        "",
+        "As for the low-pass filters: a filter contributes when it sized, its",
+        "op-amp biases, and ngspice measured the metric.  A cutoff error counts",
+        "only where the response falls 3 dB below its passband level in both.",
+        "The coverage table counts every circuit-level exclusion:",
         "",
     ]
 
@@ -1361,6 +1398,8 @@ class Profile:
     :param metric_heading_prefix: prefixed to each per-metric heading.
     :param explorer: the interactive explorer page, or ``None`` for none.
     :param flag: the command-line flag that selects it (``""`` for the default).
+    :param templates: which of the circuit type's templates the sample
+        covers, as a test on a template; every one by default.
     """
     name: str
     metrics: dict
@@ -1378,11 +1417,22 @@ class Profile:
     metric_heading_prefix: str
     explorer: Path | None
     flag: str
+    templates: Callable[[object], bool] = lambda template: True
 
     @property
     def tables(self) -> Path:
         """The generated tables include file."""
         return self.data_dir / "tables.inc"
+
+
+def _template_is_highpass(template) -> bool:
+    """Whether a filter template builds high-pass filters.
+
+    :param template: a filter topology template.
+    :returns: the filter sizer's own answer.
+    """
+    from circuitgenome.sizer.filter.network import template_is_highpass
+    return template_is_highpass(template)
 
 
 def _load_opamp_spec(path):
@@ -1494,7 +1544,8 @@ FILTER = Profile(
                       ("error", "Error"), ("simulated", "Simulated")),
     coverage_widths="30 12 12 16 10 12", intro=_filter_intro, heading="~",
     label_prefix="pe-filter-", summary_title="Filter summary",
-    metric_heading_prefix="Filter ", explorer=None, flag=" --type filter")
+    metric_heading_prefix="Filter ", explorer=None, flag=" --type filter",
+    templates=lambda template: not _template_is_highpass(template))
 
 BANDGAP = Profile(
     name="bandgap", metrics=BANDGAP_METRICS, spec="examples/bandgap_specs/spec_gf180.yaml",
@@ -1545,10 +1596,20 @@ LDO_CAPLESS = replace(
     label_prefix="pe-ldo-capless-", summary_title="Capacitor-less LDO summary",
     metric_heading_prefix="Capacitor-less LDO ", flag=" --type ldo-capless")
 
+#: The high-pass filter templates, at the high-pass benchmark (#546).  The
+#: low-pass benchmark's sample leaves them out, and this one the low-pass
+#: templates: the sizer turns away a template of the other response.
+FILTER_HIGHPASS = replace(
+    FILTER, spec="examples/filter_specs/spec_gf180_highpass.yaml",
+    data_dir=DATA_DIR / "filter_highpass", intro=_filter_highpass_intro,
+    label_prefix="pe-filter-highpass-", summary_title="High-pass filter summary",
+    metric_heading_prefix="High-pass filter ", flag=" --type filter-highpass",
+    templates=lambda template: _template_is_highpass(template))
+
 PROFILES: dict[str, Profile] = {
     **{p.name: p for p in (OPAMP, LDO, COMPARATOR, VCO, FILTER, BANDGAP, CHARGE_PUMP,
                            SAMPLE_HOLD)},
-    "ldo-capless": LDO_CAPLESS}
+    "ldo-capless": LDO_CAPLESS, "filter-highpass": FILTER_HIGHPASS}
 
 
 def main(argv: list[str] | None = None) -> None:

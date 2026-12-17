@@ -5,12 +5,16 @@
 # A filter here is one op-amp with a network of resistors and capacitors
 # around it.  The network's shape decides the kind of filter, and each shape
 # wires the op-amp's inputs its own way, so each shape has its own category:
-# a template takes only the networks that fit its wiring.  All share one
-# port signature:
+# a template takes only the networks that fit its wiring.  A high-pass
+# network is its low-pass twin with every resistor and capacitor swapped; it
+# has a category of its own, because a low-pass template must not take it.
+# All share one port signature:
 #   in     : the filter's input
 #   amp_in : the op-amp input the network drives
 #   out    : the op-amp's output, which is the filter's output
-#   gnd    : ground
+#   gnd    : the network's reference node: ground, or the rest level `vcm`
+#            in a Sallen-Key high-pass template, whose network sets the DC
+#            level of the op-amp's input through it
 #
 # Component names follow the usual textbook figures; the sizer sets the
 # values (issue #492).
@@ -59,3 +63,46 @@ modules:
       - {ref: r3, type: resistor,  t1: mid, t2: amp_in}
       - {ref: c1, type: capacitor, p: mid,    m: gnd}
       - {ref: c2, type: capacitor, p: amp_in, m: out}
+
+  # ── SALLEN-KEY HIGH-PASS NETWORKS (issue #546) ──────────────────────────
+  # The low-pass network with resistors and capacitors swapped.  Two
+  # capacitors in series carry the signal to amp_in; r1 feeds the output
+  # back to the node between them, and r2 ties amp_in to the reference node.
+  # No DC current flows from the input, so r2 alone sets the DC level of
+  # amp_in: the template puts the reference node on `vcm`, not on ground.
+  #   cutoff  f0 = 1 / (2π·√(r1·r2·c1·c2))
+  - name: sallen_key_highpass
+    category: sallen_key_highpass_network
+    display_name: "Sallen-Key High-Pass Network"
+    ports:
+      - {name: in,     role: input}
+      - {name: amp_in, role: output}
+      - {name: out,    role: input}
+      - {name: gnd,    role: supply}
+    devices:
+      - {ref: c1, type: capacitor, p: in,  m: mid}
+      - {ref: c2, type: capacitor, p: mid, m: amp_in}
+      - {ref: r1, type: resistor,  t1: mid,    t2: out}
+      - {ref: r2, type: resistor,  t1: amp_in, t2: gnd}
+
+  # ── MULTIPLE-FEEDBACK HIGH-PASS NETWORKS (issue #546) ───────────────────
+  # The op-amp inverts, as in the low-pass form.  c1 brings the signal to
+  # the middle node, c3 carries it on to amp_in, and two paths return from
+  # the output: c2 to the middle node and r2 to amp_in; r1 shunts the middle
+  # node to ground.  r2 is the DC feedback that holds amp_in, and with it
+  # the output, at `vcm`.
+  #   cutoff  f0 = 1 / (2π·√(r1·r2·c2·c3)),  passband gain = −c1/c2
+  - name: mfb_highpass
+    category: mfb_highpass_network
+    display_name: "Multiple-Feedback High-Pass Network"
+    ports:
+      - {name: in,     role: input}
+      - {name: amp_in, role: output}
+      - {name: out,    role: input}
+      - {name: gnd,    role: supply}
+    devices:
+      - {ref: c1, type: capacitor, p: in,  m: mid}
+      - {ref: c2, type: capacitor, p: mid, m: out}
+      - {ref: c3, type: capacitor, p: mid, m: amp_in}
+      - {ref: r1, type: resistor,  t1: mid,    t2: gnd}
+      - {ref: r2, type: resistor,  t1: amp_in, t2: out}

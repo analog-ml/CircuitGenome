@@ -41,12 +41,14 @@ _Avoid_: Ring (without "VCO": a ring is its structure), oscillator (an LC or
 relaxation oscillator is another type).
 
 **Active filter**:
-A circuit that passes signals below its **cutoff** frequency and holds back
-those above it: one op-amp with a **network** of resistors and capacitors
-around it. CircuitGenome's are second-order low-pass filters in two shapes:
-the **Sallen-Key**, whose op-amp is a unity-gain follower, and the
-**multiple-feedback**, whose op-amp inverts. The op-amp is built from the
-op-amp's own blocks and sized by the op-amp sizer.
+A circuit that passes signals on one side of its **cutoff** frequency and
+holds back those on the other: one op-amp with a **network** of resistors
+and capacitors around it. CircuitGenome's are second-order filters in two
+shapes: the **Sallen-Key**, whose op-amp is a unity-gain follower, and the
+**multiple-feedback**, whose op-amp inverts. Each shape comes as a
+**low-pass** (passes below the cutoff) and a **high-pass** (passes above
+it); a spec's `response` says which. The op-amp is built from the op-amp's
+own blocks and sized by the op-amp sizer.
 _Avoid_: Filter (alone in prose: a passive or switched-capacitor filter is
 another circuit), MFB (in prose; it is in the template names only).
 

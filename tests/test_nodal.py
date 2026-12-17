@@ -90,6 +90,34 @@ def test_a_source_follower_reads_its_textbook_gain():
         [gm / total, gds / total])
 
 
+def test_a_stimulus_through_a_capacitor_grows_with_frequency():
+    """A capacitor from a driven net and a resistor to ground: a first-order
+    high-pass.  Nothing comes through at DC, half the power at the corner
+    ``1/(R·C)``, everything far above it."""
+    net = Network()
+    out = net.node("out")
+    net.cap("in", "out", 1e-9)
+    net.conductance("out", None, 1e-3)
+    drive = ({"in": 1.0},)
+    G, C, b = net.matrices(drive)
+    b_c = net.capacitive_stimulus(drive)
+    assert (b.tolist(), b_c.tolist()) == ([[0.0]], [[1e-9]])
+    corner = 1e-3 / 1e-9
+    response = frequency_response.driven_response(
+        G, C, b[:, 0], b_c[:, 0], out, np.array([corner / 1e3, corner, corner * 1e3]))
+    assert np.abs(response) == pytest.approx([1e-3, 1 / math.sqrt(2), 1.0], rel=1e-3)
+
+
+def test_a_capacitor_between_two_nodes_is_no_stimulus():
+    net = Network()
+    a, b = net.node("a"), net.node("b")
+    net.cap("a", "b", 1e-9)
+    net.cap("a", None, 1e-9)
+    net.conductance("in", "a", 1e-3)
+    assert net.capacitive_stimulus(({"in": 1.0},)).tolist() == [[0.0], [0.0]]
+    assert (a, b) == (0, 1)
+
+
 def test_a_singular_network_raises():
     net = Network()
     net.node("floating")
