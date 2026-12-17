@@ -1,9 +1,9 @@
 {
   "tech": "gf180mcu",
   "spec": "examples/ldo_specs/spec_gf180.yaml",
-  "n_per_template": 200,
+  "n_per_template": 324,
   "seed": 0,
-  "commit": "6aeeecc",
+  "commit": "db629f4",
   "ngspice": "ngspice-44.2",
-  "date": "2026-12-14"
+  "date": "2026-12-17"
 }

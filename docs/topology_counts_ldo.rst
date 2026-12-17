@@ -13,12 +13,12 @@
    * - ``ldo_one_stage_ea_buffered``
      - 54
    * - ``ldo_two_stage_ea``
-     - 162
+     - 324
    * - ``ldo_one_stage_ea_capless``
      - 162
    * - ``ldo_one_stage_ea_nmos_pass``
      - 54
    * - ``ldo_two_stage_ea_nmos_pass``
-     - 162
+     - 324
    * - **Total**
-     - **648**
+     - **972**

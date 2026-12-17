@@ -23,7 +23,7 @@ and the sample-and-hold's.  The other seven's outputs live under
 and "Sample-and-holds" sections.  ``--type ldo``, ``--type comparator``,
 ``--type vco``, ``--type filter``, ``--type bandgap``, ``--type charge_pump``
 or ``--type sample_hold`` selects one; each set is every circuit the
-synthesizer builds (432 LDOs, 24 comparators, 6 VCOs, 2,052 filters with
+synthesizer builds (972 LDOs with ``--n 324``, 24 comparators, 6 VCOs, 2,052 filters with
 ``--n 648``, 30 bandgaps, 8 charge pumps, 162 sample-and-holds with
 ``--n 162``) and has no interactive explorer.
 ``--type ldo-capless`` is the LDOs again, at the capacitor-less benchmark
@@ -840,9 +840,7 @@ def _ldo_intro(info: dict) -> list[str]:
         "  its 5° design margin and, for a two-stage error amplifier, its",
         "  compensation rule (#398)",
         f"* **Sample:** every LDO the synthesizer builds, {info['n_per_template']}",
-        "  at most per template (all 54 of ``ldo_one_stage_ea``, all 54 of",
-        "  ``ldo_one_stage_ea_buffered``, all 162 of ``ldo_two_stage_ea`` and",
-        "  all 162 of ``ldo_one_stage_ea_capless``)",
+        "  at most per template (all 972)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
         "",
@@ -873,7 +871,7 @@ def _ldo_capless_intro(info: dict) -> list[str]:
         "  (#396): the LDO benchmark with 100 pF and no series resistance on",
         "  the output, and a 0.45 V droop bound",
         f"* **Sample:** every LDO the synthesizer builds, {info['n_per_template']}",
-        "  at most per template (all 432)",
+        "  at most per template (all 972)",
         f"* **Run:** commit ``{info['commit']}``, {info['ngspice']},",
         f"  {info['date']}",
         "",

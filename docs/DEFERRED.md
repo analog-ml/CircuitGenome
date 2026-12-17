@@ -46,6 +46,14 @@ Lines are added when a type's benchmark step shows what matters.
       devices, not from the stage that drives the output
       (`_stage_swing_headroom`); noticed in #544, left as it was.
 
+## LDO
+
+- [ ] The loop-gain bench loses the operating point on three GF180 LDOs
+      with the cascoded second stage (#548): it reads −65 dB of loop gain
+      where the LDOs with the same DC circuit and another compensation
+      network read 118 to 152 dB. A `.nodeset` on the pass gate, from the
+      sizer's own level, is the likely fix.
+
 ## Active filter
 
 - [x] Buffered two-stage op-amps (`two_stage_opamp_buffered_single_ended`,
