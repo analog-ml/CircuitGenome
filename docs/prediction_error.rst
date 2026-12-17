@@ -133,17 +133,21 @@ predicted*, as above: dropout in volts, loop gain and PSRR in dB, phase
 margin in degrees, and line regulation, load regulation, quiescent current
 and load-transient droop as a percentage of the prediction.
 Re-render with ``python scripts/gen_prediction_error.py render --type ldo``
-and re-sample with its ``run --type ldo``.
+and re-sample with its ``run --type ldo --n 324``.
 
 Key LDO observations
 ~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``6aeeecc``, 648 LDOs, 340 simulated: 16
+From the run recorded below (commit ``db629f4``, 972 LDOs, 568 simulated: 16
 with a one-stage error amplifier and no pass-gate buffer, 18 with a buffer,
-138 with a two-stage error amplifier, and with an NMOS pass device 24 behind
-a one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written;
+276 with a two-stage error amplifier, and with an NMOS pass device 24 behind
+a one-stage and 234 behind a two-stage error amplifier).  These notes are hand-written;
 re-check them when the snapshot is regenerated.  The first group is about the
-two one-stage templates, the second about the two-stage one (#398).  The 162
+two one-stage templates, the second about the two-stage one (#398), and the
+third about the 324 two-stage LDOs whose second stage is the cascoded one
+(#548).  The first two groups count the 648 LDOs without that stage, 340 of
+them simulated: their rows are the same, to the last digit, as before it
+was let in.  The 162
 capacitor-less LDOs (#396) never reach SPICE at this benchmark: its 1 µF
 output capacitor is no small one, and the sizer turns every one of them away
 for needing hundreds of nF across the pass device.  They have a benchmark of
@@ -323,6 +327,40 @@ The two-stage error amplifier (``ldo_two_stage_ea``):
   55–90 mV high.  One cascode load does not settle on the I–V table.
 * **All six templates together: 83 of 648, and 139 with both searches.**
 
+The cascoded second stage (#548), in ``ldo_two_stage_ea`` and
+``ldo_two_stage_ea_nmos_pass``:
+
+* **The LDO sizer takes it as it is.**  Behind a PMOS pass device the same
+  138 of 162 reach SPICE as with the plain stage, and the same 24 cascode
+  tails are turned away.  The compensation rule gives the plain stage's
+  network, and the margin is read as closely: 0.6° over the measurement at
+  the median, between 1.4° over and 0.4° under from the 10th to the 90th
+  percentile, where the plain stage's is 0.9° over.
+* **It adds 16 dB of loop gain nobody needs, read 3.4 dB high.**  The
+  median loop gain goes from 132 dB to 148 dB.  The model reads a cascoded
+  stage's gain high, as in the op-amp: 3.4 dB at the median against 1.7 dB
+  for the plain stage, and 7 dB behind an NMOS pass device.
+* **Its two bias legs cost 60 µA at the median, and the benchmark's 200 µA
+  bound decides.**  The median quiescent current goes from 169 µA to
+  229 µA; 121 of the 138 are over the bound, against 59.  The benchmark
+  accepts **8 of the 162**, all on a resistor tail, which has no bias leg of
+  its own, where it accepts 40 with the plain stage.  For four of the eight
+  the sizer has no output-error prediction (their operating point does not
+  settle on the I–V table), so their predicted verdict is a miss.
+* **Behind an NMOS pass device it loses reach.**  The pass gate of a
+  follower has to go up to 2.93 V here, and a cascode in the stage's
+  pull-up takes headroom from the top of its swing: 54 more are turned
+  away for an output that stops at 2.80 V or 2.90 V, 90 of 162 reach SPICE
+  against 144, and the benchmark accepts **4**.
+* **Three lose their operating point in the loop-gain bench.**  Their loop
+  gain reads −65 dB and no phase margin, while the LDOs that differ from
+  them only in the compensation network, and so have the same DC circuit,
+  measure 118 to 152 dB.  At 150 dB of loop gain ngspice's operating point
+  is fragile; the designer counts the three as not verified, never as
+  accepted.
+* **With it: 95 of 972.**  The searches were not re-run on the cascoded
+  stage's LDOs.
+
 .. include:: prediction_error/ldo/tables.inc
 
 Capacitor-less LDOs
@@ -333,16 +371,18 @@ The same LDOs again, sized and measured at the capacitor-less benchmark
 with 100 pF and no series resistance on the output, and a 0.45 V droop
 bound.  Errors are taken as in the LDO section.  Re-render with
 ``python scripts/gen_prediction_error.py render --type ldo-capless`` and
-re-sample with its ``run --type ldo-capless``.
+re-sample with its ``run --type ldo-capless --n 324``.
 
 Key capacitor-less LDO observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``6aeeecc``, 648 LDOs, 388 simulated: 48
-capacitor-less, 138 with a two-stage error amplifier, 16 one-stage without a
+From the run recorded below (commit ``db629f4``, 972 LDOs, 616 simulated: 48
+capacitor-less, 276 with a two-stage error amplifier, 16 one-stage without a
 pass-gate buffer, 18 with one, and with an NMOS pass device 24 behind a
-one-stage and 144 behind a two-stage error amplifier).  These notes are hand-written; re-check
-them when the snapshot is regenerated.
+one-stage and 234 behind a two-stage error amplifier).  These notes are hand-written; re-check
+them when the snapshot is regenerated.  The 648 LDOs without the cascoded
+second stage (#548) measure as they did before it was let in; the counts
+"of the 162" below are of those.
 
 * **114 of the 162 capacitor-less LDOs never reach SPICE**, for the plain
   one-stage LDO's reasons: 90 have a PMOS-input error amplifier that cannot
@@ -371,8 +411,12 @@ them when the snapshot is regenerated.
   compensation sets the loop.  With a series resistor they measure
   105–118°, read 1.0° high at the median, and dip 0.19–0.29 V, under the
   0.45 V bound.
+* **The cascoded second stage changes none of this** (#548).  Behind an
+  NMOS pass device it is accepted on 4 of its 162, for the quiescent
+  current its two bias legs add; behind a PMOS pass device all 138 that
+  reach SPICE miss the droop, as with the plain stage.
 * **No other template is stable or quick enough on 100 pF.**  None of the
-  other 324 LDOs is accepted; the 24 with an NMOS pass device behind a
+  other 486 LDOs is accepted; the 24 with an NMOS pass device behind a
   one-stage error amplifier that reach SPICE miss the loop gain, the phase
   margin or both.
 

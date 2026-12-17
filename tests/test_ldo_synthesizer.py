@@ -26,11 +26,7 @@ from circuitgenome.sizer.spice.rig import iref_sink, supply_and_bias
 from circuitgenome.sizer.spice.netlist import dut, inject_sizes, parse_subckt
 from circuitgenome.sizer.spice.ngspice import ngspice_available, run_capture
 from circuitgenome.synthesizer import synthesize, to_flat_spice
-from circuitgenome.synthesizer.compatibility import (
-    is_error_amplifier_stage_supported,
-    is_pass_gate_buffer_compatible,
-)
-from circuitgenome.synthesizer.compatibility.error_amplifier import is_cascoded
+from circuitgenome.synthesizer.compatibility import is_pass_gate_buffer_compatible
 from circuitgenome.synthesizer.loader import (
     load_circuit_type,
     load_modules,
@@ -162,7 +158,7 @@ def test_a_two_stage_error_amp_drives_the_nmos_follower_from_its_other_input():
     """#478: the second stage inverts and the follower does not, so fb drives
     in1, as in the one-stage PMOS templates; one LDO per two-stage op-amp."""
     circuits = tuple(synthesize({"topology": TWO_STAGE_NMOS_PASS}, circuit_type="ldo"))
-    assert len(circuits) == 162
+    assert len(circuits) == 324
     for circuit in circuits:
         devices = dict(circuit.devices)
         assert devices["mn1_pass_device"].terminals == \
@@ -242,38 +238,33 @@ def _two_stage_circuits():
 
 
 def test_one_two_stage_ldo_per_two_stage_error_amp():
-    """One per two-stage op-amp with a plain second stage: the cascoded
-    stage is held back from an LDO's error amplifier (#548)."""
+    """One per two-stage op-amp, the ones with the cascoded second stage
+    (#544) included since #548: half of the 324 have it."""
     circuits = _two_stage_circuits()
-    opamps = [c for c in synthesize({"topology": "two_stage_opamp_single_ended"})
-              if not is_cascoded(c.variant_map["second_stage"])]
-    assert len(circuits) == len(opamps) == 162
+    opamps = synthesize({"topology": "two_stage_opamp_single_ended"})
+    assert len(circuits) == len(opamps) == 324
     assert {c.variant_map["compensation"].name for c in circuits} == {
         "miller_cap", "miller_cap_with_nulling_resistor", "indirect_compensation"}
     # Every second stage inverts: a Miller network around one that does not
     # is positive feedback, which the op-amp's own filter already drops.
-    assert {c.variant_map["second_stage"].name for c in circuits} == {
-        "common_source_nmos", "common_source_pmos"}
+    stages = [c.variant_map["second_stage"].name for c in circuits]
+    assert set(stages) == {"common_source_nmos", "common_source_pmos",
+                           "cascode_common_source_nmos", "cascode_common_source_pmos"}
+    assert sum(name.startswith("cascode_") for name in stages) == 162
 
 
-def test_a_cascoded_gain_stage_is_held_back_from_an_ldo():
-    """Issue #548: the LDO's loop model reads the error amplifier's second
-    stage as one node, so the cascoded stage (#544) is not built into either
-    two-stage template; the op-amp it comes from keeps it."""
-    modules, topologies = load_circuit_type("ldo")
-    by_name = {v.name: v for v in modules["amplification_stage"]}
-    assert [name for name, v in by_name.items() if is_cascoded(v)] == [
-        "cascode_common_source_nmos", "cascode_common_source_pmos"]
-    assert not any(is_cascoded(v) for v in modules["output_stage"])
+def test_the_cascoded_stage_adds_ldos_and_changes_none():
+    """Issue #548: the two two-stage templates double, 648 to 972 LDOs in
+    all, and each LDO without the stage is the netlist it was."""
+    assert len(synthesize(circuit_type="ldo")) == 972
     for template in (TWO_STAGE, TWO_STAGE_NMOS_PASS):
-        ldo = next(t for t in topologies if t.name == template)
-        plain = {"second_stage": by_name["common_source_nmos"]}
-        cascoded = {"second_stage": by_name["cascode_common_source_nmos"]}
-        assert is_error_amplifier_stage_supported(ldo, plain)
-        assert not is_error_amplifier_stage_supported(ldo, cascoded)
-        assert is_error_amplifier_stage_supported(ldo.embeds, cascoded)
-        assert not any(is_cascoded(c.variant_map["second_stage"])
-                       for c in synthesize({"topology": template}, circuit_type="ldo"))
+        circuits = synthesize({"topology": template}, circuit_type="ldo")
+        cascoded = [c for c in circuits
+                    if c.variant_map["second_stage"].name.startswith("cascode_")]
+        assert (len(circuits), len(cascoded)) == (324, 162)
+        for circuit in cascoded:
+            refs = {ref for ref, _ in circuit.devices}
+            assert {"mn2_second_stage", "mp2_second_stage"} <= refs
 
 
 def test_the_second_stage_swaps_the_feedback_input():
@@ -284,7 +275,9 @@ def test_the_second_stage_swaps_the_feedback_input():
         assert devices["m1_input_pair"].terminals["g"] == "vref"
         assert devices["m2_input_pair"].terminals["g"] == "fb"
         stage = [d for ref, d in circuit.devices if ref.endswith("_second_stage")]
-        assert [d.terminals["d"] for d in stage] == ["net_gate", "net_gate"]
+        # two devices drive the pass gate: the signal device and its load,
+        # or their two cascodes
+        assert sum(d.terminals["d"] == "net_gate" for d in stage) == 2
         assert sum(d.terminals["g"] == "net_mid" for d in stage) == 1
         network = {n for ref, d in circuit.devices if ref.endswith("_compensation")
                    for n in d.terminals.values()}

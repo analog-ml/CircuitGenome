@@ -706,6 +706,26 @@ it with the square, and
 :class:`~circuitgenome.sizer.ldo.sizer.LdoIntent` holds both placements, so
 the knob search can trade them (:ref:`knob-search-ldo`).
 
+**A cascoded second stage.**  The error amplifier is the two-stage op-amp,
+so its second stage may be the cascoded common-source stage
+(:ref:`synthesizer-cascoded-stage`, in LDOs since issue #548).  Nothing in
+the sizer is special to it.  The compensation rule reads the stage's
+transconductance and the capacitances on either side of it, which the
+cascode leaves as they were, so the example's network is unchanged: 1.67 MΩ
+and 75.9 pF.  The loop model writes every device as node equations, so the
+cascode's own node is in it without being named.
+
+What changes is the loop gain and the current.  The cascode multiplies the
+stage's output resistance, and the example's loop gain is predicted at
+116.1 dB, 12.8 dB more, at the same 72.4° margin; ngspice measures 110.4 dB
+and 71.2°.  The model reads a cascoded stage's gain high, as it does in the
+op-amp (:ref:`gmid-cascoded-stage`).  The two cascode gates each need a
+bias leg at the bias current, so the LDO draws 205 µA where its plain twin
+draws 165 µA, and that is the cost that counts: this benchmark allows
+200 µA, and a regulator with over 100 dB of loop gain has no use for 13 dB
+more.  The stage's block is one more knob for the knob search
+(``stage_cascode``).
+
 ----
 
 .. _ldo-capless:
@@ -875,7 +895,8 @@ the follower does not, so ``fb`` drives the non-inverting input again.  The
 compensation rule of :ref:`ldo-two-stage-error-amp` holds as it is: above
 the zero the error amplifier's flat gain ``K`` meets the follower's output
 pole, ``gm_pass / (2π·cl)``, so the loop still crosses at
-``K·β·gm_pass / (2π·cl)``.  On the benchmark 144 of the 162 pass the
+``K·β·gm_pass / (2π·cl)``.  On the benchmark 144 of the 162 with a plain
+second stage pass the
 sizer's checks, and **40 meet the spec**; the 25 more with a resistor-load
 first stage hold the output too far off its target (#482).  With a resistor in series with
 the compensation capacitor the model reads the phase margin within 0.2° at
@@ -897,8 +918,9 @@ SkyWater's 130 nm process as it is (``load_tech("sky130")``).  The benchmark,
 devices: 1.8 V in, 1.2 V out, a 0.9 V reference, the same loads, capacitor
 and bounds.
 
-- **What reaches ngspice.**  88 of the 270 LDOs with an output capacitor
-  pass the sizer's checks: 16 one-stage and 72 two-stage.  At
+- **What reaches ngspice.**  160 of the 432 LDOs with a PMOS pass device
+  and an output capacitor pass the sizer's checks: 16 one-stage and 144
+  two-stage, half of those with the cascoded second stage.  At
   1.8 V most of the rest cannot bias a cascode tail, or their error
   amplifier cannot swing the pass gate far enough.  The capacitor-less
   template is turned away by the 1 µF capacitor, as on GF180.
@@ -936,7 +958,8 @@ and bounds.
   light-load gate level is turned away.  Nine of the ten read no phase
   margin in ngspice; the tenth keeps a loop but holds its output at 1.31 V,
   9 % high, which no bench metric reads.  No GF180 LDO is affected.
-- **The two-stage LDOs' first stage is read too strong** (#481).  Their
+- **The two-stage LDOs' first stage is read too strong** (#481).  With a
+  plain second stage their
   phase margin is read 5.5° low to 10.7° high, 5.3° high at the median,
   where GF180's are within 3°, and their droop 1.36 times low at the median.
   On the one-stage LDOs the margin is within 4.2°.  Both come from the
@@ -951,9 +974,11 @@ and bounds.
   a device that narrow less ``gm/Id`` than the 10 µm one the tables are
   measured on.  Neither is modelled (see below).  A realistic gate-drain
   capacitance for the PMOS pass device moves the prediction by under 2°.
-- **Accepted: 20 of the 270**, in
+- **Accepted: 28 of the 432**, in
   ``design --all --type ldo --tech sky130 --spec examples/ldo_specs/spec_sky130.yaml``,
-  all two-stage, every one with a series resistor in its compensation.  The
+  all two-stage, every one with a series resistor in its compensation: 20
+  with a plain second stage and 8 with the cascoded one, whose two bias
+  legs put half of its 72 LDOs over the 200 µA bound.  The
   two one-stage LDOs that meet every other bound (an NMOS pair into a PMOS
   mirror) hold the output further off its target than the 12 mV (1 %) bound:
   one stage has too little gain on sky130 (#482).

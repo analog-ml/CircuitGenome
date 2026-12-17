@@ -495,12 +495,18 @@ def test_docs_ldo_sizing_sky130_reach():
     benchmark."""
     tech = load_tech("sky130")
     spec = load_ldo_spec("examples/ldo_specs/spec_sky130.yaml")
-    feasible = {}
+    feasible, cascoded = {}, 0
     for template in ("ldo_one_stage_ea", "ldo_one_stage_ea_buffered", "ldo_two_stage_ea"):
         circuits = synthesize({"topology": template}, circuit_type="ldo")
-        feasible[template] = sum(size_ldo(c, tech, spec).bias_feasible for c in circuits)
+        passing = [c for c in circuits if size_ldo(c, tech, spec).bias_feasible]
+        feasible[template] = len(passing)
+        cascoded += sum(c.variant_map["second_stage"].name.startswith("cascode_")
+                        for c in passing if "second_stage" in c.variant_map)
+    # 160 of the 432; half of the two-stage ones have the cascoded second
+    # stage (#548).
     assert feasible == {"ldo_one_stage_ea": 16, "ldo_one_stage_ea_buffered": 0,
-                        "ldo_two_stage_ea": 72}
+                        "ldo_two_stage_ea": 144}
+    assert cascoded == 72
 
 
 def test_the_output_error_follows_the_first_stages_gain():

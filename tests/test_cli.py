@@ -38,7 +38,7 @@ def test_synthesize_type_ldo_writes_the_ldo_circuits(capsys, tmp_path):
     netlists = sorted((tmp_path / "ldo_one_stage_ea").glob("*_flat.ckt"))
     assert len(netlists) == 54
     assert len(list((tmp_path / "ldo_one_stage_ea_buffered").glob("*_flat.ckt"))) == 54
-    assert len(list((tmp_path / "ldo_two_stage_ea").glob("*_flat.ckt"))) == 162
+    assert len(list((tmp_path / "ldo_two_stage_ea").glob("*_flat.ckt"))) == 324
     assert len(list((tmp_path / "ldo_one_stage_ea_capless").glob("*_flat.ckt"))) == 162
     assert ".subckt circuit_0001 ibias vref vout vdd! gnd!" in netlists[0].read_text()
 
