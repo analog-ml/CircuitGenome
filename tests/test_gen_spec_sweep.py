@@ -72,8 +72,8 @@ def test_missed_metrics_reads_the_designer_detail(stage, detail, expected):
 
 def test_missed_metrics_matches_the_designer_wording():
     """The parse depends on the designer's detail strings; pin them."""
-    designer = (Path(sw.ROOT) / "circuitgenome/designer/designer.py").read_text()
-    gate = (Path(sw.ROOT) / "circuitgenome/sizer/opamp/models.py").read_text()
+    designer = (Path(sw.ROOT) / "circuitgenome/designer/designer.py").read_text(encoding="utf-8")
+    gate = (Path(sw.ROOT) / "circuitgenome/sizer/opamp/models.py").read_text(encoding="utf-8")
     assert '"missed spec(s): "' in designer
     assert f'f"{sw.ANALYTIC_GAIN_GATE} {{' in gate
 
@@ -84,7 +84,7 @@ def test_render_writes_tables_and_figures(tmp_path):
     for spec, stage, detail in [("standard", "accepted", ""),
                                 ("highgain", "spec_failed", "missed spec(s): gain_db")]:
         (results / spec).mkdir(parents=True)
-        with (results / spec / "one_stage_opamp.csv").open("w", newline="") as f:
+        with (results / spec / "one_stage_opamp.csv").open("w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=sw.COLUMNS)
             w.writeheader()
             r = _row(spec=spec, stage=stage, detail=detail,
@@ -93,10 +93,11 @@ def test_render_writes_tables_and_figures(tmp_path):
     run_info = tmp_path / "spec_sweep" / "run.json"
     run_info.write_text(json.dumps({"tech": "gf180mcu", "n_per_template": 1,
                                     "seed": 0, "commit": "abc1234",
-                                    "ngspice": "ngspice-44", "date": "2026-12-03"}))
+                                    "ngspice": "ngspice-44", "date": "2026-12-03"}),
+                        encoding="utf-8")
     tables = tmp_path / "spec_sweep" / "tables.inc"
     sw.render(results, tables, run_info, docs=tmp_path)
-    text = tables.read_text()
+    text = tables.read_text(encoding="utf-8")
     assert ".. image:: spec_sweep/acceptance.svg" in text
     assert "``ultragain``" in text  # the spec table lists every spec
     for name in ("outcomes", "acceptance", "missed"):
@@ -108,7 +109,7 @@ def test_checked_in_tables_match_the_results():
     if not sw.TABLES.exists():
         pytest.skip("spec sweep not rendered yet")
     rows = sw.load_rows()
-    info = json.loads(sw.RUN_INFO.read_text())
+    info = json.loads(sw.RUN_INFO.read_text(encoding="utf-8"))
     fig_rel = sw.DATA_DIR.relative_to(sw.DOCS).as_posix()
-    assert sw.TABLES.read_text() == sw.render_tables(rows, sw.load_specs(),
+    assert sw.TABLES.read_text(encoding="utf-8") == sw.render_tables(rows, sw.load_specs(),
                                                      info, fig_rel)

@@ -12,7 +12,7 @@ OVERVIEW = Path(__file__).resolve().parents[1] / "docs" / "overview.rst"
 
 def test_docs_overview_names_every_circuit_type():
     """Every ``--type`` value is on the page, written as a literal."""
-    page = OVERVIEW.read_text()
+    page = OVERVIEW.read_text(encoding="utf-8")
     missing = [name for name in CIRCUIT_TYPE_FILES if f"``{name}``" not in page]
     assert not missing, missing
 
@@ -20,7 +20,7 @@ def test_docs_overview_names_every_circuit_type():
 def test_docs_overview_names_every_template():
     """Every topology template of every circuit type is on the page, written
     as a literal."""
-    page = OVERVIEW.read_text()
+    page = OVERVIEW.read_text(encoding="utf-8")
     missing = [template.name
                for circuit_type in CIRCUIT_TYPE_FILES
                for template in load_circuit_type(circuit_type)[1]

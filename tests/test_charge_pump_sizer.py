@@ -77,12 +77,12 @@ def sized():
 def test_a_spec_loads_from_yaml_and_refuses_other_types_fields(tmp_path):
     path = tmp_path / "spec.yaml"
     path.write_text("vdd: 3.3\nibias: 1.0e-5\nicp: 5.0e-5\nvout_min: 0.5\nvout_max: 2.8\n"
-                    "t_pulse: 1.0e-8\ncurrent_mismatch_max: 0.05\n")
+                    "t_pulse: 1.0e-8\ncurrent_mismatch_max: 0.05\n", encoding="utf-8")
     spec = load_charge_pump_spec(path)
     assert (spec.icp, spec.vout_mid, spec.current_mismatch_max) == (5e-5, 1.65, 0.05)
     assert spec.current_error_max is None
     path.write_text("vdd: 3.3\nibias: 1.0e-5\nicp: 5.0e-5\nvout_min: 0.5\nvout_max: 2.8\n"
-                    "t_pulse: 1.0e-8\ngain_min_db: 60\n")
+                    "t_pulse: 1.0e-8\ngain_min_db: 60\n", encoding="utf-8")
     with pytest.raises(ValueError, match="gain_min_db"):
         load_charge_pump_spec(path)
 

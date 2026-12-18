@@ -374,7 +374,7 @@ def _replay(entry: dict, spec_fields: dict) -> tuple[int | None, float, bool]:
         passes.
     """
     spec = SizingSpec(**spec_fields)
-    data = json.loads((BENCHMARK / "samples" / f"{entry['id']}.json").read_text())
+    data = json.loads((BENCHMARK / "samples" / f"{entry['id']}.json").read_text(encoding="utf-8"))
     knobs = [Knob(**k) for k in data["knobs"]]
     rows = [dict(zip(data["columns"], values)) for values in data["rows"]]
 
@@ -427,7 +427,7 @@ def test_docs_knob_search_replay_beats_random_order():
     quotes both medians, the number of circuits that cannot pass, how many of
     them give up on the forecast, and how many circuits that can pass the
     prediction picks alone settle within 2 picks."""
-    pool = json.loads((BENCHMARK / "pool.json").read_text())
+    pool = json.loads((BENCHMARK / "pool.json").read_text(encoding="utf-8"))
     scores = [_replay(c, pool["specs"][c["spec"]]) for c in pool["circuits"]]
     passing = [(s, r) for s, r, can_pass in scores if can_pass]
     hopeless = [s for s, _, can_pass in scores if not can_pass]

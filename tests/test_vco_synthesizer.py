@@ -99,7 +99,7 @@ def test_cli_synthesizes_the_vcos(capsys, tmp_path):
     for template in TEMPLATES:
         netlists = sorted((tmp_path / template).glob("*_flat.ckt"))
         assert len(netlists) == 2
-        assert ".subckt circuit_0001 vctrl out vdd! gnd!" in netlists[0].read_text()
+        assert ".subckt circuit_0001 vctrl out vdd! gnd!" in netlists[0].read_text(encoding="utf-8")
 
 
 # --- the differential rings (#432) -------------------------------------------

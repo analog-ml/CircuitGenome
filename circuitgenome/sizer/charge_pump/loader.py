@@ -17,7 +17,7 @@ def load_charge_pump_spec(path: Path | str) -> ChargePumpSpec:
         field (an op-amp spec given to a charge pump, say), or the spec's
         output range is empty (:class:`~.models.ChargePumpSpec`).
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(ChargePumpSpec.__dataclass_fields__))
     if unknown:

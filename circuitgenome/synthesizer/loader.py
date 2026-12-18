@@ -44,7 +44,7 @@ def load_modules(path: str | Path | None = None) -> dict[str, list[ModuleVariant
             print(variant.name, variant.display_name)
     """
     path = Path(path) if path else _config_path("opamp_modules.yaml")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     by_category: dict[str, list[ModuleVariant]] = {}
@@ -97,7 +97,7 @@ def load_bias_legs(path: str | Path | None = None) -> BiasLegLibrary:
               template per rail kind (see the YAML header for the contract).
     """
     path = Path(path) if path else _config_path("bias_legs.yaml")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     return BiasLegLibrary(
@@ -128,7 +128,7 @@ def load_topologies(path: str | Path | None = None) -> list[TopologyTemplate]:
             print(topo.name, topo.config)
     """
     path = Path(path) if path else _config_path("opamp_topologies.yaml")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     opamps: dict[str, TopologyTemplate] = {}

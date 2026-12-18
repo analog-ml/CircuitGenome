@@ -173,7 +173,7 @@ def test_pref_mirror_stays_saturated_at_100ua_in_spice():
     Built from fingers, the cascode leaves the mirror saturated, at the Vds
     and Vdsat the gm/Id flow page quotes."""
     from circuitgenome.sizer.opamp.verify import read_op_operating_point
-    page = " ".join((REPO / "docs/theory/gmid_sizing_flow.rst").read_text().split())
+    page = " ".join((REPO / "docs/theory/gmid_sizing_flow.rst").read_text(encoding="utf-8").split())
     assert ("SPICE puts the mirror's Vds at 0.313 V against a Vdsat of "
             "0.174 V") in page
     topo = next(t for t in load_topologies() if t.name == _TOPO)
@@ -233,7 +233,7 @@ def test_docs_gmid_flow_quotes_the_369_sweep():
     """The gm/Id flow page quotes #369's ibias sweep with the cascode built
     from fingers: its V_GS stays at 0.561 V and the mirror plans 242 mV of
     room from 20 to 120 µA, on 11 fingers at 20 µA and 54 at 100 µA."""
-    page = " ".join((REPO / "docs/theory/gmid_sizing_flow.rst").read_text().split())
+    page = " ".join((REPO / "docs/theory/gmid_sizing_flow.rst").read_text(encoding="utf-8").split())
     assert ("keeps the cascode's ``V_GS`` at 0.561 V and plans 242 mV of room "
             "at every ``ibias`` from 20 to 120 µA") in page
     assert ("the cascode takes 11 fingers (1,061 µm) at 20 µA and 54 "

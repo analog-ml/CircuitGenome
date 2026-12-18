@@ -105,7 +105,7 @@ def optimize(
             f"technology '{tech.name}' has no gm/Id LUT — single-circuit mode "
             "turns the gm/Id sizer's knobs (use e.g. 'gf180mcu').")
     template = _select_templates([topology])[1][0]
-    netlist_text = Path(netlist).read_text()
+    netlist_text = Path(netlist).read_text(encoding="utf-8")
     parsed = parse(netlist_text)
     sr_result = recognize(parsed)
     fbr_result = assign_slots(sr_result, template)
@@ -148,4 +148,4 @@ def _write_trace(path: Path, run: dict, result: OptimizeResult) -> None:
         "evaluations": [{**asdict(p), "worst_margin": finite(p.worst_margin)}
                         for p in result.trace],
     }
-    path.write_text(json.dumps(payload, indent=1))
+    path.write_text(json.dumps(payload, indent=1), encoding="utf-8")

@@ -72,7 +72,8 @@ def test_load_tech_defaults():
 def test_load_tech_resolves_relative_tech_path_to_absolute_models(tmp_path, monkeypatch):
     """A tech file given by a relative path still yields absolute model paths:
     ngspice runs from its own temporary directory, not the caller's."""
-    (tmp_path / "tech.yaml").write_text((_BUILTIN_DIR / "tech_ptm45.yaml").read_text())
+    (tmp_path / "tech.yaml").write_text(
+        (_BUILTIN_DIR / "tech_ptm45.yaml").read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     tech = load_tech("tech.yaml")
     assert tech.spice_model == str(tmp_path / "models" / "ptm_45nm_HP.pm")
@@ -1639,7 +1640,7 @@ def _assert_example_ptm45_met(fbr_tuple, spec_dir):
     import yaml
     parsed, sr_result, fbr_result, topology = fbr_tuple
     path = Path(__file__).parent.parent / "examples" / spec_dir / "spec_ptm45.yaml"
-    spec = SizingSpec(**yaml.safe_load(path.read_text()))
+    spec = SizingSpec(**yaml.safe_load(path.read_text(encoding="utf-8")))
     result = size_circuit(parsed, sr_result, fbr_result, topology, load_tech("ptm45"), spec)
     assert result.solver_status in ("OPTIMAL", "FEASIBLE", "GMID"), \
         f"{spec_dir}: {result.solver_status}"

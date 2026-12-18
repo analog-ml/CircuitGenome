@@ -49,7 +49,7 @@ def _limit_cpu() -> None:
 def _ngspice(sp: Path) -> subprocess.CompletedProcess | None:
     """Run deck file ``sp`` in ngspice -b from its own directory --
     single-threaded and CPU-time limited; ``None`` when it does not finish."""
-    (sp.parent / ".spiceinit").write_text(_SPICEINIT)
+    (sp.parent / ".spiceinit").write_text(_SPICEINIT, encoding="utf-8")
     try:
         p = subprocess.run(
             ["ngspice", "-b", sp.name], cwd=sp.parent, capture_output=True,
@@ -71,7 +71,7 @@ def run(deck: str) -> np.ndarray | None:
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "o.dat"
         sp = Path(d) / "deck.sp"
-        sp.write_text(deck.replace("__OUT__", str(out)))
+        sp.write_text(deck.replace("__OUT__", str(out)), encoding="utf-8")
         if _ngspice(sp) is None or not out.exists():
             return None
         try:
@@ -90,6 +90,6 @@ def run_capture(deck: str) -> str | None:
     """
     with tempfile.TemporaryDirectory() as d:
         sp = Path(d) / "deck.sp"
-        sp.write_text(deck)
+        sp.write_text(deck, encoding="utf-8")
         p = _ngspice(sp)
         return p.stdout if p is not None else None

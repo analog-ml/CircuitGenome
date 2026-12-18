@@ -615,7 +615,7 @@ def run(templates: list[str] | None, n: int, seed: int,
         raise SystemExit("ngspice not found on PATH")
     info = _provenance(n, seed, profile.spec)
     if run_info.exists():
-        old = json.loads(run_info.read_text())
+        old = json.loads(run_info.read_text(encoding="utf-8"))
         keys = ("tech", "spec", "n_per_template", "seed")
         if any(old[k] != info[k] for k in keys):
             raise SystemExit(f"{run_info} was sampled with different settings "
@@ -624,7 +624,7 @@ def run(templates: list[str] | None, n: int, seed: int,
     results_dir.mkdir(parents=True, exist_ok=True)
     # Atomic, so templates running as parallel processes never read it half-written.
     tmp = run_info.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(info, indent=2) + "\n")
+    tmp.write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     tmp.replace(run_info)
 
     tech, spec = load_tech(TECH), profile.load_spec(ROOT / profile.spec)
@@ -642,7 +642,7 @@ def run(templates: list[str] | None, n: int, seed: int,
         if not todo:
             continue
         new_file = not path.exists()
-        with path.open("a", newline="") as f:
+        with path.open("a", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=columns(profile.metrics))
             if new_file:
                 writer.writeheader()
@@ -668,7 +668,7 @@ def run(templates: list[str] | None, n: int, seed: int,
 def _read_csv(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    with path.open(newline="") as f:
+    with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 
@@ -1362,14 +1362,14 @@ def render(results_dir: Path = RESULTS_DIR, tables: Path = TABLES,
     """
     profile = profile or OPAMP
     rows = load_rows(results_dir, profile.metrics)
-    info = json.loads(run_info.read_text())
+    info = json.loads(run_info.read_text(encoding="utf-8"))
     fig_dir = results_dir.parent
     render_figures(rows, fig_dir, profile.metrics)
     tables.write_text(render_tables(rows, info,
-                                    fig_dir.relative_to(docs).as_posix(), profile))
+                                    fig_dir.relative_to(docs).as_posix(), profile), encoding="utf-8")
     if explorer is not None:
         explorer.parent.mkdir(parents=True, exist_ok=True)
-        explorer.write_text(render_explorer(rows, info))
+        explorer.write_text(render_explorer(rows, info), encoding="utf-8")
     print(f"wrote {tables}, {len(profile.metrics)} figures"
           f"{f' and {explorer}' if explorer else ''} ({len(rows)} circuits)")
 

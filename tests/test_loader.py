@@ -17,7 +17,7 @@ _BASE = {
 def _write(tmp_path: Path, nmos: dict, pmos: dict, **extra) -> Path:
     data = {**_BASE, "nmos": nmos, "pmos": pmos, **extra}
     p = tmp_path / "tech.yaml"
-    p.write_text(yaml.safe_dump(data))
+    p.write_text(yaml.safe_dump(data), encoding="utf-8")
     return p
 
 
@@ -62,7 +62,7 @@ def test_gmid_tech_may_omit_mosfet_blocks_entirely(tmp_path):
     lut = Path(load_tech("sky130").gmid_lut)
     data = {**_BASE, "gmid_lut": str(lut)}  # no nmos:/pmos:
     p = tmp_path / "tech.yaml"
-    p.write_text(yaml.safe_dump(data))
+    p.write_text(yaml.safe_dump(data), encoding="utf-8")
     tech = load_tech(p)
     assert tech.nmos.vth is None and tech.pmos.mu_cox is None
 

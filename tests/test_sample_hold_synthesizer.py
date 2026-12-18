@@ -163,7 +163,8 @@ def test_cli_synthesizes_the_sample_and_holds(capsys, tmp_path):
     assert len(list((tmp_path / TWO_STAGE).glob("*_flat.ckt"))) == 972
     netlists = sorted((tmp_path / TEMPLATE).glob("*_flat.ckt"))
     assert len(netlists) == 162
-    assert ".subckt circuit_0001 ibias clk clkb in out vdd! gnd!" in netlists[0].read_text()
+    first = netlists[0].read_text(encoding="utf-8")
+    assert ".subckt circuit_0001 ibias clk clkb in out vdd! gnd!" in first
 
 
 # --- simulation (requires ngspice) -------------------------------------------

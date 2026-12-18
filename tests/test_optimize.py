@@ -308,7 +308,7 @@ def _fake_designer_run(monkeypatch):
 def netlist_file(two_stage, tmp_path):
     """The two-stage op-amp's netlist, written to a file."""
     path = tmp_path / "circuit.ckt"
-    path.write_text(two_stage[0])
+    path.write_text(two_stage[0], encoding="utf-8")
     return path
 
 
@@ -322,10 +322,10 @@ def test_optimize_writes_the_best_netlist_and_the_trace(netlist_file, two_stage,
                       progress=lines.append)
     name = two_stage[1].name
     out = tmp_path / "out"
-    sized = (out / f"{name}_sized.ckt").read_text()
+    sized = (out / f"{name}_sized.ckt").read_text(encoding="utf-8")
     assert sized == sized_netlist(two_stage[0], result.sizing)
     assert (out / f"{name}_sized.gf180mcu_3v3.spice").exists()
-    trace = json.loads((out / f"{name}_trace.json").read_text())
+    trace = json.loads((out / f"{name}_trace.json").read_text(encoding="utf-8"))
     assert trace["objective"] == "most_robust" and trace["budget"] == 12
     assert trace["met"] == result.met and trace["best"] == result.best
     assert trace["bench_sets"] == result.bench_sets
@@ -342,7 +342,8 @@ def test_optimize_writes_the_closest_miss_when_nothing_passes(netlist_file, two_
     result = optimize(netlist_file, TWO_STAGE_SE, spec, tmp_path, budget=12)
     assert not result.met and result.sizing is not None
     assert (tmp_path / f"{two_stage[1].name}_sized.ckt").exists()
-    assert json.loads((tmp_path / f"{two_stage[1].name}_trace.json").read_text())["met"] is False
+    trace = (tmp_path / f"{two_stage[1].name}_trace.json").read_text(encoding="utf-8")
+    assert json.loads(trace)["met"] is False
 
 
 def test_optimize_needs_ngspice_and_pycma(netlist_file, monkeypatch, tmp_path):
@@ -376,7 +377,7 @@ def test_cli_optimize_prints_the_best_point_and_writes_it(netlist_file, two_stag
     _fake_designer_run(monkeypatch)
     spec = tmp_path / "spec.yaml"
     spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\n"
-                    "gain_min_db: 45.0\npower_max_w: 3.0e-4\n")
+                    "gain_min_db: 45.0\npower_max_w: 3.0e-4\n", encoding="utf-8")
     main(["optimize", str(netlist_file), "--topology", TWO_STAGE_SE, "--spec", str(spec),
           "-o", str(tmp_path / "out"), "--budget", "25"])
     out = capsys.readouterr().out
@@ -394,7 +395,8 @@ def test_cli_optimize_errors_without_pycma(netlist_file, monkeypatch, tmp_path, 
     monkeypatch.setattr(single_circuit, "ngspice_available", lambda: True)
     monkeypatch.setitem(sys.modules, "cma", None)
     spec = tmp_path / "spec.yaml"
-    spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\ngain_min_db: 45.0\n")
+    spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\ngain_min_db: 45.0\n",
+                    encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
         main(["optimize", str(netlist_file), "--topology", TWO_STAGE_SE,
               "--spec", str(spec), "-o", str(tmp_path / "out")])

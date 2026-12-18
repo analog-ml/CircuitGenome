@@ -16,7 +16,7 @@ def load_spec(path: Path | str) -> SizingSpec:
     Keys that are not ``SizingSpec`` fields are ignored, so a spec file may
     carry extra annotations (comments, provenance) without breaking loading.
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     return SizingSpec(
         **{k: v for k, v in data.items() if k in SizingSpec.__dataclass_fields__})

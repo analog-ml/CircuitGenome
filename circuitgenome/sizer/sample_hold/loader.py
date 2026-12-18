@@ -17,7 +17,7 @@ def load_sample_hold_spec(path: Path | str) -> SampleHoldSpec:
         field (an op-amp spec given to a sample-and-hold, say), or the spec's
         input range is empty (:class:`~.models.SampleHoldSpec`).
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(SampleHoldSpec.__dataclass_fields__))
     if unknown:

@@ -193,7 +193,7 @@ def test_cli_synthesizes_the_charge_pumps(capsys, tmp_path):
     for template in (DRAIN, SOURCE):
         netlists = sorted((tmp_path / template).glob("*_flat.ckt"))
         assert len(netlists) == 4
-        assert ".subckt circuit_0001 ibias upb dn out vdd! gnd!" in netlists[0].read_text()
+        assert ".subckt circuit_0001 ibias upb dn out vdd! gnd!" in netlists[0].read_text(encoding="utf-8")
 
 
 # --- simulation (requires ngspice) -------------------------------------------

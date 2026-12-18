@@ -11,7 +11,7 @@ _NETLIST_PATH = Path(__file__).parent / "data" / "acst_netlist.ckt"
 
 @pytest.fixture(scope="module")
 def parsed():
-    return parse(_NETLIST_PATH.read_text())
+    return parse(_NETLIST_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")

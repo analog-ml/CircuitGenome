@@ -21,7 +21,7 @@ _spec.loader.exec_module(tg)
 
 
 def _pool_entry(circuit_id):
-    pool = json.loads(tg.POOL.read_text())
+    pool = json.loads(tg.POOL.read_text(encoding="utf-8"))
     entry = next(c for c in pool["circuits"] if c["id"] == circuit_id)
     return entry, pool["specs"][entry["spec"]]
 
@@ -128,7 +128,7 @@ def test_samples_file_round_trips(tmp_path):
 def test_committed_samples_were_drawn_by_this_generator():
     """Every committed samples file holds the default row and the seeded Latin
     hypercube this code draws, so the dataset is the benchmark it claims to be."""
-    pool = json.loads(tg.POOL.read_text())
+    pool = json.loads(tg.POOL.read_text(encoding="utf-8"))
     for entry in pool["circuits"]:
         knobs, rows = tg.load_samples(tg.SAMPLES_DIR / f"{entry['id']}.json")
         vectors = tg.knob_vectors(knobs, tg.N_SAMPLES, tg.SEED, entry["id"])
@@ -138,9 +138,10 @@ def test_committed_samples_were_drawn_by_this_generator():
 
 
 def test_readme_tables_match_the_committed_results():
-    pool = json.loads(tg.POOL.read_text())
-    results = json.loads(tg.RESULTS.read_text())
-    block = tg.README.read_text().split(tg.BEGIN_MARK, 1)[1].split(tg.END_MARK, 1)[0]
+    pool = json.loads(tg.POOL.read_text(encoding="utf-8"))
+    results = json.loads(tg.RESULTS.read_text(encoding="utf-8"))
+    readme = tg.README.read_text(encoding="utf-8")
+    block = readme.split(tg.BEGIN_MARK, 1)[1].split(tg.END_MARK, 1)[0]
     assert block == f"\n\n{tg.render_tables(pool, results)}\n"
 
 

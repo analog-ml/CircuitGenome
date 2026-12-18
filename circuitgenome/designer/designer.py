@@ -692,13 +692,13 @@ def write_sized_netlist(directory: Path, name: str, sized_text: str,
         ``<name>_sized.<tech>.spice`` is written next to it.
     """
     path = directory / f"{name}_sized.ckt"
-    path.write_text(sized_text)
+    path.write_text(sized_text, encoding="utf-8")
     if tech.spice_lib and tech.device_map:
         # PDK-native sibling: directly simulatable (.lib header,
         # subckt devices, native W/L units). The generic .ckt
         # stays the canonical, recognizer-parseable form.
         (directory / f"{name}_sized.{tech.name}.spice").write_text(
-            pdk_netlist(sized_text, tech, base_dir=directory))
+            pdk_netlist(sized_text, tech, base_dir=directory), encoding="utf-8")
     return path
 
 
@@ -719,7 +719,7 @@ def _write_report(report: DesignReport, output_dir: Path) -> None:
         "best_points": {crit: s.name for crit, s in report.best_points.items()},
         "solutions": [_solution(s) for s in report.solutions],
     }
-    (output_dir / "report.json").write_text(json.dumps(payload, indent=1))
+    (output_dir / "report.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")
 
 
 def design(

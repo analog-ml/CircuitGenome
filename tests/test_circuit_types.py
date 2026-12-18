@@ -143,7 +143,7 @@ def test_a_run_designs_one_type():
 def test_a_run_takes_only_its_types_spec(tmp_path):
     ldo, opamp = CIRCUIT_TYPES["ldo"], CIRCUIT_TYPES["opamp"]
     path = tmp_path / "ldo.yaml"
-    path.write_text(LDO_YAML)
+    path.write_text(LDO_YAML, encoding="utf-8")
     assert ldo.spec_for(path).loop_gain_min_db == 30
     with pytest.raises(ValueError, match="needs a LdoSpec, not a SizingSpec"):
         ldo.spec_for(OPAMP_SPEC)
@@ -182,8 +182,8 @@ def test_netlist_commands_refuse_an_ldo_template():
 ], ids=["size", "optimize", "recognize"])
 def test_cli_netlist_commands_point_to_design(argv, tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "x.ckt").write_text(to_flat_spice(_circuit(*MIRROR_EA)))
-    (tmp_path / "s.yaml").write_text(LDO_YAML)
+    (tmp_path / "x.ckt").write_text(to_flat_spice(_circuit(*MIRROR_EA)), encoding="utf-8")
+    (tmp_path / "s.yaml").write_text(LDO_YAML, encoding="utf-8")
     monkeypatch.setattr("circuitgenome.designer.single_circuit.ngspice_available",
                         lambda: True)
     with pytest.raises(SystemExit) as stop:
@@ -246,14 +246,14 @@ def test_design_runs_an_ldo_template(tmp_path):
     report = design(SPEC, tmp_path, templates=[LDO], limit=2)
     stats = report.stats[LDO]
     assert (report.circuit_type, stats.enumerated, stats.bias_infeasible) == ("ldo", 2, 2)
-    data = json.loads((tmp_path / "report.json").read_text())
+    data = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert data["circuit_type"] == "ldo"
 
 
 @ngspice
 def test_cli_designs_an_ldo(tmp_path, capsys):
     spec = tmp_path / "ldo.yaml"
-    spec.write_text(LDO_YAML)
+    spec.write_text(LDO_YAML, encoding="utf-8")
     main(["design", "--all", "--type", "ldo", "--spec", str(spec),
           "-o", str(tmp_path / "out"), "--limit", "2"])
     out = capsys.readouterr().out
@@ -310,12 +310,12 @@ def test_a_comparator_that_decides_the_wrong_way_fails_whatever_its_metrics():
 @ngspice
 def test_cli_designs_comparators(tmp_path, capsys):
     spec = tmp_path / "comparator.yaml"
-    spec.write_text(COMPARATOR_YAML)
+    spec.write_text(COMPARATOR_YAML, encoding="utf-8")
     main(["design", "--all", "--type", "comparator", "--spec", str(spec),
           "-o", str(tmp_path / "out"), "--limit", "2"])
     out = capsys.readouterr().out
     assert "circuit type: comparator" in out and "strongarm_comparator" in out
-    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    data = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert data["circuit_type"] == "comparator"
     assert data["templates"]["strongarm_comparator"]["enumerated"] == 2
 
@@ -379,12 +379,12 @@ def test_a_ring_that_does_not_swing_fails_whatever_its_metrics():
 @ngspice
 def test_cli_designs_vcos(tmp_path, capsys):
     spec = tmp_path / "vco.yaml"
-    spec.write_text(VCO_YAML)
+    spec.write_text(VCO_YAML, encoding="utf-8")
     main(["design", "--all", "--type", "vco", "--spec", str(spec),
           "-o", str(tmp_path / "out"), "--limit", "2"])
     out = capsys.readouterr().out
     assert "circuit type: vco" in out and "ring_vco_3" in out
-    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    data = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert data["circuit_type"] == "vco" and data["templates"]["ring_vco_3"]["enumerated"] == 2
 
 
@@ -440,12 +440,12 @@ def test_a_measured_filter_is_judged_by_the_filter_table():
 @ngspice
 def test_cli_designs_filters(tmp_path, capsys):
     spec = tmp_path / "filter.yaml"
-    spec.write_text(FILTER_YAML)
+    spec.write_text(FILTER_YAML, encoding="utf-8")
     main(["design", "--topology", "sallen_key_lowpass_two_stage", "--spec", str(spec),
           "-o", str(tmp_path / "out"), "--limit", "2"])
     out = capsys.readouterr().out
     assert "circuit type: filter" in out and "sallen_key_lowpass_two_stage" in out
-    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    data = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert data["circuit_type"] == "filter"
     assert data["templates"]["sallen_key_lowpass_two_stage"]["enumerated"] == 2
 
@@ -587,12 +587,12 @@ def test_a_measured_bandgap_is_judged_by_the_bandgap_table():
 @ngspice
 def test_cli_designs_bandgaps(tmp_path, capsys):
     spec = tmp_path / "bandgap.yaml"
-    spec.write_text(BANDGAP_YAML)
+    spec.write_text(BANDGAP_YAML, encoding="utf-8")
     main(["design", "--all", "--type", "bandgap", "--spec", str(spec),
           "-o", str(tmp_path / "out"), "--limit", "2"])
     out = capsys.readouterr().out
     assert "circuit type: bandgap" in out and "bandgap_one_stage_ea" in out
-    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    data = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert data["circuit_type"] == "bandgap"
     assert data["templates"]["bandgap_one_stage_ea"]["enumerated"] == 2
 
@@ -683,12 +683,12 @@ def test_a_measured_charge_pump_is_judged_by_the_charge_pump_table():
 @ngspice
 def test_cli_designs_charge_pumps(tmp_path, capsys):
     spec = tmp_path / "pump.yaml"
-    spec.write_text(PUMP_YAML)
+    spec.write_text(PUMP_YAML, encoding="utf-8")
     main(["design", "--all", "--type", "charge_pump", "--spec", str(spec),
           "-o", str(tmp_path / "out")])
     out = capsys.readouterr().out
     assert "circuit type: charge_pump" in out and SOURCE in out
-    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    data = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert data["circuit_type"] == "charge_pump"
     assert {t: data["templates"][t]["enumerated"] for t in (DRAIN, SOURCE)} == \
         {DRAIN: 4, SOURCE: 4}
@@ -792,12 +792,12 @@ def test_a_measured_sample_hold_is_judged_by_the_sample_hold_table():
 @ngspice
 def test_cli_designs_sample_holds(tmp_path, capsys):
     spec = tmp_path / "sample_hold.yaml"
-    spec.write_text(HOLD_YAML)
+    spec.write_text(HOLD_YAML, encoding="utf-8")
     main(["design", "--all", "--type", "sample_hold", "--spec", str(spec),
           "-o", str(tmp_path / "out"), "--limit", "4"])
     out = capsys.readouterr().out
     assert "circuit type: sample_hold" in out and SAMPLE_HOLD in out
-    data = json.loads((tmp_path / "out" / "report.json").read_text())
+    data = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert data["circuit_type"] == "sample_hold"
     assert data["templates"][SAMPLE_HOLD]["enumerated"] == 4
 

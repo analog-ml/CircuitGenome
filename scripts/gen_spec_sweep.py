@@ -89,7 +89,7 @@ def load_specs(path: Path = SPECS_FILE) -> dict:
     :returns: ``{spec name: {SizingSpec field: value}}``, in file order, each
         entry merged over the shared conditions.
     """
-    data = yaml.safe_load(path.read_text())
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
     return {name: {**data["conditions"], **targets}
             for name, targets in data["specs"].items()}
 
@@ -158,7 +158,7 @@ def run(spec_names: list[str] | None, templates: list[str] | None,
         raise SystemExit(f"unknown spec(s) {sorted(unknown)}; see {SPECS_FILE}")
     info = _provenance(n, seed)
     if RUN_INFO.exists():
-        old = json.loads(RUN_INFO.read_text())
+        old = json.loads(RUN_INFO.read_text(encoding="utf-8"))
         keys = ("tech", "n_per_template", "seed")
         if any(old[k] != info[k] for k in keys):
             raise SystemExit(f"{RUN_INFO} was sampled with different settings "
@@ -167,7 +167,7 @@ def run(spec_names: list[str] | None, templates: list[str] | None,
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     # Atomic, so parallel processes never read it half-written.
     tmp = RUN_INFO.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(info, indent=2) + "\n")
+    tmp.write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     tmp.replace(RUN_INFO)
 
     tech, modules = load_tech(TECH), load_modules()
@@ -188,7 +188,7 @@ def run(spec_names: list[str] | None, templates: list[str] | None,
             if not todo:
                 continue
             new_file = not path.exists()
-            with path.open("a", newline="") as f:
+            with path.open("a", newline="", encoding="utf-8") as f:
                 writer = csv.DictWriter(f, fieldnames=COLUMNS)
                 if new_file:
                     writer.writeheader()
@@ -214,7 +214,7 @@ def _read_csv(path: Path) -> list[dict]:
     """The rows of one results CSV, or none when it does not exist yet."""
     if not path.exists():
         return []
-    with path.open(newline="") as f:
+    with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 
@@ -564,11 +564,11 @@ def render(results_dir: Path = RESULTS_DIR, tables: Path = TABLES,
     """
     rows = load_rows(results_dir)
     specs = load_specs()
-    info = json.loads(run_info.read_text())
+    info = json.loads(run_info.read_text(encoding="utf-8"))
     fig_dir = results_dir.parent
     render_figures(rows, specs, fig_dir)
     tables.write_text(render_tables(rows, specs, info,
-                                    fig_dir.relative_to(docs).as_posix()))
+                                    fig_dir.relative_to(docs).as_posix()), encoding="utf-8")
     print(f"wrote {tables} and 3 figures ({len(rows)} circuits)")
 
 

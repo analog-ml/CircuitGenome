@@ -167,7 +167,7 @@ def _run_ngspice(deck: str) -> np.ndarray:
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "out.dat"
         sp = Path(d) / "deck.sp"
-        sp.write_text(deck.replace("__OUT__", str(out)))
+        sp.write_text(deck.replace("__OUT__", str(out)), encoding="utf-8")
         proc = subprocess.run(
             ["ngspice", "-b", str(sp)], capture_output=True, text=True,
         )
@@ -303,7 +303,7 @@ def inject_body_effect_yaml(node: str, be: dict) -> None:
         return
     out: list[str] = []
     block: str | None = None
-    for line in yml.read_text().splitlines():
+    for line in yml.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         indent = len(line) - len(line.lstrip())
         if indent == 0 and stripped.endswith(":") and " " not in stripped[:-1]:
@@ -319,7 +319,7 @@ def inject_body_effect_yaml(node: str, be: dict) -> None:
                        f"          # √V   body-effect coefficient γ (issue #106)")
             out.append(f"{pad}phi: {be[block]['phi']:.4f}"
                        f"            # V    surface potential 2φF")
-    yml.write_text("\n".join(out) + "\n")
+    yml.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
 def extract(node: str) -> dict:
@@ -385,7 +385,7 @@ cap:
   min_pf: {cmin}
   max_pf: {cmax}
   step_pf: {cstep}
-""")
+""", encoding="utf-8")
     return out
 
 
@@ -682,7 +682,7 @@ def inject_gmid_lut_yaml(node: str, npz_name: str) -> None:
     yml = _CONFIG / f"tech_ptm{node}.yaml"
     if not yml.exists():
         return
-    lines = yml.read_text().splitlines(keepends=True)
+    lines = yml.read_text(encoding="utf-8").splitlines(keepends=True)
     rel = f"models/{npz_name}"
     if any(l.lstrip().startswith("gmid_lut:") for l in lines):
         lines = [
@@ -698,7 +698,7 @@ def inject_gmid_lut_yaml(node: str, npz_name: str) -> None:
             lines.insert(idx + 1, new)
         else:
             lines.append(new)
-    yml.write_text("".join(lines))
+    yml.write_text("".join(lines), encoding="utf-8")
 
 
 # Points per axis of the I–V table, from 0 to Vdd inclusive: 0.05 V steps at
@@ -819,7 +819,7 @@ def inject_tech_yaml_key(node: str, key: str, rel: str, comment: str) -> None:
     if not yml.exists():
         return
     new = f"{key}: {rel}   # {comment}\n"
-    lines = yml.read_text().splitlines(keepends=True)
+    lines = yml.read_text(encoding="utf-8").splitlines(keepends=True)
     at = next((i for i, l in enumerate(lines) if l.lstrip().startswith(f"{key}:")), None)
     if at is not None:
         lines[at] = new
@@ -827,7 +827,7 @@ def inject_tech_yaml_key(node: str, key: str, rel: str, comment: str) -> None:
         after = next((i for i, l in enumerate(lines)
                       if l.lstrip().startswith("gmid_lut:")), None)
         lines.insert(after + 1 if after is not None else len(lines), new)
-    yml.write_text("".join(lines))
+    yml.write_text("".join(lines), encoding="utf-8")
 
 
 def main() -> None:

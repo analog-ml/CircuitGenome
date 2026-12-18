@@ -17,7 +17,7 @@ def load_vco_spec(path: Path | str) -> VcoSpec:
     :raises ValueError: when a key is not a :class:`~.models.VcoSpec` field,
         or the operating point cannot work.
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(VcoSpec.__dataclass_fields__))
     if unknown:
