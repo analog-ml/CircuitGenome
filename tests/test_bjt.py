@@ -93,9 +93,25 @@ def test_parallel_devices_share_the_current():
     assert TABLE.veb(80e-6, 27.0, count=8) == pytest.approx(TABLE.veb(10e-6, 27.0))
 
 
-def test_outside_the_table_reads_its_edge():
-    assert TABLE.veb(1e-12, 27.0) == TABLE.veb(1e-8, 27.0)
-    assert TABLE.veb(10e-6, 400.0) == TABLE.veb(10e-6, 150.0)
+@pytest.mark.parametrize("current_a, temp_c, count, outside", [
+    (9e-9, 27.0, 1, "9e-09 A a device at 27 °C"),
+    (1.1e-3, 27.0, 1, "0.0011 A a device at 27 °C"),
+    (50e-9, 27.0, 8, "6.25e-09 A a device at 27 °C"),       # each of eight carries 6.25 nA
+    (10e-6, -60.0, 1, "1e-05 A a device at -60 °C"),
+    (10e-6, 151.0, 1, "1e-05 A a device at 151 °C")])
+def test_outside_the_table_is_refused(current_a, temp_c, count, outside):
+    """A reading held at the table's edge would look like any other."""
+    with pytest.raises(ValueError, match="The PNP table covers 1e-08 to 0.001 A a device "
+                                         f"and -55 to 150 °C; {outside} is outside it"):
+        TABLE.veb(current_a, temp_c, count)
+
+
+def test_the_tables_edges_are_inside_it():
+    """Rounding in the caller's arithmetic does not put an edge outside:
+    three devices sharing 30 nA carry a hair under the table's 10 nA."""
+    assert 3e-8 / 3 < TABLE.i_axis[0]
+    assert TABLE.veb(3e-8, 27.0, count=3) == TABLE.veb(1e-8, 27.0)
+    assert TABLE.veb(1e-3, -55.0) > TABLE.veb(1e-3, 150.0)
 
 
 @ngspice

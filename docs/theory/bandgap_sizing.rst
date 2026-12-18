@@ -69,6 +69,18 @@ For 10 µA and a group of eight on GF180 the difference is 53.96 mV, so
 from 7.8 µA at −40 °C to 13.3 µA at 125 °C
 (:func:`~circuitgenome.sizer.bandgap.core.branch_current`).
 
+.. _bandgap-sizing-table:
+
+**What the table covers.**  GF180's table spans 10 nA to 1 mA in each PNP
+and −55 to 150 °C.  A spec that takes a PNP outside it is refused with a
+``ValueError``, not sized from the table's edge: ``r1`` comes from a small
+difference between two readings, and a reading held at the edge makes that
+difference wrong without looking wrong.  With ``ibias`` at 50 nA each PNP of
+a group of eight carries 6.25 nA, under the table's 10 nA.  Every reading is
+checked, over the whole temperature range: at 100 nA the group's PNPs carry
+12.5 nA at 27 °C, but the branch current is lower cold, and at −40 °C they
+are under 10 nA.
+
 ----
 
 The output resistor flattens the output
@@ -117,6 +129,12 @@ method: the total movement, over the mean output and the width of the range
 (:func:`~circuitgenome.sizer.bandgap.core.drift_ppm_per_c`).  The bow is
 what is left after the straight-line parts cancel; no choice of ``r2``
 removes it.
+
+The drift is read at temperatures 5 °C apart, the table's own step
+(:data:`~circuitgenome.sizer.bandgap.core.TEMP_STEP_C`).  A range narrower
+than one step would leave a single temperature, with no movement to read
+and nothing for ``r2`` to flatten, so
+:class:`~circuitgenome.sizer.bandgap.models.BandgapSpec` refuses it.
 
 The choice is sharp.  An ``r2`` 5 % too low or too high gives a drift above
 70 ppm/°C and an output of 1.184 V or 1.236 V.  This is also why the output

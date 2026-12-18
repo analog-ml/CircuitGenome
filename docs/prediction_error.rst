@@ -384,6 +384,13 @@ them when the snapshot is regenerated.  The 648 LDOs without the cascoded
 second stage (#548) measure as they did before it was let in; the counts
 "of the 162" below are of those.
 
+.. note::
+
+   This run predates #564.  Its load stepped in 100 ns, over half of the
+   180 ns the bench follows a 100 pF output for, so the droops below read
+   low.  The bench now steps in a thousandth of that window;
+   :ref:`ldo-capless` has the worked example re-measured.
+
 * **114 of the 162 capacitor-less LDOs never reach SPICE**, for the plain
   one-stage LDO's reasons: 90 have a PMOS-input error amplifier that cannot
   swing the pass gate high enough, and 24 a cascode tail with no headroom.
@@ -740,6 +747,13 @@ From the run recorded below (commit ``4b0236f``, 2,052 filters, all 2,052
 simulated).  These notes are hand-written; re-check them when the snapshot is
 regenerated.
 
+.. note::
+
+   This run predates #564.  The sizer then kept the raise of the bias
+   current that crossed the power bound, which is why failing filters below
+   measure over 2 mW.  It now keeps the last current whose predicted power
+   is inside the bound, so the same filters miss the response instead.
+
 * **The response is read closely.**  Over all 2,052 filters the cutoff error
   is measured 0.27 points above its prediction at the median, and +0.04 to
   +0.75 points between the 10th and 90th percentiles.  Between the same
@@ -831,7 +845,8 @@ scripts/gen_prediction_error.py render --type filter-highpass`` and
 re-sample with its ``run --type filter-highpass --n 648``.
 
 From the run recorded below (commit ``b779f18``, 2,052 filters, all 2,052
-simulated):
+simulated; it predates #564 as the low-pass run does, so filters that "do
+not fit the 2 mW bound" below now stay inside it and miss the response):
 
 * **The benchmark accepts 1,001 of 2,052.**  A high-pass filter passes
   everything above its cutoff until its op-amp stops amplifying, so the

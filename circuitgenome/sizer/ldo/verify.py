@@ -35,11 +35,12 @@ The benches:
   :data:`LOOP_GAIN_HZ`.
 * **Quiescent current.**  The supplies' current at no external load.
 * **Load-transient droop.**  A transient from the operating point at
-  ``iload_min``: the load steps to ``iload_max`` in :data:`LOAD_STEP_EDGE_S`
-  and the bench follows ``vout`` for :data:`LOAD_STEP_WINDOWS` times
-  ``cl·vout/Δiload``, the time the step alone would take to empty the output
-  capacitor.  The droop is how far ``vout`` dips below its level before the
-  step.
+  ``iload_min``: the load steps to ``iload_max`` and the bench follows
+  ``vout`` for :data:`LOAD_STEP_WINDOWS` times ``cl·vout/Δiload``, the time
+  the step alone would take to empty the output capacitor.  The step's edge
+  is :data:`LOAD_STEP_EDGE_S`, shortened on a small capacitor so it stays
+  short beside that window (:data:`LOAD_STEP_EDGE_WINDOW_FRACTION`).  The
+  droop is how far ``vout`` dips below its level before the step.
 * **Output error.**  The operating point at ``iload_min`` and at
   ``iload_max``: how far ``vout`` sits from its target (#482).
 """
@@ -65,16 +66,19 @@ LOOP_GAIN_HZ = 1e-3
 #: the supply counts as at dropout: 1 %.
 DROPOUT_DROP = 0.01
 
-#: The load step's rise time in s.  Against a large output capacitor it is
-#: far shorter than any loop here responds in, so the step is as good as
-#: instant.  A capacitor-less LDO's output falls within the edge itself, and
-#: its droop is then somewhat under an instant step's.
-LOAD_STEP_EDGE_S = 100e-9
-
 #: How long the load-step transient follows the step, in units of
 #: ``cl·vout/Δiload``, the time the step alone would take to empty the output
 #: capacitor.
 LOAD_STEP_WINDOWS = 5.0
+
+#: The load step's rise time: this many seconds, or this fraction of the
+#: transient's window where that is shorter.  Against a large output
+#: capacitor 100 ns is far shorter than any loop here responds in, so the
+#: step is as good as instant.  A capacitor-less LDO's output falls in
+#: nanoseconds, so there the edge is tied to the window instead: the step
+#: alone moves ``vout`` by 0.25 % while the load is still rising, whatever
+#: the capacitor.
+LOAD_STEP_EDGE_S, LOAD_STEP_EDGE_WINDOW_FRACTION = 100e-9, 1e-3
 
 #: The loop break: an inductor that is closed at DC and open at every
 #: frequency swept, and a capacitor that is open at DC and closed in AC.
@@ -259,15 +263,20 @@ def _load_step(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """The droop of ``vout`` when the load steps from ``iload_min`` to
     ``iload_max``.
 
+    The edge is :data:`LOAD_STEP_EDGE_S`, or
+    :data:`LOAD_STEP_EDGE_WINDOW_FRACTION` of the window when that is
+    shorter, so the step is as good as instant on any output capacitor.
+
     :returns: how far ``vout`` dips below its level before the step, in V
         (0 when it never does); ``None`` when the run fails or stops before
         the step.
     """
     window = LOAD_STEP_WINDOWS * spec.cl * spec.vout / (spec.iload_max - spec.iload_min)
     start, step = window / 100.0, window / 4000.0
+    edge = min(LOAD_STEP_EDGE_S, LOAD_STEP_EDGE_WINDOW_FRACTION * window)
     # One long pulse: the load stays at iload_max to the end of the window.
     load = pulse_source("Iload", "vout", spec.iload_min, spec.iload_max,
-                        4.0 * (start + window), LOAD_STEP_EDGE_S, start)
+                        4.0 * (start + window), edge, start)
     control = f"tran {step:g} {start + window:g} 0 {step:g}\nwrdata __OUT__ v(vout)"
     table = run(_deck(tech, name, ports, body, spec, ibias, spec.iload_min, control,
                       corner, load_source=load))

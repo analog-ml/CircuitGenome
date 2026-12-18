@@ -73,7 +73,9 @@ def branch_current(table: BjtTable, r1_ohm: float, ratio: int, temp_c: float) ->
     :param temp_c: the temperature in °C.
     :returns: the current in A.
     """
-    current = float(table.i_axis[len(table.i_axis) // 2])
+    # Start mid-table, or higher where a large group's share would be off it.
+    current = max(float(table.i_axis[len(table.i_axis) // 2]),
+                  ratio * float(table.i_axis[0]))
     for _ in range(_CURRENT_ROUNDS):
         current = delta_veb(table, current, temp_c, ratio) / r1_ohm
     return current

@@ -10,7 +10,8 @@ and the sizer has one lever for each:
   the cutoff.  The sizer starts at the spec's ``ibias`` and raises it
   (:data:`BIAS_STEP`), sizing the op-amp again each time
   (:mod:`~circuitgenome.sizer.opamp.embedded`), for as long as a raise
-  brings the predicted response closer to the spec.
+  brings the predicted response closer to the spec and keeps the predicted
+  power inside its bound.
 * **How hard the network loads it** depends on the network's resistance.
   Any resistance gives the same ideal filter if the capacitors scale with
   it, so the sizer tries each of :data:`R_GRID_OHM` whose capacitors a chip
@@ -200,10 +201,12 @@ def size_filter(circuit: SynthesizedCircuit, tech: TechParams, spec: FilterSpec,
         when the caller already has it.
     :returns: every device's sizing and the predicted metrics, keyed by
         :data:`~.models.FILTER_METRICS`, with ``ibias_a`` the bias current
-        of the round that was kept.  ``solver_status``, ``bias_feasible``
-        and the op-amp's warnings are the op-amp sizer's.  When the op-amp
-        sizer returns no sizes the network is left unsized and every metric
-        is missing.
+        of the round that was kept.  A raise whose predicted power passes
+        ``power_max_w`` is not kept; the spec's own ``ibias`` is the
+        starting point and is kept whatever it draws.  ``solver_status``,
+        ``bias_feasible`` and the op-amp's warnings are the op-amp sizer's.
+        When the op-amp sizer returns no sizes the network is left unsized
+        and every metric is missing.
     :raises UnsupportedTechError: when ``tech`` has no gm/Id table.
     :raises ValueError: when the spec asks for the other response than the
         circuit's (a low-pass spec for a high-pass filter, or the reverse),
@@ -230,11 +233,11 @@ def size_filter(circuit: SynthesizedCircuit, tech: TechParams, spec: FilterSpec,
                                warnings=[f"op-amp: {w}" for w in sized.warnings])
             break
         candidate = _at_bias(circuit, model, sized, shape, spec, ibias, grid)
-        if best is not None and candidate.worst <= best.worst:
-            break                       # a raise that does not help is not kept
-        best = candidate
         over_budget = (spec.power_max_w is not None
-                       and (best.metrics["power_w"] or 0.0) > spec.power_max_w)
+                       and (candidate.metrics["power_w"] or 0.0) > spec.power_max_w)
+        if best is not None and (over_budget or candidate.worst <= best.worst):
+            break       # a raise past the power bound, or one that does not help, is not kept
+        best = candidate
         if best.worst >= 0.0 or over_budget:
             break
         ibias *= BIAS_STEP

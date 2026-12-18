@@ -450,10 +450,12 @@ them.
      - The supply current at no external load.
    * - Load-transient droop
      - A transient from the operating point at ``iload_min``.  The load steps
-       to ``iload_max`` in 100 ns, and the bench follows ``vout`` for five
-       times ``cl·vout/Δiload``, the time the step alone would take to empty
-       the output capacitor (1.8 ms on the benchmark).  The droop is how far
-       ``vout`` dips below its level before the step.
+       to ``iload_max`` and the bench follows ``vout`` for five times
+       ``cl·vout/Δiload``, the time the step alone would take to empty the
+       output capacitor (1.8 ms on the benchmark).  The step takes 100 ns,
+       or a thousandth of that window where it is shorter, so it is as good
+       as instant on a small capacitor too.  The droop is how far ``vout``
+       dips below its level before the step.
    * - Output error
      - The operating point at ``iload_min`` and at ``iload_max``: how far
        ``vout`` sits from its target.
@@ -807,10 +809,14 @@ an NMOS pair into a PMOS mirror with a resistor in the network:
 - **Margin.**  73.5° predicted at ``iload_min`` and 96.0° at ``iload_max``,
   with 64.9 dB of loop gain.  ngspice measures 74.9° and 64.1 dB.
 - **Droop.**  The gate travels 0.362 V; the gate's own capacitance adds
-  13 mV, so 376 mV predicted.  ngspice measures 323 mV, 0.86 times: the
-  bench's load takes 100 ns to step, and on 100 pF the output is already
-  falling, and the gate with it, while the load is still rising.  The
-  prediction is the instant step's, the worst case.
+  13 mV, so 376 mV predicted.  ngspice measures 404 mV, 1.08 times.  The
+  prediction has the capacitor pull the gate as fast as the output falls,
+  and the output falls at 50 V/µs; the resistor in series with the
+  capacitor slows that pull.  With the capacitor alone in the network
+  ngspice measures 365 mV, 0.97 times.  The bench's load steps in 0.18 ns
+  here, a thousandth of its 180 ns window: a 100 ns edge, as against a large
+  capacitor, would still be rising for over half the window and read
+  323 mV.
 
 ----
 

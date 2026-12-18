@@ -157,6 +157,10 @@ def size_bandgap(circuit: SynthesizedCircuit, tech: TechParams, spec: BandgapSpe
         are sized and every metric is missing.
     :raises UnsupportedTechError: when ``tech`` has no gm/Id table or no PNP
         table.
+    :raises ValueError: when the PNP table does not cover the spec: a PNP's
+        current, anywhere in the temperature range, or the range itself
+        reaches outside it
+        (:meth:`~circuitgenome.sizer.devices.bjt_table.BjtTable.veb`).
     """
     if not getattr(tech, "gmid_lut", None) or not getattr(tech, "bjt_table", None):
         raise UnsupportedTechError(

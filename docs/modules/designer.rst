@@ -377,9 +377,11 @@ synthesized circuit:
                        the core's resistors from the PNP's table,
                        the current sources, then the op-amp by
                        the op-amp sizer                            ─► sizing✗   if the op-amp cannot be sized
+                                                                    ─► sizing✗   if the PNP table does not cover the spec
         2. start-up    simulate_bandgap switches it on, its
                        supply rising from 0 V at the lowest
                        temperature                                 ─► spec✗     if the output does not arrive
+                                                                    ─► unverif✗  if the run gives no result
         3. simulate    a supply sweep, a temperature sweep, an
                        AC run on the supply and the loop           ─► unverif✗  if a spec is unmeasurable
         4. spec gate   every constrained metric meets its target   ─► spec✗     if any target missed
@@ -387,7 +389,10 @@ synthesized circuit:
 
 A bandgap that **does not start up** fails whatever else could be read: a
 reference that never switches on is no reference.  A resistor-load op-amp,
-whose gain cannot hold the loop, is rejected here.
+whose gain cannot hold the loop, is rejected here.  A start-up run that
+gives no result (ngspice failed or ran out of time) is a different thing:
+nothing is known about the circuit, so it is counted as unverified, not as
+a bandgap that stays down.
 
 There is no bias check between sizing and simulation.  The op-amp's inputs
 rest at a PNP's voltage, about 0.7 V, where the op-amp sizer's own headroom

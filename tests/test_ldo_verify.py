@@ -28,6 +28,7 @@ from circuitgenome.sizer.ldo import verify
 from circuitgenome.sizer.ldo.verify import (
     DROPOUT_DROP,
     LOAD_STEP_EDGE_S,
+    LOAD_STEP_EDGE_WINDOW_FRACTION,
     LOAD_STEP_WINDOWS,
     simulate_ldo,
 )
@@ -100,6 +101,24 @@ def test_the_load_steps_from_the_lightest_to_the_heaviest_and_stays_there(monkey
     assert "Iload vout 0 dc" not in deck
     assert f"tran {window / 4000:g} {1.01 * window:g} 0 {window / 4000:g}" in deck
     assert droop == pytest.approx(0.012, rel=1e-4)
+
+
+@pytest.mark.parametrize("cl, edge_s", [(1e-6, 100e-9), (100e-12, 0.18036e-9),
+                                        (10e-12, 0.018036e-9)])
+def test_the_load_steps_edge_is_short_beside_the_window_on_any_capacitor(
+        monkeypatch, cl, edge_s):
+    """Against 1 µF the edge is 100 ns of a 1.8 ms window.  On 100 pF the
+    window is 180 ns, and a 100 ns edge would have the load still rising for
+    more than half of it; on 10 pF it would not fit the pulse at all.  There
+    the edge is a thousandth of the window."""
+    decks = []
+    monkeypatch.setattr(verify, "run", lambda deck: decks.append(deck))
+    spec = replace(SPEC, cl=cl)
+    assert verify._load_step(_tech(), "ldo", ["vout"], [], spec, spec.ibias, None) is None
+    window = LOAD_STEP_WINDOWS * cl * SPEC.vout / (SPEC.iload_max - SPEC.iload_min)
+    edge = min(LOAD_STEP_EDGE_S, LOAD_STEP_EDGE_WINDOW_FRACTION * window)
+    assert edge == pytest.approx(edge_s, rel=1e-4)
+    assert f"PULSE(1e-05 0.005 {window / 100:g} {edge:g} {edge:g} " in decks[0]
 
 
 def test_an_output_that_never_dips_has_no_droop(monkeypatch):
