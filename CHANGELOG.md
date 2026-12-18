@@ -22,6 +22,10 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - 🐛 The recognizer fills a netlist's slots the same way in any device-line order ([#559](https://github.com/analog-ml/CircuitGenome/pull/559)).
 - 🐛 Read and write every text file as UTF-8, so the package runs on Windows ([#558](https://github.com/analog-ml/CircuitGenome/pull/558)).
 
+### Docs
+
+- 📝 The docs say a mirror load is sized as a `gain_stage` device, as the code does ([#563](https://github.com/analog-ml/CircuitGenome/pull/563)).
+
 ## [0.5.0] – 2026-12-17
 
 Seven circuit types join the op-amp: low-dropout regulators (LDOs), clocked
