@@ -31,9 +31,10 @@ from ..structure.conventions import (
     is_fully_differential,
     is_signal_device,
 )
-from ....network.stacks import devices_by_drain
+from ....network.stacks import devices_by_drain, first_by_drain, stack_from
 from ..structure.recognition import (
     first_stage_output,
+    gain_stage_output_net,
     tail_drain_net,
     telescopic_cascode_load,
 )
@@ -223,26 +224,35 @@ def _tail_conductance(
     return 1.0 / r_tail if r_tail and r_tail != float("inf") else 0.0
 
 
-def _second_stage_load_gds(devs: list[Device], sizing: dict[str, TransistorSizing],
-                           model: DeviceModel) -> float:
+def _second_stage_load_conductance(
+    stage: list[Device], mosfets: list[Device],
+    sizing: dict[str, TransistorSizing], model: DeviceModel,
+) -> float:
     """Output conductance of a multi-stage amplifier's output-side load.
 
-    That is the second stage's current-source load, whose ``gds`` is the path
-    supply ripple takes to the output node: the stage's device that is not
-    gate-driven by the signal.
+    That is the second stage's current-source load, the path supply ripple
+    takes to the output node: of the two branches that meet on the stage's
+    output (:func:`~.recognition.gain_stage_output_net`), the one no signal
+    drives.  It is read looking into the drain of its device on the output,
+    cascode-aware as on a single stage: a cascoded load presents
+    ``1/(ro·(1+gm·R))`` to the rail, not its cascode's bare ``gds``, and a
+    load with no stack reduces to ``gds``.
 
-    :param devs: the second stage's devices.
+    :param stage: the second stage's devices.
+    :param mosfets: every MOSFET of the circuit.
     :param sizing: ref -> the device's solved sizing.
     :param model: the device model.
-    :returns: the load's ``gds`` in A/V; ``0.0`` when the stage has no sized
-        load device.
+    :returns: the load branch's conductance in A/V; ``0.0`` when the stage
+        has no sized load device on its output.
     """
-    gds = 0.0
-    for d in devs:
-        s = sizing.get(d.ref)
-        if s is not None and not is_signal_device(d):
-            gds = SizedDevice(model, d, s).gds()
-    return gds
+    output = gain_stage_output_net(stage)
+    for dtype in ("nmos", "pmos"):
+        branch = list(stack_from(output, first_by_drain(stage, dtype)))
+        if branch and not any(is_signal_device(d) for d in branch):
+            r = looking_in_drain(branch[0], devices_by_drain(mosfets), model,
+                                 sizing, frozenset(), {})
+            return 1.0 / r if 0.0 < r < float("inf") else 0.0
+    return 0.0
 
 
 def _single_stage_load_conductance(
@@ -310,7 +320,7 @@ def closed_form_conductances(
     output-driving stage's ``gm`` against the conductance of the load branch
     on its output node (:func:`~.closed_forms.psrr_db_approx`): the second
     stage's load on a multi-stage amplifier, the first stage's own load on a
-    single-stage one.  That one is cascode-aware on a single stage, and
+    single-stage one.  Either is read cascode-aware, and a single stage's is
     ``1/R`` for a resistor load, so every load family reports it
     (issue #228).
 
@@ -339,7 +349,8 @@ def closed_form_conductances(
         mosfets, model, sizing)
     second_stage = first_present_devices(slot_transistors, SECOND_STAGE_ORDER)
     if second_stage:
-        return gd_tail, _second_stage_load_gds(second_stage, sizing, model)
+        return gd_tail, _second_stage_load_conductance(
+            second_stage, mosfets, sizing, model)
     stop, degen, levels = first_stage_walk(view, sizing, model, spec,
                                            resistor_ohms or {}, bias_aware)
     out_net, signal_nets = first_stage_output(slot_transistors, ip_devs, [], mosfets)

@@ -13,6 +13,9 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 The Miller cap is no longer grown past the slew-rate target's ceiling ([#561](https://github.com/analog-ml/CircuitGenome/pull/561)).
+- 🐛 A one-stage GBW target and a three-stage gain target are no longer ignored ([#561](https://github.com/analog-ml/CircuitGenome/pull/561)).
+- 🐛 A cascoded second stage's predicted PSRR+ counts its cascode ([#561](https://github.com/analog-ml/CircuitGenome/pull/561)).
 - 🐛 A resistor tail with no room under its rail is rejected instead of sized ([#560](https://github.com/analog-ml/CircuitGenome/pull/560)).
 - 🐛 An unbuffered three-stage amplifier's swing is read off its output devices ([#560](https://github.com/analog-ml/CircuitGenome/pull/560)).
 - 🐛 The Miller cap is planned for the slew rate the first stage really delivers ([#560](https://github.com/analog-ml/CircuitGenome/pull/560)).

@@ -314,13 +314,22 @@ Step 3 — GBW fixes g\ :sub:`m1`, refines C\ :sub:`c`
    g_{m1} \;\geq\; 2\pi \cdot GBW_{\min} \cdot C_c
 
 If Step 1 (CMRR) already set a higher :math:`g_{m1}` floor, :math:`C_c`
-must grow to maintain GBW:
+grows to hold GBW on its target, as far as Step 2's ceiling allows:
 
 .. math::
 
-   C_c \;\gets\; \max\!\left(C_c,\; \frac{g_{m1}}{2\pi \cdot GBW_{\min}}\right)
+   C_c \;\gets\; \max\!\left(C_c,\; \min\!\left(\frac{g_{m1}}{2\pi \cdot GBW_{\min}},\;
+   \frac{k\,I_{bias}}{SR_{\min}}\right)\right)
 
-re-clamped to ``cap.max``.
+with :math:`g_{m1}` no more than the pair reaches at its current (its
+weak-inversion ceiling).  Past the ceiling the plan would give up the slew
+rate, and at a :math:`g_{m1}` beyond the pair's reach GBW itself.  Held at the
+ceiling, :math:`C_c` leaves GBW above its target, and Step 5 asks the second
+stage for the :math:`g_{m2}` that keeps the phase margin there.
+
+On a one-stage amplifier the load is the compensation, so the same target
+reads :math:`GBW = g_{m1}/(2\pi C_L)` and sets
+:math:`g_{m1} \geq 2\pi \cdot GBW_{\min} \cdot C_L`.
 
 **Intuition:** In a two-stage Miller amplifier the dominant pole sits at
 :math:`1/(R_{out1}\,C_c)` and the unity-gain frequency (where the gain
@@ -711,7 +720,10 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
    * - PSRR\ :sup:`+`
      - Single-ended: :math:`A_{dm}/A_{vdd}` from the same nodal solve.
        Fully differential and telescopic cascode loads (approx):
-       :math:`g_{m2}\,/\,g_{d,\text{bias}}`, dB
+       :math:`g_{m2}\,/\,g_{d,\text{bias}}`, dB, with :math:`g_{d,\text{bias}}`
+       read looking into the output stage's load branch on the output: a plain
+       current source's :math:`g_{ds}`, a cascoded one's
+       :math:`1/(r_o\,(1 + g_m r_o))`
      - :func:`~circuitgenome.sizer.opamp.physics.extract.rejection._se_rejection_db`,
        :func:`~circuitgenome.sizer.opamp.physics.evaluate.closed_forms.psrr_db_approx`
      - actual − spec
@@ -902,8 +914,7 @@ Spec compatibility
 ------------------
 
 CMRR, GBW, and SR all depend on the same three variables (:math:`I_{bias}`,
-:math:`C_c`, :math:`g_{m1}`) and are **mutually exclusive** when the bias
-current is small.
+:math:`C_c`, :math:`g_{m1}`) and **compete** when the bias current is small.
 
 The conflict chain:
 
@@ -913,14 +924,19 @@ The conflict chain:
    \;\xrightarrow{GBW}\; C_c \geq \frac{g_{m1,\min}}{2\pi\,GBW_{\min}}
    \;\xrightarrow{SR}\; C_c \leq \frac{k\,I_{bias}}{SR_{\min}}
 
-If the GBW-required :math:`C_c` exceeds the SR-limited :math:`C_c`:
+If the :math:`C_c` that holds GBW on its target exceeds the SR-limited
+:math:`C_c`:
 
 .. math::
 
    \frac{g_{m1,\min}}{2\pi\,GBW_{\min}} > \frac{k\,I_{bias}}{SR_{\min}}
 
-the specification set is physically infeasible at the given :math:`I_{bias}`.
-The CP-SAT solver returns ``INFEASIBLE`` in this case.
+the sizer keeps :math:`C_c` at the SR ceiling (Step 3).  GBW then sits above
+its target, which costs phase margin: Step 5 asks the second stage for a
+proportionally larger :math:`g_{m2}`.  When that, or the CMRR-driven
+:math:`g_{m1}`, is more than the device reaches at its current, the
+weak-inversion-ceiling warning says so and the spec that falls short shows a
+negative margin; the solver still returns a sizing.
 
 **Resolution strategies:**
 
@@ -1087,6 +1103,12 @@ three-stage gain formula is used to derive :math:`g_{m3}`:
    \Rightarrow\quad g_{m3} \;\geq\; \frac{A_0}{g_{m1} \cdot R_{out1} \cdot g_{m2} \cdot R_{out2} \cdot R_{out3}}
 
 The sizer takes :math:`g_{m3,\text{req}} = \max(g_{m3,\text{gain}},\; g_{m3,\text{PM}})`.
+
+Only a phase-margin target sets :math:`g_{m2}`.  Without one the gain target
+still counts: the two later stages share what the first leaves evenly,
+:math:`g_{m2} = g_{m3} = \sqrt{A_0 / (g_{m1} R_{out1} R_{out2} R_{out3})}`, and
+with no :math:`g_{m1}` either (no GBW or CMRR target) all three stages take
+:math:`\sqrt[3]{A_0 / (R_{out1} R_{out2} R_{out3})}`.
 
 Numerical example
 ~~~~~~~~~~~~~~~~~

@@ -2,7 +2,8 @@
 saturation-voltage limit, and the compensation caps.
 
 :func:`compute_requirements` works the spec backwards through the amplifier:
-GBW and CMRR set the input pair's gm, phase margin and gain the later stages',
+GBW and CMRR set the input pair's gm (a one-stage amplifier's gain too),
+phase margin and gain the later stages',
 the swing targets cap each output device's saturation voltage, and the
 stability rules of the compensation scheme pick the caps.  It returns them
 as one :class:`Requirements`.  It runs before
@@ -170,7 +171,9 @@ def compute_requirements(
     ``spec.cmrr_min_db`` sets a gm1 floor.  By default it is the tail-only
     closed form ``CMRR·2·gd_tail``, the CMRR a fully-differential or
     telescopic-cascode chain reports, and Cc is re-planned to keep GBW on the
-    spec under it.  ``cmrr_gm1`` replaces it with a floor in A/V found on the
+    spec under it: at the gm1 the pair can reach, and no further than the
+    slew-rate target's ceiling on Cc.  ``cmrr_gm1`` replaces it with a floor
+    in A/V found on the
     sized circuit (``0.0`` for none), which keeps the GBW-planned Cc: a chain
     that reports the nodal CMRR is sized against that
     (:func:`~.cmrr.lift_nodal_cmrr`, issue #296).  Ignored without a CMRR target.
@@ -262,6 +265,18 @@ def compute_requirements(
             cmrr_lin = 10.0 ** (spec.cmrr_min_db / 20.0)
             gm1_req = max(gm1_req, cmrr_lin * 2.0 * gd_tail)
 
+    def _gm_ceiling(devs: list[Device], ids: float) -> float:
+        """The most gm a stage's signal device reaches at its current: its
+        weak-inversion ceiling.
+
+        :param devs: the stage's devices; its first signal device (else its
+            first device) sets the polarity.
+        :param ids: the stage's drain current in A.
+        :returns: the ceiling in A/V.
+        """
+        sig = next((d for d in devs if is_signal_device(d)), devs[0] if devs else None)
+        return model.gm_ceiling(sig.type if sig else "nmos", ids, tech.length.min)
+
     # --- Compensation cap Cc and the gm1 GBW needs (multi-stage only) ---
     cc_pf: float | None = None
     cc_f: float = 0.0
@@ -287,11 +302,15 @@ def compute_requirements(
         # we do NOT inflate Cc here to accommodate gain.  A non-mirror load
         # (k_fs<1) needs a proportionally larger device gm1.  Cc is then
         # recomputed, which moves it only if CMRR pushed gm1 above the GBW
-        # baseline.
+        # baseline: it grows to hold GBW on its target, at the gm1 the pair
+        # can really reach and no further than the slew ceiling.  Past the
+        # ceiling the plan would give up the slew rate, and at a gm1 beyond
+        # the pair's reach GBW itself.
         if spec.gbw_min_hz:
             gm1_req = max(gm1_req, 2.0 * math.pi * spec.gbw_min_hz * cc_f / k_fs)
-            cc_f = max(cc_f, k_fs * gm1_req / (2.0 * math.pi * spec.gbw_min_hz))
-            cc_f = min(cc_f, cc_max_f)
+            gm1_reachable = min(gm1_req, _gm_ceiling(ip_devices, ids_1))
+            cc_on_gbw = k_fs * gm1_reachable / (2.0 * math.pi * spec.gbw_min_hz)
+            cc_f = max(cc_f, min(cc_on_gbw, cc_ub_f))
         cc_pf = cc_f * 1e12
 
     # A floor found on the sized circuit (lift_nodal_cmrr) raises gm1 on a
@@ -327,15 +346,22 @@ def compute_requirements(
             gm3_req = max(gm3_req, gm1_loop * spec.cl / (cc_f * t))
 
         # Gain: A0 = k_fs·gm1·Rout1·gm2·Rout2·gm3·Rout3.
-        # With gm2_req now determined, solve for the gm3 needed for gain.
-        if (a0
-                and rout1 < float("inf")
-                and rout2 < float("inf")
-                and rout3 < float("inf")
-                and gm1_req > 0.0
-                and gm2_req > 0.0):
-            gm3_from_gain = a0 / (k_fs * gm1_req * rout1 * gm2_req * rout2 * rout3)
-            gm3_req = max(gm3_req, gm3_from_gain)
+        # With gm1 and gm2 determined, gm3 takes what they leave.  With no
+        # gm2 (only a phase-margin target sets one) or no gm1 either, the
+        # stages still open share the gain evenly.
+        if a0 and max(rout1, rout2, rout3) < float("inf"):
+            if gm1_req > 0.0 and gm2_req > 0.0:
+                gm3_from_gain = a0 / (k_fs * gm1_req * rout1 * gm2_req * rout2 * rout3)
+                gm3_req = max(gm3_req, gm3_from_gain)
+            elif gm1_req > 0.0:
+                per_stage = math.sqrt(a0 / (k_fs * gm1_req * rout1 * rout2 * rout3))
+                gm2_req = max(gm2_req, per_stage)
+                gm3_req = max(gm3_req, per_stage)
+            else:
+                per_stage = (a0 / (k_fs * rout1 * rout2 * rout3)) ** (1.0 / 3.0)
+                gm1_req = max(gm1_req, per_stage)
+                gm2_req = max(gm2_req, per_stage)
+                gm3_req = max(gm3_req, per_stage)
 
         # The gm3/gm2 floor the Cc2 above assumes, against the gm2 the
         # second stage will really deliver.  At gm3 ≈ 2·gm2 the inner loop
@@ -369,9 +395,13 @@ def compute_requirements(
                 k_fs * gm1_eff * spec.cl / (cc_f * math.tan(math.pi / 2.0 - pm_rad)),
             )
 
-    elif a0 and rout1 < float("inf"):
-        # One-stage: gain = k_fs·gm1·Rout1.
-        gm1_req = max(gm1_req, a0 / (k_fs * rout1))
+    else:
+        # One-stage: gain = k_fs·gm1·Rout1, and with the load as its
+        # compensation GBW = k_fs·gm1 / (2π·CL).
+        if a0 and rout1 < float("inf"):
+            gm1_req = max(gm1_req, a0 / (k_fs * rout1))
+        if spec.gbw_min_hz:
+            gm1_req = max(gm1_req, 2.0 * math.pi * spec.gbw_min_hz * spec.cl / k_fs)
 
     # --- Cap gm requirements at the physical (weak-inversion) ceiling ---
     # The square-law model has no gm ceiling, so without this the sizer would size
@@ -393,8 +423,7 @@ def compute_requirements(
         :param advice: the warning to record when the clamp binds.
         :returns: ``(clamped requirement, ceiling)``, both in A/V.
         """
-        sig = next((d for d in devs if is_signal_device(d)), devs[0] if devs else None)
-        ceiling = model.gm_ceiling(sig.type if sig else "nmos", ids, tech.length.min)
+        ceiling = _gm_ceiling(devs, ids)
         if gm_req > ceiling:
             gm_ceiling_warnings.append(advice)
         return min(gm_req, ceiling), ceiling
