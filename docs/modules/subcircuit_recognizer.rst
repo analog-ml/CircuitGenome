@@ -190,12 +190,21 @@ candidates by device type and checking ``same_net`` after every binding, so a
 branch is dropped as soon as two bound terminals that must share a net don't. A pattern's optional
 ``hook`` can further constrain or extend each match — see `Hooks`_ below.
 
+A symmetric pattern — a differential pair, two matched load resistors — fits
+the same devices more than one way round, and each way resolves the pattern's
+pins differently (``in1``/``in2`` swap). Such devices are one match: its
+structure keeps the other ways round as its
+:attr:`~circuitgenome.recognizer.models.RecognizedStructure.mirrors`. Which
+way the search meets first follows the order of the netlist's device lines and
+says nothing about the circuit, so SR does not choose between them: FBR scores
+every way round against the template's wiring.
+
 Hooks
 ~~~~~
 
 A **hook** is a Python callback attached to a pattern for constraints too
-awkward to express in the declarative YAML. It runs once per base-template
-match and either **rejects** the match (returns ``None``) or **accepts** it,
+awkward to express in the declarative YAML. It runs on each way round of a
+base-template match and either **rejects** it (returns ``None``) or **accepts** it,
 optionally merging in extra devices and pins (a
 :class:`~circuitgenome.recognizer.models.HookMatch`). This lets a small fixed
 template match a variable-size structure — e.g. a bias generator with any

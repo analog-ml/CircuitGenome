@@ -91,6 +91,14 @@ class RecognizedStructure:
     :param children: Sub-structures from multi-level composition. Empty for
                       level-0 primitives and MVP composite-only patterns;
                       populated for level-1+ patterns.
+    :param mirrors: The same devices matched to the pattern the other way
+                     round: one structure for every further way a symmetric
+                     pattern (a differential pair, two matched load
+                     resistors) fits them that resolves ``pins`` differently.
+                     Which way the search meets first follows the order of
+                     the netlist's lines and says nothing about the circuit,
+                     so FBR scores every way round. Empty for a pattern that
+                     fits its devices one way, and on a mirror itself.
     """
     name: str
     category: str | None
@@ -100,6 +108,7 @@ class RecognizedStructure:
     pins: dict[str, str]
     devices: list[Device]
     children: list["RecognizedStructure"] = field(default_factory=list)
+    mirrors: list["RecognizedStructure"] = field(default_factory=list)
 
 
 @dataclass
@@ -253,12 +262,12 @@ class PatternDef:
 class HookMatch:
     """Accept-and-extend result of a :attr:`PatternDef.hook` function.
 
-    A hook is called once per base-template match
+    A hook is called on each way round of a base-template match
     (:func:`~circuitgenome.recognizer.subcircuit_recognizer.recognize`'s
     ``(assignment, pins, netlist)``) and returns either:
 
-    - ``None`` -- reject this match entirely (it is dropped, as if the
-      pattern hadn't matched).
+    - ``None`` -- reject this way round (it is dropped, as if the pattern
+      hadn't matched that way; rejecting every way round drops the match).
     - a ``HookMatch`` -- accept the match, merging ``extra_devices`` into
       :attr:`RecognizedStructure.devices` and ``extra_pins`` into
       :attr:`RecognizedStructure.pins` (in addition to the base template's
@@ -296,7 +305,10 @@ class SlotAssignment:
                           round trip, this equals the
                           :attr:`~circuitgenome.synthesizer.models.ModuleVariant.name`
                           of the variant that was synthesized into this slot.
-    :param structure: The assigned :class:`RecognizedStructure` itself.
+    :param structure: The assigned :class:`RecognizedStructure`, the way
+                       round that fits the slot's wiring best: the candidate
+                       itself or one of its
+                       :attr:`~RecognizedStructure.mirrors`.
     """
     slot_name: str
     pattern_name: str

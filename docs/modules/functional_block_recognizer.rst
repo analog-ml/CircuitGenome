@@ -49,8 +49,19 @@ best-matching SR candidate:
    with
    :meth:`~circuitgenome.synthesizer.models.TopologyTemplate.slot_connections`
    for that slot (the topology's static ``{port: expected global net}``
-   wiring).
-3. Assign the highest-scoring candidate.
+   wiring). A symmetric candidate (a differential pair, two matched load
+   resistors) is scored every way round it fits its devices
+   (:attr:`~circuitgenome.recognizer.models.RecognizedStructure.mirrors`),
+   and its best way counts: scored the wrong way round, the right devices
+   agree on no pin.
+3. Assign the highest-scoring candidate, the way round that scored. A slot
+   none of whose candidates agrees on a single pin is left empty: nothing in
+   the netlist is wired as that slot, as with the tail of an op-amp whose
+   input pair needs none.
+
+Scoring every way round is what keeps the result from following the order of
+the netlist's device lines: that order decides which way round SR meets a
+symmetric match first, and nothing else about it.
 
 Connectivity scoring runs even for categories with only one slot, since SR may
 report multiple overlapping candidates per category regardless of how many slots

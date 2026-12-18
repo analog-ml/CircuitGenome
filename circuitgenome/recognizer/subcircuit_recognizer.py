@@ -182,7 +182,9 @@ def _resolve_pins(pattern: PatternDef, assignment: dict[str, Device]) -> dict[st
     return pins
 
 
-def _find_assignments(pattern: PatternDef, devices: list[Device]) -> Iterator[dict[str, Device]]:
+def _find_assignments(
+    pattern: PatternDef, devices: list[Device],
+) -> Iterator[list[dict[str, Device]]]:
     """Enumerate ``pattern.devices -> devices`` assignments satisfying ``same_net``.
 
     A small backtracking search over
@@ -196,10 +198,12 @@ def _find_assignments(pattern: PatternDef, devices: list[Device]) -> Iterator[di
     further. By the time a complete assignment is reached, every group has
     therefore already been checked in full.
 
-    Assignments covering the same set of devices as a previously-yielded one
-    are skipped, so symmetric templates (e.g. ``differential_pair_nmos``,
-    where swapping ``m1``/``m2`` yields the same pair) don't produce duplicate
-    matches.
+    Assignments covering the same set of devices are one match, so a
+    symmetric template (e.g. ``differential_pair_nmos``, where swapping
+    ``m1``/``m2`` yields the same pair) doesn't produce duplicate matches.
+    The match keeps every such assignment, though: they are the ways round
+    the template fits the devices, and which one the search reaches first
+    follows the order of ``devices``, not the circuit.
 
     :param pattern: The pattern to match. Patterns are 1-9 devices; with
                      every ``same_net`` group pruning as soon as two bound
@@ -207,11 +211,12 @@ def _find_assignments(pattern: PatternDef, devices: list[Device]) -> Iterator[di
                      sufficient.
     :param devices: Candidate netlist devices, typically
                      :attr:`~circuitgenome.recognizer.models.ParsedNetlist.devices`.
-    :yields: Each distinct ``template_ref -> Device`` assignment (keyed by
-             :attr:`~circuitgenome.recognizer.models.PatternDevice.ref`) that
-             satisfies ``pattern.same_net``, in search order.
+    :yields: For each distinct set of devices the pattern fits, in search
+             order, the list of every ``template_ref -> Device`` assignment
+             (keyed by :attr:`~circuitgenome.recognizer.models.PatternDevice.ref`)
+             onto that set that satisfies ``pattern.same_net``.
     """
-    seen: set[frozenset[str]] = set()
+    ways_by_device_set: dict[frozenset[str], list[dict[str, Device]]] = {}
 
     def backtrack(i: int, assignment: dict[str, Device], used: set[str]) -> Iterator[dict[str, Device]]:
         if i == len(pattern.devices):
@@ -229,11 +234,9 @@ def _find_assignments(pattern: PatternDef, devices: list[Device]) -> Iterator[di
             del assignment[template_dev.ref]
 
     for assignment in backtrack(0, {}, set()):
-        key = frozenset(d.ref for d in assignment.values())
-        if key in seen:
-            continue
-        seen.add(key)
-        yield assignment
+        device_set = frozenset(d.ref for d in assignment.values())
+        ways_by_device_set.setdefault(device_set, []).append(assignment)
+    yield from ways_by_device_set.values()
 
 
 def _compute_levels(patterns: list[PatternDef]) -> dict[str, int]:
@@ -301,6 +304,67 @@ def _match_children(
     return child_matches
 
 
+def _structure_of(
+    pattern: PatternDef,
+    ways: list[dict[str, Device]],
+    netlist: ParsedNetlist,
+    prev_structures: list[RecognizedStructure],
+    counter: count,
+) -> RecognizedStructure | None:
+    """Build the structure of one set of devices that ``pattern`` fits.
+
+    Each way round the pattern fits the devices resolves its own pins, and is
+    put to the pattern's hook and to its children check. The first way they
+    accept is the structure; every further accepted way that resolves the
+    pins differently becomes one of its
+    :attr:`~circuitgenome.recognizer.models.RecognizedStructure.mirrors`.
+
+    :param pattern: The matched pattern.
+    :param ways: Every assignment of the pattern onto the devices, from
+                  :func:`_find_assignments`.
+    :param netlist: The parsed netlist, for the pattern's hook.
+    :param prev_structures: The previous level's structures, to find the
+                             pattern's children among.
+    :param counter: The pattern's instance counter; advanced when a
+                     structure is built.
+    :returns: The structure, or ``None`` when the hook or the children check
+              rejects every way.
+    """
+    accepted: dict[tuple, dict] = {}
+    for assignment in ways:
+        pins = _resolve_pins(pattern, assignment)
+        devices = list(assignment.values())
+
+        if pattern.hook:
+            result = _resolve_hook(pattern.hook)(assignment, pins, netlist)
+            if result is None:
+                continue
+            devices = devices + result.extra_devices
+            pins = {**pins, **result.extra_pins}
+
+        children = _match_children(pattern, assignment, prev_structures)
+        if children is None:
+            continue
+
+        tech_type = None
+        if pattern.tech_type_from:
+            tech_type = assignment[pattern.tech_type_from].type[0]
+
+        accepted.setdefault(
+            tuple(sorted(pins.items())),
+            {"tech_type": tech_type, "pins": pins, "devices": devices, "children": children})
+
+    if not accepted:
+        return None
+    index = next(counter)
+    structure, *mirrors = [
+        RecognizedStructure(name=pattern.name, category=pattern.category,
+                            circuit_block=pattern.circuit_block, index=index, **way)
+        for way in accepted.values()]
+    structure.mirrors = mirrors
+    return structure
+
+
 def recognize(
     netlist: ParsedNetlist,
     patterns: list[PatternDef] | None = None,
@@ -330,6 +394,9 @@ def recognize(
               accepted candidate (level-0 primitives, level-1+ composites, and
               MVP composites) and ``unrecognized_devices`` = every netlist
               device that is not part of *any* accepted candidate's device set.
+              A candidate whose pattern fits its devices more than one way
+              round carries the other ways as its
+              :attr:`~circuitgenome.recognizer.models.RecognizedStructure.mirrors`.
     """
     patterns = patterns if patterns is not None else load_patterns()
 
@@ -351,7 +418,7 @@ def recognize(
     )
     for device in netlist.devices:
         for pattern in exclusive_patterns:
-            for assignment in _find_assignments(pattern, [device]):
+            for assignment, *_ in _find_assignments(pattern, [device]):
                 pins = _resolve_pins(pattern, assignment)
                 tech_type = device.type[0] if pattern.tech_type_from else None
                 counter = instance_counters.setdefault(pattern.name, count())
@@ -375,37 +442,11 @@ def recognize(
     for lv in range(1, max_level + 1):
         level_structures: list[RecognizedStructure] = []
         for pattern in by_level.get(lv, []):
-            for assignment in _find_assignments(pattern, netlist.devices):
-                pins = _resolve_pins(pattern, assignment)
-                devices_list = list(assignment.values())
-
-                if pattern.hook:
-                    result = _resolve_hook(pattern.hook)(assignment, pins, netlist)
-                    if result is None:
-                        continue
-                    devices_list = devices_list + result.extra_devices
-                    pins = {**pins, **result.extra_pins}
-
-                children = _match_children(pattern, assignment, prev_level_structures)
-                if children is None:
-                    continue
-
-                tech_type = None
-                if pattern.tech_type_from:
-                    tech_type = assignment[pattern.tech_type_from].type[0]
-
-                counter = instance_counters.setdefault(pattern.name, count())
-                s = RecognizedStructure(
-                    name=pattern.name,
-                    category=pattern.category,
-                    circuit_block=pattern.circuit_block,
-                    index=next(counter),
-                    tech_type=tech_type,
-                    pins=pins,
-                    devices=devices_list,
-                    children=children,
-                )
-                level_structures.append(s)
+            counter = instance_counters.setdefault(pattern.name, count())
+            for ways in _find_assignments(pattern, netlist.devices):
+                s = _structure_of(pattern, ways, netlist, prev_level_structures, counter)
+                if s is not None:
+                    level_structures.append(s)
 
         all_structures.extend(level_structures)
         prev_level_structures = level_structures
@@ -414,33 +455,13 @@ def recognize(
     # These run the original single-pass algorithm unchanged.
     claimed_refs = {d.ref for s in all_structures for d in s.devices}
     for pattern in [p for p in by_level.get(0, []) if not p.exclusive]:
-        for assignment in _find_assignments(pattern, netlist.devices):
-            pins = _resolve_pins(pattern, assignment)
-            devices_list = list(assignment.values())
-
-            if pattern.hook:
-                result = _resolve_hook(pattern.hook)(assignment, pins, netlist)
-                if result is None:
-                    continue
-                devices_list = devices_list + result.extra_devices
-                pins = {**pins, **result.extra_pins}
-
-            tech_type = None
-            if pattern.tech_type_from:
-                tech_type = assignment[pattern.tech_type_from].type[0]
-
-            counter = instance_counters.setdefault(pattern.name, count())
-            s = RecognizedStructure(
-                name=pattern.name,
-                category=pattern.category,
-                circuit_block=pattern.circuit_block,
-                index=next(counter),
-                tech_type=tech_type,
-                pins=pins,
-                devices=devices_list,
-            )
+        counter = instance_counters.setdefault(pattern.name, count())
+        for ways in _find_assignments(pattern, netlist.devices):
+            s = _structure_of(pattern, ways, netlist, [], counter)
+            if s is None:
+                continue
             all_structures.append(s)
-            claimed_refs.update(d.ref for d in devices_list)
+            claimed_refs.update(d.ref for d in s.devices)
 
     unrecognized = [d for d in netlist.devices if d.ref not in claimed_refs]
     return SubcircuitRecognitionResult(structures=all_structures, unrecognized_devices=unrecognized)
