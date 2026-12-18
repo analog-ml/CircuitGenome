@@ -34,6 +34,16 @@ def test_cascode_tail_flagged_not_feasible():
     assert any("cascode tail" in w for w in r.warnings)
 
 
+def test_a_bias_rejection_leads_with_the_warning_of_the_check_that_failed():
+    """A bias rejection is reported by the sizing's first warning.  This
+    cascode tail cannot bias at 1.0 V, and the same spec draws the gm-ceiling
+    advisory, which turns no sizing away: the tail's warning comes first."""
+    r = _size(two_stage_netlist(CASCODE_TAIL_TWO_STAGE))
+    assert r.bias_feasible is False
+    assert any("weak-inversion ceiling" in w for w in r.warnings)
+    assert r.warnings[0].startswith("cascode tail current source cannot bias")
+
+
 def test_simple_mirror_tail_no_cascode_warning():
     """A simple current-mirror tail is not flagged as a *cascode* collapse.
 

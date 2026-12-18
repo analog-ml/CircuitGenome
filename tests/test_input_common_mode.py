@@ -9,13 +9,17 @@ output level the sizer assumes.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from circuitgenome.recognizer import assign_slots, parse, recognize
 from circuitgenome.sizer import SizingSpec, load_tech, size_circuit
-from circuitgenome.sizer.opamp.verify import op, simulate
+from circuitgenome.sizer.opamp.verify import op, rig, simulate
+from circuitgenome.sizer.opamp.verify.benches import swing
+from circuitgenome.sizer.spice import netlist
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from tests.synthesized import make_circuit
 
@@ -109,3 +113,33 @@ def test_metric_benches_bias_the_inputs_at_vcm(monkeypatch):
     with pytest.raises(_Stop):
         simulate.simulate_metrics(netlist_text, result, tech, spec)
     assert built["vcm"] == 1.2
+
+
+@pytest.mark.parametrize("vcm_v", [None, 1.2, 2.4])
+def test_swing_bench_asks_the_output_for_the_whole_supply_at_any_vcm(monkeypatch, vcm_v):
+    """The inverting rig's output follows ``2·vcm − vin``.  A source swept
+    from 0 to Vdd asks an output whose inputs sit at 1.2 V for nothing above
+    2.4 V, and one whose inputs sit at 2.4 V for nothing below 1.5 V; the
+    bench then reads that as the swing limit.  Swept from ``2·vcm − Vdd`` to
+    ``2·vcm``, an amplifier that reaches 0.2 to 3.1 V reads so at every
+    input common mode."""
+    spec = replace(SPEC, vcm_v=vcm_v)
+    netlist_text, result, tech = _size_one_stage(spec)
+    name, ports, body = netlist.parse_subckt(netlist_text)
+    bench = rig.Bench(name, ports, netlist.dut(tech, name, netlist.inject_sizes(body, result)),
+                      rig._Topo(ports), spec.vdd, spec.ibias, spec.cl, spec.vcm)
+
+    def follows_between_its_limits(deck: str) -> np.ndarray:
+        """The sweep's table for an amplifier that follows the rig from 0.2 to 3.1 V.
+
+        :param deck: the bench's deck, read for its ``dc Vin`` sweep.
+        :returns: the swept source and the output, one row per point.
+        """
+        start, stop, step = (float(v) for v in re.search(
+            r"^dc Vin (\S+) (\S+) (\S+)$", deck, re.M).groups())
+        vin = np.arange(start, stop + step / 2, step)
+        return np.column_stack([vin, np.clip(2 * spec.vcm - vin, 0.2, 3.1)])
+
+    monkeypatch.setattr(swing, "run", follows_between_its_limits)
+    # Within two sweep steps of each limit: the slope test drops the knee.
+    assert swing._measure_swing(bench) == pytest.approx((3.1, 0.2), abs=2 * spec.vdd / 200)

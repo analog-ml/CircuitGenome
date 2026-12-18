@@ -25,6 +25,11 @@ def _measure_swing(bench: Bench, polarity=None):
     input rides with the output, conflates the two — issue #126).  Large
     feedback resistors keep the DUT's output unloaded.
 
+    The output follows ``2·vcm − vin``, so the source is swept from
+    ``2·vcm − Vdd`` to ``2·vcm``: that asks the output for every level from
+    ``Vdd`` down to ground, wherever CM sits between the rails (0 to ``Vdd``
+    would do so only with CM at mid-supply).
+
     The output is read over the contiguous **tracking region** around CM
     (small-signal slope ≤ −0.7 — outside it the output stage has saturated
     and the output no longer follows).  The region's edge values are the
@@ -34,12 +39,14 @@ def _measure_swing(bench: Bench, polarity=None):
     if topo.fd:
         return _measure_swing_fd(bench, polarity)
     step = max(vdd / 200.0, 1e-3)
+    vin_start, vin_stop = 2.0 * vcm - vdd, 2.0 * vcm
     for inp, inn in _pols(polarity):
         netmap = _fb_netmap(topo, inp, inn)
         fb = (f"Rfb out inn 10meg\nRin src inn 10meg\n"
               f"Vp inp 0 dc {vcm}\nVin src 0 dc {vcm}\n")
         deck = _deck(bench, fb, netmap,
-                     f"dc Vin 0 {vdd} {step}\nwrdata __OUT__ v(out)")
+                     f"dc Vin {vin_start:.9g} {vin_stop:.9g} {step}\n"
+                     f"wrdata __OUT__ v(out)")
         a = run(deck)
         if a is None or a.shape[0] < 20 or a.shape[1] < 2:
             continue

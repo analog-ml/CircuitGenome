@@ -289,8 +289,10 @@ unity-gain pulse centred on Vcm (the min of the rising and falling edges, each r
 within 10–90 % of its swing, with the pulse re-run at a width fitted to the
 first reading; none when the output oscillates instead of settling after a
 step); output swing from an
-inverting −1 DC sweep (fully-differential designs: a differential-only −1 rig,
-both per output); CMRR and PSRR+ from the same feedback loop with the AC
+inverting −1 DC sweep that asks the output for every level between the rails,
+wherever the input common mode sits (fully-differential designs: a
+differential-only −1 rig, both per output); CMRR and PSRR+ from the same
+feedback loop with the AC
 stimulus riding on the input common mode / the positive supply.  A
 fully-differential design's CMRR/PSRR+ come from device mismatch instead: a
 perfectly matched one turns neither into a differential output, so on a PDK

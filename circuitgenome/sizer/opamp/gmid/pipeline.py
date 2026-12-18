@@ -97,6 +97,22 @@ def check_loop_stability(metrics: dict) -> tuple[list[str], bool]:
             "the open-loop AC bench cannot see."], False
 
 
+def failed_checks_first(checks: list[tuple[list[str], bool]]) -> list[str]:
+    """The warnings of several checks, those of the checks that failed first.
+
+    A bias rejection is reported by the sizing's first warning (the designer's
+    ``bias_infeasible`` detail), so that warning has to come from a check that
+    turned the sizing away.  An advisory, such as the gm-ceiling one, sets no
+    verdict and must not stand in front of it.  The order is otherwise kept.
+
+    :param checks: ``(warnings, passed)`` per check, in reporting order;
+        advisories go in as a check that passed.
+    :returns: every warning: the failed checks', then the others'.
+    """
+    return ([w for warnings, passed in checks if not passed for w in warnings]
+            + [w for warnings, passed in checks if passed for w in warnings])
+
+
 def size_gmid(
     parsed: ParsedNetlist,
     sr_result: SubcircuitRecognitionResult,
@@ -157,14 +173,16 @@ def _size_planned(
             plan.model, view.all_transistors, view.slot_transistors,
             currents.ids_map, plan.tintents, plan.gm_req_map, tech,
             vod_max_map=plan.vod_max_map, wide_refs=plan.wide_refs)
-        sizing, dc_warnings, bias_feasible = check_dc_operating_point(
+        sizing, dc_warnings, dc_feasible = check_dc_operating_point(
             plan.model, view.slot_transistors, view.slot_resistors,
             view.all_transistors, sizing, spec, tech)
         sizing, si_warnings, si_feasible = check_stage_interface(
             plan.model, view.slot_transistors, view.slot_resistors, sizing,
             plan.gm_req_map, spec, tech)
-        return (sizing, geom_warnings + dc_warnings + si_warnings,
-                bias_feasible and si_feasible and geom_feasible)
+        checks = [(geom_warnings, geom_feasible), (dc_warnings, dc_feasible),
+                  (si_warnings, si_feasible)]
+        return (sizing, failed_checks_first(checks),
+                all(passed for _warnings, passed in checks))
 
     sized = _size(plan)
     # The compensation scheme's re-plan on the sized circuit's real gm and
@@ -173,7 +191,7 @@ def _size_planned(
     refine = REFINERS.get(view.compensation)
     if refine is not None:
         plan, sized = refine(view, currents, plan, sized, spec, _size)
-    sizing, size_warnings, bias_feasible = sized
+    sizing, size_warnings, size_feasible = sized
     extra_r, modifiers = size_resistors(
         view.slot_transistors, view.slot_resistors, currents.ids_map, sizing,
         plan.model, spec, tech, intent, cc_pf=plan.cc_pf, cc2_pf=plan.cc2_pf,
@@ -185,15 +203,19 @@ def _size_planned(
     fol_warnings, fol_feasible = check_follower_swing(
         view, sizing, plan.model, spec)
     cm_warnings, cm_feasible = check_cmfb_sense_swing(view, sizing, spec)
-    bias_feasible = bias_feasible and fol_feasible and cm_feasible and pref_feasible
 
     # Phase 5 — Evaluate: analytical (ngspice-free) metrics from the sizing.
     metrics, margins, eval_notes = evaluate_circuit(
         view, currents, plan, sizing, modifiers, spec, tech,
         resistor_ohms=extra_r)
     loop_warnings, loop_feasible = check_loop_stability(metrics)
-    bias_feasible = bias_feasible and loop_feasible
 
+    # Every check with its verdict; the advisories between them set none.
+    checks = [(fol_warnings, fol_feasible), (cm_warnings, cm_feasible),
+              (pref_warnings, pref_feasible), (loop_warnings, loop_feasible),
+              (view.warnings + plan.all_warnings, True),
+              (size_warnings, size_feasible),
+              (eval_notes + adoption_warnings(view.adopted), True)]
     return SizingResult(
         transistors=_with_fingers(sizing, tech.width.max),
         resistors={**currents.load_resistors, **extra_r},
@@ -202,16 +224,10 @@ def _size_planned(
         metrics=metrics,
         margins=margins,
         solver_status="GMID",
-        bias_feasible=bias_feasible,
+        bias_feasible=all(passed for _warnings, passed in checks),
         open_loop_gain_measurable=open_loop_gain_measurable(
             metrics.get("gain_db"), gbw_hz=metrics.get("gbw_hz")),
-        # The swing, pref-mirror and loop verdicts lead: each is decisive on
-        # its own, and the designer reports a bias rejection by the first
-        # warning.
-        warnings=(fol_warnings + cm_warnings + pref_warnings + loop_warnings
-                  + view.warnings + plan.all_warnings
-                  + size_warnings + eval_notes
-                  + adoption_warnings(view.adopted)),
+        warnings=failed_checks_first(checks),
     )
 
 

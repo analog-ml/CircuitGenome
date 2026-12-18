@@ -203,9 +203,11 @@ def assign_geometry_gmid(
     is capped at the widest single device.
 
     ``feasible`` is ``False`` when an output-path device cannot fit its raw
-    budget even at the weakest inversion.
+    budget even at the weakest inversion.  The warnings that say so come
+    first; the gm/Id-ceiling advisories, which set no verdict, follow them.
     """
     warnings: list[str] = []
+    advisories: list[str] = []
     feasible = True
     vod_max_map = vod_max_map or {}
     out_slots = _output_stage_slots(slot_transistors)
@@ -242,7 +244,7 @@ def assign_geometry_gmid(
                   else tech.width.snap)(geo.w_um)
         L[ref] = geo.l_um
         if geo.gm_id_capped:
-            warnings.append(
+            advisories.append(
                 f"{ref}: required gm/Id exceeds the weak-inversion ceiling at its "
                 f"bias current — increase the stage current or relax GBW/gain "
                 f"(the design will fall short).")
@@ -272,4 +274,4 @@ def assign_geometry_gmid(
                 f"{ref}: output stage cannot meet the swing spec — its mirror "
                 f"group's VDS_sat {sizing[ref].vds_sat_v:.2f} V exceeds the "
                 f"{vod:.2f} V budget (rail-to-spec headroom).")
-    return sizing, warnings, feasible
+    return sizing, warnings + advisories, feasible
