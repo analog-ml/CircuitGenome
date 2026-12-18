@@ -45,7 +45,7 @@ Design-intent table (defaults):
      - Isolate the last gain stage from the load: low output impedance, swing headroom
    * - Active / stage load
      - 10 (strong-ish)
-     - Mirror current accurately with high output resistance
+     - Supply a stage's branch current from a bias net, with high output resistance
    * - Tail current source
      - 10 (strong-ish)
      - Set bias current with saturation headroom and high rout
@@ -69,6 +69,13 @@ that requirement is known, the device model assumes the input stage's
 source-follower output stage is the exception: it is a signal device (its gate is
 the signal) but carries a *fixed* gm/Id, because it never gets a gm requirement —
 its job is buffering, not gain.
+
+A current-mirror load is not an "Active / stage load".  The gates of its devices
+sit on the mirror's own diode node, which is a signal net, so they are signal
+devices and :func:`functional_block` gives them the gain-stage block and its
+channel length.  No gm is required of them, so the geometry pass sizes them at
+the ``current_source`` block's gm/Id, where :meth:`GmIdModel.geometry_for` puts
+a device that has neither a gm target nor a gm/Id of its own.
 """
 from __future__ import annotations
 
@@ -143,7 +150,9 @@ DEFAULT_BLOCK_INTENTS: dict[str, BlockIntent] = {
     "gain_stage": BlockIntent(
         SIGNAL, None, _L_SIGNAL,
         "Increase voltage gain while maintaining stability. gm/Id is solved "
-        "from the required gm; L favours a gain/ft balance."),
+        "from the required gm; L favours a gain/ft balance. Also sizes a "
+        "signal-gated device outside a gain stage, such as a current-mirror "
+        "load: no gm is required of it, so it runs at the current-source gm/Id."),
     "output_stage": BlockIntent(
         SIGNAL, _FOLLOWER, _L_FOLLOWER,
         "Source-follower output buffer (gain ~ 1): isolate the last gain stage "
@@ -151,9 +160,11 @@ DEFAULT_BLOCK_INTENTS: dict[str, BlockIntent] = {
         "small V_ov to preserve output swing; short L for ft / output-pole speed."),
     "active_load": BlockIntent(
         CURRENT_SOURCE, _STRONG, _L_CS,
-        "First-stage active current-mirror load: replicate current accurately "
-        "with high output resistance. Strong-ish inversion (low gm/Id) for "
-        "headroom and rout; a long L raises rout."),
+        "First-stage load device gated from a bias net, such as a folded "
+        "cascode's folding current source: supply the branch current with "
+        "high output resistance. Strong-ish inversion (low gm/Id) for "
+        "headroom and rout; a long L raises rout. A current-mirror load is "
+        "gated from its own diode node and is a gain_stage device instead."),
     "stage_load": BlockIntent(
         CURRENT_SOURCE, _STRONG, _L_CS,
         "Current-source load of a gain/output stage: high output resistance "
@@ -187,8 +198,10 @@ DEFAULT_BLOCK_INTENTS: dict[str, BlockIntent] = {
         "Strong-ish inversion, long L."),
 }
 
-# (slot, role) → functional-block name.  Signal devices split by stage; every
-# other non-cascode device is a current source of some kind.
+# (slot, role) → functional-block name.  Signal devices split by stage, and a
+# signal device in any other slot (a mirror load, the CMFB amplifier) is a
+# gain_stage device; every other non-cascode device is a current source of
+# some kind.
 _SIGNAL_BLOCK = {
     "input_pair": "input_stage",
     "second_stage": "gain_stage", "second_stage_p": "gain_stage",
@@ -220,6 +233,13 @@ def functional_block(slot: str, is_signal: bool, is_cascode: bool,
 
     Signal takes precedence (a cascode is never a signal device), matching the
     role assignment the sizer used before this registry existed.
+
+    A signal device in a slot that is neither the input pair's nor a stage's
+    is a ``gain_stage`` device too.  That covers a current-mirror load, whose
+    gates sit on its own diode node, a load the CMFB loop drives, and the CMFB
+    amplifier's own signal devices.  So ``active_load`` names only the load
+    devices gated from a bias net, such as a folded cascode's folding current
+    sources.
 
     :param slot: the FBR slot the device is in.
     :param is_signal: the device's gate is driven by a signal net.

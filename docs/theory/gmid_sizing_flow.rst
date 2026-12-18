@@ -145,8 +145,9 @@ selects the inversion region):
        gm/Id falls out as ``gm_req/Id`` — not a free knob (carries ``gm_id=None``).
    * - ``CURRENT_SOURCE``
      - free, low
-     - A bias/load device (tail, mirror, bias gen). No gm target; biased to a low
-       gm/Id (strong-ish inversion) for headroom, output resistance and matching.
+     - A bias/load device gated from a bias net (tail, current-source load, bias
+       gen). No gm target; biased to a low gm/Id (strong-ish inversion) for
+       headroom, output resistance and matching.
    * - ``CASCODE``
      - free, lower
      - A stacked device that multiplies ``rout``; needs an even smaller ``Vdsat``
@@ -182,12 +183,13 @@ current-source load — they resolve to different blocks
      - Increase voltage gain while maintaining stability.
    * - ``output_stage``
      - SIGNAL
-     - solved
-     - Drive the load capacitance and provide slew current.
+     - 15
+     - Source-follower output buffer: isolate the last gain stage from the load.
    * - ``active_load``
      - CURRENT_SOURCE
      - 10
-     - First-stage current-mirror load: accurate current, high output resistance.
+     - A first-stage load device gated from a bias net, such as a folded
+       cascode's folding current source: high output resistance.
    * - ``stage_load``
      - CURRENT_SOURCE
      - 10
@@ -214,6 +216,18 @@ current-source load — they resolve to different blocks
      - The cascode on a gain stage's signal device: the shortest channel, so
        the pole at its source stays above the Miller loop around the stage
        (:ref:`gmid-cascoded-stage`).
+
+A current-mirror load is **not** an ``active_load``.  The gates of its devices
+sit on the mirror's own diode node, which is a signal net, so
+``functional_block`` reads them as signal devices, and a signal device in a
+slot that is neither the input pair's nor a stage's is a ``gain_stage``
+device.  The mirror therefore takes the signal channel length, not a current
+source's longer one.  No gm is required of it, so the geometry pass sizes it
+at the ``current_source`` block's gm/Id.  Retuning ``gain_stage`` moves a
+mirror load together with the later stages' signal devices.  The same holds
+for a load the CMFB loop drives and for the CMFB amplifier's own signal
+devices.  The Phase 3 snippet prints the block of the walkthrough's
+``m1_load``.
 
 .. note::
 
@@ -355,8 +369,9 @@ Phase 3 — Plan: requirements + per-device intent
   :func:`~circuitgenome.sizer.opamp.gmid.intent.functional_block` (signal precedence,
   then cascode, then current-source), and reads the block's role, gm/Id region
   and L multiple from the registry.  Note the ``second_stage`` slot splitting by
-  role: the signal driver → ``gain_stage``, its load → ``stage_load`` (see
-  `Roles vs functional building blocks`_).
+  role: the signal driver → ``gain_stage``, its load → ``stage_load``.  The
+  mirror load's ``m1_load`` reads as a signal device, so it is a ``gain_stage``
+  device too (see `Roles vs functional building blocks`_).
 
 .. code-block:: python
 
@@ -366,7 +381,7 @@ Phase 3 — Plan: requirements + per-device intent
    plan = plan_devices(view, currents, spec, tech, intent)
    print({r: round(g*1e6, 1) for r, g in plan.gm_req_map.items()}, plan.cc_pf, plan.cc2_pf)
    print(plan.warnings)
-   for r in ["m1_input_pair","mn1_second_stage","mp1_second_stage","mnref_bias_gen"]:
+   for r in ["m1_input_pair","m1_load","mn1_second_stage","mp1_second_stage","mnref_bias_gen"]:
        ti = plan.tintents[r]
        print(f"{r:18s} block={ti.block:14s} role={ti.role:14s} gm_id={ti.gm_id} l_mult={ti.l_mult}")
 
@@ -375,6 +390,7 @@ Phase 3 — Plan: requirements + per-device intent
    {'m1_input_pair': 3.1, 'm2_input_pair': 3.1, 'mn1_second_stage': 900.0, 'mp1_second_stage': 0.0}  0.5  None
    ['second-stage gm requirement exceeds the weak-inversion ceiling — increase second_stage_current_ratio/ibias or relax gain.']
    m1_input_pair      block=input_stage    role=signal         gm_id=None l_mult=2.0
+   m1_load            block=gain_stage     role=signal         gm_id=None l_mult=2.0
    mn1_second_stage   block=gain_stage     role=signal         gm_id=None l_mult=2.0
    mp1_second_stage   block=stage_load     role=current_source gm_id=10.0 l_mult=4.0
    mnref_bias_gen     block=bias_generator role=current_source gm_id=10.0 l_mult=4.0
