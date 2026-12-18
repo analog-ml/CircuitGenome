@@ -13,17 +13,22 @@ from circuitgenome.sizer.opamp.gmid.intent import (
     functional_block,
     intent_for_tech,
     make_intent,
+    resolve_transistor_intents,
 )
+from circuitgenome.sizer.opamp.gmid.structure import analyze_circuit
 from circuitgenome.sizer.devices.device_model import (
     CASCODE,
     CURRENT_SOURCE,
     SIGNAL,
 )
+from circuitgenome.sizer.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer.devices.gmid_model import GmIdPolicy
 from circuitgenome.sizer import load_tech, size_circuit, SizingSpec
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
 from circuitgenome.synthesizer.netlist import to_flat_spice
 from circuitgenome.synthesizer.synthesizer import enumerate_circuits
+
+from tests.synthesized import ACTIVE_LOAD_TWO_STAGE, PLAIN_TWO_STAGE, TWO_STAGE_SE, make_circuit
 
 _TOPO = "two_stage_opamp_single_ended"
 
@@ -54,6 +59,9 @@ def test_functional_block_mapping():
     # Same slot, non-signal device → a current-source load, not a gain stage.
     assert functional_block("second_stage", False, False) == "stage_load"
     assert functional_block("load", False, False) == "active_load"
+    # A signal device outside the input pair and the stages is a gain_stage
+    # device too: a mirror load's gates sit on its own diode node, a signal net.
+    assert functional_block("load", True, False) == "gain_stage"
     assert functional_block("tail_current", False, False) == "tail_current"
     assert functional_block("bias_gen", False, False) == "bias_generator"
     # Cascode modifier (never a signal device).
@@ -66,6 +74,66 @@ def test_functional_block_mapping():
         "stage_cascode"
     assert functional_block("second_stage", True, False, on_signal_device=True) == \
         "gain_stage"
+
+
+def _recognised(variants):
+    """A single-ended two-stage op-amp, parsed and with its slots assigned.
+
+    :param variants: slot name to variant name.
+    :returns: ``(parsed, structure, fbr, topology)``, what ``size_circuit`` takes.
+    """
+    topo, circ = make_circuit(TWO_STAGE_SE, variants)
+    parsed = parse(to_flat_spice(circ))
+    sr = recognize(parsed)
+    return parsed, sr, assign_slots(sr, topo), topo
+
+
+def _load_blocks(fbr, topo):
+    """The functional block of every device in the ``load`` slot.
+
+    :param fbr: the circuit's functional-block recognition result.
+    :param topo: the topology it was assigned against.
+    :returns: device ref -> block name.
+    """
+    view = analyze_circuit(fbr, topo)
+    intents = resolve_transistor_intents(view.all_transistors, view.cascode_refs)
+    return {d.ref: intents[d.ref].block for d in view.slot_transistors["load"]}
+
+
+def test_a_mirror_load_is_sized_as_a_gain_stage_device():
+    """A mirror load's gates sit on its own diode node, a signal net, so its
+    devices are ``gain_stage`` devices, not ``active_load``: they take the
+    signal channel length, and the current-source gm/Id, since no gm is
+    required of them."""
+    parsed, sr, fbr, topo = _recognised(ACTIVE_LOAD_TWO_STAGE)
+    assert _load_blocks(fbr, topo) == {"m1_load": "gain_stage", "m2_load": "gain_stage"}
+
+    tech = load_tech("gf180mcu")
+    spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=50,
+                      gbw_min_hz=1e6, phase_margin_min_deg=55)
+    sizing = size_circuit(parsed, sr, fbr, topo, tech, spec).transistors
+    gain_stage, active_load, current_source = (
+        DEFAULT_BLOCK_INTENTS[b] for b in ("gain_stage", "active_load", "current_source"))
+    assert gain_stage.l_mult < active_load.l_mult
+    lut = GmIdLut(tech.gmid_lut)
+    for ref in ("m1_load", "m2_load"):
+        s = sizing[ref]
+        assert s.l_um == pytest.approx(gain_stage.l_mult * tech.length.min)
+        assert lut.gm_id_from_idw("nmos", abs(s.ids_a) / s.w_um, s.l_um) == pytest.approx(
+            current_source.gm_id, rel=0.01)
+
+
+def test_active_load_is_the_loads_devices_gated_from_a_bias_net():
+    """In a folded-cascode load only the folding current sources, gated from
+    a bias net, are ``active_load``; its mirror is ``gain_stage``, like any
+    mirror load."""
+    _parsed, _sr, fbr, topo = _recognised(
+        {**PLAIN_TWO_STAGE, "load": "folded_cascode_load_pmos_input_single_output"})
+    blocks = _load_blocks(fbr, topo)
+    assert {ref for ref, block in blocks.items() if block == "active_load"} == {
+        "mn3_load", "mn4_load"}
+    assert {ref for ref, block in blocks.items() if block == "gain_stage"} == {
+        "mp1_load", "mp2_load", "mp3_load", "mp4_load"}
 
 
 def test_registry_is_complete_and_documented():

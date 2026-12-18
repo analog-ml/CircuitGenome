@@ -17,8 +17,9 @@ Three roles drive the gm/Id policy:
 * ``"signal"`` — a gain/transconductance device (input pair, gain-stage signal
   transistor): its gm/Id is set by the required gm; L favours a balance of gain
   and ft.
-* ``"current_source"`` — a bias/load device (tail, active load, bias gen): no gm
-  target; sized at a nominal gm/Id and a longer L for high output resistance.
+* ``"current_source"`` — a bias/load device (tail, current-source load, bias
+  gen): no gm target; sized at a nominal gm/Id and a longer L for high output
+  resistance.
 * ``"cascode"`` — a cascode device: no gm target; sized at its own nominal
   gm/Id and a length between the other two.
 
