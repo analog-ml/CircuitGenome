@@ -537,6 +537,66 @@ def test_cc_leaves_a_first_stage_without_a_mirror_its_slew_rate(fbr_fixture, req
     assert result.metrics["slew_rate_vps"] == pytest.approx(spec.slew_rate_min_vps)
 
 
+def test_a_cmrr_floor_does_not_push_cc_past_the_slew_ceiling():
+    """A 50 dB CMRR target asks the pair for more gm than it has at this
+    current.  Cc was regrown to hold GBW on its target at that unreachable
+    gm: 20 pF against a 2.86 pF slew ceiling, which left GBW under its
+    target too."""
+    parsed, sr_result, fbr_result, topology = _fbr("two_stage_opamp_single_ended", {
+        "load": "telescopic_cascode_load_pmos", "compensation": "miller_cap"})
+    spec = SizingSpec(
+        vdd=5.0, vss=0.0, ibias=10e-6, cl=20e-12, second_stage_current_ratio=2.5,
+        gbw_min_hz=2.5e6, slew_rate_min_vps=3.5e6, cmrr_min_db=50,
+    )
+    result = size_circuit(parsed, sr_result, fbr_result, topology, _tech(), spec)
+    # In pF: pytest.approx's default absolute tolerance is 1e-12, a whole pF.
+    assert result.capacitors["c1_compensation"] * 1e12 == pytest.approx(
+        spec.ibias / spec.slew_rate_min_vps * 1e12)
+    assert result.margins["gbw_hz"] >= 0.0
+
+
+def test_a_one_stage_gbw_target_sets_the_pair_gm(one_stage_fbr):
+    """With no Miller cap the load sets GBW = k_fs·gm1 / (2π·CL), so a GBW
+    target is a gm1 target.  It was judged in the margins and never planned:
+    the sized amplifier's GBW did not move with it."""
+    parsed, sr_result, fbr_result, topology = one_stage_fbr
+
+    def gbw_hz(target):
+        spec = SizingSpec(vdd=5.0, vss=0.0, ibias=10e-6, cl=20e-12, gbw_min_hz=target)
+        return size_circuit(parsed, sr_result, fbr_result, topology,
+                            _tech(), spec).metrics["gbw_hz"]
+
+    target = 2.0 * gbw_hz(None)
+    assert gbw_hz(target) >= target
+
+
+def test_a_three_stage_gain_target_is_planned_without_a_phase_margin_target():
+    """The gain rule solved gm3 from gm1 and gm2, and only a phase-margin
+    target set gm2: without one, a gain target changed no requirement."""
+    from circuitgenome.sizer.devices.square_law_model import SquareLawModel
+    from circuitgenome.sizer.opamp.physics.plan.requirements import compute_requirements
+    from circuitgenome.sizer.opamp.physics.structure.circuit_view import analyze_circuit
+
+    _parsed, _sr, fbr_result, topology = _fbr("three_stage_opamp_nmc_single_ended", {
+        "input_pair": "differential_pair_pmos", "load": "active_load_nmos",
+        "comp1": "miller_cap", "comp2": "miller_cap"})
+    view, tech = analyze_circuit(fbr_result, topology), _tech()
+
+    def later_stage_gms(**targets):
+        spec = SizingSpec(vdd=5.0, vss=0.0, ibias=10e-6, cl=20e-12,
+                          second_stage_current_ratio=2.5, third_stage_current_ratio=5.0,
+                          **targets)
+        gm = compute_requirements(view.slot_transistors, view.all_transistors, tech, spec,
+                                  SquareLawModel(tech), compensation=view.compensation).gm_req_map
+        return gm["mn1_second_stage"], gm["mn1_third_stage"]
+
+    for with_gbw in ({"gbw_min_hz": 1e5}, {}):
+        no_target = later_stage_gms(**with_gbw)
+        gm2, gm3 = later_stage_gms(gain_min_db=100, **with_gbw)
+        assert gm2 > no_target[0] and gm3 >= no_target[1]
+        assert later_stage_gms(gain_min_db=120, **with_gbw)[0] > gm2
+
+
 def test_size_two_stage_cc_stability_floor(two_stage_fbr):
     """A loose SR must not inflate Cc to the SR bound (issue #108).
 
@@ -1492,6 +1552,22 @@ def _size_fd(tech_name, variants, include_infeasible=False, **spec_overrides):
     base = dict(_PTM45_FD_SPEC) if tech_name == "ptm45" else dict(_GF180_SPEC)
     spec = SizingSpec(**{**base, **spec_overrides})
     return spec, size_circuit(parsed, sr_result, fbr_result, topology, tech, spec)
+
+
+def test_a_cascoded_second_stage_raises_the_predicted_psrr():
+    """PSRR+ divides the output stage's gm by the conductance of its load
+    branch on the output.  A cascoded load presents 1/(ro·(1 + gm·ro)) there;
+    read as the cascode's bare gds, the cascoded stage reported the plain
+    stage's PSRR+, 57 dB low on GF180."""
+    variants = {"input_pair": "differential_pair_pmos",
+                "load": "folded_cascode_load_pmos_input_differential_output",
+                "tail_current": "current_mirror_tail_pmos",
+                "cmfb": "resistive_sense_cmfb_pmos_mirror_inverting",
+                "comp_p": "miller_cap", "comp_n": "miller_cap"}
+    psrr_db = {stage: _size_fd("gf180mcu", {**variants, "second_stage_p": stage,
+                                             "second_stage_n": stage})[1].metrics["psrr_db"]
+               for stage in ("common_source_nmos", "cascode_common_source_nmos")}
+    assert psrr_db["cascode_common_source_nmos"] > psrr_db["common_source_nmos"] + 30.0
 
 
 @pytest.mark.parametrize("load,cmfb,expected", [

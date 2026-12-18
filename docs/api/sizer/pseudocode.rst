@@ -316,6 +316,9 @@ not its name.
        **if** spec has a CMRR target **and** cmrr_gm1 is none **then**
            gm1 ← what the CMRR target needs against the tail's leakage
 
+       # weak inversion caps the gm a device gives at its current
+       ceiling of a stage ← :obj:`model.gm_ceiling <circuitgenome.sizer.devices.device_model.DeviceModel.gm_ceiling>`\ (its signal device, its current)
+
        **if** stages ≥ 2 **then**
            # the smallest stable Miller cap: _CC_STABILITY_RATIO of the load,
            # no larger than the slew-rate target allows on the part of the
@@ -324,8 +327,11 @@ not its name.
            Cc ← that cap, kept within the technology's capacitor limits
            **if** spec has a GBW target **then**
                gm1 ← max(gm1, what GBW needs at this Cc)
-               # moves only if CMRR raised gm1 above what GBW needs
-               Cc ← max(Cc, the Cc that puts GBW on target at this gm1)
+               # moves only if CMRR raised gm1 above what GBW needs: Cc grows to
+               # hold GBW on target at the gm1 the pair can reach, and no
+               # further than the slew-rate target allows
+               reachable gm1 ← min(gm1, the pair's ceiling)
+               Cc ← max(Cc, min(the Cc that puts GBW on target at the reachable gm1, the slew-rate cap))
        **if** cmrr_gm1 is given and above zero **then**
            # a floor found on the sized circuit: it keeps the Cc planned for GBW
            gm1 ← max(gm1, cmrr_gm1)
@@ -335,6 +341,8 @@ not its name.
            # nested Miller's row damps the inner loop
            **if** rules.inner_gm_ratio is set **then** Cc2 ← the cap that damps it to rules.inner_zeta
            gm2, gm3 ← what the phase margin needs, split between the two later poles
+           # with no gm2 so far (only a phase-margin target sets one), or no
+           # gm1 either, the stages still open share the gain evenly
            gm3 ← max(gm3, what the gain target leaves for the third stage)
            **if** rules.inner_gm_ratio is set **then**
                # at least that ratio times the gm2 the second stage
@@ -346,9 +354,10 @@ not its name.
            gm2 ← max(gm2, what the phase margin needs at the gm1 the pair will deliver)
        **else**
            gm1 ← max(gm1, what the gain target needs from the one stage)
+           # the load is the compensation: GBW = k_fs·gm1 / (2π·CL)
+           gm1 ← max(gm1, what the GBW target needs into the load)
 
-       # weak inversion caps the gm a device gives at its current
-       gm1, gm2, gm3 ← each at most :obj:`model.gm_ceiling <circuitgenome.sizer.devices.device_model.DeviceModel.gm_ceiling>`\ (...), with a warning when cut
+       gm1, gm2, gm3 ← each at most its stage's ceiling, with a warning when cut
 
        # reversed nested Miller's row searches its inner pair;
        # the gm/Id sizer passes search_on_estimates = false

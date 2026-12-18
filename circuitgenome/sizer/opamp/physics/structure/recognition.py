@@ -14,6 +14,8 @@ questions here need the connections between devices:
 * what kind of load a slot holds, and which of its devices are cascodes
   (:class:`LoadKind`, :func:`classify_load`, :func:`cascode_device_refs`,
   :func:`telescopic_cascode_load`);
+* which net a later gain stage's output sits on
+  (:func:`gain_stage_output_net`);
 * which device is the output buffer's follower (:func:`output_follower`).
 
 Each is answered once, here, for both sizers and every later phase.  Which
@@ -27,6 +29,7 @@ from enum import Enum
 from circuitgenome.synthesizer.models import Device
 
 from ....network.rails import RAILS
+from ....network.stacks import devices_by_drain
 from .conventions import (
     OUTPUT_STAGE_ORDER,
     first_present_devices,
@@ -348,6 +351,28 @@ def telescopic_cascode_load(ip_devs: list[Device], load_devs: list[Device]) -> b
     drains = {d.terminals.get("d") for d in ip_devs}
     types = {d.type for d in ip_devs}
     return any(d.terminals.get("s") in drains and d.type in types for d in load_devs)
+
+
+# ---------------------------------------------------------------------------
+# A later gain stage's output
+# ---------------------------------------------------------------------------
+
+
+def gain_stage_output_net(stage: list[Device]) -> str | None:
+    """The net a second or third gain stage's output sits on.
+
+    It is the net an NMOS and a PMOS of the stage both drain onto and that
+    gates none of the stage's own devices.  A non-inverting stage's mirror
+    node also has both types draining onto it, but gates its mirror; the node
+    under a cascode is drained onto by one type only.
+
+    :param stage: the MOSFETs of the gain stage's slot.
+    :returns: the output net, or ``None`` when the stage has no such net.
+    """
+    gates = {d.terminals.get("g") for d in stage}
+    return next((net for net, devices in devices_by_drain(stage).items()
+                 if net not in gates
+                 and {d.type for d in devices} == {"nmos", "pmos"}), None)
 
 
 # ---------------------------------------------------------------------------

@@ -17,7 +17,7 @@ from circuitgenome.synthesizer.models import Device
 from ...models import SizingSpec
 from ....models import TransistorSizing
 from ....devices.device_model import DeviceModel
-from ....network.stacks import devices_by_drain, first_by_drain, stack_from
+from ....network.stacks import first_by_drain, stack_from
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import (
     SECOND_STAGE_ORDER,
@@ -26,7 +26,7 @@ from ..structure.conventions import (
     is_fully_differential,
     is_signal_device,
 )
-from ..structure.recognition import output_follower
+from ..structure.recognition import gain_stage_output_net, output_follower
 
 #: How far (V) the follower's level-shifted swing edge may miss the spec before
 #: :func:`check_follower_swing` rejects the sizing.  The model is conservative
@@ -85,21 +85,15 @@ def _vdsat_of(devs: list[Device], sizing, dtype: str) -> float | None:
 def _rail_side_output_devices(stage: list[Device]) -> list[Device]:
     """The devices of a gain stage that hold its output away from each rail.
 
-    The stage's output is the net an NMOS and a PMOS of the stage both drain
-    onto and that gates none of them: a non-inverting stage's mirror node
-    also has both types draining onto it, but gates its mirror.  From the
-    output each type's stack is followed down to the device on the rail;
-    under a cascode it is that device, not the cascode, that is read
-    (issue #544).
+    From the stage's output (:func:`~.recognition.gain_stage_output_net`)
+    each type's stack is followed down to the device on the rail; under a
+    cascode it is that device, not the cascode, that is read (issue #544).
 
     :param stage: the MOSFETs of the gain stage's slot.
     :returns: the rail-side NMOS and PMOS of the stage's output branch;
-        ``[]`` when the stage has no such output net.
+        ``[]`` when the stage has no output net.
     """
-    gates = {d.terminals.get("g") for d in stage}
-    output = next((net for net, devices in devices_by_drain(stage).items()
-                   if net not in gates
-                   and {d.type for d in devices} == {"nmos", "pmos"}), None)
+    output = gain_stage_output_net(stage)
     stacks = (list(stack_from(output, first_by_drain(stage, dtype)))
               for dtype in ("nmos", "pmos"))
     return [stack[-1] for stack in stacks if stack]
