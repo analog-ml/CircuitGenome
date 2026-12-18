@@ -502,10 +502,10 @@ def test_docs_ldo_sizing_sky130_reach():
         feasible[template] = len(passing)
         cascoded += sum(c.variant_map["second_stage"].name.startswith("cascode_")
                         for c in passing if "second_stage" in c.variant_map)
-    # 160 of the 432; half of the two-stage ones have the cascoded second
+    # 158 of the 432; 72 of the two-stage ones have the cascoded second
     # stage (#548).
     assert feasible == {"ldo_one_stage_ea": 16, "ldo_one_stage_ea_buffered": 0,
-                        "ldo_two_stage_ea": 144}
+                        "ldo_two_stage_ea": 142}
     assert cascoded == 72
 
 

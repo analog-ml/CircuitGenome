@@ -123,6 +123,28 @@ def first_stage_gain_factor(slot_transistors: dict[str, list[Device]]) -> float:
     return 1.0 if is_mirror else 0.5
 
 
+def first_stage_tail_share(slot_transistors: dict[str, list[Device]]) -> float:
+    """Share of the tail current the input pair can steer into one output node.
+
+    A large input step sends the whole tail current down one side of the
+    pair.  A current-mirror load copies that side's current to the output,
+    which so gets all of it.  Without a mirror the output's own load keeps
+    carrying its half, and the node is left with half the tail current: at
+    the single-ended tap of a resistor or current-source load, and at each
+    output of a fully-differential stage.
+
+    The share sets the first stage's slew rate into the Miller cap, so the
+    slew metric and the planner's bound on that cap both read it here.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: ``1.0`` for a single-ended current-mirror load, ``0.5``
+        otherwise.
+    """
+    if is_fully_differential(slot_transistors):
+        return 0.5
+    return first_stage_gain_factor(slot_transistors)
+
+
 # ---------------------------------------------------------------------------
 # The input pair's signal path
 # ---------------------------------------------------------------------------

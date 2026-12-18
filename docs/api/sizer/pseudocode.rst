@@ -318,7 +318,9 @@ not its name.
 
        **if** stages ≥ 2 **then**
            # the smallest stable Miller cap: _CC_STABILITY_RATIO of the load,
-           # no larger than the slew-rate target allows
+           # no larger than the slew-rate target allows on the part of the
+           # tail current the first stage steers into it
+           slew current ← :obj:`~circuitgenome.sizer.opamp.physics.structure.recognition.first_stage_tail_share`\ (view) × spec.ibias
            Cc ← that cap, kept within the technology's capacitor limits
            **if** spec has a GBW target **then**
                gm1 ← max(gm1, what GBW needs at this Cc)
@@ -427,7 +429,9 @@ it, the tail leaves saturation and the pair gets less current than planned.
        # input common mode, and under the CMFB amplifier's pair, at mid-supply
        sizing, warnings, fits ← :obj:`~circuitgenome.sizer.opamp.gmid.size.headroom._apply_headroom`\ (sizing, plan, view, spec, tech)
        sizing, more, cmfb_fits ← :obj:`~circuitgenome.sizer.opamp.gmid.size.headroom._apply_cmfb_headroom`\ (sizing, plan, view, spec, tech)
-       feasible ← fits **and** cmfb_fits
+       # a resistor tail has no device to repair: it only needs room to drop
+       more, resistor_fits ← :obj:`~circuitgenome.sizer.opamp.gmid.size.headroom._check_resistor_tail`\ (view, sizing, spec)
+       feasible ← fits **and** cmfb_fits **and** resistor_fits
 
        # a stacked (cascode) tail needs room for every device of the stack
        **if** :obj:`~circuitgenome.sizer.opamp.physics.structure.recognition.has_cascode`\ (the tail's devices) **then**
@@ -518,9 +522,12 @@ has only some of them.
        **if** the tail is a resistor **then**
            # it drops the room from its rail to the pair's source,
            # one pair Vgs, as its sizing records it, from the input common mode
-           R ← :obj:`~circuitgenome.sizer.opamp.gmid.size.headroom.tail_headroom`\ (the pair, its Vgs, spec.vcm, spec) / spec.ibias
-           # a resistor is a leaky current source
-           gd_tail_override ← 1 / R
+           room ← :obj:`~circuitgenome.sizer.opamp.gmid.size.headroom.tail_headroom`\ (the pair, its Vgs, spec.vcm, spec)
+           # with no room it stays unsized: the bias check rejects the circuit
+           **if** room > 0 **then**
+               R ← room / spec.ibias
+               # a resistor is a leaky current source
+               gd_tail_override ← 1 / R
        **for each** bias-leg resistor **do**
            # the voltage the gates on its rail need; when that cannot be worked
            # out, a bias device's Vgs (:obj:`~circuitgenome.sizer.opamp.gmid.size.resistors._representative_bias_vgs`)

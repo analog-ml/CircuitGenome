@@ -12,6 +12,7 @@ from tests.synthesized import (
     CASCODE_TAIL_TWO_STAGE,
     PLAIN_TWO_STAGE,
     RAILS_IN_SPICE_TWO_STAGE,
+    make_circuit,
     two_stage_netlist,
 )
 
@@ -156,6 +157,26 @@ def test_size_feasible_verdict(capsys, tmp_path, monkeypatch):
     assert "Feasibility: FEASIBLE" in out
     assert "INFEASIBLE" not in out and "MARGINAL" not in out
     assert "Performance metrics:" in out
+
+
+_TEXT_BLOCK = re.compile(r"\.\. code-block:: text\n\n((?:   .*\n|\n)+)")
+
+
+@pytest.mark.parametrize("page", ["modules/sizer.rst", "usage/cli.rst"])
+def test_docs_size_example_is_what_the_cli_prints(page, capsys, tmp_path, monkeypatch):
+    """The generic-tech ``size`` example on the docs pages is the command's
+    output for the first two-stage circuit; cli.rst abridges it with ``...``."""
+    _no_spice(monkeypatch)
+    _topology, circuit = make_circuit("two_stage_opamp_single_ended")
+    (tmp_path / "circuit_0001_flat.ckt").write_text(to_flat_spice(circuit), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    main(["size", "circuit_0001_flat.ckt", "--topology", "two_stage_opamp_single_ended",
+          "--spec", str(_ROOT / "examples" / "two_stage_se_specs" / "spec_generic.yaml")])
+    printed = {" ".join(line.split()) for line in capsys.readouterr().out.splitlines()}
+    blocks = _TEXT_BLOCK.findall((_ROOT / "docs" / page).read_text(encoding="utf-8"))
+    (example,) = [block for block in blocks if "Tech: generic_parameterized" in block]
+    shown = [" ".join(line.split()) for line in example.splitlines()]
+    assert [line for line in shown if line and line != "..." and line not in printed] == []
 
 
 @pytest.mark.skipif(not ngspice_available(), reason="needs ngspice")

@@ -9,7 +9,7 @@ which can leave the PMOS tail less than its ``Vdsat`` of headroom against the
 rail — the tail drops into triode and sources far less than the assumed current,
 collapsing gm1 and GBW (issue #76, cause A).
 
-:func:`check_dc_operating_point` runs two passes and returns
+:func:`check_dc_operating_point` runs three passes and returns
 ``(sizing, warnings, bias_feasible)`` without mutating its input:
 
 1. **Headroom repair** — when the tail's Vdsat does not fit, try to lower it by
@@ -21,7 +21,10 @@ collapsing gm1 and GBW (issue #76, cause A).
    spec-safe.  If even the table's weak-inversion limit does not fit, emit an
    honest warning (the SPICE DC bias-soundness check then grounds the final
    feasibility verdict).
-2. **Cascode-aware budget** — a *stacked* tail (cascode current source) needs
+2. **Resistor tail** — a tail resistor has no device to repair: it only needs
+   room to drop between the pair's source and its rail.  With the source at
+   or past the rail no resistance carries the tail current.
+3. **Cascode-aware budget** — a *stacked* tail (cascode current source) needs
    the **sum** of the series devices' Vdsat, which a single-device check misses
    (e.g. circuit_0110).
 
@@ -108,6 +111,43 @@ def _apply_headroom(
         return sizing, [], True
     return _repair_tail_headroom(model, ip, tc[0], all_transistors, sizing,
                                  spec, tech, spec.vcm, "tail current source")
+
+
+def _check_resistor_tail(
+    slot_transistors: dict[str, list],
+    slot_resistors: dict[str, list],
+    sizing: dict[str, TransistorSizing],
+    spec: SizingSpec,
+) -> tuple[list[str], bool]:
+    """Check that a resistor tail has room to carry the tail current.
+
+    A tail resistor drops the whole room between the pair's source and the
+    rail it hangs from (:func:`tail_headroom`).  With the source at or past
+    the rail there is no voltage left for it to drop: no resistance sets the
+    tail current, and the pair does not bias.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param slot_resistors: FBR slot name -> resistors in that slot.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec.
+    :returns: ``(warnings, fits)``; ``fits`` is ``True`` when the tail is not
+        a resistor, or has room.
+    """
+    ip = slot_transistors.get("input_pair", [])
+    s_ip = sizing.get(ip[0].ref) if ip else None
+    if not (slot_resistors.get("tail_current") and s_ip):
+        return [], True
+    vgs_pair = abs(s_ip.vgs_v)
+    headroom = tail_headroom(ip[0].type, vgs_pair, spec.vcm, spec)
+    if headroom > 0:
+        return [], True
+    return [
+        f"resistor tail cannot bias: the input pair's |Vgs| of {vgs_pair:.2f} V "
+        f"puts its source {-headroom * 1e3:.0f} mV past the rail at "
+        f"Vcm={spec.vcm:.2f} V, so no resistor carries the tail current — "
+        f"raise the supply, move the input common-mode, or use the opposite "
+        f"input polarity."
+    ], False
 
 
 def _cmfb_pair_and_tail(cmfb_devs: list) -> tuple[list, object | None]:
@@ -258,7 +298,10 @@ def check_dc_operating_point(
     sizing, cmfb_warnings, cmfb_tail_fits = _apply_cmfb_headroom(
         model, slot_transistors, all_transistors, sizing, spec, tech)
     warnings += cmfb_warnings
-    bias_feasible = tail_fits and cmfb_tail_fits
+    resistor_tail_warnings, resistor_tail_fits = _check_resistor_tail(
+        slot_transistors, slot_resistors, sizing, spec)
+    warnings += resistor_tail_warnings
+    bias_feasible = tail_fits and cmfb_tail_fits and resistor_tail_fits
 
     # Cascode-aware budget: a stacked tail needs the *sum* of its devices' Vdsat.
     # The walk starts at the tail's drain, which a source-degenerated pair
