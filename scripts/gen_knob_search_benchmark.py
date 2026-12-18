@@ -249,7 +249,8 @@ def write_samples(path: Path, circuit_id: str, knobs: list[Knob],
     lines = [json.dumps([row.get(c) for c in columns], ensure_ascii=False)
              for row in rows]
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(head[:-1] + ',\n "rows": [\n  ' + ",\n  ".join(lines) + "\n ]}\n")
+    tmp.write_text(head[:-1] + ',\n "rows": [\n  ' + ",\n  ".join(lines) + "\n ]}\n",
+                   encoding="utf-8")
     tmp.replace(path)
 
 
@@ -260,7 +261,7 @@ def load_samples(path: Path) -> tuple[list[Knob], list[dict]]:
     :returns: ``(knobs, rows)``, each row a dict keyed by column, with the knob
         values gathered in ``row["x"]`` in knob order.
     """
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     knobs = [Knob(**k) for k in data["knobs"]]
     rows = []
     for values in data["rows"]:
@@ -336,15 +337,15 @@ def run(circuit_ids: list[str] | None, n: int, seed: int, workers: int) -> None:
 
     if not ngspice_available():
         raise SystemExit("ngspice not found on PATH")
-    pool = json.loads(POOL.read_text())
+    pool = json.loads(POOL.read_text(encoding="utf-8"))
     info = _provenance(n, seed)
     if RUN_INFO.exists():
-        old = json.loads(RUN_INFO.read_text())
+        old = json.loads(RUN_INFO.read_text(encoding="utf-8"))
         if any(old[k] != info[k] for k in ("tech", "n_samples", "seed")):
             raise SystemExit(f"{RUN_INFO} was sampled with other settings; "
                              f"delete {SAMPLES_DIR} and it to start afresh")
     SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
-    RUN_INFO.write_text(json.dumps(info, indent=1) + "\n")
+    RUN_INFO.write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
     todo = [c for c in pool["circuits"]
             if (not circuit_ids or c["id"] in circuit_ids)
             and not (SAMPLES_DIR / f"{c['id']}.json").exists()]
@@ -652,7 +653,7 @@ def analyse(workers: int) -> None:
 
     :param workers: circuits fitted in parallel.
     """
-    pool = json.loads(POOL.read_text())
+    pool = json.loads(POOL.read_text(encoding="utf-8"))
     circuits = pool["circuits"]
     with ProcessPoolExecutor(max_workers=workers) as ex:
         fitted = dict(zip([c["id"] for c in circuits],
@@ -663,11 +664,11 @@ def analyse(workers: int) -> None:
                      "min_test": MIN_TEST, "decision_n": DECISION_N,
                      "decision_ratio": DECISION_RATIO, "error_scale": ERROR_SCALE,
                      "flat_rmse": FLAT_RMSE, "seed": SEED},
-        "run": json.loads(RUN_INFO.read_text()),
+        "run": json.loads(RUN_INFO.read_text(encoding="utf-8")),
         "circuits": fitted,
         "summary": summarise(pool, fitted),
     }
-    RESULTS.write_text(json.dumps(results, indent=1, ensure_ascii=False) + "\n")
+    RESULTS.write_text(json.dumps(results, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     write_readme_tables(render_tables(pool, results))
     s = results["summary"]
     print(f"verdict: {s['verdict']} (median score at n = {DECISION_N}: "
@@ -842,10 +843,10 @@ def write_readme_tables(tables: str, readme: Path = README) -> None:
     :param tables: the Markdown :func:`render_tables` made.
     :param readme: the README to rewrite.
     """
-    text = readme.read_text()
+    text = readme.read_text(encoding="utf-8")
     head, rest = text.split(BEGIN_MARK, 1)
     _, tail = rest.split(END_MARK, 1)
-    readme.write_text(f"{head}{BEGIN_MARK}\n\n{tables}\n{END_MARK}{tail}")
+    readme.write_text(f"{head}{BEGIN_MARK}\n\n{tables}\n{END_MARK}{tail}", encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> None:

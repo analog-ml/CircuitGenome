@@ -58,7 +58,7 @@ HookFn = Callable[[dict[str, Device], dict[str, str], ParsedNetlist], "HookMatch
 
 
 def _load_file(path: Path, key: str = "patterns") -> list[PatternDef]:
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
     return [
         PatternDef(

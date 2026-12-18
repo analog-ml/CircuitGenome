@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse
+import io
 import sys
 from collections import Counter
 from pathlib import Path
@@ -194,11 +195,11 @@ def _cmd_synthesize(args: argparse.Namespace) -> None:
 
             if args.format in ("flat", "both"):
                 flat_path = topology_dir / f"{short_name}_flat.ckt"
-                flat_path.write_text(to_flat_spice(circuit, name=short_name))
+                flat_path.write_text(to_flat_spice(circuit, name=short_name), encoding="utf-8")
 
             if args.format in ("hierarchical", "both"):
                 hier_path = topology_dir / f"{short_name}_hier.ckt"
-                hier_path.write_text(to_hierarchical_spice(circuit, name=short_name))
+                hier_path.write_text(to_hierarchical_spice(circuit, name=short_name), encoding="utf-8")
 
         print(f"  Generated {count} circuits")
 
@@ -212,7 +213,7 @@ def _cmd_synthesize(args: argparse.Namespace) -> None:
 def _cmd_recognize(args: argparse.Namespace) -> None:
     from .recognizer import parse, recognize, assign_slots, group_by_category
 
-    netlist_text = args.netlist_file.read_text()
+    netlist_text = args.netlist_file.read_text(encoding="utf-8")
     parsed = parse(netlist_text)
     sr_result = recognize(parsed)
 
@@ -267,7 +268,7 @@ def _cmd_size(args: argparse.Namespace) -> None:
     from .sizer import load_spec, load_tech, size_circuit, UnsupportedTechError
 
     _require_opamp_template(args.topology)
-    netlist_text = args.netlist_file.read_text()
+    netlist_text = args.netlist_file.read_text(encoding="utf-8")
     parsed = parse(netlist_text)
     sr_result = recognize(parsed)
 
@@ -441,7 +442,7 @@ def _cmd_size(args: argparse.Namespace) -> None:
         if not ngspice_available():
             print("  ngspice not found on PATH — install it (e.g. `brew install ngspice`).")
         else:
-            sim = simulate_metrics(args.netlist_file.read_text(), result, tech, spec)
+            sim = simulate_metrics(args.netlist_file.read_text(encoding="utf-8"), result, tech, spec)
             from .sizer import OPAMP_METRICS
             # this table's own number format per metric
             formats = {"gain_db": "{:.2f}", "gbw_hz": "{:.3f}", "slew_rate_vps": "{:.3f}",
@@ -625,7 +626,23 @@ def _cmd_visualize(args: argparse.Namespace) -> None:
     stcli.main()
 
 
+def _print_as_utf8() -> None:
+    """Switch standard output and standard error to UTF-8.
+
+    The reports print symbols (Ω, ✓, ⚠) that a legacy code page cannot encode,
+    and Windows gives a redirected or piped stream such a code page.  A stream
+    that is not a text file (a notebook's or a test's stand-in) encodes
+    nothing, so it is left alone.
+
+    :returns: nothing.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> None:
+    _print_as_utf8()
     args = _parse_args(argv)
     if args.command == "synthesize":
         _cmd_synthesize(args)

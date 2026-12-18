@@ -68,7 +68,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         builtin = _BUILTIN_DIR / f"tech_{Path(path).name}.yaml"
         if builtin.exists():
             path = builtin
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     def _mosfet(d: dict) -> MosfetParams:

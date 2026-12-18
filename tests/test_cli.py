@@ -28,7 +28,7 @@ def sample_netlist(tmp_path_factory):
     circuit = next(enumerate_circuits(topology, simple_modules))
     spice = to_flat_spice(circuit)
     path = tmp_path_factory.mktemp("cli") / "circuit.ckt"
-    path.write_text(spice)
+    path.write_text(spice, encoding="utf-8")
     return path, topology
 
 
@@ -40,7 +40,7 @@ def test_synthesize_type_ldo_writes_the_ldo_circuits(capsys, tmp_path):
     assert len(list((tmp_path / "ldo_one_stage_ea_buffered").glob("*_flat.ckt"))) == 54
     assert len(list((tmp_path / "ldo_two_stage_ea").glob("*_flat.ckt"))) == 324
     assert len(list((tmp_path / "ldo_one_stage_ea_capless").glob("*_flat.ckt"))) == 162
-    assert ".subckt circuit_0001 ibias vref vout vdd! gnd!" in netlists[0].read_text()
+    assert ".subckt circuit_0001 ibias vref vout vdd! gnd!" in netlists[0].read_text(encoding="utf-8")
 
 
 def test_synthesize_keeps_every_topology_in_its_own_folder(capsys, tmp_path):
@@ -98,7 +98,7 @@ def _netlist_file(tmp_path, variants):
     :returns: The file's path, for the CLI to read.
     """
     path = tmp_path / "circuit_flat.ckt"
-    path.write_text(two_stage_netlist(variants))
+    path.write_text(two_stage_netlist(variants), encoding="utf-8")
     return path
 
 from circuitgenome.sizer import ngspice_available
@@ -130,7 +130,7 @@ def test_size_marginal_verdict(capsys, tmp_path, monkeypatch):
     spec.write_text(
         "vdd: 5.0\nvss: 0.0\nibias: 20.0e-6\ncl: 5.0e-12\n"
         "second_stage_current_ratio: 2.5\ngain_min_db: 80\ngbw_min_hz: 5.0e+6\n"
-        "phase_margin_min_deg: 45\nslew_rate_min_vps: 1.0e+5\n")
+        "phase_margin_min_deg: 45\nslew_rate_min_vps: 1.0e+5\n", encoding="utf-8")
     main(["size", str(_netlist_file(tmp_path, PLAIN_TWO_STAGE)),
           "--topology", "two_stage_opamp_single_ended",
           "--spec", str(spec), "--tech", "generic"])
@@ -148,7 +148,7 @@ def test_size_feasible_verdict(capsys, tmp_path, monkeypatch):
     spec.write_text(
         "vdd: 5.0\nvss: 0.0\nibias: 20.0e-6\ncl: 5.0e-12\n"
         "second_stage_current_ratio: 2.5\ngain_min_db: 20\ngbw_min_hz: 3.0e+5\n"
-        "phase_margin_min_deg: 45\nslew_rate_min_vps: 1.0e+5\n")
+        "phase_margin_min_deg: 45\nslew_rate_min_vps: 1.0e+5\n", encoding="utf-8")
     main(["size", str(_netlist_file(tmp_path, PLAIN_TWO_STAGE)),
           "--topology", "two_stage_opamp_single_ended",
           "--spec", str(spec), "--tech", "generic"])
@@ -208,9 +208,9 @@ def test_size_spice_model_without_lut_errors(capsys, tmp_path):
     line removed."""
     import circuitgenome.sizer as _sz
     src = Path(_sz.__file__).parent / "config" / "tech_ptm45.yaml"
-    lines = [l for l in src.read_text().splitlines() if "gmid_lut" not in l]
+    lines = [l for l in src.read_text(encoding="utf-8").splitlines() if "gmid_lut" not in l]
     nolut = tmp_path / "tech_nolut.yaml"
-    nolut.write_text("\n".join(lines) + "\n")
+    nolut.write_text("\n".join(lines) + "\n", encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
         main(["size", str(_netlist_file(tmp_path, CASCODE_TAIL_TWO_STAGE)),
               "--topology", "two_stage_opamp_single_ended",

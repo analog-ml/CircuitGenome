@@ -18,7 +18,7 @@ def load_comparator_spec(path: Path | str) -> ComparatorSpec:
         field (an op-amp spec given to a comparator, say), or the operating
         point cannot work.
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(ComparatorSpec.__dataclass_fields__))
     if unknown:

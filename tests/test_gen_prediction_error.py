@@ -128,7 +128,7 @@ def test_render_round_trips_csv_into_tables_figures_and_explorer(tmp_path):
                  meas={"gain_db": 80.0 - i, "gbw_hz": 1.1e6})
             for i in (1, 2, 3)]
     rows.append(_row(index=4, outcome="sizing_failed"))
-    with (results / "one_stage_opamp.csv").open("w", newline="") as f:
+    with (results / "one_stage_opamp.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=pe.COLUMNS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
@@ -136,13 +136,13 @@ def test_render_round_trips_csv_into_tables_figures_and_explorer(tmp_path):
             "seed": 0, "commit": "abc1234", "ngspice": "ngspice-44.2",
             "date": "2026-10-07"}
     run_info = tmp_path / "prediction_error" / "run.json"
-    run_info.write_text(json.dumps(info))
+    run_info.write_text(json.dumps(info), encoding="utf-8")
     tables = tmp_path / "prediction_error" / "tables.inc"
     explorer = tmp_path / "_extra" / "explorer" / "index.html"
 
     pe.render(results, tables, explorer, run_info, docs=tmp_path)
 
-    text = tables.read_text()
+    text = tables.read_text(encoding="utf-8")
     assert text.startswith(".. DO NOT EDIT")
     assert "commit ``abc1234``" in text
     assert ".. image:: prediction_error/gain_db.svg" in text
@@ -151,7 +151,7 @@ def test_render_round_trips_csv_into_tables_figures_and_explorer(tmp_path):
     assert "     - +10.0\n" in text
     for k in pe.METRICS:
         assert (tmp_path / "prediction_error" / f"{k}.svg").exists()
-    html = explorer.read_text()
+    html = explorer.read_text(encoding="utf-8")
     data = json.loads(html.split("const D = ", 1)[1].split(";\n", 1)[0])
     assert len(data["points"]["gain_db"]) == 3
     assert data["points"]["gain_db"][0][:2] == ["one_stage_opamp", 1]

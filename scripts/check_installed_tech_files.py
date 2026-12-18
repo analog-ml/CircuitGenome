@@ -50,7 +50,7 @@ def spice_files(roots: list[Path]) -> set[Path]:
         found.add(path)
         if path.is_file():
             pending += [(path.parent / name).resolve()
-                        for name in _INCLUDE.findall(path.read_text())]
+                        for name in _INCLUDE.findall(path.read_text(encoding="utf-8"))]
     return found
 
 

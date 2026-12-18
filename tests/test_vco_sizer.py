@@ -86,9 +86,10 @@ def test_an_unworkable_operating_point_is_refused(change, message):
 def test_the_spec_loads_from_yaml(tmp_path):
     path = tmp_path / "spec.yaml"
     path.write_text("vdd: 3.3\nvctrl_min: 1.0\nvctrl_max: 3.0\ncl: 1.0e-14\n"
-                    "f_high_min_hz: 3.0e8\nf_low_max_hz: 5.0e7\npower_max_w: 1.0e-3\n")
+                    "f_high_min_hz: 3.0e8\nf_low_max_hz: 5.0e7\npower_max_w: 1.0e-3\n",
+                    encoding="utf-8")
     assert load_vco_spec(path) == SPEC
-    path.write_text(path.read_text() + "delay_max_s: 1.0e-9\n")
+    path.write_text(path.read_text(encoding="utf-8") + "delay_max_s: 1.0e-9\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Not VCO spec fields: delay_max_s"):
         load_vco_spec(path)
 

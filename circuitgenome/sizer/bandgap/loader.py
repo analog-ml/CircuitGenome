@@ -17,7 +17,7 @@ def load_bandgap_spec(path: Path | str) -> BandgapSpec:
         field (an op-amp spec given to a bandgap, say), or the spec's ranges
         are empty (:class:`~.models.BandgapSpec`).
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(BandgapSpec.__dataclass_fields__))
     if unknown:

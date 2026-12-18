@@ -11,6 +11,10 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ## [Unreleased]
 
+### Fixed
+
+- 🐛 Read and write every text file as UTF-8, so the package runs on Windows ([#558](https://github.com/analog-ml/CircuitGenome/pull/558)).
+
 ## [0.5.0] – 2026-12-17
 
 Seven circuit types join the op-amp: low-dropout regulators (LDOs), clocked

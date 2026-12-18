@@ -241,7 +241,7 @@ def test_design_counts_circuits_accepted_only_after_retargeting(monkeypatch, tmp
     st = report.stats[_TOPO]
     assert (st.accepted, st.accepted_by_retarget, calls) == (2, 2, [3, 3])
     assert [s.retarget_rounds for s in report.solutions] == [2, 2]
-    data = json.loads((tmp_path / "report.json").read_text())
+    data = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert data["templates"][_TOPO]["accepted_by_retarget"] == 2
     assert [s["retarget_rounds"] for s in data["solutions"]] == [2, 2]
 
@@ -312,7 +312,7 @@ def test_design_counts_circuits_accepted_only_after_the_knob_search(monkeypatch,
     assert (st.accepted, st.accepted_by_knob_search, st.accepted_by_retarget) == (2, 2, 0)
     assert [budget for *_, budget in calls] == [30, 30]
     assert [(s.knob_search_sims, s.retarget_rounds) for s in report.solutions] == [(3, 0), (3, 0)]
-    data = json.loads((tmp_path / "report.json").read_text())
+    data = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert data["templates"][_TOPO]["accepted_by_knob_search"] == 2
     assert [s["knob_search_sims"] for s in data["solutions"]] == [3, 3]
 
@@ -360,7 +360,7 @@ def test_design_without_a_knob_search_budget_never_searches(monkeypatch, tmp_pat
     report = design(_spec(gain_min_db=50), tmp_path, templates=[_TOPO], limit=2)
     st = report.stats[_TOPO]
     assert (calls, st.spec_failed, st.accepted_by_knob_search) == ([], 2, 0)
-    data = json.loads((tmp_path / "report.json").read_text())
+    data = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert data["templates"][_TOPO]["accepted_by_knob_search"] == 0
 
 
@@ -471,7 +471,7 @@ def test_design_end_to_end_loose_spec(tmp_path):
         assert all(m >= 0 for m in sol.margins.values())
         path = tmp_path / _TOPO / f"{sol.name}_sized.ckt"
         assert str(path) == sol.netlist_path and path.exists()
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         assert text.lstrip().startswith(".subckt") and "W=" in text
 
     if report.solutions:  # best points exist iff there are solutions
@@ -479,7 +479,7 @@ def test_design_end_to_end_loose_spec(tmp_path):
         robust = report.best_points["most_robust"]
         assert robust.worst_margin == max(s.worst_margin for s in report.solutions)
 
-    data = json.loads((tmp_path / "report.json").read_text())
+    data = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
     assert set(data) == {"spec", "tech", "circuit_type", "unverified_specs", "runtime_s",
                          "templates", "best_points", "solutions"}
     assert (data["tech"], data["circuit_type"]) == ("gf180mcu_3v3", "opamp")
@@ -533,7 +533,7 @@ def test_cli_design_knob_search_budget_defaults_to_off():
 def test_cli_design_errors_without_scikit_learn(tmp_path, monkeypatch, capsys):
     from circuitgenome.cli import main
     spec = tmp_path / "spec.yaml"
-    spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\n")
+    spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\n", encoding="utf-8")
     monkeypatch.setattr("circuitgenome.designer.designer.ngspice_available",
                         lambda: True)
     monkeypatch.setitem(sys.modules, "sklearn", None)
@@ -553,7 +553,7 @@ def test_cli_design_requires_topology_or_all(tmp_path, capsys):
 def test_cli_design_errors_without_ngspice(tmp_path, monkeypatch, capsys):
     from circuitgenome.cli import main
     spec = tmp_path / "spec.yaml"
-    spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\n")
+    spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\n", encoding="utf-8")
     monkeypatch.setattr("circuitgenome.designer.designer.ngspice_available",
                         lambda: False)
     with pytest.raises(SystemExit) as exc:
@@ -569,7 +569,7 @@ def test_cli_design_summary_output(tmp_path, capsys):
     from circuitgenome.cli import main
     spec = tmp_path / "spec.yaml"
     spec.write_text("vdd: 3.3\nvss: 0.0\nibias: 2.0e-5\ncl: 5.0e-12\n"
-                    "gain_min_db: 200\n")
+                    "gain_min_db: 200\n", encoding="utf-8")
     main(["design", "--spec", str(spec), "--topology", _TOPO,
           "--limit", "3", "-o", str(tmp_path / "out")])
     out = capsys.readouterr().out

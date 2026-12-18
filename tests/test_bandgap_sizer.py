@@ -90,10 +90,11 @@ def test_a_spec_with_an_empty_range_is_refused(change, message):
 
 def test_a_spec_loads_from_yaml_and_refuses_another_types_fields(tmp_path):
     path = tmp_path / "bandgap.yaml"
-    path.write_text("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\ntemp_drift_max_ppm_per_c: 50\n")
+    path.write_text("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\ntemp_drift_max_ppm_per_c: 50\n",
+                    encoding="utf-8")
     spec = load_bandgap_spec(path)
     assert (spec.vdd, spec.ibias, spec.temp_drift_max_ppm_per_c) == (3.3, 1e-5, 50)
-    path.write_text("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\ngbw_min_hz: 1.0e6\n")
+    path.write_text("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\ngbw_min_hz: 1.0e6\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Not bandgap spec fields: gbw_min_hz"):
         load_bandgap_spec(path)
 

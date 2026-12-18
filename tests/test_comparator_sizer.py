@@ -91,9 +91,9 @@ def test_an_unworkable_operating_point_is_refused(change, message):
 def test_the_spec_loads_from_yaml(tmp_path):
     path = tmp_path / "spec.yaml"
     path.write_text("vdd: 3.3\nvcm: 1.65\noverdrive_v: 1.0e-3\nf_clk: 1.0e8\n"
-                    "t_rise: 1.0e-10\ncl: 2.0e-14\ndelay_max_s: 2.0e-9\n")
+                    "t_rise: 1.0e-10\ncl: 2.0e-14\ndelay_max_s: 2.0e-9\n", encoding="utf-8")
     assert load_comparator_spec(path) == replace(SPEC, reset_max_s=None)
-    path.write_text(path.read_text() + "gbw_min_hz: 1.0e6\n")
+    path.write_text(path.read_text(encoding="utf-8") + "gbw_min_hz: 1.0e6\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Not comparator spec fields: gbw_min_hz"):
         load_comparator_spec(path)
 

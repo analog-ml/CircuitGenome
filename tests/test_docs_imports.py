@@ -23,7 +23,7 @@ def _quoted_imports() -> list[tuple[str, str]]:
     for page in sorted(DOCS.rglob("*.rst")):
         if page.relative_to(DOCS).parts[0] in HISTORICAL:
             continue
-        lines = page.read_text().splitlines()
+        lines = page.read_text(encoding="utf-8").splitlines()
         for number, line in enumerate(lines, start=1):
             if not re.match(r"\s*(from circuitgenome[\w.]* import|import circuitgenome)\b", line):
                 continue

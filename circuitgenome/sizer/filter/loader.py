@@ -17,7 +17,7 @@ def load_filter_spec(path: Path | str) -> FilterSpec:
         field (an op-amp spec given to a filter, say), or the spec asks for
         no filter (:class:`~.models.FilterSpec`).
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(FilterSpec.__dataclass_fields__))
     if unknown:

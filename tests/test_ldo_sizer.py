@@ -115,9 +115,9 @@ def test_spec_refuses_an_operating_point_it_cannot_regulate():
 def test_spec_loader_refuses_an_op_amp_spec(tmp_path):
     path = tmp_path / "spec.yaml"
     path.write_text("vdd: 3.3\nvref: 1.2\nvout: 1.8\niload_min: 1.0e-5\n"
-                    "iload_max: 5.0e-3\ncl: 1.0e-6\nesr: 0.1\nibias: 2.0e-5\n")
+                    "iload_max: 5.0e-3\ncl: 1.0e-6\nesr: 0.1\nibias: 2.0e-5\n", encoding="utf-8")
     assert load_ldo_spec(path) == replace(SPEC, dropout_max_v=None, loop_gain_min_db=None)
-    path.write_text(path.read_text() + "gain_min_db: 60\n")
+    path.write_text(path.read_text(encoding="utf-8") + "gain_min_db: 60\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Not LDO spec fields: gain_min_db"):
         load_ldo_spec(path)
 

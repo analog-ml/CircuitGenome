@@ -97,7 +97,7 @@ def recorded_counts(circuit_type):
     :param circuit_type: a key of ``CIRCUIT_TYPE_FILES``.
     :returns: ``[(template_name, circuit_count), ...]``, in the table's order.
     """
-    text = _output(circuit_type).read_text()
+    text = _output(circuit_type).read_text(encoding="utf-8")
     return [(name, int(count.replace(",", "")))
             for name, count in re.findall(r"\* - ``(\w+)``\n +- ([\d,]+)", text)]
 
@@ -145,10 +145,10 @@ def main(circuit_types=None):
     for circuit_type in circuit_types or CIRCUIT_TYPE_FILES:
         rows = _count_per_template(circuit_type)
         output = _output(circuit_type)
-        output.write_text(_render(rows))
+        output.write_text(_render(rows), encoding="utf-8")
         print(f"wrote {output} ({len(rows)} templates, {sum(n for _, n in rows):,} total)")
     counts = {t: recorded_counts(t) for t in CIRCUIT_TYPE_FILES}
-    SUMMARY.write_text(render_summary(counts))
+    SUMMARY.write_text(render_summary(counts), encoding="utf-8")
     print(f"wrote {SUMMARY} ({sum(n for rows in counts.values() for _, n in rows):,} circuits)")
 
 

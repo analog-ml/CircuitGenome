@@ -141,7 +141,7 @@ def _ideal_response(shape: str, spec: FilterSpec, r_ohm: float):
 def test_a_spec_loads_from_yaml(tmp_path):
     path = tmp_path / "spec.yaml"
     path.write_text("vdd: 3.3\nf_cutoff_hz: 1.0e+5\nibias: 2.0e-5\ncl: 5.0e-12\n"
-                    "peaking_max_db: 1.0\n")
+                    "peaking_max_db: 1.0\n", encoding="utf-8")
     spec = load_filter_spec(path)
     assert (spec.f_cutoff_hz, spec.peaking_max_db, spec.power_max_w) == (1e5, 1.0, None)
     assert spec.q == pytest.approx(BUTTERWORTH) and spec.gain == 1.0
@@ -150,7 +150,7 @@ def test_a_spec_loads_from_yaml(tmp_path):
 def test_another_types_spec_is_refused(tmp_path):
     path = tmp_path / "spec.yaml"
     path.write_text("vdd: 3.3\nf_cutoff_hz: 1.0e+5\nibias: 2.0e-5\ncl: 5.0e-12\n"
-                    "gbw_min_hz: 1.0e+6\n")
+                    "gbw_min_hz: 1.0e+6\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Not filter spec fields: gbw_min_hz"):
         load_filter_spec(path)
 

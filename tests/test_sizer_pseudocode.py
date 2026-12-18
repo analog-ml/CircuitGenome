@@ -52,7 +52,7 @@ def _pseudocode_blocks() -> dict[str, list[str]]:
         they first appear.
     """
     blocks = {}
-    for after_directive in PAGE.read_text().split(".. parsed-literal::")[1:]:
+    for after_directive in PAGE.read_text(encoding="utf-8").split(".. parsed-literal::")[1:]:
         body = []
         for line in after_directive.splitlines():
             if line.strip() and not line.startswith("   "):
@@ -108,7 +108,7 @@ def _calls(function) -> list:
 
 def test_docs_pseudocode_names_resolve():
     """Every module, function and class the page links to exists."""
-    linked = LINK.findall(PAGE.read_text())
+    linked = LINK.findall(PAGE.read_text(encoding="utf-8"))
     assert len(linked) >= 80                # the pattern still finds the page's links
     for dotted in sorted(set(linked)):
         _resolve(dotted)

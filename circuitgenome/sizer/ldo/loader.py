@@ -16,7 +16,7 @@ def load_ldo_spec(path: Path | str) -> LdoSpec:
         (an op-amp spec given to an LDO, say), or the operating point cannot
         be regulated.
     """
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(LdoSpec.__dataclass_fields__))
     if unknown:

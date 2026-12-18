@@ -109,11 +109,11 @@ def test_a_spec_loads_from_yaml_and_refuses_other_types_fields(tmp_path):
     path = tmp_path / "spec.yaml"
     text = ("vdd: 3.3\nibias: 2.0e-5\ncl: 1.0e-12\nvin_min: 1.3\nvin_max: 2.0\n"
             "t_track: 1.0e-6\nt_hold: 1.0e-6\nsettle_tol: 1.0e-3\n")
-    path.write_text(text + "pedestal_max_v: 5.0e-3\n")
+    path.write_text(text + "pedestal_max_v: 5.0e-3\n", encoding="utf-8")
     spec = load_sample_hold_spec(path)
     assert (spec.vin_mid, spec.levels, spec.pedestal_max_v) == (1.65, (1.3, 1.65, 2.0), 5e-3)
     assert spec.acquisition_time_max_s is None
-    path.write_text(text + "gbw_min_hz: 1.0e7\n")
+    path.write_text(text + "gbw_min_hz: 1.0e7\n", encoding="utf-8")
     with pytest.raises(ValueError, match="gbw_min_hz"):
         load_sample_hold_spec(path)
 

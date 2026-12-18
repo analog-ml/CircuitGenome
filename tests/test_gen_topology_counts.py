@@ -54,7 +54,7 @@ def test_the_summary_has_one_row_per_type_largest_first_and_a_total():
 def test_docs_the_summary_is_the_sum_of_the_per_template_tables():
     """``docs/circuit_counts.rst`` is what the script writes from the tables
     on disk: regenerate it when one of them changes."""
-    assert counts.SUMMARY.read_text() == counts.render_summary(_recorded())
+    assert counts.SUMMARY.read_text(encoding="utf-8") == counts.render_summary(_recorded())
 
 
 def test_docs_the_small_types_tables_match_the_synthesizer():
@@ -71,10 +71,10 @@ def test_docs_the_readme_headline_is_under_the_recorded_total():
     list of what the toolkit does."""
     total = sum(n for rows in _recorded().values() for _, n in rows)
     assert total > 100_000
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "<strong>100,000+ circuits</strong>" in readme
     assert "more than 100,000 structurally distinct netlists" in readme
     assert "more than 100,000 structurally distinct circuits" in \
-        (ROOT / "docs" / "overview.rst").read_text()
+        (ROOT / "docs" / "overview.rst").read_text(encoding="utf-8")
     assert "more than 100,000 structurally distinct netlists" in \
-        (ROOT / "docs" / "index.rst").read_text()
+        (ROOT / "docs" / "index.rst").read_text(encoding="utf-8")

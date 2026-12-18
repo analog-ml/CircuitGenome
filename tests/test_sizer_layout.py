@@ -95,7 +95,7 @@ def _literal_block(first_line: str) -> list[str]:
     :returns: the block's lines from that one on, without their three-space
         indentation, up to the first line that is not part of the block.
     """
-    lines = PAGE.read_text().splitlines()
+    lines = PAGE.read_text(encoding="utf-8").splitlines()
     start = next(i for i, line in enumerate(lines) if re.fullmatch(first_line, line.strip()))
     block = []
     for line in lines[start:]:
@@ -155,7 +155,7 @@ def _sizer_imports(path: Path) -> list[tuple[tuple[str, ...], set[str]]]:
     """
     package = ["circuitgenome", "sizer", *path.parts[:-1]]
     found = []
-    for node in ast.walk(ast.parse((SIZER / path).read_text())):
+    for node in ast.walk(ast.parse((SIZER / path).read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             imports = [(alias.name.split("."), set()) for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -192,7 +192,7 @@ def test_docs_sizer_layout_tree_matches_the_files():
 def test_docs_sizer_layout_names_resolve():
     """Every module, function and class the page links to exists."""
     roles = re.findall(r":(?:mod|func|class|data|attr|meth):`~?(circuitgenome[\w.]+)`",
-                       PAGE.read_text())
+                       PAGE.read_text(encoding="utf-8"))
     assert len(roles) >= 40                 # the pattern still finds the page's links
     for dotted in sorted(set(roles)):
         parts = dotted.split(".")
@@ -217,7 +217,7 @@ def test_docs_sizer_layout_trace_names_the_defining_files():
         if not call:
             continue
         name, file = call.groups()
-        defined = {node.name for node in ast.parse((SIZER / file).read_text()).body
+        defined = {node.name for node in ast.parse((SIZER / file).read_text(encoding="utf-8")).body
                    if isinstance(node, ast.FunctionDef)}
         assert name in defined, f"{name} is not defined in {file}"
         traced += 1
@@ -307,6 +307,7 @@ def test_docs_pipelines_take_the_steps_from_the_physics_front_door():
             if module[:2] == ("opamp", "physics") and len(module) > 2:
                 deep = exported & names
                 assert not deep, f"{path} imports {sorted(deep)} from {'.'.join(module)}"
-        reached = exported & {node.attr for node in ast.walk(ast.parse((SIZER / path).read_text()))
+        tree = ast.parse((SIZER / path).read_text(encoding="utf-8"))
+        reached = exported & {node.attr for node in ast.walk(tree)
                               if isinstance(node, ast.Attribute)}
         assert not reached, f"{path} reaches {sorted(reached)} through a module"

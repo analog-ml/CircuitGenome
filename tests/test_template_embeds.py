@@ -31,7 +31,7 @@ def _load(tmp_path, entry):
     :returns: the loaded template.
     """
     path = tmp_path / "topologies.yaml"
-    path.write_text(yaml.safe_dump({"topologies": [entry]}))
+    path.write_text(yaml.safe_dump({"topologies": [entry]}), encoding="utf-8")
     return load_topologies(path)[0]
 
 

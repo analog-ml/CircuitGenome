@@ -112,7 +112,7 @@ def test_each_scheme_gets_its_re_plan_on_the_sized_circuit():
 
 def test_docs_sizing_flow_quotes_the_nested_miller_rules():
     """The analytical-flow page quotes the nested-Miller row's inner-loop rule."""
-    page = (REPO / "docs/theory/sizing_flow.rst").read_text()
+    page = (REPO / "docs/theory/sizing_flow.rst").read_text(encoding="utf-8")
     assert NESTED_MILLER.inner_gm_ratio == 3.5
     assert r"g_{m3} \geq 3.5\,g_{m2}" in page
     assert NESTED_MILLER.inner_zeta == 0.3
