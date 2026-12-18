@@ -6,7 +6,8 @@ Two modes:
 * **Topology mode** (:func:`assign_slots`): requires a
   :class:`~circuitgenome.synthesizer.models.TopologyTemplate`. Assigns each
   slot to its best-matching SR candidate using expected net connectivity
-  (``_connectivity_score``). Handles repeated-category slots (e.g. two
+  (``_connectivity_score``), scoring a symmetric candidate every way round it
+  fits its devices (``_best_way_round``). Handles repeated-category slots (e.g. two
   ``compensation`` slots in a fully-differential topology).
 
 * **Topology-free mode** (:func:`group_by_category`): no topology needed.
@@ -61,6 +62,30 @@ def _connectivity_score(structure: RecognizedStructure, slot_connections: dict[s
               two dicts share no keys).
     """
     return sum(1 for pin, net in structure.pins.items() if slot_connections.get(pin) == net)
+
+
+def _best_way_round(
+    structure: RecognizedStructure, slot_connections: dict[str, str],
+) -> RecognizedStructure:
+    """Pick the way round of ``structure`` that fits a slot's expected wiring best.
+
+    A symmetric pattern fits its devices more than one way
+    (:attr:`~circuitgenome.recognizer.models.RecognizedStructure.mirrors`),
+    and only the slot's wiring says which way is the template's: scored the
+    wrong way round, the right devices agree on no pin.
+
+    :param structure: A candidate
+                       :class:`~circuitgenome.recognizer.models.RecognizedStructure`.
+    :param slot_connections: A topology slot's expected wiring (``port name
+                              -> expected global net name``).
+    :returns: ``structure`` or one of its mirrors: the one with the highest
+              :func:`_connectivity_score`. Between equal scores it is the one
+              whose pins sort first, so the choice does not follow the order
+              of the netlist's lines.
+    """
+    return min((structure, *structure.mirrors),
+               key=lambda way: (-_connectivity_score(way, slot_connections),
+                                sorted(way.pins.items())))
 
 
 def _external_port_score(structure: RecognizedStructure, external_ports: set[str]) -> int:
@@ -291,9 +316,13 @@ def assign_slots(
     :func:`_connectivity_score` against
     :meth:`~circuitgenome.synthesizer.models.TopologyTemplate.slot_connections`
     for that slot. The highest-scoring candidate is assigned (design doc
-    section 6.3, steps 2-3). A slot with no candidates of its category is
-    silently omitted from
-    :attr:`~circuitgenome.recognizer.models.FunctionalBlockRecognitionResult.slot_assignments`.
+    section 6.3, steps 2-3). A symmetric candidate is scored every way round
+    it fits its devices (:func:`_best_way_round`) and assigned the way that
+    scored, so the result does not follow the order of the netlist's lines.
+    A slot with no candidates of its category, or with none that agrees with
+    its wiring on a single pin, is silently omitted from
+    :attr:`~circuitgenome.recognizer.models.FunctionalBlockRecognitionResult.slot_assignments`:
+    nothing in the netlist is wired as that slot.
 
     Connectivity scoring is applied even when a category has only one slot:
     SR's patterns can structurally overlap (e.g. ``current_mirror_tail_nmos``
@@ -332,9 +361,13 @@ def assign_slots(
         if not candidates:
             continue
         slot_connections = topology.slot_connections(slot.name)
-        best = max(candidates, key=lambda s: _connectivity_score(s, slot_connections))
+        ways = [_best_way_round(s, slot_connections) for s in candidates]
+        best, way = max(zip(candidates, ways),
+                        key=lambda pair: _connectivity_score(pair[1], slot_connections))
+        if _connectivity_score(way, slot_connections) == 0:
+            continue    # nothing is wired as this slot: the circuit leaves it empty
         slot_assignments[slot.name] = SlotAssignment(
-            slot_name=slot.name, pattern_name=best.name, structure=best,
+            slot_name=slot.name, pattern_name=best.name, structure=way,
         )
         assigned_ids.add(id(best))
 

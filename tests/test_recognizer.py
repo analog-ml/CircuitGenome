@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from circuitgenome.synthesizer.loader import load_modules, load_topologies
@@ -10,6 +12,8 @@ from circuitgenome.recognizer.models import PatternDef, PatternDevice
 from circuitgenome.recognizer.subcircuit_recognizer import (
     _check_same_net, _find_assignments, load_patterns, recognize)
 from circuitgenome.recognizer.functional_block_recognizer import assign_slots
+
+from tests.synthesized import make_circuit
 
 # For inverter_based_input, enumerate_circuits accepts only the canonical tail
 # variant and prunes it to tail_current_absent (0 devices); see
@@ -47,6 +51,46 @@ def _get_modules():
     if _MODULES is None:
         _MODULES = load_modules()
     return _MODULES
+
+
+def _filled_slots(netlist_text, topology):
+    """What the sizer reads from a recognition: each slot's pattern and devices.
+
+    :param netlist_text: The flat SPICE netlist.
+    :param topology: The template the netlist was synthesized from.
+    :returns: Slot name to ``(pattern name, sorted device refs)``.
+    """
+    fbr_result = assign_slots(recognize(parse(netlist_text)), topology)
+    return {slot: (assigned.pattern_name, sorted(d.ref for d in assigned.structure.devices))
+            for slot, assigned in fbr_result.slot_assignments.items()}
+
+
+def _reordered(netlist_text, order):
+    """The same netlist with its device lines in another order.
+
+    :param netlist_text: The flat SPICE netlist.
+    :param order: Takes the list of device lines and returns it reordered.
+    :returns: The netlist text, ``.subckt`` and ``.ends`` lines in place.
+    """
+    head, *body, tail = netlist_text.splitlines()
+    return "\n".join([head, *order(body), tail]) + "\n"
+
+
+def _assert_line_order_does_not_matter(circuit, topology):
+    """The slots fill the same way whatever order the netlist lists its devices in.
+
+    Reversing the lines flips the order of every pair of devices; the seeded
+    shuffle flips only some of them.
+
+    :param circuit: The synthesized circuit.
+    :param topology: The template it was synthesized from.
+    """
+    netlist_text = to_flat_spice(circuit)
+    expected = _filled_slots(netlist_text, topology)
+    for label, order in (("reversed", lambda body: body[::-1]),
+                         ("shuffled", lambda body: random.Random(0).sample(body, len(body)))):
+        assert _filled_slots(_reordered(netlist_text, order), topology) == expected, (
+            f"{label} device lines change the slots of {circuit.name}")
 
 # 9 combos covering every reachable one_stage_opamp variant: all 5
 # input_pair, all 8 single-ended-reachable load variants
@@ -121,6 +165,7 @@ def test_round_trip_one_stage_opamp(
         assert assigned.pattern_name == expected, (
             f"slot {slot_name!r}: expected {expected!r}, got {assigned.pattern_name!r}"
         )
+    _assert_line_order_does_not_matter(circuit, topology)
 
 
 # ─── stacked-diode cascode tail round-trip (design-space exploration) ───────
@@ -163,6 +208,7 @@ def test_round_trip_stacked_cascode_tail(one_stage_fixtures, input_pair, load, t
     assert assigned.pattern_name == tail_current, (
         f"expected {tail_current!r}, got {assigned.pattern_name!r}"
     )
+    _assert_line_order_does_not_matter(circuit, topology)
 
 
 # ─── two_stage single-ended round-trip (plain + buffered) ───────────────────
@@ -275,6 +321,7 @@ def test_round_trip_two_stage_opamp(
         assert assigned.pattern_name == expected, (
             f"slot {slot_name!r}: expected {expected!r}, got {assigned.pattern_name!r}"
         )
+    _assert_line_order_does_not_matter(circuit, topology)
 
 
 # ─── two_stage_opamp_fully_differential round-trip ──────────────────────────
@@ -401,6 +448,7 @@ def test_round_trip_two_stage_fully_diff(
         assert assigned.pattern_name == expected, (
             f"slot {slot_name!r}: expected {expected!r}, got {assigned.pattern_name!r}"
         )
+    _assert_line_order_does_not_matter(circuit, topology)
 
 
 # ── Three-stage topologies ───────────────────────────────────────────────────
@@ -575,6 +623,7 @@ def _run_three_stage_se(modules, topology, input_pair, load, tail_current,
         assert assigned.pattern_name == expected, (
             f"slot {slot_name!r}: expected {expected!r}, got {assigned.pattern_name!r}"
         )
+    _assert_line_order_does_not_matter(circuit, topology)
 
 
 def _run_three_stage_fd(modules, topology, input_pair, load, tail_current, cmfb,
@@ -608,6 +657,7 @@ def _run_three_stage_fd(modules, topology, input_pair, load, tail_current, cmfb,
         assert assigned.pattern_name == expected, (
             f"slot {slot_name!r}: expected {expected!r}, got {assigned.pattern_name!r}"
         )
+    _assert_line_order_does_not_matter(circuit, topology)
 
 
 @pytest.mark.parametrize(
@@ -639,6 +689,43 @@ def test_round_trip_three_stage_fd(
     config = _INCLUDE_UNSUPPORTED if ss == "differential_ota_second_stage" else {}
     _run_three_stage_fd(modules, topology, input_pair, load, tail_current, cmfb,
                         ss, ts, follower, c1, c2, config)
+
+
+# ── the order of a netlist's device lines ────────────────────────────────────
+#
+# A symmetric pattern (two matched load resistors, a differential pair) fits
+# its devices two ways round, and the search meets first whichever the order
+# of the netlist's lines leads to.  Only the template's wiring says which way
+# is right, so the recognizer keeps both and assign_slots scores the better.
+
+def test_a_symmetric_pattern_is_recognized_both_ways_round():
+    """Two matched resistors to ground fit resistor_load_gnd either way round:
+    the structure keeps the other way as its mirror, in1 and in2 swapped."""
+    netlist = parse(".subckt pair a b gnd!\nr1 a gnd! 1k\nr2 b gnd! 1k\n.ends\n")
+    (load,) = [s for s in recognize(netlist).structures if s.name == "resistor_load_gnd"]
+    (mirror,) = load.mirrors
+    assert (load.pins["in1"], load.pins["in2"]) == ("a", "b")
+    assert (mirror.pins["in1"], mirror.pins["in2"]) == ("b", "a")
+    assert [d.ref for d in mirror.devices] == ["r2", "r1"]
+
+
+def test_swapping_two_load_resistor_lines_keeps_the_load_slot():
+    """Listing r2_load before r1_load turned the load's match round: its pins
+    then disagreed with the slot's wiring, the tail mirror took the load slot,
+    and the sizer left the resistors unsized."""
+    topology, circuit = make_circuit("one_stage_opamp", {
+        "input_pair": "differential_pair_pmos", "load": "resistor_load_gnd",
+        "tail_current": "current_mirror_tail_pmos"})
+    lines = to_flat_spice(circuit).splitlines()
+    first, second = (i for i, line in enumerate(lines)
+                     if line.startswith(("r1_load", "r2_load")))
+    lines[first], lines[second] = lines[second], lines[first]
+    fbr_result = assign_slots(recognize(parse("\n".join(lines) + "\n")), topology)
+    load = fbr_result.slot_assignments["load"]
+    assert load.pattern_name == "resistor_load_gnd"
+    assert sorted(d.ref for d in load.structure.devices) == ["r1_load", "r2_load"]
+    # The structure comes back the way round the template wires the slot.
+    assert (load.structure.pins["in1"], load.structure.pins["out2"]) == ("net_diff1", "out")
 
 
 # ── same_net pruning keeps the pattern search small ──────────────────────────
@@ -696,6 +783,6 @@ def test_large_cmfb_pattern_search_stays_small(monkeypatch):
     monkeypatch.setattr(subcircuit_recognizer, "_check_same_net", counting_check)
     matches = list(_find_assignments(pattern, netlist.devices))
 
-    assert [sorted(d.ref for d in m.values()) for m in matches] == [
+    assert [sorted(d.ref for d in ways[0].values()) for ways in matches] == [
         [f"m{i}_cmfb" for i in range(1, 10)]]
     assert calls < 100_000, f"{calls} same_net checks: the search is no longer pruning early"

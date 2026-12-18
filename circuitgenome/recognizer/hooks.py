@@ -3,7 +3,8 @@ Extra-check hooks referenced by :attr:`~circuitgenome.recognizer.models.PatternD
 
 A hook is a ``"module:function"`` path, resolved dynamically by
 :func:`circuitgenome.recognizer.subcircuit_recognizer.recognize`. It is
-called once per base-template match with ``(assignment, pins, netlist)``:
+called on each way round of a base-template match with
+``(assignment, pins, netlist)``:
 
 - ``assignment`` -- ``dict[str, Device]`` mapping each
   :class:`~circuitgenome.recognizer.models.PatternDevice` ref to the actual
