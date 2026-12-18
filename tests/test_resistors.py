@@ -1,5 +1,6 @@
 """Tests for gm/Id resistor-block sizing (degeneration / tail / bias)."""
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -35,7 +36,7 @@ def _spec(gain=40):
                       output_swing_max_v=0.8, output_swing_min_v=0.2)
 
 
-def _size(_topo=_TOPO, _base=_BASE, **variant):
+def _size(_topo=_TOPO, _base=_BASE, _at_spec=None, **variant):
     mods = load_modules()
     topo = next(t for t in load_topologies() if t.name == _topo)
     want = {**_base, **variant}
@@ -44,7 +45,8 @@ def _size(_topo=_TOPO, _base=_BASE, **variant):
                     for k, v in want.items()))
     parsed = parse(to_flat_spice(c))
     fbr = assign_slots(recognize(parsed), topo)
-    return size_circuit(parsed, recognize(parsed), fbr, topo, load_tech("ptm45"), _spec())
+    return size_circuit(parsed, recognize(parsed), fbr, topo, load_tech("ptm45"),
+                        _at_spec or _spec())
 
 
 # --- unit: degeneration arithmetic ----------------------------------------
@@ -232,9 +234,25 @@ def test_tail_node_resolves_onto_a_tail_device_for_every_pair_variant():
         f"{len(failures)}/{combos} combinations: {failures[:6]}")
 
 
-def test_resistor_tail_and_bias_sized():
+def test_a_resistor_tail_with_no_room_is_not_sized_and_cannot_bias():
+    """ptm45 at 1.0 V with the inputs at mid-supply: the PMOS pair's |Vgs| of
+    0.73 V puts its source 0.23 V above Vdd, so no resistor to Vdd carries the
+    tail current.  The room's absolute value was sized as if it were there
+    (15.5 kΩ) and the circuit reported as biasing."""
     rt = _size(tail_current="resistor_tail_vdd")
-    assert any("tail_current" in ref for ref in rt.resistors)
+    assert not rt.bias_feasible
+    assert any("resistor tail" in w for w in rt.warnings)
+    assert "r1_tail_current" not in rt.resistors
+
+
+def test_resistor_tail_and_bias_sized():
+    # Inputs near the bottom rail leave the PMOS pair's source its room under
+    # Vdd; at mid-supply it has none on a 1.0 V supply (the test above).
+    spec = replace(_spec(), vcm_v=0.1)
+    rt = _size(_at_spec=spec, tail_current="resistor_tail_vdd")
+    vgs_pair = abs(rt.transistors["m1_input_pair"].vgs_v)
+    assert rt.resistors["r1_tail_current"] == pytest.approx(
+        (spec.vdd - spec.vcm - vgs_pair) / spec.ibias)
     assert all(v > 1e3 for v in rt.resistors.values())   # not the 1 kΩ placeholder
 
     # A cascode-consumer rail (folded-cascode bias2) gets a cascode_gnd

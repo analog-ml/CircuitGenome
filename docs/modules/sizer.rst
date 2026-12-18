@@ -104,7 +104,9 @@ targets** the sizer solves against:
        plus the Miller caps on its output, (nested Miller) the second stage
        into ``Cc2``, and a follower's current into ``CL``; the tail current
        into ``CL`` on a load-compensated single stage.  The sizer itself only
-       bounds ``Cc ≤ ibias / SR``
+       bounds ``Cc ≤ k · ibias / SR``, ``k`` being the share of the tail
+       current the first stage steers into ``Cc``: 1 with a mirror load, ½
+       without
    * - ``cmrr_min_db``
      - dB
      - Minimum common-mode rejection ratio
@@ -325,8 +327,8 @@ A two-stage single-ended op-amp sized on the ``generic`` tech::
    ⚠ second-stage gm requirement exceeds the weak-inversion ceiling — increase second_stage_current_ratio/ibias or relax gain.
 
    Transistor sizing:
-     m1_input_pair                   W=9.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.611V  VDS_sat=0.111V
-     m2_input_pair                   W=9.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.611V  VDS_sat=0.111V
+     m1_input_pair                   W=4.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.667V  VDS_sat=0.167V
+     m2_input_pair                   W=4.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.667V  VDS_sat=0.167V
      m1_tail_current                 W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=-0.971V  VDS_sat=0.471V
      m2_tail_current                 W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=-0.971V  VDS_sat=0.471V
      mn1_second_stage                W=29.000µm  L=1.000µm  IDS=25.00µA  VGS=0.580V  VDS_sat=0.080V
@@ -335,28 +337,28 @@ A two-stage single-ended op-amp sized on the ``generic`` tech::
      mn5_bias_gen                    W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=0.772V  VDS_sat=0.272V
      mp5_bias_gen                    W=2.000µm  L=1.000µm  IDS=10.00µA  VGS=-0.833V  VDS_sat=0.333V
      mn7_bias_gen                    W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=0.772V  VDS_sat=0.272V
-     c1_compensation                 C=2.90pF
+     c1_compensation                 C=1.43pF
      r1_load                         R=130.00kΩ
      r2_load                         R=130.00kΩ
 
    Feasibility: MARGINAL — biases, but does not meet spec (see ⚠ above)
 
    Performance metrics:
-     Open-loop gain         63.94 dB          [spec ≥ 80.00 dB]               margin -16.06 dB  ✗
-     GBW                    2.51 MHz          [spec ≥ 2.50 MHz]               margin +0.01 MHz  ✓
-     Phase margin           63.25 °           [spec ≥ 60.00 °]                margin +3.25 °  ✓
-     Slew rate              1.09 V/µs         [spec ≥ 3.50 V/µs]              margin -2.41 V/µs  ✗
-     Quiescent power        0.43 mW           [spec ≤ 1.00 mW]                margin +0.57 mW  ✓
+     Open-loop gain         60.42 dB          [spec ≥ 80.00 dB]               margin -19.58 dB  ✗
+     GBW                    2.54 MHz          [spec ≥ 2.50 MHz]               margin +0.04 MHz  ✓
+     Phase margin           63.03 °           [spec ≥ 60.00 °]                margin +3.03 °  ✓
+     Slew rate              1.17 V/µs         [spec ≥ 3.50 V/µs]              margin -2.33 V/µs  ✗
+     Quiescent power        0.28 mW           [spec ≤ 1.00 mW]                margin +0.72 mW  ✓
      Output swing max       4.67 V            [spec ≥ 4.60 V]                 margin +0.07 V  ✓
      Output swing min       0.08 V            [spec ≤ 0.40 V]                 margin +0.32 V  ✓
-     CMRR                   39.08 dB
-     PSRR+                  53.98 dB
+     CMRR                   41.34 dB
+     PSRR+                  36.84 dB
 
 The verdict and per-metric margin columns make the trade-off explicit: this
 device biases and meets every spec except open-loop gain, which the second stage
 cannot reach without a higher ``second_stage_current_ratio`` — exactly what the
 weak-inversion warning flags — and slew rate: its 25 µA second stage charges the
-20 pF load at only 1.09 V/µs, while the sizer only bounds ``Cc`` for slew.
+20 pF load at only 1.17 V/µs, while the sizer only bounds ``Cc`` for slew.
 
 Further reading
 ---------------

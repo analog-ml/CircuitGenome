@@ -269,9 +269,9 @@ Step 2 — SR sets the C\ :sub:`c` ceiling
 
 .. math::
 
-   SR = \frac{I_{bias}}{C_c}
+   SR = \frac{k\,I_{bias}}{C_c}
    \;\implies\;
-   C_c \;\leq\; \frac{I_{bias}}{SR_{\min}}
+   C_c \;\leq\; \frac{k\,I_{bias}}{SR_{\min}}
 
 :math:`C_c` is then clamped to ``[cap.min, cap.max]`` from the technology config.
 
@@ -279,13 +279,26 @@ Step 2 — SR sets the C\ :sub:`c` ceiling
 the tail current is the only drive available to charge or discharge
 :math:`C_c`.  A larger :math:`C_c` slows SR linearly.
 
+:math:`k` is the share of the tail current the first stage steers into
+:math:`C_c`
+(:func:`~circuitgenome.sizer.opamp.physics.structure.recognition.first_stage_tail_share`).
+A large step sends the whole tail current down one side of the pair.  A
+current-mirror load copies it to the output, which gets all of it
+(:math:`k = 1`).  Without a mirror the output's own load keeps carrying its
+half, so the node is left with half the tail current (:math:`k = ½`): at the
+single-ended tap of a resistor or current-source load, and at each output of a
+fully-differential stage.  It is the same :math:`k` the slew-rate metric charges
+:math:`C_c` with (`Post-sizing performance metrics`_), so a :math:`C_c` on this
+bound puts the first stage's slew rate on the spec.
+
 **Why second:** SR provides the **upper bound** on :math:`C_c`.  All
 subsequent steps can only grow :math:`C_c` (never shrink it), so setting
 the SR ceiling first guarantees SR is never violated by later adjustments.
 
 Implementing function: :func:`~circuitgenome.sizer.opamp.physics.evaluate.closed_forms.slew_rate_vps`
 
-**Numerical example** — :math:`I_{bias}` = 10 µA, SR\ :sub:`min` = 3.5 V/µs:
+**Numerical example** — :math:`I_{bias}` = 10 µA, SR\ :sub:`min` = 3.5 V/µs,
+a current-mirror load (:math:`k = 1`):
 
 .. math::
 
@@ -707,11 +720,11 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
      - :func:`~circuitgenome.sizer.opamp.physics.evaluate.closed_forms.quiescent_power`
      - spec − actual
    * - Output swing max
-     - :math:`V_{out,\max} = V_{DD} - V_{DS,sat}(\text{PMOS}_2)`
+     - :math:`V_{out,\max} = V_{DD} - V_{DS,sat}(\text{PMOS}_{out})`
      - :func:`~circuitgenome.sizer.opamp.physics.extract.swing.output_swing_headroom`
      - actual − spec
    * - Output swing min
-     - :math:`V_{out,\min} = V_{SS} + V_{DS,sat}(\text{NMOS}_2)`
+     - :math:`V_{out,\min} = V_{SS} + V_{DS,sat}(\text{NMOS}_{out})`
      - :func:`~circuitgenome.sizer.opamp.physics.extract.swing.output_swing_headroom`
      - spec − actual
 
@@ -719,7 +732,10 @@ A positive margin value means the spec is met with headroom; a negative
 margin means the spec is violated (only possible if the spec was not
 enforced by a CP-SAT constraint, e.g. PSRR, power, swing).
 
-The swing rows above are for an unbuffered output.  A ``*_buffered_*``
+The swing rows above are for an unbuffered output: :math:`\text{PMOS}_{out}`
+and :math:`\text{NMOS}_{out}` are the rail-side devices of the last gain
+stage's output branch -- the second stage's on a two-stage amplifier, the
+third's on a three-stage one.  A ``*_buffered_*``
 template's source-follower ``output_stage`` level-shifts the output one
 :math:`|V_{GS,f}|` away from the node that drives it, which moves one edge of
 the swing a whole threshold voltage away from its rail:
@@ -895,13 +911,13 @@ The conflict chain:
 
    \text{CMRR}_{\min} \;\to\; g_{m1,\min}
    \;\xrightarrow{GBW}\; C_c \geq \frac{g_{m1,\min}}{2\pi\,GBW_{\min}}
-   \;\xrightarrow{SR}\; C_c \leq \frac{I_{bias}}{SR_{\min}}
+   \;\xrightarrow{SR}\; C_c \leq \frac{k\,I_{bias}}{SR_{\min}}
 
 If the GBW-required :math:`C_c` exceeds the SR-limited :math:`C_c`:
 
 .. math::
 
-   \frac{g_{m1,\min}}{2\pi\,GBW_{\min}} > \frac{I_{bias}}{SR_{\min}}
+   \frac{g_{m1,\min}}{2\pi\,GBW_{\min}} > \frac{k\,I_{bias}}{SR_{\min}}
 
 the specification set is physically infeasible at the given :math:`I_{bias}`.
 The CP-SAT solver returns ``INFEASIBLE`` in this case.
@@ -957,7 +973,7 @@ Design variables
    * - Variable
      - Source
    * - :math:`C_{c1}` (outer)
-     - :math:`\min(I_{bias}/SR,\; g_{m1}/(2\pi \cdot GBW))`
+     - :math:`\min(k\,I_{bias}/SR,\; g_{m1}/(2\pi \cdot GBW))`
    * - :math:`C_{c2}` (inner)
      - NMC: inner-pair damping :math:`\zeta \geq 0.3` (see below);
        RNMC: :math:`C_{c1}/4` (Eschauzier–Huijsing heuristic), which RNMC

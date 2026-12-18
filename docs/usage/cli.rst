@@ -305,22 +305,22 @@ Sample output (``generic`` tech — square-law analytical path):
    ⚠ second-stage gm requirement exceeds the weak-inversion ceiling — increase second_stage_current_ratio/ibias or relax gain.
 
    Transistor sizing:
-     m1_input_pair      W=9.000µm   L=1.000µm  IDS=5.00µA   VGS=-0.611V  VDS_sat=0.111V
+     m1_input_pair      W=4.000µm   L=1.000µm  IDS=5.00µA   VGS=-0.667V  VDS_sat=0.167V
      ...
      mp1_second_stage   W=5.000µm   L=1.000µm  IDS=25.00µA  VGS=-0.833V  VDS_sat=0.333V
-     c1_compensation    C=2.90pF
+     c1_compensation    C=1.43pF
      r1_load            R=130.00kΩ
 
    Feasibility: MARGINAL — biases, but does not meet spec (see ⚠ above)
 
    Performance metrics:
-     Open-loop gain     63.94 dB   [spec ≥ 80.00 dB]    margin -16.06 dB   ✗
-     GBW                2.51 MHz   [spec ≥ 2.50 MHz]    margin +0.01 MHz   ✓
-     Phase margin       63.25 °    [spec ≥ 60.00 °]     margin +3.25 °     ✓
-     Slew rate          1.09 V/µs  [spec ≥ 3.50 V/µs]   margin -2.41 V/µs  ✗
-     Quiescent power    0.43 mW    [spec ≤ 1.00 mW]     margin +0.57 mW    ✓
-     CMRR               39.08 dB
-     PSRR+              53.98 dB
+     Open-loop gain     60.42 dB   [spec ≥ 80.00 dB]    margin -19.58 dB   ✗
+     GBW                2.54 MHz   [spec ≥ 2.50 MHz]    margin +0.04 MHz   ✓
+     Phase margin       63.03 °    [spec ≥ 60.00 °]     margin +3.03 °     ✓
+     Slew rate          1.17 V/µs  [spec ≥ 3.50 V/µs]   margin -2.33 V/µs  ✗
+     Quiescent power    0.28 mW    [spec ≤ 1.00 mW]     margin +0.72 mW    ✓
+     CMRR               41.34 dB
+     PSRR+              36.84 dB
 
 The verdict line is **FEASIBLE**, **MARGINAL** (biases but misses a spec — failing
 rows are marked ``✗``, as the gain and slew rows are here), or **INFEASIBLE** (bias point

@@ -17,9 +17,11 @@ from circuitgenome.synthesizer.models import Device
 from ...models import SizingSpec
 from ....models import TransistorSizing
 from ....devices.device_model import DeviceModel
+from ....network.stacks import devices_by_drain, first_by_drain, stack_from
 from ..structure.circuit_view import CircuitView
 from ..structure.conventions import (
     SECOND_STAGE_ORDER,
+    THIRD_STAGE_ORDER,
     first_present_devices,
     is_fully_differential,
     is_signal_device,
@@ -80,6 +82,29 @@ def _vdsat_of(devs: list[Device], sizing, dtype: str) -> float | None:
     return s.vds_sat_v if s is not None else None
 
 
+def _rail_side_output_devices(stage: list[Device]) -> list[Device]:
+    """The devices of a gain stage that hold its output away from each rail.
+
+    The stage's output is the net an NMOS and a PMOS of the stage both drain
+    onto and that gates none of them: a non-inverting stage's mirror node
+    also has both types draining onto it, but gates its mirror.  From the
+    output each type's stack is followed down to the device on the rail;
+    under a cascode it is that device, not the cascode, that is read
+    (issue #544).
+
+    :param stage: the MOSFETs of the gain stage's slot.
+    :returns: the rail-side NMOS and PMOS of the stage's output branch;
+        ``[]`` when the stage has no such output net.
+    """
+    gates = {d.terminals.get("g") for d in stage}
+    output = next((net for net, devices in devices_by_drain(stage).items()
+                   if net not in gates
+                   and {d.type for d in devices} == {"nmos", "pmos"}), None)
+    stacks = (list(stack_from(output, first_by_drain(stage, dtype)))
+              for dtype in ("nmos", "pmos"))
+    return [stack[-1] for stack in stacks if stack]
+
+
 def _stage_swing_headroom(
     view: CircuitView,
     sizing: dict[str, TransistorSizing],
@@ -88,8 +113,10 @@ def _stage_swing_headroom(
 ) -> tuple[float | None, float | None]:
     """``(below_vdd, above_vss)`` the output devices alone allow.
 
-    Without an output buffer the output node is the second stage's drain, and
-    each rail-side device leaves saturation ``Vdsat`` from its rail.
+    Without an output buffer the output node belongs to the last gain stage
+    -- the third on a three-stage amplifier, else the second -- and each
+    rail-side device of its output branch (:func:`_rail_side_output_devices`)
+    leaves saturation ``Vdsat`` from its rail.
 
     Behind a source-follower ``output_stage`` the output sits one ``|Vgs|``
     away from the node that drives it, so on one side the follower shifts the
@@ -112,9 +139,11 @@ def _stage_swing_headroom(
     """
     fol, bias_devs = output_follower(view.slot_transistors)
     if fol is None:
-        ss_devs = first_present_devices(view.slot_transistors, SECOND_STAGE_ORDER)
-        return (_vdsat_of(ss_devs, sizing, "pmos"),
-                _vdsat_of(ss_devs, sizing, "nmos"))
+        last_stage = (first_present_devices(view.slot_transistors, THIRD_STAGE_ORDER)
+                      or first_present_devices(view.slot_transistors, SECOND_STAGE_ORDER))
+        on_output = _rail_side_output_devices(last_stage)
+        return (_vdsat_of(on_output, sizing, "pmos"),
+                _vdsat_of(on_output, sizing, "nmos"))
 
     s_fol = sizing.get(fol.ref)
     own = _vdsat_of(bias_devs, sizing, fol.type)

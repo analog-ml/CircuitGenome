@@ -37,7 +37,7 @@ from ..structure.conventions import (
     is_signal_device,
     third_stage_input_refs,
 )
-from ..structure.recognition import first_stage_gain_factor
+from ..structure.recognition import first_stage_gain_factor, first_stage_tail_share
 
 # Miller-compensation stability floor: Cc ≥ this fraction of CL keeps the
 # pole split wide enough for a ~60° phase-margin budget (Allen-Holberg's
@@ -271,12 +271,15 @@ def compute_requirements(
 
         # Pick the *smallest* stable Cc: the pole-split floor ~0.25·CL keeps
         # the output pole clear of GBW for a ~60° PM budget.  The slew rate
-        # only *upper*-bounds Cc (SR = iBias/Cc — a smaller Cc slews faster),
-        # and every pF above the floor inflates the GBW-side gm1 requirement
-        # 2π·GBW·Cc/k_fs toward the weak-inversion ceiling (issue #108).
+        # only *upper*-bounds Cc (SR = share·iBias/Cc — a smaller Cc slews
+        # faster; the share is what the first stage steers into Cc, the
+        # current the slew metric charges it with), and every pF above the
+        # floor inflates the GBW-side gm1 requirement 2π·GBW·Cc/k_fs toward
+        # the weak-inversion ceiling (issue #108).
         cc_ub_f = cc_max_f
         if spec.slew_rate_min_vps:
-            cc_ub_f = min(cc_ub_f, spec.ibias / spec.slew_rate_min_vps)
+            slew_current = first_stage_tail_share(slot_transistors) * spec.ibias
+            cc_ub_f = min(cc_ub_f, slew_current / spec.slew_rate_min_vps)
         cc_f = max(cc_min_f, min(_CC_STABILITY_RATIO * spec.cl, cc_ub_f))
 
         # From GBW: GBW = k_fs·gm1 / (2π·Cc)  (with the stability-floor Cc).

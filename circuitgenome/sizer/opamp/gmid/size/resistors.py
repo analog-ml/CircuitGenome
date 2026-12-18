@@ -129,13 +129,16 @@ def size_resistors(
         s = sizing.get(ip_dev.ref)
         vgs = abs(s.vgs_v) if s else 0.0
         # The resistor drops the whole room from the pair's source to its rail.
+        # With no room left no resistance carries the tail current: it stays
+        # unsized, and check_dc_operating_point reports the circuit.
         i_tail = spec.ibias
-        r_val = (abs(tail_headroom(ip_dev.type, vgs, vcm, spec)) / i_tail
-                 if i_tail > 0 else 0.0)
-        for r in tail_res:
-            out[r.ref] = r_val
-        if r_val > 0:
-            gd_tail_override = 1.0 / r_val
+        room = tail_headroom(ip_dev.type, vgs, vcm, spec)
+        if room > 0:
+            r_val = room / i_tail if i_tail > 0 else 0.0
+            for r in tail_res:
+                out[r.ref] = r_val
+            if r_val > 0:
+                gd_tail_override = 1.0 / r_val
 
     # --- Tunable bias legs (bias_gen-slot resistors): out_i = ibias·R_i ---
     # Each leg's rail level is derived from what actually consumes the rail

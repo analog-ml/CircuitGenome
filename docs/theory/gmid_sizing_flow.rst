@@ -42,22 +42,29 @@ tech ``ptm45``, a 1.0 V spec):
    from circuitgenome.sizer.opamp.models import SizingSpec
 
    topo = next(t for t in load_topologies() if t.name == "two_stage_opamp_single_ended")
-   # a mirror-loaded variant (index 15) that biases cleanly at 1.0 V — see the note below
-   circ = list(enumerate_circuits(topo, load_modules()))[15]
+   # a mirror-loaded variant with a resistor tail — see the note below
+   variants = {"input_pair": "differential_pair_pmos", "load": "active_load_nmos",
+               "tail_current": "resistor_tail_vdd", "compensation": "miller_cap",
+               "second_stage": "common_source_nmos"}
+   circ = next(c for c in enumerate_circuits(topo, load_modules())
+               if all(c.variant_map[slot].name == name for slot, name in variants.items()))
    parsed = parse(to_flat_spice(circ))
    fbr = assign_slots(recognize(parsed), topo)
    tech = load_tech("ptm45")
    spec = SizingSpec(vdd=1.0, vss=0.0, ibias=15e-6, cl=2e-12,
                      second_stage_current_ratio=2.5, gain_min_db=55, gbw_min_hz=1e6,
-                     phase_margin_min_deg=60, slew_rate_min_vps=0.65e6)
+                     phase_margin_min_deg=60, slew_rate_min_vps=0.65e6, vcm_v=0.1)
 
 .. note::
 
    ``enumerate_circuits`` yields every structural variant of the topology; the
-   walkthrough uses index 15 — a **current-mirror-loaded** two-stage that biases
-   soundly at this 1.0 V spec — so every phase below is one coherent, feasible run.
-   Other variants (resistor-loaded first stages, cascode tails) can fail the
-   Phase 4b bias check; see the failure call-out there.
+   walkthrough picks one by its variants — a **current-mirror-loaded** two-stage
+   with a PMOS input pair and a resistor tail — and puts its inputs near the
+   bottom rail (``vcm_v=0.1``), where that pair biases soundly on a 1.0 V
+   supply, so every phase below is one coherent, feasible run.  With the inputs
+   at mid-supply the pair's 0.73 V ``|Vgs|`` would put its source above
+   ``Vdd``: that, and other variants (resistor-loaded first stages, cascode
+   tails), fail the Phase 4b bias check; see the failure call-out there.
 
 ----
 
@@ -499,8 +506,8 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    different reason — the required gm is unreachable at the bias current — and it does
    **not** set ``bias_feasible``.  The verdict is the flag each check returns
    with its warnings, never the wording; the wording tells a reader which
-   check failed: *"insufficient saturation headroom"* or *"cascode tail …
-   cannot bias"* ⇒ the bias is infeasible.
+   check failed: *"insufficient saturation headroom"*, *"cascode tail …
+   cannot bias"* or *"resistor tail cannot bias"* ⇒ the bias is infeasible.
 
 .. note::
 
@@ -629,9 +636,11 @@ returning their small-signal effects as a
 
 .. code-block:: text
 
-   {'r1_tail_current': 15513.891903032769} MetricModifiers(gm1_factor=1.0, gd_tail_override=6.44583581122228e-05, gd_out_extra=0.0)
-   # this variant has a resistor tail (r1_tail_current); its conductance sets
-   # gd_tail_override — the tail gds used for CMRR — but no degeneration or CMFB
+   {'r1_tail_current': 11152.774763633892} MetricModifiers(gm1_factor=1.0, gd_tail_override=8.966378512912526e-05, gd_out_extra=0.0)
+   # this variant has a resistor tail (r1_tail_current): it drops the 0.167 V
+   # between the pair's source (Vcm + |Vgs| = 0.833 V) and Vdd at ibias, and its
+   # conductance sets gd_tail_override — the tail gds used for CMRR — but no
+   # degeneration or CMFB
 
 Phase 5 — Evaluate: analytical metrics
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -667,14 +676,14 @@ cascode gain ran 8-20 dB above ngspice (issue #273).
    from circuitgenome.sizer.opamp.gmid.evaluate import evaluate_circuit
    metrics, margins, notes = evaluate_circuit(view, currents, plan, sizing, modifiers,
                                              spec, tech, resistor_ohms=extra_r)
-   print({k: round(v, 2) for k, v in metrics.items()})
+   print({k: round(float(v), 2) for k, v in metrics.items()})
 
 .. code-block:: text
 
-   {'gain_db': 59.63, 'gbw_hz': 15957948.23, 'phase_margin_deg': 77.44, 'slew_rate_vps': 30000000.0,
-    'power_w': 0.0, 'cmrr_db': -8.2, 'psrr_db': 49.47}
+   {'gain_db': 59.27, 'gbw_hz': 14136398.78, 'phase_margin_deg': 74.3, 'slew_rate_vps': 15000000.0,
+    'power_w': 0.0, 'cmrr_db': 18.81, 'psrr_db': 44.88}
 
-Gain (59.6 dB) and phase margin (77.4°) clear the spec's 55 dB / 60° targets.  The
+Gain (59.3 dB) and phase margin (74.3°) clear the spec's 55 dB / 60° targets.  The
 poor ``cmrr_db`` traces straight back to Phase 4c: the resistor tail's finite
 conductance (``gd_tail_override``) is a leaky current source, which the CMRR term
 penalises heavily — a concrete example of a Phase-4c modifier shaping a Phase-5

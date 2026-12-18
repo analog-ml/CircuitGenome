@@ -13,6 +13,9 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 A resistor tail with no room under its rail is rejected instead of sized ([#560](https://github.com/analog-ml/CircuitGenome/pull/560)).
+- 🐛 An unbuffered three-stage amplifier's swing is read off its output devices ([#560](https://github.com/analog-ml/CircuitGenome/pull/560)).
+- 🐛 The Miller cap is planned for the slew rate the first stage really delivers ([#560](https://github.com/analog-ml/CircuitGenome/pull/560)).
 - 🐛 The recognizer fills a netlist's slots the same way in any device-line order ([#559](https://github.com/analog-ml/CircuitGenome/pull/559)).
 - 🐛 Read and write every text file as UTF-8, so the package runs on Windows ([#558](https://github.com/analog-ml/CircuitGenome/pull/558)).
 

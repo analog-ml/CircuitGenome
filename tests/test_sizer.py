@@ -515,6 +515,28 @@ def test_size_two_stage_cc_from_sr(two_stage_fbr):
     assert cc_f <= cc_max_from_sr * 1.001  # 0.1% tolerance for rounding
 
 
+@pytest.mark.parametrize("fbr_fixture", ["two_stage_fd_fbr", "two_stage_resistor_load_fbr"])
+def test_cc_leaves_a_first_stage_without_a_mirror_its_slew_rate(fbr_fixture, request):
+    """Without a mirror load the first stage steers half its tail current into
+    the Miller cap -- each output of a fully-differential stage, the
+    single-ended tap of a resistor load -- and the slew metric charges Cc
+    with that half.  Planned against the whole tail (Cc <= ibias/SR), such an
+    amplifier came out at half its slew spec."""
+    parsed, sr_result, fbr_result, topology = request.getfixturevalue(fbr_fixture)
+    # CL = 8 pF puts the stability floor (2 pF) above the slew bound, and the
+    # second stage's 100 µA slews CL at 11.8 V/µs: the first stage decides.
+    spec = SizingSpec(
+        vdd=5.0, vss=0.0, ibias=10e-6, cl=8e-12, second_stage_current_ratio=10.0,
+        gbw_min_hz=2e6, phase_margin_min_deg=60, slew_rate_min_vps=10e6,
+    )
+    result = size_circuit(parsed, sr_result, fbr_result, topology, _tech(), spec)
+    # In pF: pytest.approx's default absolute tolerance is 1e-12, a whole pF.
+    cc_pf = 0.5 * spec.ibias / spec.slew_rate_min_vps * 1e12
+    assert [c * 1e12 for c in result.capacitors.values()] == [
+        pytest.approx(cc_pf)] * len(result.capacitors)
+    assert result.metrics["slew_rate_vps"] == pytest.approx(spec.slew_rate_min_vps)
+
+
 def test_size_two_stage_cc_stability_floor(two_stage_fbr):
     """A loose SR must not inflate Cc to the SR bound (issue #108).
 
@@ -1161,6 +1183,26 @@ def test_first_stage_gain_factor():
     assert first_stage_gain_factor(current_source) == 0.5
     assert first_stage_gain_factor(resistor) == 0.5
     assert first_stage_gain_factor(fully_diff) == 1.0
+
+
+def test_first_stage_tail_share():
+    """Only a single-ended mirror load brings the whole tail current to the
+    first-stage output; every other output gets half of it."""
+    from circuitgenome.sizer.opamp.physics.structure.recognition import (
+        first_stage_tail_share,
+    )
+    from circuitgenome.synthesizer.models import Device
+
+    mirror = {"load": [
+        Device(ref="m1_load", type="nmos", terminals={"g": "x", "d": "x", "s": "0"}),
+        Device(ref="m2_load", type="nmos", terminals={"g": "x", "d": "y", "s": "0"}),
+    ]}
+    resistor = {"load": []}  # resistor load has no load MOSFETs
+    fully_diff = {"second_stage_p": [], "load": []}
+
+    assert first_stage_tail_share(mirror) == 1.0
+    assert first_stage_tail_share(resistor) == 0.5
+    assert first_stage_tail_share(fully_diff) == 0.5
 
 
 # A wide-swing (Sooch) mirror: the reference device m1 is gated by x, and x is

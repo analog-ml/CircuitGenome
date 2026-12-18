@@ -697,6 +697,26 @@ def test_unbuffered_headroom_is_the_second_stage_vdsat():
     assert head == pytest.approx((0.15, 0.10))
 
 
+def test_unbuffered_three_stage_headroom_is_the_third_stage_output_vdsat():
+    """The devices on a three-stage amplifier's output are its third stage's:
+    the second stage's were read, 0.09 V optimistic on the low edge of the
+    shipped RNMC template.  And of a non-inverting third stage (RNMC's) they
+    are the two draining onto the output, not the signal device and the diode
+    on its mirror node, which come first in the slot."""
+    third_stage = [_dev("mp_sig", "pmos", "pmir", "amp", "vdd!"),
+                   _dev("mn_diode", "nmos", "pmir", "pmir", "gnd!"),
+                   _dev("mn_out", "nmos", "out", "pmir", "gnd!"),
+                   _dev("mp_out", "pmos", "out", "net_bias9", "vdd!")]
+    slots = {"second_stage": list(_SS), "third_stage": third_stage}
+    view = CircuitView(
+        slot_transistors=slots,
+        all_transistors={d.ref: (d, sl) for sl, devs in slots.items() for d in devs})
+    sizing = {**_SS_SIZING, "mp_sig": _sz("mp_sig", 0.26), "mn_diode": _sz("mn_diode", 0.05),
+              "mn_out": _sz("mn_out", 0.17), "mp_out": _sz("mp_out", 0.22)}
+    head = output_swing_headroom(view, sizing, _BodyModel(), _spec())
+    assert head == pytest.approx((0.22, 0.17))
+
+
 # The same stage with a cascode on each device (#544).
 _CASCODED_SS = [_dev("mn_ss", "nmos", "casn", "mid", "gnd!"),
                 _dev("mn_casc", "nmos", "amp", "net_bias10", "casn"),

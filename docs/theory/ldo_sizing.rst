@@ -918,9 +918,9 @@ SkyWater's 130 nm process as it is (``load_tech("sky130")``).  The benchmark,
 devices: 1.8 V in, 1.2 V out, a 0.9 V reference, the same loads, capacitor
 and bounds.
 
-- **What reaches ngspice.**  160 of the 432 LDOs with a PMOS pass device
-  and an output capacitor pass the sizer's checks: 16 one-stage and 144
-  two-stage, half of those with the cascoded second stage.  At
+- **What reaches ngspice.**  158 of the 432 LDOs with a PMOS pass device
+  and an output capacitor pass the sizer's checks: 16 one-stage and 142
+  two-stage, 72 of those with the cascoded second stage.  At
   1.8 V most of the rest cannot bias a cascode tail, or their error
   amplifier cannot swing the pass gate far enough.  The capacitor-less
   template is turned away by the 1 µF capacitor, as on GF180.
@@ -932,6 +932,12 @@ and bounds.
   :data:`~circuitgenome.sizer.ldo.sizer.RAIL_SLACK_V` past a rail (#472).
   In ngspice those LDOs run far from their design point: their phase margin
   was read 30° high at the median.  No GF180 LDO comes near a rail.
+- **2 more leave a resistor tail no room.**  An NMOS input pair at the 0.9 V
+  reference needs 0.90 V between gate and source, which puts its source on
+  the ground rail.  A resistor tail to ground then has no voltage to drop,
+  so no resistance sets the tail current, and the error amplifier's own bias
+  check turns the LDO away
+  (:func:`~circuitgenome.sizer.opamp.gmid.size.headroom.check_dc_operating_point`).
 - **The pass gate's light-load level is read from the I–V table** (#476).
   At ``iload_min`` the pass device runs below threshold, at 37 nA/µm.
   sky130's PMOS gm/Id table jumps there, between two neighbouring points,

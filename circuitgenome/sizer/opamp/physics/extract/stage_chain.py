@@ -50,6 +50,7 @@ from ..structure.conventions import (
 from ..structure.recognition import (
     first_stage_gain_factor,
     first_stage_output,
+    first_stage_tail_share,
     mirror_reference,
     output_follower,
 )
@@ -642,7 +643,7 @@ def build_stage_chain(
                            rules.gate_caps_from_cox)
     # The pair's two drain currents add up to the tail current; this share of
     # it is what the pair can steer into its output node (``Stage.ids``).
-    tail_share = 0.5 if fully_differential else k_fs
+    tail_share = first_stage_tail_share(slot_transistors)
     stages = [Stage(
         gm=_sized_gm(ip_devs[0] if ip_devs else None, sizing, model) * gm1_factor,
         rout=_stage_rout(out1, mosfets, model, sizing, stop, degen, levels,
