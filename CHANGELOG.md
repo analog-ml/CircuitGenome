@@ -13,6 +13,8 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 A bias rejection is reported with the warning of the check that failed ([#562](https://github.com/analog-ml/CircuitGenome/pull/562)).
+- 🐛 The swing bench drives the output over the whole supply at any `vcm_v` ([#562](https://github.com/analog-ml/CircuitGenome/pull/562)).
 - 🐛 The Miller cap is no longer grown past the slew-rate target's ceiling ([#561](https://github.com/analog-ml/CircuitGenome/pull/561)).
 - 🐛 A one-stage GBW target and a three-stage gain target are no longer ignored ([#561](https://github.com/analog-ml/CircuitGenome/pull/561)).
 - 🐛 A cascoded second stage's predicted PSRR+ counts its cascode ([#561](https://github.com/analog-ml/CircuitGenome/pull/561)).
