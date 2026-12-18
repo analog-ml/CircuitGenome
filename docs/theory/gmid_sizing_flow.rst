@@ -508,6 +508,10 @@ error — treat a Phase-4b warning as "reject, and do not trust the metrics".
    with its warnings, never the wording; the wording tells a reader which
    check failed: *"insufficient saturation headroom"*, *"cascode tail …
    cannot bias"* or *"resistor tail cannot bias"* ⇒ the bias is infeasible.
+   On a rejected sizing the warnings of the checks that failed come first in
+   ``result.warnings``, ahead of every advisory
+   (:func:`~circuitgenome.sizer.opamp.gmid.pipeline.failed_checks_first`): the
+   designer reports a bias rejection by that first warning.
 
 .. note::
 
@@ -783,7 +787,8 @@ phases above and packages a
 :class:`~circuitgenome.sizer.models.SizingResult` with
 ``solver_status="GMID"``, the transistor sizings, resistors, compensation caps
 (keyed by device ref), predicted metrics, the ``bias_feasible`` and
-``open_loop_gain_measurable`` verdicts, and the accumulated warnings (topology + ceiling + geometry + DC).  In practice you
+``open_loop_gain_measurable`` verdicts, and the accumulated warnings (topology + ceiling + geometry + DC,
+those of a check that failed first).  In practice you
 never assemble it by hand — the whole pipeline is one call:
 
 .. code-block:: python

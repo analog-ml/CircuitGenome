@@ -138,6 +138,8 @@ size once, refine while a re-plan asks for it, then finish and evaluate.
            sizing, tail_fits ← :obj:`~circuitgenome.sizer.opamp.gmid.size.headroom.check_dc_operating_point`\ (sizing, plan, view, spec, tech)
            # the first stage's output sits where its load needs it; repaired when not
            sizing, stages_fit ← :obj:`~circuitgenome.sizer.opamp.gmid.size.stage_interface.check_stage_interface`\ (sizing, plan, view, spec, tech)
+           # each check's warnings come back with the sizing, those of a check
+           # that failed first (:obj:`~circuitgenome.sizer.opamp.gmid.pipeline.failed_checks_first`)
            **return** sizing, (fits_swing **and** tail_fits **and** stages_fit)
 
        sizing, feasible ← SIZE(plan)
@@ -166,11 +168,15 @@ size once, refine while a re-plan asks for it, then finish and evaluate.
        loop_stable ← :obj:`~circuitgenome.sizer.opamp.gmid.pipeline.check_loop_stability`\ (metrics)
        feasible ← feasible **and** loop_stable
 
+       # every check's warnings, the advisories of the plan and the metrics, and
+       # the devices the structure adopted; a rejection is reported by the
+       # first warning, so those of the checks that failed go first
+       warnings ← failed_checks_first(every check above, :obj:`~circuitgenome.sizer.opamp.physics.structure.circuit_view.adoption_warnings`\ (view))
+
        # a device wider than the widest the PDK allows becomes parallel fingers
        transistors ← :obj:`~circuitgenome.sizer.opamp.gmid.pipeline._with_fingers`\ (sizing, tech)
        capacitors ← :obj:`~circuitgenome.sizer.opamp.physics.plan.passives.size_compensation_caps`\ (view, plan)
        measurable ← :obj:`~circuitgenome.sizer.opamp.physics.evaluate.closed_forms.open_loop_gain_measurable`\ (metrics)
-       warnings ← every warning collected above + :obj:`~circuitgenome.sizer.opamp.physics.structure.circuit_view.adoption_warnings`\ (view)
        **return** :obj:`~circuitgenome.sizer.models.SizingResult`\ (transistors, resistors, capacitors, metrics, margins,
                            status "GMID", bias_feasible = feasible, measurable, warnings)
 
@@ -182,8 +188,10 @@ Three things in it are easy to miss.
   the old one, and the RNMC loop tries once more with ``gm2`` held where it
   was.
 * **A circuit that cannot bias is still returned.**  It comes back sized,
-  with ``bias_feasible = False`` and a warning that says why.  The caller
-  decides what to do with it.
+  with ``bias_feasible = False`` and a first warning that says why: the
+  warnings of the checks that failed stand ahead of every advisory
+  (:func:`~circuitgenome.sizer.opamp.gmid.pipeline.failed_checks_first`).  The
+  caller decides what to do with it.
 * **The checks after the loops only reject.**  A follower's level shift and a
   CMFB's sense range are set by voltages no width can change much, so
   :func:`~circuitgenome.sizer.opamp.physics.extract.swing.check_follower_swing` and
@@ -204,9 +212,9 @@ How a sizing can end
      - ``bias_feasible`` is ``True``.  ``margins`` holds one entry per spec
        the caller set, zero or more when the spec is met.
    * - A bias check could not be repaired (gm/Id sizer)
-     - ``bias_feasible`` is ``False`` and a warning names the check.  The
-       sizes are still there, but the metrics assume currents that will not
-       flow.
+     - ``bias_feasible`` is ``False`` and the first warning names the check.
+       The sizes are still there, but the metrics assume currents that will
+       not flow.
    * - A spec needs more gm than the device can give at its current
      - A warning (*"... exceeds the weak-inversion ceiling ..."*), and the
        shortfall shows in the margins.  ``bias_feasible`` is not affected.
