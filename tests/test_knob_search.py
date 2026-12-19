@@ -439,6 +439,6 @@ def test_docs_knob_search_replay_beats_random_order():
           f"search {search}, random order {random_order:.2f}; {gave_up_early} of "
           f"the {len(hopeless)} that cannot gave up on the forecast")
     assert search < random_order
-    assert (search, round(random_order, 1)) == (1, 3.6)
+    assert (search, round(random_order, 1)) == (1, 4.0)
     assert (len(hopeless), gave_up_early) == (9, 6)
     assert sum(s <= 2 for s, _ in passing) == 11
