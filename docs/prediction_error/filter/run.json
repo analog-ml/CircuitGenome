@@ -3,7 +3,7 @@
   "spec": "examples/filter_specs/spec_gf180.yaml",
   "n_per_template": 648,
   "seed": 0,
-  "commit": "4b0236f",
-  "ngspice": "ngspice-44.2",
-  "date": "2026-12-16"
+  "commit": "74feba7",
+  "ngspice": "ngspice-45.2",
+  "date": "2026-12-19"
 }
