@@ -510,13 +510,15 @@ def test_a_run_over_every_filter_template_keeps_the_specs_response():
 def test_the_high_pass_benchmark_accepts_a_two_stage_filter_and_rejects_a_one_stage_one():
     """At 300 kHz within 2 mW a two-stage multiple-feedback high-pass meets
     the spec on its measurement; a one-stage op-amp cannot be made fast
-    enough for the passband inside the power bound."""
+    enough for the passband inside the power bound, so it is sized inside
+    the bound and misses the response."""
     spec = load_filter_spec("examples/filter_specs/spec_gf180_highpass.yaml")
     accepted = _evaluate_filter(_filter_item("mfb_highpass_two_stage", True), None,
                                 _tech(), spec)
     assert accepted.stage == "accepted", accepted.detail
     missed = _evaluate_filter(_filter_item("mfb_highpass_one_stage"), None, _tech(), spec)
-    assert missed.stage == "spec_failed" and "power_w" in missed.detail
+    assert missed.stage == "spec_failed" and "f_cutoff_error" in missed.detail
+    assert "power_w" not in missed.detail and missed.metrics["power_w"] <= spec.power_max_w
 
 
 # --- a bandgap candidate ------------------------------------------------------
@@ -543,12 +545,31 @@ def test_a_bandgap_that_meets_its_spec_is_accepted_with_its_pnp_count(monkeypatc
     assert set(outcome.metrics) == {m.key for m in BANDGAP_METRICS}
 
 
+def test_a_spec_the_pnp_table_does_not_cover_is_a_bandgap_sizing_failure():
+    outcome = _evaluate_bandgap(_bandgap_item(NMOS_TELESCOPIC), None, _tech(),
+                                replace(BANDGAP_SPEC, ibias=50e-9))
+    assert outcome.stage == "sizing_failed"
+    assert "6.25e-09 A a device at 27 °C is outside it" in outcome.detail
+
+
 def test_a_bandgap_that_does_not_start_up_fails_whatever_else_was_read(monkeypatch):
     monkeypatch.setattr(designer_module, "simulate_bandgap", lambda *a: {
         **dict.fromkeys(BANDGAP_MEASURED), "started": False, "notes": ["does not start up"]})
     outcome = _evaluate_bandgap(_bandgap_item(NMOS_TELESCOPIC), None, _tech(), BANDGAP_SPEC)
     assert (outcome.stage, outcome.detail) == ("spec_failed", "does not start up")
     assert outcome.netlist == ""
+
+
+def test_a_bandgap_whose_start_up_run_gave_no_result_is_unverified(monkeypatch):
+    """Nothing is known about it, so it is neither failed nor accepted, even
+    under a spec that bounds no metric."""
+    note = "start-up not simulated: ngspice gave no result"
+    monkeypatch.setattr(designer_module, "simulate_bandgap", lambda *a: {
+        **dict.fromkeys(BANDGAP_MEASURED), "started": None, "notes": [note]})
+    unbounded = BandgapSpec(vdd=3.3, ibias=10e-6, cl=1e-12)
+    for spec in (BANDGAP_SPEC, unbounded):
+        outcome = _evaluate_bandgap(_bandgap_item(NMOS_TELESCOPIC), None, _tech(), spec)
+        assert (outcome.stage, outcome.detail, outcome.netlist) == ("unverified", note, "")
 
 
 def test_a_bandgaps_measurement_decides_where_the_op_amps_bias_check_doubts(monkeypatch):

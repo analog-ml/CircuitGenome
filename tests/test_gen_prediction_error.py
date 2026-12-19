@@ -219,6 +219,26 @@ def test_the_bandgap_snapshot_has_thirty_rows_and_six_that_did_not_start():
         (30, 24, 6)
 
 
+@pytest.mark.parametrize("started, notes, outcome", [
+    (False, ["does not start up"], "no_startup"),
+    (None, ["start-up not simulated: ngspice gave no result"], "error")])
+def test_a_failed_start_up_run_is_an_error_row_not_a_bandgap_that_did_not_start(
+        monkeypatch, started, notes, outcome):
+    """``no_startup`` is a finding about the circuit; a run that gave no
+    result is not one, and must not be counted with it."""
+    import circuitgenome.sizer.bandgap as bandgap
+    from circuitgenome.synthesizer import to_flat_spice
+    from tests.test_bandgap_sizer import SPEC, TECH
+    from tests.test_bandgap_synthesizer import NMOS_TELESCOPIC, _circuit
+
+    monkeypatch.setattr(bandgap, "simulate_bandgap",
+                        lambda *a: {"started": started, "notes": notes})
+    circuit = _circuit(NMOS_TELESCOPIC)
+    row = pe._evaluate_bandgap("bandgap_one_stage_ea", 1, to_flat_spice(circuit), {},
+                               circuit, TECH, SPEC)
+    assert (row["outcome"], row["detail"]) == (outcome, notes[0])
+
+
 def test_the_charge_pump_profile_reads_the_three_metrics_the_sizer_predicts():
     """The two pulse-charge metrics are measured only, so the profile has no
     error to take for them."""

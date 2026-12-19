@@ -15,7 +15,7 @@ import pytest
 
 from circuitgenome.designer.designer import _evaluate_ldo
 from circuitgenome.sizer.devices.device_model import clamped_gm
-from circuitgenome.sizer.ldo import LdoIntent, load_ldo_spec, simulate_ldo, size_ldo
+from circuitgenome.sizer.ldo import LdoIntent, load_ldo_spec, simulate_ldo, size_ldo, verify
 from circuitgenome.sizer.ldo.compensation import (
     MAX_ON_CHIP_F,
     PASS_CROSSOVER_RATIO,
@@ -28,6 +28,11 @@ from circuitgenome.sizer.ldo.knob_search import ldo_knobs
 from circuitgenome.sizer.ldo.load_step import coupled_droop
 from circuitgenome.sizer.ldo.loop import loop_readings, node_drive
 from circuitgenome.sizer.ldo.pass_device import PASS_REF, at_load, gate_capacitance, pass_current
+from circuitgenome.sizer.ldo.verify import (
+    LOAD_STEP_EDGE_S,
+    LOAD_STEP_EDGE_WINDOW_FRACTION,
+    LOAD_STEP_WINDOWS,
+)
 from circuitgenome.sizer.opamp.embedded import recognize_embedded_opamp
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import synthesize, to_flat_spice
@@ -164,7 +169,7 @@ spice = pytest.mark.skipif(not ngspice_available(), reason="ngspice not installe
 
 @pytest.mark.spice
 @spice
-def test_docs_ldo_sizing_capless_example():
+def test_docs_ldo_sizing_capless_example(monkeypatch):
     """``docs/theory/ldo_sizing.rst``, the capacitor-less LDO: the rule's
     numbers on the benchmark, and ngspice's."""
     spec, circuit, model = _benchmark(), _circuit(WITH_RESISTOR), _model()
@@ -202,8 +207,24 @@ def test_docs_ldo_sizing_capless_example():
 
     measured = simulate_ldo(to_flat_spice(circuit), sizing, _tech(), spec)
     assert (round(measured["loop_gain_db"], 1), round(measured["phase_margin_deg"], 1),
-            round(measured["droop_v"] * 1e3)) == (64.1, 74.9, 323)
-    assert round(323 / 380, 2) == 0.85
+            round(measured["droop_v"] * 1e3)) == (64.1, 74.9, 404)
+    assert round(measured["droop_v"] / sizing.metrics["droop_v"], 2) == 1.08
+    assert round((spec.iload_max - spec.iload_min) / spec.cl / 1e6) == 50       # V/µs
+    # The bench's edge: a thousandth of the window, where 100 ns is over half of it.
+    window = LOAD_STEP_WINDOWS * spec.cl * spec.vout / (spec.iload_max - spec.iload_min)
+    assert (round(window * 1e9), round(LOAD_STEP_EDGE_WINDOW_FRACTION * window * 1e9, 2)) == \
+        (180, 0.18)
+    monkeypatch.setattr(verify, "LOAD_STEP_EDGE_WINDOW_FRACTION", LOAD_STEP_EDGE_S / window)
+    assert LOAD_STEP_EDGE_S / window > 0.5
+    assert round(simulate_ldo(to_flat_spice(circuit), sizing, _tech(), spec)["droop_v"]
+                 * 1e3) == 323
+    monkeypatch.undo()
+    # The same LDO with the capacitor alone in its network.
+    no_resistor = _circuit(PLAIN)
+    alone = size_ldo(no_resistor, _tech(), spec)
+    alone_droop = simulate_ldo(to_flat_spice(no_resistor), alone, _tech(), spec)["droop_v"]
+    assert (round(alone.metrics["droop_v"] * 1e3), round(alone_droop * 1e3),
+            round(alone_droop / alone.metrics["droop_v"], 2)) == (376, 365, 0.97)
     # The plain LDO with the same error amplifier, on the same 100 pF.
     plain = _one_stage(*MIRROR_EA)
     unstable = simulate_ldo(to_flat_spice(plain), size_ldo(plain, _tech(), spec), _tech(), spec)

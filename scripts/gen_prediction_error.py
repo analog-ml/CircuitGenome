@@ -521,7 +521,9 @@ def _evaluate_bandgap(template, index, netlist_text, variants, circuit, tech, sp
             row.update(outcome="sizing_failed", detail=result.solver_status)
         else:
             sim = simulate_bandgap(netlist_text, result, tech, spec)
-            if not sim["started"]:
+            if sim["started"] is None:          # the start-up run gave no result
+                row.update(outcome="error", detail="; ".join(sim["notes"]))
+            elif not sim["started"]:
                 row.update(outcome="no_startup", detail="does not start up")
             else:
                 row.update({f"meas_{k}": sim.get(k) for k in BANDGAP_METRICS})

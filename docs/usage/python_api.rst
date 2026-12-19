@@ -531,7 +531,8 @@ for the cutoff and the corner (:doc:`../theory/filter_sizing`).
 ``peaking_db``, ``stopband_atten_db`` and ``power_w``
 (:data:`~circuitgenome.sizer.filter.models.FILTER_METRICS`), and
 ``result.ibias_a`` the bias current the sizer kept, which may be above the
-spec's ``ibias``.  A cutoff no network of on-chip resistors and capacitors
+spec's ``ibias``; no raise is kept that takes the predicted power past
+``power_max_w``.  A cutoff no network of on-chip resistors and capacitors
 makes raises ``ValueError``.
 
 A high-pass template (``sallen_key_highpass_two_stage`` and its like) takes
@@ -572,12 +573,16 @@ current sources, then its op-amp by the op-amp sizer
 ``supply_current_a`` and ``phase_margin_deg``
 (:data:`~circuitgenome.sizer.bandgap.models.BANDGAP_METRICS`), and
 ``result.bjt_counts`` how many unit PNPs the group has.  The technology must
-have a PNP table; of the built-in ones only ``gf180mcu`` does.
+have a PNP table; of the built-in ones only ``gf180mcu`` does.  A spec that
+takes a PNP outside that table, by its current or its temperature range,
+raises ``ValueError`` (:ref:`what the table covers <bandgap-sizing-table>`).
 :func:`~circuitgenome.sizer.bandgap.verify.simulate_bandgap` returns the
 measured metrics under the same keys.  It first switches the bandgap on,
 its supply rising from 0 V at the spec's lowest temperature; one whose
 output does not arrive has ``started`` false, every metric ``None`` and the
-note ``"does not start up"``.
+note ``"does not start up"``.  When that run gives no result (ngspice
+failed or ran out of time), ``started`` is ``None`` instead and the note
+says the start-up was not simulated: nothing is known about the circuit.
 
 Sizing a charge pump
 ~~~~~~~~~~~~~~~~~~~~

@@ -13,6 +13,10 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 The filter sizer no longer returns a bias current past the power bound ([#564](https://github.com/analog-ml/CircuitGenome/pull/564)).
+- 🐛 A bandgap spec outside the PNP table or under 5 °C wide is refused, not mis-sized ([#564](https://github.com/analog-ml/CircuitGenome/pull/564)).
+- 🐛 A failed start-up run is no longer reported as a bandgap that does not start up ([#564](https://github.com/analog-ml/CircuitGenome/pull/564)).
+- 🐛 The LDO load-step bench no longer under-reads the droop on a small capacitor ([#564](https://github.com/analog-ml/CircuitGenome/pull/564)).
 - 🐛 A bias rejection is reported with the warning of the check that failed ([#562](https://github.com/analog-ml/CircuitGenome/pull/562)).
 - 🐛 The swing bench drives the output over the whole supply at any `vcm_v` ([#562](https://github.com/analog-ml/CircuitGenome/pull/562)).
 - 🐛 The Miller cap is no longer grown past the slew-rate target's ceiling ([#561](https://github.com/analog-ml/CircuitGenome/pull/561)).

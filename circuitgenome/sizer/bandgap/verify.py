@@ -10,7 +10,9 @@ solve finds the working state by itself
 * **Start-up** runs first, at the spec's lowest temperature, where starting
   is slowest (:func:`~.startup.simulate_startup`).  A bandgap whose output
   does not arrive has no other figure worth reading: every metric is left
-  unmeasured and the notes say why.
+  unmeasured and the notes say why.  So is one whose start-up run gave no
+  result, under a note of its own (:data:`STARTUP_NOT_SIMULATED`): a failed
+  simulator run is not a circuit that stays down.
 * **Output error, supply current and line regulation.**  One DC sweep of the
   supply from the spec's lowest to its highest.  The output and the supply
   current are read at ``vdd``; the line regulation is the output's change
@@ -51,6 +53,9 @@ LOW_HZ = 1e-3
 LOOP_SWEEP_HZ, LOOP_POINTS_PER_DECADE = (1e-2, 1e10), 50
 #: How many steps the supply sweep takes between its two ends.
 SUPPLY_STEPS = 20
+
+#: The note of a bandgap whose start-up run gave no result to read.
+STARTUP_NOT_SIMULATED = "start-up not simulated: ngspice gave no result"
 
 #: The bandgap's ports as the rig names its nets.
 _NETMAP = {"ibias": "ibias", "vref": "vref", "vdd!": "vdd", "gnd!": "0"}
@@ -212,8 +217,11 @@ def simulate_bandgap(netlist_text: str, result: SizingResult, tech: TechParams,
     :returns: one entry per :data:`~.models.BANDGAP_METRICS` key, ``None``
         for a metric that could not be measured; ``started``, whether the
         output arrived in the start-up check; and ``notes`` explaining each
-        ``None``.  A bandgap that does not start up has every metric
-        ``None`` and the one note ``"does not start up"``.
+        ``None``.  A bandgap that does not start up has ``started`` false,
+        every metric ``None`` and the one note ``"does not start up"``.
+        When the start-up run itself gives no result, ``started`` is
+        ``None``, every metric is ``None`` and the one note is
+        :data:`STARTUP_NOT_SIMULATED`.
     """
     measured: dict = {m.key: None for m in BANDGAP_METRICS}
     ibias = result.ibias_a or spec.ibias
@@ -221,7 +229,8 @@ def simulate_bandgap(netlist_text: str, result: SizingResult, tech: TechParams,
         netlist_text, result, tech, vdd=spec.vdd, ibias=ibias, vref=spec.vref, cl=spec.cl,
         temp_c=spec.temp_min_c, corner=corner)["started"]
     if not measured["started"]:
-        measured["notes"] = ["does not start up"]
+        measured["notes"] = [STARTUP_NOT_SIMULATED if measured["started"] is None
+                             else "does not start up"]
         return measured
     name, ports, body = parse_subckt(netlist_text)
     args = (tech, name, ports, inject_sizes(body, result), spec, ibias, corner)

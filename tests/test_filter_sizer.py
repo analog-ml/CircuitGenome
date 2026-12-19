@@ -31,6 +31,7 @@ from circuitgenome.sizer.filter.response import read_response, sweep_frequencies
 from circuitgenome.sizer.devices.gmid_lut import GmIdLut
 from circuitgenome.sizer.devices.gmid_model import GmIdModel
 from circuitgenome.sizer.filter.sizer import (
+    BIAS_STEP,
     CAP_FLOOR_F,
     OPAMP_GAIN_MARGIN_DB,
     R_GRID_OHM,
@@ -489,13 +490,28 @@ def test_a_cutoff_too_fast_for_the_bias_current_raises_it():
     assert result.metrics["power_w"] > size_filter(circuit, _tech(), SPEC).metrics["power_w"]
 
 
-def test_the_bias_current_is_not_raised_past_the_power_bound():
+@pytest.mark.parametrize("power_max_w, raises_kept", [(0.4e-3, 0), (1.0e-3, 2)])
+def test_the_bias_current_is_not_raised_past_the_power_bound(power_max_w, raises_kept):
+    """At 1 MHz the response still misses at every current the bound allows.
+    The op-amp draws 0.33 mW at 20 µA and half as much again at each raise:
+    0.495, 0.74 and 1.11 mW.  The raise that would cross the bound is not
+    kept, though its response is the closer one."""
     circuit = _circuit("sallen_key_lowpass_one_stage")
-    tight = replace(SPEC, f_cutoff_hz=1e6, power_max_w=0.4e-3)
+    tight = replace(SPEC, f_cutoff_hz=1e6, power_max_w=power_max_w)
     result = size_filter(circuit, _tech(), tight)
-    assert result.ibias_a <= SPEC.ibias * 1.5
+    assert result.ibias_a == pytest.approx(SPEC.ibias * BIAS_STEP ** raises_kept)
+    assert result.metrics["power_w"] == pytest.approx(0.33e-3 * BIAS_STEP ** raises_kept)
+    assert result.margins["power_w"] > 0.0
+    assert result.metrics["power_w"] * BIAS_STEP > power_max_w
     assert result.warnings == ["the predicted response misses the spec at every network "
                                "resistance and bias current tried"]
+
+
+def test_a_starting_bias_current_already_past_the_power_bound_is_kept_and_not_raised():
+    circuit = _circuit("sallen_key_lowpass_one_stage")
+    result = size_filter(circuit, _tech(), replace(SPEC, f_cutoff_hz=1e6, power_max_w=0.2e-3))
+    assert result.ibias_a == SPEC.ibias
+    assert result.margins["power_w"] < 0.0
 
 
 def test_a_gain_a_follower_cannot_make_shows_as_a_gain_error():

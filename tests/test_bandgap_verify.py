@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from circuitgenome.sizer.bandgap import BANDGAP_METRICS, simulate_bandgap, size_bandgap
+from circuitgenome.sizer.bandgap import BANDGAP_METRICS, simulate_bandgap, size_bandgap, verify
 from circuitgenome.sizer.bandgap.core import drift_ppm_per_c
 from circuitgenome.sizer.bandgap.verify import read_loop
 from circuitgenome.sizer.models import SizingResult, TransistorSizing
@@ -106,6 +106,23 @@ def test_a_loop_that_never_crosses_has_no_margin():
     tv, ti, _ = _double_injection(freq_hz, gm=1e-9, r_out=1e7, c_out=20e-15,
                                   c_load=250e-15, pole_hz=50e6)
     assert read_loop(freq_hz, tv, ti)[1] is None
+
+
+# --- the start-up check's two ways of not passing ------------------------------
+
+@pytest.mark.parametrize("started, note", [
+    (False, "does not start up"),
+    (None, "start-up not simulated: ngspice gave no result")])
+def test_a_failed_start_up_run_is_not_reported_as_a_bandgap_that_stays_down(
+        monkeypatch, started, note):
+    """Either way no other bench runs and every metric is unmeasured; the
+    note and ``started`` say which of the two it was."""
+    monkeypatch.setattr(verify, "simulate_startup", lambda *a, **k: {
+        "started": started, "vref_v": None, "startup_time_s": None})
+    monkeypatch.setattr(verify, "run", lambda deck: pytest.fail("a bench ran"))
+    measured = simulate_bandgap(IDEAL, IDEAL_SIZING, TECH, SPEC)
+    assert measured == {**dict.fromkeys(KEYS), "started": started, "notes": [note]}
+    assert verify.STARTUP_NOT_SIMULATED == "start-up not simulated: ngspice gave no result"
 
 
 # --- simulation (requires ngspice) -------------------------------------------

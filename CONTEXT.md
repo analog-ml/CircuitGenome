@@ -89,7 +89,8 @@ and the device kind are the PNP's).
 **Start-up check**:
 The bandgap's must-work test: its supply ramped from 0 V, and its output seen
 to arrive at its level. A bandgap that **does not start up** fails whatever
-else could be read. No start-up *circuit* is built: in ngspice every bandgap
+else could be read. A start-up run that gives no result is not that: the
+bandgap is left unverified. No start-up *circuit* is built: in ngspice every bandgap
 whose op-amp holds the loop starts by itself.
 _Avoid_: Power-on reset, startup (one word, in prose).
 

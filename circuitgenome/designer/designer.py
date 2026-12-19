@@ -448,10 +448,13 @@ def _evaluate_bandgap(
 
     The bandgap is sized from its synthesized circuit
     (:func:`~circuitgenome.sizer.bandgap.sizer.size_bandgap`); one whose
-    op-amp the op-amp sizer cannot size is rejected before SPICE.  The bench
+    op-amp the op-amp sizer cannot size, or whose spec the PNP table does
+    not cover, is rejected before SPICE.  The bench
     (:func:`~circuitgenome.sizer.bandgap.verify.simulate_bandgap`) then
     measures it.  A bandgap that does not start up fails, whatever else
-    could be read; otherwise :func:`_judge` judges the measurement.
+    could be read; one whose start-up run gave no result is ``unverified``,
+    since nothing is known about it; otherwise :func:`_judge` judges the
+    measurement.
 
     The op-amp sizer's own bias check is not a gate here.  The op-amp's
     inputs rest at a PNP's voltage, about 0.7 V, where that check finds a
@@ -468,15 +471,20 @@ def _evaluate_bandgap(
     """
     index, netlist_text, variants, circuit = item
     try:
-        result = size_bandgap(circuit, tech, spec)
+        try:
+            result = size_bandgap(circuit, tech, spec)
+        except ValueError as e:
+            return _Outcome(index, variants, "sizing_failed", detail=str(e))
         if not result.metrics:
             return _Outcome(index, variants, "sizing_failed", detail=result.solver_status)
         measured = simulate_bandgap(netlist_text, result, tech, spec)
         if not measured["started"]:
+            # False: it ran and stayed down.  None: the start-up run gave no result.
+            stage = "unverified" if measured["started"] is None else "spec_failed"
             return _Outcome(
-                index, variants, "spec_failed",
+                index, variants, stage,
                 metrics={m.key: measured.get(m.key) for m in BANDGAP_METRICS},
-                notes=list(measured["notes"]), detail="does not start up")
+                notes=list(measured["notes"]), detail="; ".join(measured["notes"]))
         return _judge(index, variants, measured, spec, BANDGAP_METRICS, netlist_text,
                       result)
     except Exception as e:  # count, report, and keep the run going

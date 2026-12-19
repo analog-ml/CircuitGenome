@@ -171,9 +171,12 @@ of the op-amp's effects.
 3. **The bias current** is raised when no resistance meets the spec.  The
    sizer starts at the spec's ``ibias``, multiplies it at each round, sizes
    the op-amp again and searches the resistance again.  It stops as soon as
-   the spec is met, when a raise brings the response no closer, or when the
-   power passes its bound.  The current that was kept is the result's
-   ``ibias_a``.
+   the spec is met, when a raise brings the response no closer, or when a
+   raise would take the predicted power past its bound.  That last raise is
+   not kept: the result is the highest current tried that stays inside the
+   bound, even where the response still misses.  Only the spec's own
+   ``ibias`` is kept whatever it draws, since there is nothing below it to
+   fall back on.  The current that was kept is the result's ``ibias_a``.
 
    .. literalinclude:: ../../circuitgenome/sizer/filter/sizer.py
       :start-at: #: The bias current is multiplied

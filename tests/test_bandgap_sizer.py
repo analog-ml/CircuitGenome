@@ -18,6 +18,7 @@ from circuitgenome.sizer.bandgap import (
 )
 from circuitgenome.sizer.bandgap.core import (
     ROOM_C,
+    TEMP_STEP_C,
     branch_current,
     core_resistor,
     delta_veb,
@@ -79,7 +80,8 @@ def test_the_supply_range_defaults_to_a_tenth_either_side():
 
 @pytest.mark.parametrize("change, message", [
     ({"pnp_ratio": 1}, "PNP group of at least 2"),
-    ({"temp_min_c": 125.0}, "temp_min_c < temp_max_c"),
+    ({"temp_min_c": 125.0}, "temp_max_c must be at least that far above temp_min_c"),
+    ({"temp_min_c": 25.0, "temp_max_c": 28.0}, "drift is read every 5 °C"),
     ({"vdd_min": 3.4}, "vdd_min <= vdd <= vdd_max"),
     ({"vdd_min": 3.3, "vdd_max": 3.3}, "over a range"),
 ])
@@ -229,6 +231,38 @@ def test_a_bounded_metric_has_a_margin_and_an_unbounded_one_has_none():
     assert result.margins["temp_drift_ppm_per_c"] < 0 < result.margins["phase_margin_deg"]
 
 
+def test_the_shortest_temperature_range_has_a_drift():
+    """One step of the sweep, two temperatures: the drift is a number, and
+    ``r2`` is still the one that flattens the output between them."""
+    short = replace(SPEC, temp_min_c=25.0, temp_max_c=30.0)
+    assert list(spec_temperatures(short)) == [25.0, 30.0]
+    result = size_bandgap(_circuit(NMOS_TELESCOPIC), TECH, short)
+    assert 0.0 <= result.metrics["temp_drift_ppm_per_c"] < 1.0
+    assert result.resistors[R2_REF] == pytest.approx(size_core(TABLE, SPEC)[R2_REF], rel=0.01)
+
+
+@pytest.mark.parametrize("change, outside", [
+    ({"ibias": 50e-9}, "6.25e-09 A a device at 27 °C"),      # a group of eight shares 50 nA
+    ({"ibias": 100e-9}, "A a device at -40 °C"),             # in at 27 °C, under 10 nA cold
+    ({"ibias": 2e-3}, "0.002 A a device at 27 °C"),
+    ({"temp_min_c": -60.0}, "A a device at -60 °C"),
+    ({"temp_max_c": 155.0}, "A a device at 155 °C")])
+def test_a_spec_the_pnp_table_does_not_cover_is_refused(change, outside):
+    """The table spans 10 nA to 1 mA a device and −55 to 150 °C.  Outside it
+    the resistors would come from readings held at its edge."""
+    with pytest.raises(ValueError, match=f"The PNP table covers .*; .*{outside} is outside"):
+        size_bandgap(_circuit(NMOS_TELESCOPIC), TECH, replace(SPEC, **change))
+
+
+def test_a_large_pnp_group_is_not_refused_for_where_the_search_starts():
+    """The branch current's search starts mid-table, at 3.2 µA, where each
+    of 400 PNPs would carry 7.9 nA, off the table.  At 100 µA they carry
+    250 nA, and that is what counts."""
+    r1 = core_resistor(TABLE, 100e-6, 400)
+    assert branch_current(TABLE, r1, 400, ROOM_C) == pytest.approx(100e-6, rel=1e-6)
+    assert branch_current(TABLE, r1, 400, -40.0) < 100e-6 < branch_current(TABLE, r1, 400, 125.0)
+
+
 @pytest.mark.parametrize("name", ["sky130", "generic"])
 def test_a_technology_without_a_pnp_table_is_refused(name):
     with pytest.raises(UnsupportedTechError, match="gm/Id table and a PNP table"):
@@ -246,6 +280,20 @@ def test_docs_bandgap_sizing_the_two_voltages():
     leads = [delta_veb(TABLE, 10e-6, t, 8) for t in (-40.0, ROOM_C, 125.0)]
     assert leads == pytest.approx([0.042, 0.054, 0.072], abs=5e-4)
     assert leads[2] - leads[0] == pytest.approx(0.030, abs=5e-4)
+
+
+def test_docs_bandgap_sizing_what_the_table_covers():
+    """10 nA to 1 mA a PNP and −55 to 150 °C, in steps of the 5 °C a drift
+    is read at.  A group of eight shares 50 nA at 6.25 nA each; at 100 nA
+    it is 12.5 nA each at 27 °C, and under the table's 10 nA at −40 °C."""
+    assert (TABLE.i_axis[0], TABLE.i_axis[-1]) == pytest.approx((10e-9, 1e-3))
+    assert (TABLE.temp_axis[0], TABLE.temp_axis[-1]) == (-55.0, 150.0)
+    assert set(np.diff(TABLE.temp_axis)) == {TEMP_STEP_C} == {5.0}
+    assert (50e-9 / 8, 100e-9 / 8) == (6.25e-9, 12.5e-9)
+    r1 = core_resistor(TABLE, 100e-9, 8)
+    assert branch_current(TABLE, r1, 8, ROOM_C) == pytest.approx(100e-9, rel=1e-6)
+    with pytest.raises(ValueError, match="e-09 A a device at -40 °C is outside it"):
+        branch_current(TABLE, r1, 8, -40.0)
 
 
 def test_docs_bandgap_sizing_core_example():

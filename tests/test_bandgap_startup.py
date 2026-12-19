@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from circuitgenome.sizer import load_tech
-from circuitgenome.sizer.bandgap import BandgapSpec, simulate_startup, size_bandgap
+from circuitgenome.sizer.bandgap import BandgapSpec, simulate_startup, size_bandgap, startup
 from circuitgenome.sizer.bandgap.startup import RAMP_S, WAIT_S, read_startup
 from circuitgenome.sizer.models import SizingResult
 from circuitgenome.sizer.spice.rig import ramped_supply_and_bias
@@ -81,6 +81,17 @@ def test_the_supply_and_the_bias_current_rise_together():
     assert ramped_supply_and_bias(3.3, 1e-5, 1e-4) == (
         "Vsup vdd 0 pwl(0 0 0.0001 3.3)\nIref 0 ibias pwl(0 0 0.0001 1e-05)\n")
     assert "Iref ibias 0 pwl(" in ramped_supply_and_bias(3.3, 1e-5, 1e-4, sink=True)
+
+
+# --- a run that gives no result ------------------------------------------------
+
+def test_a_run_that_gives_no_result_leaves_start_up_unknown(monkeypatch):
+    """ngspice that fails, times out or is missing says nothing about the
+    circuit: ``started`` is ``None``, not ``False``."""
+    monkeypatch.setattr(startup, "run", lambda deck: None)
+    read = simulate_startup(DEAD, UNSIZED, load_tech("gf180mcu"), vdd=VDD, ibias=IBIAS,
+                            vref=TARGET, cl=1e-12)
+    assert read == {"started": None, "vref_v": None, "startup_time_s": None}
 
 
 # --- simulation (requires ngspice) -------------------------------------------

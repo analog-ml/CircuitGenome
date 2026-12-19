@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..models import MetricDef
+from ..spice.temperature import temperature_grid
+from .core import TEMP_STEP_C
 
 #: How far below and above ``vdd`` the supply range reaches when the spec
 #: names no ``vdd_min`` or ``vdd_max``, as a fraction of ``vdd``.
@@ -40,7 +42,9 @@ class BandgapSpec:
     :param vdd_max: The highest supply in V; ``None`` (the default) is
         :data:`SUPPLY_SPAN` above ``vdd``.
     :param temp_min_c: The lowest temperature in °C.
-    :param temp_max_c: The highest temperature in °C.
+    :param temp_max_c: The highest temperature in °C, at least one step of
+        the drift's sweep (:data:`~.core.TEMP_STEP_C`) above ``temp_min_c``:
+        a drift is read between at least two temperatures.
     :param vref_error_max_v: Maximum output error in V: how far the output
         may sit from ``vref`` at 27 °C and ``vdd``.
     :param temp_drift_max_ppm_per_c: Maximum temperature drift in ppm/°C:
@@ -51,8 +55,9 @@ class BandgapSpec:
     :param psrr_min_db: Minimum power-supply rejection at low frequency in dB.
     :param supply_current_max_a: Maximum supply current in A, at 27 °C.
     :param phase_margin_min_deg: Minimum phase margin of the loop in degrees.
-    :raises ValueError: when the PNP group is not larger than one device, a
-        range is empty, or ``vdd`` lies outside the supply range.
+    :raises ValueError: when the PNP group is not larger than one device, the
+        temperature range is shorter than one step of the drift's sweep, the
+        supply range is empty, or ``vdd`` lies outside the supply range.
     """
     vdd: float
     ibias: float
@@ -74,10 +79,11 @@ class BandgapSpec:
         if self.pnp_ratio < 2:
             raise ValueError(
                 f"A bandgap needs a PNP group of at least 2; got pnp_ratio={self.pnp_ratio}.")
-        if not self.temp_min_c < self.temp_max_c:
+        if len(temperature_grid(self.temp_min_c, self.temp_max_c, TEMP_STEP_C)) < 2:
             raise ValueError(
-                f"A bandgap needs temp_min_c < temp_max_c; got {self.temp_min_c} °C "
-                f"and {self.temp_max_c} °C.")
+                f"A bandgap's drift is read every {TEMP_STEP_C:g} °C, so temp_max_c must "
+                f"be at least that far above temp_min_c; got {self.temp_min_c} °C and "
+                f"{self.temp_max_c} °C.")
         if not self.supply_low <= self.vdd <= self.supply_high or \
                 self.supply_low == self.supply_high:
             raise ValueError(

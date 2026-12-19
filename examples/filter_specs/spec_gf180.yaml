@@ -14,7 +14,7 @@
 # stopband_atten_min_db: at 10 MHz, a decade above the cutoff, the response
 # must be 35 dB below the passband; an ideal second-order filter reaches 40.
 # power_max_w: 2 mW.  The sizer raises the op-amp's bias current from ibias
-# until the predicted response fits, and stops at this bound.
+# until the predicted response fits, and keeps no raise past this bound.
 vdd: 3.3
 f_cutoff_hz: 1.0e+6
 ibias: 2.0e-5

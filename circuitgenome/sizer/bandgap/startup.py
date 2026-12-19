@@ -96,8 +96,9 @@ def simulate_startup(netlist_text: str, result: SizingResult, tech: TechParams, 
     :param temp_c: the temperature in °C; ``None`` for 27 °C.  Starting is
         slowest cold.
     :param corner: the PDK corner; ``None`` for the technology's nominal one.
-    :returns: :func:`read_startup`'s entries; when ngspice gives no result,
-        ``started`` is ``False`` and the other two are ``None``.
+    :returns: :func:`read_startup`'s entries.  When ngspice gives no result
+        all three are ``None``: a run that failed says nothing about the
+        circuit, so ``started`` is unknown, not ``False``.
     """
     name, ports, body = parse_subckt(netlist_text)
     body = inject_sizes(body, result)
@@ -111,5 +112,5 @@ def simulate_startup(netlist_text: str, result: SizingResult, tech: TechParams, 
             + "wrdata __OUT__ v(vref)\n.endc\n.end\n")
     table = run(deck)
     if table is None:
-        return {"started": False, "vref_v": None, "startup_time_s": None}
+        return {"started": None, "vref_v": None, "startup_time_s": None}
     return read_startup(table[:, 0], table[:, 1], vref)
