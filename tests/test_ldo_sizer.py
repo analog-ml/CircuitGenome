@@ -553,6 +553,19 @@ def test_an_auxiliary_rail_must_be_above_the_input_supply():
         replace(NMOS_SPEC, vaux=1.5)
 
 
+def test_an_ldo_without_a_vin_net_leaves_the_auxiliary_rail_out():
+    """A PMOS pass device draws from the one supply net, so the whole LDO
+    runs from ``vdd``: a spec's ``vaux`` changes nothing about its sizing."""
+    without_vaux = replace(NMOS_SPEC, vaux=None)
+    pmos_pass = _circuit(*MIRROR_EA)
+    sized, expected = (size_ldo(pmos_pass, _tech(), spec) for spec in (NMOS_SPEC, without_vaux))
+    assert sized.bias_feasible
+    assert (sized.transistors, sized.metrics) == (expected.transistors, expected.metrics)
+    assert NMOS_SPEC.without_unused_vaux(has_vin=True) is NMOS_SPEC
+    assert NMOS_SPEC.without_unused_vaux(has_vin=False) == without_vaux
+    assert SPEC.without_unused_vaux(has_vin=False) is SPEC
+
+
 def test_an_nmos_follower_sits_one_vgs_above_the_output():
     """Its gate is vout + Vgs, the threshold raised by the body effect, and
     rises with the load; the error amplifier runs from the auxiliary rail."""

@@ -32,7 +32,7 @@ from circuitgenome.sizer.sample_hold.sizer import (
     switch_widths,
     worst_pedestal,
 )
-from circuitgenome.sizer.sample_hold.tracking import TrackingCircuit
+from circuitgenome.sizer.sample_hold.tracking import TrackingCircuit, step_times
 from circuitgenome.sizer.spice.netlist import parse_subckt, unsized_mos_refs
 from circuitgenome.sizer.spice.ngspice import ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
@@ -289,10 +289,10 @@ def test_docs_sample_hold_sizing_followers_differ_by_their_load(sized):
     by_load = {load: sized[GATE, load].metrics for load in (FOLDED, MIRROR, TELESCOPIC, RESISTOR)}
     acquisition = {load: m["acquisition_time_s"] * 1e9 for load, m in by_load.items()}
     error = {load: m["tracking_error_v"] * 1e3 for load, m in by_load.items()}
-    assert acquisition[FOLDED] == pytest.approx(79, abs=3) and error[FOLDED] < 0.1
-    assert acquisition[MIRROR] == pytest.approx(80, abs=3)
+    assert acquisition[FOLDED] == pytest.approx(78, abs=3) and error[FOLDED] < 0.1
+    assert acquisition[MIRROR] == pytest.approx(79, abs=3)
     assert error[MIRROR] == pytest.approx(8.0, abs=0.3)
-    assert acquisition[TELESCOPIC] == pytest.approx(319, abs=10)
+    assert acquisition[TELESCOPIC] == pytest.approx(318, abs=10)
     assert error[TELESCOPIC] == pytest.approx(2.8, abs=0.3)
     assert acquisition[RESISTOR] == pytest.approx(314, abs=10)
     assert error[RESISTOR] == pytest.approx(51.4, abs=1.0)
@@ -309,7 +309,7 @@ def test_a_two_stage_follower_is_sized_with_its_compensation_capacitor(sized_two
 def test_docs_sample_hold_sizing_two_stage_followers(sized, sized_two_stage):
     """The page's second table.  The second stage's gain brings a mirror
     load's 8 mV down to 0.1 mV and a telescopic load's 2.8 mV to under
-    0.1 mV, and the telescopic follower settles in 89 ns, not 319 ns.  It
+    0.1 mV, and the telescopic follower settles in 90 ns, not 318 ns.  It
     costs 0.2 mW.  A resistor load is left 97 mV off: its fixed voltage drop
     does not match what the second stage's gate needs."""
     error = {load: r.metrics["tracking_error_v"] * 1e3 for load, r in sized_two_stage.items()}
@@ -318,10 +318,10 @@ def test_docs_sample_hold_sizing_two_stage_followers(sized, sized_two_stage):
     assert error[MIRROR] == pytest.approx(0.11, abs=0.03)
     assert error[TELESCOPIC] < 0.1 and error[FOLDED] < 0.1
     assert error[RESISTOR] == pytest.approx(97, abs=3)
-    assert acquisition[MIRROR] == pytest.approx(76, abs=3)
-    assert acquisition[TELESCOPIC] == pytest.approx(89, abs=3)
-    assert acquisition[FOLDED] == pytest.approx(104, abs=4)
-    assert acquisition[RESISTOR] == pytest.approx(71, abs=3)
+    assert acquisition[MIRROR] == pytest.approx(86, abs=3)
+    assert acquisition[TELESCOPIC] == pytest.approx(90, abs=3)
+    assert acquisition[FOLDED] == pytest.approx(107, abs=4)
+    assert acquisition[RESISTOR] == pytest.approx(70, abs=3)
     for load in (FOLDED, MIRROR, TELESCOPIC, RESISTOR):
         extra_w = sized_two_stage[load].metrics["power_w"] - sized[GATE, load].metrics["power_w"]
         assert extra_w == pytest.approx(0.2e-3, abs=0.01e-3)
@@ -336,7 +336,7 @@ def test_docs_sample_hold_sizing_two_stage_followers(sized, sized_two_stage):
 
 def test_the_compensation_capacitor_is_in_the_followed_circuit(sized_two_stage):
     """Without it the two-stage follower's model rings on with nothing to
-    damp it and never settles; with it, it settles in 76 ns."""
+    damp it and never settles; with it, it settles in 86 ns."""
     result, circuit = sized_two_stage[MIRROR], _two_stage(GATE, MIRROR)
     compensation = {"c1_compensation": result.capacitors["c1_compensation"]}
     with_cap, without = (
@@ -345,6 +345,33 @@ def test_the_compensation_capacitor_is_in_the_followed_circuit(sized_two_stage):
         for caps in (compensation, {}))
     assert with_cap == pytest.approx(result.metrics["acquisition_time_s"])
     assert without is None or without > 1.5 * with_cap
+
+
+def test_docs_sample_hold_sizing_time_steps_do_not_depend_on_the_track_phase():
+    """They start at 0.1 ns, a tenth of the input's edge, and each is 0.25 %
+    longer than the one before; a longer track phase only adds steps."""
+    short, long = step_times(1e-6) * 1e9, step_times(50e-6) * 1e9       # in ns
+    assert (short[0], short[1]) == (0.0, pytest.approx(0.1))
+    assert (short[-1], long[-1]) == (pytest.approx(1e3), pytest.approx(50e3))
+    steps = np.diff(short[:-1])
+    assert steps[1:] / steps[:-1] == pytest.approx(1.0025)
+    assert long[:len(short) - 1] == pytest.approx(short[:-1])
+    assert (len(short), len(long)) == (1306, 2857)
+
+
+@pytest.mark.parametrize("follower", ["one-stage", "two-stage"])
+def test_the_acquisition_time_is_the_circuits_not_the_track_phases(
+        follower, sized, sized_two_stage):
+    """The same sized circuit settles in the same time whether its track
+    phase lasts 1 µs or 50 µs.  Followed in a fixed number of steps over the
+    phase, the one-stage follower read 79 ns and 132 ns."""
+    circuit, result = ((_circuit(GATE, FOLDED), sized[GATE, FOLDED]) if follower == "one-stage"
+                       else (_two_stage(GATE, MIRROR), sized_two_stage[MIRROR]))
+    compensation = {ref: farads for ref, farads in result.capacitors.items() if ref != HOLD_REF}
+    long_phase = TrackingCircuit(circuit, result.transistors, result.resistors, compensation,
+                                 result.capacitors[HOLD_REF], TECH, replace(SPEC, t_track=50e-6))
+    assert long_phase.acquisition_time() == pytest.approx(
+        result.metrics["acquisition_time_s"], rel=1e-3)
 
 
 def test_a_follower_still_moving_when_the_track_phase_ends_has_no_acquisition_time():
@@ -409,13 +436,13 @@ def test_docs_sample_hold_sizing_predictions_hold_in_ngspice(sized):
 @pytest.mark.skipif(not ngspice_available(), reason="ngspice not installed")
 def test_docs_sample_hold_sizing_two_stage_predictions_hold_in_ngspice(sized_two_stage):
     """The two-stage followers against ngspice: the acquisition time within
-    20 % (read low: 76 ns against 89 ns for the mirror load), the tracking
-    error within 0.05 mV, or 6 mV for the resistor load's 0.1 V, and the
-    power within 1 %."""
+    12 % (read low: 107 ns against 119 ns for the folded cascode, 86 ns
+    against 89 ns for the mirror load), the tracking error within 0.05 mV,
+    or 6 mV for the resistor load's 0.1 V, and the power within 1 %."""
     for load, result in sized_two_stage.items():
         predicted, measured = result.metrics, _measured(_two_stage(GATE, load), result)
         assert predicted["acquisition_time_s"] == pytest.approx(
-            measured["acquisition_time_s"], rel=0.20), load
+            measured["acquisition_time_s"], rel=0.12), load
         assert abs(predicted["tracking_error_v"] - measured["tracking_error_v"]) < \
             (6e-3 if load == RESISTOR else 0.05e-3), load
         assert predicted["power_w"] == pytest.approx(measured["power_w"], rel=0.01)

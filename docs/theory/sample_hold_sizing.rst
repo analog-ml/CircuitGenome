@@ -144,6 +144,10 @@ speed, its slewing and the range its devices work in are all in the table.
   (:func:`~circuitgenome.sizer.sample_hold.tracking.acquired_at`, which the
   ngspice bench reads its own waveform with), the slower of the step up and
   the step down.  A follower still moving as the track phase ends has none.
+  The time steps start at 0.1 ns and each is 0.25 % longer than the one
+  before (:func:`~circuitgenome.sizer.sample_hold.tracking.step_times`), so
+  they do not depend on how long the track phase is: the same circuit reads
+  the same acquisition time in a 1 µs track phase and in a 50 µs one.
 - **Power.**  What the supply delivers at rest, the input mid-range.
 
 .. literalinclude:: ../../circuitgenome/sizer/sample_hold/tracking.py
@@ -161,13 +165,13 @@ range:
      - Acquisition time
      - Tracking error
    * - Folded cascode
-     - 79 ns
+     - 78 ns
      - under 0.1 mV
    * - Current mirror
-     - 80 ns
+     - 79 ns
      - 8.0 mV
    * - Telescopic cascode
-     - 319 ns
+     - 318 ns
      - 2.8 mV
    * - Resistors
      - 314 ns
@@ -218,16 +222,16 @@ Miller capacitor and a PMOS common-source second stage:
      - Acquisition time
      - Tracking error
    * - Folded cascode
-     - 104 ns
+     - 107 ns
      - under 0.1 mV
    * - Current mirror
-     - 76 ns
+     - 86 ns
      - 0.1 mV
    * - Telescopic cascode
-     - 89 ns
+     - 90 ns
      - under 0.1 mV
    * - Resistors
-     - 71 ns
+     - 70 ns
      - 97 mV
 
 The mirror load's 8 mV is gone, and the telescopic cascode no longer has to
@@ -259,8 +263,9 @@ on each of the four loads above):
   measured.
 
 On the four two-stage followers of the second table the acquisition time is
-predicted within 20 %, and read low (76 ns against 89 ns for the mirror
-load); the tracking error within 0.05 mV, or 6 mV for the resistor load's
+predicted within 12 %, and read low (107 ns against 119 ns for the folded
+cascode, 86 ns against 89 ns for the mirror load); the tracking error
+within 0.05 mV, or 6 mV for the resistor load's
 0.1 V; and the power within 1 %.
 
 What is left out

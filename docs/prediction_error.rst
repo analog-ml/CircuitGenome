@@ -471,6 +471,14 @@ both out from the current the rules size for
 16 StrongARMs, of which 11 count; the eight double-tail comparators (#428)
 have their own notes at the end.
 
+.. note::
+
+   This run predates #565 for the StrongARMs' predicted energy.  The model
+   then counted one of the input pair's two drains.  Counting both raises
+   the predictions by 21–29 %, so the eleven counted StrongARMs draw
+   1.57–1.81 times their prediction, not the 1.90–2.26 times the energy
+   notes and the table below give.  Nothing else in the run moves.
+
 * **Five do not size, and two decide the wrong way.**  The sizer now knows
   which comparators cannot meet the 1 ns delay with its margin and the 10 mV
   offset together, and refuses them: the two PMOS-input StrongARMs with the
@@ -1027,6 +1035,16 @@ simulated: 162 with a one-stage follower and 972 with a two-stage one,
 regenerated.  The first group is about the one-stage followers, whose 162
 rows are the same, to the last digit, as before the two-stage template was
 added; the second about the two-stage ones.
+
+.. note::
+
+   This run predates #565.  The acquisition was then followed in a fixed
+   number of time steps over the track phase, 0.67 ns each at this
+   benchmark's 1 µs; the steps now start at 0.1 ns and each is 0.25 % longer
+   than the one before.  On the theory page's ten circuits that moves nine
+   predictions by 3 % or less, and the two-stage mirror load's from 76 to
+   86 ns, against a measured 89 ns
+   (:doc:`theory/sample_hold_sizing`).
 
 * **The acquisition time is read within 11 %**, and within 7 % between the
   10th and 90th percentiles, with a median of +1 %.  The prediction follows
