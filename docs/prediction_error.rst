@@ -1044,7 +1044,9 @@ added; the second about the two-stage ones.
    than the one before.  On the theory page's ten circuits that moves nine
    predictions by 3 % or less, and the two-stage mirror load's from 76 to
    86 ns, against a measured 89 ns
-   (:doc:`theory/sample_hold_sizing`).
+   (:doc:`theory/sample_hold_sizing`).  The bench now also runs at tight
+   solver tolerances; at this benchmark that moves its readings of those
+   ten circuits by 0.2 ns or less.
 
 * **The acquisition time is read within 11 %**, and within 7 % between the
   10th and 90th percentiles, with a median of +1 %.  The prediction follows

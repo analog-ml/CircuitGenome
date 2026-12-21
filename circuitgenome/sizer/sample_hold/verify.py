@@ -19,6 +19,13 @@ bottom, and to the middle again (:func:`cycle_levels`).
   just before the switch opened, at each level; the largest.  It includes
   what little the held voltage droops over the hold phase.
 * **Power.**  The supply's average current over the whole run.
+
+The acquisition time is the circuit's, so a longer track phase must not read
+it longer.  The clock's edges are short beside the track phase but do not
+grow with it (:func:`clock_edge`), and the solver runs at tight tolerances
+(:data:`~circuitgenome.sizer.spice.ngspice.PRECISE_OPTIONS`): at ngspice's
+default ones its time steps grow with the cycle, and a ringing output is
+read too coarsely to see its last swing.
 """
 from __future__ import annotations
 
@@ -26,13 +33,14 @@ import numpy as np
 
 from ..models import SizingResult, TechParams
 from ..spice.netlist import dut, inject_sizes, parse_subckt
-from ..spice.ngspice import run
+from ..spice.ngspice import PRECISE_OPTIONS, run
 from ..spice.rig import iref_sink, supply_and_bias
 from ..spice.waveform import window_average
 from .models import SAMPLE_HOLD_METRICS, SampleHoldSpec
-from .tracking import acquired_at
+from .tracking import STEP_EDGE_S, acquired_at
 
-#: A clock edge's length, as a fraction of the track phase.
+#: A clock edge's length, as a fraction of the track phase; at most the edge
+#: the prediction steps its input in (:data:`~.tracking.STEP_EDGE_S`).
 EDGE_FRACTION = 0.001
 #: How long the input takes to move between two levels, in clock edges.
 INPUT_EDGES = 10
@@ -42,6 +50,19 @@ READ_EDGES = 2
 STEP_FRACTION = 0.0005
 #: The circuit's ports as the rig names its nets.
 _NETMAP = {"vdd!": "vdd", "gnd!": "0"}
+
+
+def clock_edge(spec: SampleHoldSpec) -> float:
+    """How long a clock edge takes.
+
+    The acquisition time is read from the start of the edge that closes the
+    switch, so an edge that grew with the track phase would add to it.
+
+    :param spec: the sample-and-hold spec.
+    :returns: the edge in s: :data:`EDGE_FRACTION` of the track phase, at
+        most :data:`~.tracking.STEP_EDGE_S`.
+    """
+    return min(EDGE_FRACTION * spec.t_track, STEP_EDGE_S)
 
 
 def cycle_levels(spec: SampleHoldSpec) -> list[float]:
@@ -63,7 +84,7 @@ def _waveforms(spec: SampleHoldSpec) -> tuple[str, str, str]:
         from ``k`` periods on, for ``t_track``, then holds; the input moves
         half-way through each hold phase.
     """
-    period, edge = spec.t_track + spec.t_hold, EDGE_FRACTION * spec.t_track
+    period, edge = spec.t_track + spec.t_hold, clock_edge(spec)
     levels = cycle_levels(spec)
     clock, signal = [(0.0, spec.vdd)], [(0.0, levels[0])]
     for k, level in enumerate(levels):
@@ -92,7 +113,7 @@ def read_cycles(time_s: np.ndarray, output_v: np.ndarray, spec: SampleHoldSpec) 
         ``pedestal_v`` and ``tracking_error_v``, the last two as sizes.
     """
     period = spec.t_track + spec.t_hold
-    before = READ_EDGES * EDGE_FRACTION * spec.t_track
+    before = READ_EDGES * clock_edge(spec)
     levels, full_range = cycle_levels(spec), spec.vin_max - spec.vin_min
     acquisition, jumps, errors = [], [], []
     for k, level in enumerate(levels):
@@ -131,7 +152,7 @@ def simulate_sample_hold(netlist_text: str, result: SizingResult, tech: TechPara
             .replace("__PORTS__", " ".join(ports))
             + supply_and_bias(spec.vdd, spec.ibias, sink=iref_sink(body))
             + f"Vclk clk 0 PWL({clk})\nVclkb clkb 0 PWL({clkb})\nVin in 0 PWL({signal})\n"
-            + f"Cl out 0 {spec.cl}\n"
+            + f"Cl out 0 {spec.cl}\n" + PRECISE_OPTIONS
             + f"Xdut {' '.join(_NETMAP.get(p, p) for p in ports)} {name}\n"
             + f".control\ntran {step:.12g} {end:.12g} 0 {step:.12g}\n"
             + "wrdata __OUT__ v(out) i(Vsup)\n.endc\n.end\n")

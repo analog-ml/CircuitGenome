@@ -5,6 +5,7 @@ figures are known."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -13,10 +14,10 @@ from circuitgenome.sizer import load_tech, simulate_sample_hold, size_sample_hol
 from circuitgenome.sizer.models import SizingResult
 from circuitgenome.sizer.sample_hold import SAMPLE_HOLD_METRICS
 from circuitgenome.sizer.sample_hold import verify
-from circuitgenome.sizer.sample_hold.verify import cycle_levels, read_cycles
-from circuitgenome.sizer.spice.ngspice import ngspice_available
+from circuitgenome.sizer.sample_hold.verify import clock_edge, cycle_levels, read_cycles
+from circuitgenome.sizer.spice.ngspice import PRECISE_OPTIONS, ngspice_available
 from circuitgenome.synthesizer import to_flat_spice
-from tests.test_sample_hold_sizer import FOLDED, MIRROR, SPEC, TECH, _circuit
+from tests.test_sample_hold_sizer import FOLDED, MIRROR, SPEC, TECH, _circuit, _two_stage
 from tests.test_sample_hold_synthesizer import GATE, NMOS, PMOS
 
 KEYS = [m.key for m in SAMPLE_HOLD_METRICS]
@@ -56,6 +57,26 @@ def test_the_clock_tracks_first_and_the_input_moves_while_the_switch_is_open():
     for moves in signal[1::2, 0]:
         assert SPEC.t_track < moves % PERIOD < PERIOD
     assert list(signal[::2, 1]) == cycle_levels(SPEC)
+
+
+@pytest.mark.parametrize("t_track, t_hold, edge_ns", [
+    (1e-6, 1e-6, 1.0),          # the benchmark, as it was
+    (20e-6, 1e-6, 1.0),         # a long track phase
+    (1e-6, 20e-6, 1.0),         # a long hold phase
+    (50e-9, 50e-9, 0.05),       # short phases, as they were
+])
+def test_docs_sample_hold_sizing_bench_edge_is_at_most_1_ns(monkeypatch, t_track, t_hold,
+                                                            edge_ns):
+    """A clock edge is a thousandth of the track phase and at most 1 ns, and
+    the solver runs at tight tolerances, however long the phases are."""
+    spec = replace(SPEC, t_track=t_track, t_hold=t_hold, acquisition_time_max_s=None)
+    assert clock_edge(spec) * 1e9 == pytest.approx(edge_ns)
+    clk = np.array(verify._waveforms(spec)[0].split(), dtype=float).reshape(-1, 2)
+    assert (clk[2, 0] - clk[1, 0]) * 1e9 == pytest.approx(edge_ns)      # the switch opening
+    decks: list[str] = []
+    monkeypatch.setattr(verify, "run", lambda deck: decks.append(deck))
+    simulate_sample_hold(IDEAL, UNSIZED, TECH, spec)
+    assert PRECISE_OPTIONS in decks[0]
 
 
 # --- the reader, on a recorded waveform --------------------------------------
@@ -133,6 +154,35 @@ def test_a_circuit_of_ideal_parts_measures_its_time_constant_and_no_pedestal():
     assert measured["pedestal_v"] == pytest.approx(0.0, abs=2e-5)
     assert measured["tracking_error_v"] == pytest.approx(0.0, abs=1e-6)
     assert measured["power_w"] == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.spice
+@spice
+def test_a_longer_track_phase_reads_the_same_acquisition_time():
+    """The ideal circuit settles in 65.5 ns however long it tracks for.  Its
+    switch closes half-way up the clock's edge, so an edge that is a
+    thousandth of a 20 µs track phase read it 10 ns late."""
+    measured = simulate_sample_hold(IDEAL, UNSIZED, TECH, replace(SPEC, t_track=20e-6))
+    assert measured["notes"] == []
+    assert measured["acquisition_time_s"] == pytest.approx(
+        R_SWITCH * C_HOLD * math.log(700.0), rel=0.03)
+    assert measured["pedestal_v"] == pytest.approx(0.0, abs=2e-5)
+    assert measured["tracking_error_v"] == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.spice
+@spice
+def test_a_ringing_follower_reads_the_same_acquisition_time_on_a_longer_track_phase():
+    """A two-stage follower rings as it settles, and its last swing peaks just
+    outside the 1 mV band.  At ngspice's default tolerances a 20 µs track
+    phase read its 89 ns as 149 ns; the tight ones read it within 1 %."""
+    circuit = _two_stage(GATE, MIRROR)
+    result = size_sample_hold(circuit, TECH, SPEC)
+    short, long = (simulate_sample_hold(to_flat_spice(circuit), result, TECH,
+                                        replace(SPEC, t_track=t_track))
+                   for t_track in (1e-6, 20e-6))
+    assert short["notes"] == [] and long["notes"] == []
+    assert long["acquisition_time_s"] == pytest.approx(short["acquisition_time_s"], rel=0.01)
 
 
 @pytest.mark.spice

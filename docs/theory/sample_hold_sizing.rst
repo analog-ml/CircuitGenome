@@ -268,6 +268,15 @@ cascode, 86 ns against 89 ns for the mirror load); the tracking error
 within 0.05 mV, or 6 mV for the resistor load's
 0.1 V; and the power within 1 %.
 
+The bench keeps the phases' lengths out of the reading too.  A clock edge is
+a thousandth of the track phase and at most 1 ns
+(:func:`~circuitgenome.sizer.sample_hold.verify.clock_edge`), and the solver
+runs at tight tolerances
+(:data:`~circuitgenome.sizer.spice.ngspice.PRECISE_OPTIONS`).  With an edge
+that grew with the phase the switch would close later into a longer track
+phase, and at ngspice's default tolerances its time steps grow with the
+cycle, too coarse to see a ringing output's last swing.
+
 What is left out
 ----------------
 
