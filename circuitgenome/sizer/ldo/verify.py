@@ -6,7 +6,8 @@ Every bench wraps the sized LDO in the same rig:
   the bias at the current the sizer chose (``result.ibias_a``); an LDO with
   an input supply of its own (an NMOS pass device's ``vin``) gets a second
   source there, at ``vdd``, and the first at the error amplifier's rail,
-  ``ea_vdd``;
+  ``ea_vdd``; an LDO without one runs from ``vdd`` alone, whatever the
+  spec's ``vaux`` (:meth:`~.models.LdoSpec.without_unused_vaux`);
 - ``vref`` from an ideal source;
 - the load, an ideal current sink, and the output capacitor ``cl`` in series
   with its ``esr``;
@@ -297,7 +298,8 @@ def simulate_ldo(netlist_text: str, result: SizingResult, tech: TechParams,
     :param result: its sizing (:func:`~circuitgenome.sizer.ldo.sizer.size_ldo`);
         the rig biases it at ``result.ibias_a`` (``spec.ibias`` when unset).
     :param tech: the technology.
-    :param spec: the LDO spec.
+    :param spec: the LDO spec; its ``vaux`` is left out for an LDO with no
+        ``vin`` port, as the sizer leaves it out.
     :param corner: the PDK corner; ``None`` for the technology's nominal one.
     :returns: one entry per :data:`~.models.LDO_METRICS` key, ``None`` for a
         metric that could not be measured, and ``notes`` explaining each
@@ -305,6 +307,7 @@ def simulate_ldo(netlist_text: str, result: SizingResult, tech: TechParams,
     """
     name, ports, body = parse_subckt(netlist_text)
     body = inject_sizes(body, result)
+    spec = spec.without_unused_vaux("vin" in ports)
     ibias = result.ibias_a or spec.ibias
     args = (tech, name, ports, body, spec, ibias)
     loops = [_loop(*args, iload, corner) for iload in (spec.iload_min, spec.iload_max)]

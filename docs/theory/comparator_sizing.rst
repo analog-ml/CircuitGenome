@@ -192,10 +192,13 @@ latch devices' drains, the reset switch's drain, the other side's latch
 gates, and the load.
 
 **Energy per decision** is what the reset puts back.  The losing side's
-nodes fall the whole way (``C·vdd²`` each), and the winning side's only dip
-by about a threshold (``C·vdd·Vth``).  Without the internal-node reset, the
-losing ``P`` is recharged only through the stacked device, a threshold short
-of ``vdd``.  A buffer swings ``cl`` once per decision (``cl·vdd²``).
+output falls the whole way (``C_X·vdd²``), and the winning side's only dips
+by about a threshold (``C_X·vdd·Vth``).  ``P`` and ``Q`` both fall to
+ground, whichever side wins: the input devices stay on and drain them
+through the tail.  The four-switch reset brings each back to ``vdd``
+(``C_P·vdd²`` each); without it they are recharged only through the stacked
+devices, a threshold short of ``vdd``.  A buffer swings ``cl`` once per
+decision (``cl·vdd²``).
 
 **Reset time** is the slowest reset node to come within 10 % of the rail it
 resets to: ``R_on·C·ln 10`` through its switch, with ``R_on`` from the I–V
@@ -631,7 +634,7 @@ on each output, a 2 ns bound on the delay and a 1 ns bound on the reset:
   of 6.9, where their rule says 14.
 - **Nodes.**  ``C_P = 1.9 fF`` and ``C_X = 22.0 fF``, most of it the 20 fF
   load.
-- **Energy and reset.**  **314 fJ** per decision; the reset takes **986 ps**.
+- **Energy and reset.**  **331 fJ** per decision; the reset takes **986 ps**.
 - **Input common-mode range.**  With 1.0 V across the tail switch at
   ``vcm`` and 0.1 V needed, the input may fall 0.9 V, to **0.75 V**; upwards
   the range reaches 3.3 V.
@@ -654,7 +657,7 @@ The same comparator with ``offset_max_v`` at 4 mV:
 - **The search** settles on 32.1 µA: the wide input pair loads the tail
   node, so the delay needs a larger current than before.  The latch's NMOS
   are 0.85 µm wide and its PMOS 2.23 µm.
-- **Cost.**  The energy rises to **538 fJ**.  The predicted offset is
+- **Cost.**  The energy rises to **703 fJ**.  The predicted offset is
   **3.38 mV**, inside the target.  The kickback grows with the input
   devices, to 80 fC, and the noise falls to 164 µV.
 
@@ -684,7 +687,7 @@ supply), the input common mode ±0.15 V about ``vcm``.  Over the 16 StrongARMs,
 ngspice measures:
 
 - **delay** 1.14–1.39 times the prediction (GF180: 1.07–1.35);
-- **energy** 1.65–1.84 times (GF180: about twice);
+- **energy** 1.38–1.66 times (GF180: 1.57–1.81);
 - **offset** 0.73–1.33 times (GF180: 0.85–1.06);
 - **noise** 0.51–1.06 times.
 
@@ -695,7 +698,7 @@ PMOS-input ones draw too much energy or cannot take the input up to
 0.9 V the input pair leaves its tail switch too little headroom.
 
 The NMOS-input buffered StrongARM with the two-switch reset decides in
-294 ps against a predicted 218 ps, takes 46.1 fJ against 25.2 fJ, and has an
+294 ps against a predicted 218 ps, takes 46.1 fJ against 27.9 fJ, and has an
 offset of 8.79 mV against 8.40 mV.
 
 ----

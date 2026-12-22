@@ -183,7 +183,9 @@ def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> Si
                        if getattr(spec, m.spec_field) is not None}
             return SizingResult(transistors=transistors, resistors={}, capacitors={},
                                 metrics=metrics, margins=margins, solver_status="GMID")
-    if f_low is None:
+    # The last ring is the slowest.  With its frequency under the ceiling, or
+    # no ceiling to meet, what turned every ring away is the swing.
+    if f_low is None or spec.f_low_max_hz is None or f_low <= spec.f_low_max_hz:
         raise ValueError(
             f"At no starving length does the ring swing rail to rail over the whole of "
             f"vctrl = {spec.vctrl_min} V to {spec.vctrl_max} V.")

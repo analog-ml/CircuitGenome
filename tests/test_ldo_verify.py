@@ -75,6 +75,19 @@ def test_benches_bias_at_the_current_the_sizer_chose(monkeypatch):
     assert decks and all(f"ibias dc {result.ibias_a}" in deck for deck in decks)
 
 
+def test_an_ldo_without_a_vin_port_is_benched_from_vdd_alone(monkeypatch):
+    """A PMOS pass device draws from the one supply net.  Driven at ``vaux``,
+    that net would give the pass device another input than the spec's."""
+    with_vaux = replace(SPEC, vaux=SPEC.vdd + 1.0)
+    result = size_ldo(_circuit(*MIRROR_EA), _tech(), with_vaux)
+    decks: list[str] = []
+    monkeypatch.setattr(verify, "run", lambda deck: decks.append(deck))
+    monkeypatch.setattr(verify, "run_capture", lambda deck: decks.append(deck))
+    simulate_ldo(to_flat_spice(_circuit(*MIRROR_EA)), result, _tech(), with_vaux)
+    assert decks and all(f"Vsup vdd 0 dc {SPEC.vdd}" in deck and "Vin " not in deck
+                         for deck in decks)
+
+
 def _load_step_with(monkeypatch, vout_after):
     """The load-step bench's deck and reading when ngspice returns ``vout``
     at 1.8 V before the step and ``vout_after`` from the step on."""

@@ -11,8 +11,17 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ## [Unreleased]
 
+### Changed
+
+- 🔧 CI gives the test suite 90 minutes; on slower runners it took over 60 ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
+
 ### Fixed
 
+- 🐛 An LDO with no `vin` net leaves `vaux` out, in the sizer and in the bench alike ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
+- 🐛 A StrongARM's predicted energy counts both of its input pair's drains ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
+- 🐛 A sample-and-hold's predicted acquisition no longer grows with `t_track` ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
+- 🐛 The sample-and-hold bench reads the same acquisition time on a longer phase ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
+- 🐛 `size_vco` raises `ValueError`, not `TypeError`, for a ring that does not swing ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
 - 🐛 The filter sizer no longer returns a bias current past the power bound ([#564](https://github.com/analog-ml/CircuitGenome/pull/564)).
 - 🐛 A bandgap spec outside the PNP table or under 5 °C wide is refused, not mis-sized ([#564](https://github.com/analog-ml/CircuitGenome/pull/564)).
 - 🐛 A failed start-up run is no longer reported as a bandgap that does not start up ([#564](https://github.com/analog-ml/CircuitGenome/pull/564)).

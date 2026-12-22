@@ -27,6 +27,8 @@ reference device needs to carry ``ibias``, read from the same table.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from circuitgenome.synthesizer.models import SynthesizedCircuit
@@ -46,8 +48,11 @@ HOLD_NET, OUT_NET = "net_hold", "out"
 MASTER_REF = "mnref_bias_gen"
 #: How long the input takes to cross the range in the acquisition step, in s.
 STEP_EDGE_S = 1e-9
-#: How many time steps the acquisition is followed in, over the track phase.
-ACQUISITION_STEPS = 1500
+#: The acquisition's first time step in s, a tenth of the input's edge, and
+#: how much longer each step is than the one before.  A step is then about
+#: that share of the time already followed, whatever the track phase's
+#: length: the output moves fast at first and ever more slowly as it settles.
+FIRST_STEP_S, STEP_GROWTH = STEP_EDGE_S / 10.0, 0.0025
 #: The most halvings of one such step when it would move a node too far.
 _MAX_HALVINGS = 6
 #: The end of the track phase, as a fraction of it.  An output that comes
@@ -72,6 +77,24 @@ def acquired_at(time_s: np.ndarray, output_v: np.ndarray, spec: SampleHoldSpec) 
     if settled is None or settled - time_s[0] > (1.0 - LATE_FRACTION) * spec.t_track:
         return None
     return float(settled - time_s[0])
+
+
+def step_times(t_track: float) -> np.ndarray:
+    """The instants a step response is followed at, over one track phase.
+
+    The steps start at :data:`FIRST_STEP_S` and each is :data:`STEP_GROWTH`
+    longer than the one before, so they do not depend on the track phase's
+    length: a longer phase is followed with the same steps, and more of
+    them.  Only the last one is fitted, to end with the phase.
+
+    :param t_track: the track phase's length in s.
+    :returns: the instants in s, from 0 to ``t_track``.
+    """
+    growth = math.log1p(STEP_GROWTH)
+    count = max(1, round(math.log1p(STEP_GROWTH * t_track / FIRST_STEP_S) / growth))
+    times = FIRST_STEP_S * np.expm1(growth * np.arange(count + 1)) / STEP_GROWTH
+    times[-1] = t_track
+    return times
 
 
 class TrackingCircuit:
@@ -133,18 +156,19 @@ class TrackingCircuit:
         """The output while the input steps from one level to another.
 
         The circuit starts at rest on ``v_from`` and is followed for one
-        track phase.  A time step that would move a node more than the
-        network's settling limit is taken in halves.
+        track phase, at the instants of :func:`step_times`.  A time step that
+        would move a node more than the network's settling limit is taken in
+        halves.
 
         :param v_from: the input before the step, in V.
         :param v_to: the input after it, in V.
         :returns: ``(times in s from the step's start, output in V)``.
         """
-        step_s = self.spec.t_track / ACQUISITION_STEPS
+        times = step_times(self.spec.t_track)
         x, held = self._at_rest(v_from), self._held(v_from)
-        times, output = [0.0], [float(x[self._out])]
-        for k in range(1, ACQUISITION_STEPS + 1):
-            reached = min(k * step_s / STEP_EDGE_S, 1.0)
+        output = [float(x[self._out])]
+        for step_s, time_s in zip(np.diff(times), times[1:]):
+            reached = min(time_s / STEP_EDGE_S, 1.0)
             target = self._held(v_from + (v_to - v_from) * reached)
             for halvings in range(_MAX_HALVINGS + 1):
                 parts, moved, at, ok = 2 ** halvings, x, held, True
@@ -159,9 +183,8 @@ class TrackingCircuit:
                 if ok:
                     break
             x, held = moved, target
-            times.append(k * step_s)
             output.append(float(x[self._out]))
-        return np.array(times), np.array(output)
+        return times, np.array(output)
 
     def acquisition_time(self) -> float | None:
         """How long the output takes to settle after a full-range step.

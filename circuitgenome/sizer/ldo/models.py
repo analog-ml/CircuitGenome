@@ -8,7 +8,7 @@ with the criteria a design run ranks its accepted LDOs by
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..models import MetricDef
 
@@ -54,7 +54,9 @@ class LdoSpec:
         sit from its target at DC, at either load.
     :param vaux: The error amplifier's own supply in V, above ``vdd``;
         ``None`` when it runs from ``vdd``.  Only an LDO whose pass device
-        draws from a separate ``vin`` uses it.
+        draws from a separate ``vin`` uses it: one without has a single
+        supply, and the sizer and the bench leave ``vaux`` out for it
+        (:meth:`without_unused_vaux`).
     :raises ValueError: when the operating point cannot be regulated: ``vout``
         not between ``vref`` and ``vdd``, the load range empty or negative,
         or ``vaux`` not above ``vdd``.
@@ -103,6 +105,18 @@ class LdoSpec:
         """The error amplifier's supply in V, the level of the ``vdd!`` rail:
         ``vaux`` when given, else ``vdd``."""
         return self.vaux if self.vaux is not None else self.vdd
+
+    def without_unused_vaux(self, has_vin: bool) -> "LdoSpec":
+        """The spec as one LDO reads it.  An LDO with no ``vin`` net has a
+        single supply net, which its pass device draws the load from, so it
+        runs from ``vdd`` alone and ``vaux`` does not apply to it.
+
+        :param has_vin: whether the LDO's pass device draws from a ``vin``
+            net of its own, apart from the error amplifier's rail.
+        :returns: this spec, or a copy with ``vaux`` unset for an LDO that
+            cannot use it.
+        """
+        return self if has_vin or self.vaux is None else replace(self, vaux=None)
 
     @property
     def feedback_ratio(self) -> float:

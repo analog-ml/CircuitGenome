@@ -167,6 +167,18 @@ def test_a_low_ceiling_lengthens_the_starving_devices():
         size_vco(_vco(*BOTH), _tech(), replace(SPEC, f_low_max_hz=1e6))
 
 
+@pytest.mark.parametrize("f_low_max_hz", [None, 250e6])
+def test_a_ring_that_swings_only_at_the_ends_of_the_range_does_not_size(monkeypatch, f_low_max_hz):
+    """A ring with a frequency at both ends of the control range and none
+    somewhere between is refused for its swing, with or without a ceiling on
+    the frequency at ``vctrl_min``.  One starving length keeps the test short."""
+    every_length = _Sizer.starving_lengths
+    monkeypatch.setattr(_Sizer, "starving_lengths", lambda self: every_length(self)[:1])
+    monkeypatch.setattr(_Sizer, "tuning", lambda self, l_um: None)
+    with pytest.raises(ValueError, match="At no starving length does the ring swing rail"):
+        size_vco(_vco(*BOTH), _tech(), replace(SPEC, f_low_max_hz=f_low_max_hz))
+
+
 def test_a_vctrl_min_under_threshold_is_bias_infeasible():
     result = size_vco(_vco(*BOTH), _tech(), replace(SPEC, vctrl_min=0.5))
     assert not result.bias_feasible and not result.transistors
