@@ -22,7 +22,7 @@ from circuitgenome.synthesizer.compatibility import (
     untapped_branch_is_dc_defined,
 )
 from circuitgenome.synthesizer.loader import load_bias_legs, load_modules, load_topologies
-from circuitgenome.synthesizer.synthesizer import enumerate_circuits, synthesize
+from circuitgenome.synthesizer.synthesizer import build_circuit, enumerate_circuits, synthesize
 from circuitgenome.synthesizer.netlist import to_flat_spice, to_hierarchical_spice
 
 
@@ -1187,6 +1187,24 @@ def test_prune_tail_current_keeps_variant_for_tail_consuming_input_pair():
     tail_variant = by_name[CANONICAL_TAIL_CURRENT_VARIANT]
 
     assert prune_tail_current(tail_variant, input_pair) is tail_variant
+
+
+@pytest.mark.parametrize("template, placeholder", [
+    ("two_stage_opamp_single_ended", "tail_current_absent"),
+    ("two_stage_opamp_fully_differential", "cmfb_absent"),
+])
+def test_build_circuit_accepts_its_own_output_with_a_pruned_slot(template, placeholder):
+    """A slot pruned to its empty placeholder -- an inverter-based input's
+    unused tail current, a single-ended load's unused CMFB -- passes the
+    filters again, so the circuit's own variants rebuild it as it was."""
+    topology = next(t for t in load_topologies() if t.name == template)
+    circuit = next(
+        c for c in enumerate_circuits(topology, load_modules(),
+                                      {"include_unsupported": True, "include_infeasible": True})
+        if any(v.name == placeholder for v in c.variant_map.values()))
+    rebuilt = build_circuit(topology, circuit.variant_map)
+    assert rebuilt is not None
+    assert (rebuilt.name, rebuilt.devices) == (circuit.name, circuit.devices)
 
 
 def test_prune_tail_current_empties_variant_for_inverter_based_input():

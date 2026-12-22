@@ -1,3 +1,4 @@
+import itertools
 import random
 
 import pytest
@@ -11,7 +12,7 @@ from circuitgenome.recognizer import subcircuit_recognizer
 from circuitgenome.recognizer.models import PatternDef, PatternDevice
 from circuitgenome.recognizer.subcircuit_recognizer import (
     _check_same_net, _find_assignments, load_patterns, recognize)
-from circuitgenome.recognizer.functional_block_recognizer import assign_slots
+from circuitgenome.recognizer.functional_block_recognizer import assign_slots, group_by_category
 
 from tests.synthesized import make_circuit
 
@@ -786,3 +787,90 @@ def test_large_cmfb_pattern_search_stays_small(monkeypatch):
     assert [sorted(d.ref for d in ways[0].values()) for ways in matches] == [
         [f"m{i}_cmfb" for i in range(1, 10)]]
     assert calls < 100_000, f"{calls} same_net checks: the search is no longer pruning early"
+
+
+# --- topology-free mode -------------------------------------------------------
+
+def _best_guesses(circuit):
+    """What topology-free grouping reads of a synthesized circuit.
+
+    :param circuit: The circuit.
+    :returns: Block name -> category -> the names of its kept candidates;
+              the gain stages first, in signal order.
+    """
+    parsed = parse(to_flat_spice(circuit))
+    groups = group_by_category(recognize(parsed), parsed).groups
+    return {cb: {cat: [s.name for s in structs] for cat, structs in cats.items()}
+            for cb, cats in groups.items()}
+
+
+def _built_from(circuit, stages):
+    """The blocks a circuit was built from, as topology-free grouping names them.
+
+    :param circuit: The circuit.
+    :param stages: Its template's number of gain stages.
+    :returns: Block name -> category -> its variants' names (sorted for a
+              stage with two halves), for the gain stages and any output stage.
+    """
+    vm = circuit.variant_map
+    tail = vm["tail_current"].name
+    first = {"input_pair": vm["input_pair"].name, "load": vm["load"].name,
+             **({} if tail.endswith("_absent") else {"tail_current": tail})}
+    blocks = {"gain_stage_1": {cat: [name] for cat, name in first.items()}}
+    for number, prefix in ((2, "second_stage"), (3, "third_stage")):
+        if number <= stages:
+            blocks[f"gain_stage_{number}"] = {"amplification_stage": sorted(
+                v.name for slot, v in vm.items() if slot.startswith(prefix))}
+    buffers = sorted(v.name for slot, v in vm.items() if slot.startswith("output_stage"))
+    if buffers:
+        blocks["output_stage_block"] = {"output_stage": buffers}
+    return blocks
+
+
+def _sample_circuits(topology, count, seed):
+    """A few circuits of a template, from seeded random variant choices.
+
+    Enumerating a large template up to a sample takes minutes, so each try
+    offers the enumerator three random variants per category and keeps the
+    first circuit it builds from them.
+
+    :param topology: The template.
+    :param count: How many circuits to return.
+    :param seed: The random seed.
+    :returns: Up to ``count`` circuits, the opt-in variants included.
+    """
+    modules, rng, circuits = load_modules(), random.Random(seed), []
+    categories = {slot.category for slot in topology.slots if modules.get(slot.category)}
+    for _ in range(400):
+        pools = {cat: rng.sample(modules[cat], min(3, len(modules[cat]))) for cat in sorted(categories)}
+        try:
+            circuit = next(enumerate_circuits(topology, pools, _INCLUDE_UNSUPPORTED), None)
+        except ValueError:      # a bias-infeasible pick, which the enumerator drops
+            continue
+        if circuit is not None and circuit.name not in {c.name for c in circuits}:
+            circuits.append(circuit)
+            if len(circuits) == count:
+                break
+    return circuits
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("topology", load_topologies(), ids=lambda t: t.name)
+def test_topology_free_grouping_reads_the_blocks_a_circuit_was_built_from(topology):
+    """Without a template, the groups hold the circuit's gain stages in signal
+    order and no others, and each one's best guess is the variant it was built
+    from: the input pair, the load, the tail current (none behind a tail-less
+    input pair), every later stage, and any output buffer.  Three circuits a
+    template, the opt-in variants included."""
+    stages = topology.config["stages"]
+    circuits = _sample_circuits(topology, 3, seed=stages)
+    assert len(circuits) == 3
+    for circuit in circuits:
+        guesses = _best_guesses(circuit)
+        assert list(guesses)[:stages] == [f"gain_stage_{n}" for n in range(1, stages + 1)]
+        assert not any(cb.startswith("gain_stage_") for cb in list(guesses)[stages:])
+        best = {cb: {cat: sorted(names if cb != "gain_stage_1" else names[:1])
+                     for cat, names in cats.items()}
+                for cb, cats in guesses.items()
+                if cb.startswith("gain_stage_") or cb == "output_stage_block"}
+        assert best == _built_from(circuit, stages), circuit.name

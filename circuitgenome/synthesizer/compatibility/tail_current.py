@@ -54,6 +54,8 @@ import dataclasses
 from ..models import ModuleVariant
 
 CANONICAL_TAIL_CURRENT_VARIANT = "current_mirror_tail_pmos"
+#: The empty placeholder :func:`prune_tail_current` leaves in the slot.
+PRUNED_TAIL_CURRENT_VARIANT = "tail_current_absent"
 
 
 def _input_pair_uses_tail(input_pair: ModuleVariant) -> bool:
@@ -71,12 +73,15 @@ def is_tail_current_compatible(variant_map: dict[str, ModuleVariant]) -> bool:
     ``tail`` -- ``tail_current.out`` drives nothing, so only
     :data:`CANONICAL_TAIL_CURRENT_VARIANT` is allowed through -- the other 5
     variants would otherwise be enumerated as duplicate no-op circuits.
-    A template with no ``tail_current`` slot (a comparator's tail is a
-    ``clocked_tail``) is unaffected.
+    The placeholder :func:`prune_tail_current` leaves passes too, so
+    :func:`~circuitgenome.synthesizer.synthesizer.build_circuit` accepts the
+    variants of a circuit it built.  A template with no ``tail_current``
+    slot (a comparator's tail is a ``clocked_tail``) is unaffected.
     """
     if "tail_current" not in variant_map or _input_pair_uses_tail(variant_map["input_pair"]):
         return True
-    return variant_map["tail_current"].name == CANONICAL_TAIL_CURRENT_VARIANT
+    return variant_map["tail_current"].name in (CANONICAL_TAIL_CURRENT_VARIANT,
+                                                PRUNED_TAIL_CURRENT_VARIANT)
 
 
 def prune_tail_current(variant: ModuleVariant, input_pair: ModuleVariant) -> ModuleVariant:
@@ -91,4 +96,4 @@ def prune_tail_current(variant: ModuleVariant, input_pair: ModuleVariant) -> Mod
     """
     if _input_pair_uses_tail(input_pair):
         return variant
-    return dataclasses.replace(variant, name="tail_current_absent", ports=[], devices=[])
+    return dataclasses.replace(variant, name=PRUNED_TAIL_CURRENT_VARIANT, ports=[], devices=[])

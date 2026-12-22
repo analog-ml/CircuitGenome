@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from circuitgenome.synthesizer.compatibility import (
     is_cmfb_compatible,
     is_combination_valid,
+    is_compensation_compatible,
     is_half_symmetric,
     is_load_branch_compatible,
     is_output_type_compatible,
@@ -143,6 +144,12 @@ def explain_incompatibility(topology: TopologyTemplate, variant_map: dict[str, M
             "the sensing stage's signal device needs a gate level outside the "
             "input pair's output window; the stage-interface DC level is "
             "unreachable (is_stage_interface_compatible)."
+        )
+    if not is_compensation_compatible(topology, variant_map):
+        reasons.append(
+            "a compensation network wraps a stage chain that is non-inverting "
+            "with gain: positive feedback, not compensation "
+            "(is_compensation_compatible)."
         )
     if not is_half_symmetric(topology, variant_map):
         reasons.append(

@@ -393,7 +393,9 @@ def recognize(
               :class:`~circuitgenome.recognizer.models.RecognizedStructure` per
               accepted candidate (level-0 primitives, level-1+ composites, and
               MVP composites) and ``unrecognized_devices`` = every netlist
-              device that is not part of *any* accepted candidate's device set.
+              device that no functional candidate (one with a ``category``)
+              holds.  The primitives are left out of that: every device fits
+              one, so counting them would leave the list always empty.
               A candidate whose pattern fits its devices more than one way
               round carries the other ways as its
               :attr:`~circuitgenome.recognizer.models.RecognizedStructure.mirrors`.
@@ -453,15 +455,13 @@ def recognize(
 
     # Non-exclusive level-0 pass: MVP composites (no children, not exclusive)
     # These run the original single-pass algorithm unchanged.
-    claimed_refs = {d.ref for s in all_structures for d in s.devices}
     for pattern in [p for p in by_level.get(0, []) if not p.exclusive]:
         counter = instance_counters.setdefault(pattern.name, count())
         for ways in _find_assignments(pattern, netlist.devices):
             s = _structure_of(pattern, ways, netlist, [], counter)
-            if s is None:
-                continue
-            all_structures.append(s)
-            claimed_refs.update(d.ref for d in s.devices)
+            if s is not None:
+                all_structures.append(s)
 
-    unrecognized = [d for d in netlist.devices if d.ref not in claimed_refs]
+    in_a_block = {d.ref for s in all_structures if s.category is not None for d in s.devices}
+    unrecognized = [d for d in netlist.devices if d.ref not in in_a_block]
     return SubcircuitRecognitionResult(structures=all_structures, unrecognized_devices=unrecognized)

@@ -8,7 +8,8 @@ from itertools import islice
 import pytest
 
 from circuitgenome.designer import DesignSolution, design
-from circuitgenome.designer.designer import _best_points, _evaluate_candidate
+from circuitgenome.designer.designer import _best_points, _evaluate_candidate, _write_report
+from circuitgenome.designer.models import DesignReport
 from circuitgenome.sizer import (
     BEST_CRITERIA,
     analytic_gain_gate,
@@ -393,6 +394,24 @@ def test_best_points_follow_the_best_criteria():
     assert {crit: s.name for crit, s in best.items()} == {
         "highest_gain": "c", "highest_gbw": "b", "highest_phase_margin": "b",
         "lowest_power": "c", "most_robust": "b"}
+
+
+def test_report_json_names_each_best_point_by_its_template_and_circuit(tmp_path):
+    """Two templates each number their circuits from circuit_0001, so the
+    name alone does not say which design won: report.json gives the
+    template too, as the folder its netlist is written in."""
+    def solution(topology, gain_db):
+        return DesignSolution(name="circuit_0003", topology=topology, variants={},
+                              metrics={"gain_db": gain_db}, margins={"gain_db": 0.1},
+                              worst_margin=0.1, netlist_path="")
+
+    one_stage, two_stage = solution("one_stage_opamp", 40.0), solution(_TOPO, 80.0)
+    report = DesignReport(spec={}, tech="gf180mcu_3v3", solutions=[one_stage, two_stage],
+                          best_points={"highest_gain": two_stage, "most_robust": one_stage})
+    _write_report(report, tmp_path)
+    data = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert data["best_points"] == {"highest_gain": f"{_TOPO}/circuit_0003",
+                                   "most_robust": "one_stage_opamp/circuit_0003"}
 
 
 # ---------------------------------------------------------------------------

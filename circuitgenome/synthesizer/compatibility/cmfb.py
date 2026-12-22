@@ -44,6 +44,8 @@ from ..models import ModuleVariant
 from .compensation import stage_inversions
 
 CANONICAL_CMFB_VARIANT = "resistive_sense_cmfb_pmos_mirror"
+#: The empty placeholder :func:`prune_cmfb` leaves in the slot.
+PRUNED_CMFB_VARIANT = "cmfb_absent"
 _CMFB_CONSUMING_CARDINALITY = "differential"
 
 
@@ -67,14 +69,16 @@ def is_cmfb_compatible(variant_map: dict[str, ModuleVariant]) -> bool:
     gates -- the diode is their mirror reference. For every other ``load``,
     ``cmfb.out`` drives nothing, so only :data:`CANONICAL_CMFB_VARIANT` is
     allowed through -- the others would be enumerated as duplicate no-op
-    circuits.
+    circuits -- and the placeholder :func:`prune_cmfb` leaves, so
+    :func:`~circuitgenome.synthesizer.synthesizer.build_circuit` accepts the
+    variants of a circuit it built.
     """
     if "cmfb" not in variant_map:
         return True
     load, cmfb = variant_map["load"], variant_map["cmfb"]
     if load.output_cardinality == _CMFB_CONSUMING_CARDINALITY:
         return _gated_device_types(load) == {_output_diode_type(cmfb)}
-    return cmfb.name == CANONICAL_CMFB_VARIANT
+    return cmfb.name in (CANONICAL_CMFB_VARIANT, PRUNED_CMFB_VARIANT)
 
 
 def has_cm_control(variant_map: dict[str, ModuleVariant]) -> bool:
@@ -104,7 +108,7 @@ def prune_cmfb(variant: ModuleVariant, load: ModuleVariant) -> ModuleVariant:
     """
     if load.output_cardinality == _CMFB_CONSUMING_CARDINALITY:
         return variant
-    return dataclasses.replace(variant, name="cmfb_absent", ports=[], devices=[])
+    return dataclasses.replace(variant, name=PRUNED_CMFB_VARIANT, ports=[], devices=[])
 
 
 # Per-variant gate rewiring that flips the CMFB amplifier's comparison

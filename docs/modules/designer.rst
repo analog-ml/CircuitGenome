@@ -212,7 +212,10 @@ Example output
 
 Here 9 of the 12 variants biased and simulated cleanly but missed the gain
 target, and the 3 survivors were exported.  ``report.json`` holds each survivor's
-full record — measured metrics, per-spec margins, and its netlist path:
+full record — measured metrics, per-spec margins, and its netlist path — and
+names each best point ``<template>/<circuit>``, as the summary does: every
+template numbers its circuits from ``circuit_0001``, and its netlists are in a
+folder of its own:
 
 .. code-block:: text
 

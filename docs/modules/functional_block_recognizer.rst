@@ -15,8 +15,9 @@ connectivity scoring.  It runs in two modes:
 - **Topology-free mode**
   (:func:`~circuitgenome.recognizer.functional_block_recognizer.group_by_category`) —
   without a template, structures are grouped by ``circuit_block`` and
-  ``category`` using external-port adjacency as the disambiguation signal, for
-  recognition of arbitrary netlists with unknown net names.
+  ``category``, and the signal is followed from the circuit's inputs to tell
+  the real blocks from the overlapping candidates, for recognition of
+  arbitrary netlists with unknown net names.
 
 Together, SR + FBR support round-trip recognition of every topology template
 the synthesizer produces.
@@ -104,26 +105,20 @@ stage (``gain_stage_2``), the bias network (``bias``), compensation
 ``gain_stage_1``, the second-stage patterns ``gain_stage_2``) and copied onto
 every match, so they are available with no template. Stage numbers beyond the
 YAML tags — ``gain_stage_3`` and up — aren't authored; Pass 3 below derives them
-by splitting a block that holds several stages.
+by following the signal from one stage to the next.
 
 :func:`~circuitgenome.recognizer.functional_block_recognizer.group_by_category`
 buckets the candidates ``circuit_block`` → ``category`` and ranks the candidates
-in each category so the first one is the best guess. The ranking signal is
-**external-port adjacency** — how many of a structure's pins connect directly to
-a subcircuit external port — which works because real functional blocks touch the
-circuit's I/O and bias ports in predictable ways.
+in each category so the first one is the best guess. SR's patterns overlap, so
+most categories hold many candidates: a bias device and a second-stage device
+also fit the differential-pair pattern, and a bias leg fits the common-source
+one. Three passes tell the real blocks from these by **following the signal**
+from the circuit's inputs to its output.
 
-That raw signal misranks a few cases, so three passes correct it before the
-result is returned.
-
-**Pass 1 — filter out spurious gain-stage matches.** SR's patterns overlap, so a
-bias transistor or an input-pair device can be re-matched by a gain-stage
-pattern. FBR drops any ``gain_stage_*`` candidate whose ``in`` or ``bias`` pin
-lands on an external port — a real gain stage takes its input from an internal
-net (the previous stage's output), not from ``ibias`` or a signal input. In
-single-category gain-stage blocks it additionally drops any candidate containing
-an NMOS whose source isn't ``gnd!``, which marks a cascode intermediate device
-rather than a rail-to-rail stage.
+**Pass 1 — filter out gain stages fed from outside.** FBR drops any
+``gain_stage_*`` candidate whose ``in`` or ``bias`` pin lands on an external
+port — a real gain stage takes its input from an internal net (the previous
+stage's output), not from ``ibias`` or a signal input.
 
 .. admonition:: Example
 
@@ -131,41 +126,48 @@ rather than a rail-to-rail stage.
    gate (the ``in`` pin) on the external ``ibias`` port. A real gain stage's
    ``in`` is an internal net, so the candidate is dropped.
 
-**Pass 2 — rank the multi-category block (gain_stage_1).** ``gain_stage_1`` holds
-three categories at once — ``input_pair``, ``load``, ``tail_current`` — and here
-the raw external-port score is *inverted*: bias devices gate on ``ibias`` and sit
-on the supply rails, so they outscore the real functional devices. FBR corrects
-this in dependency order:
+**Pass 2 — the first stage (gain_stage_1).** ``gain_stage_1`` holds three
+categories at once — ``input_pair``, ``load``, ``tail_current`` — found in
+dependency order:
 
-1. **input_pair** — ranked by the number of *distinct* external ports its
-   ``in1``/``in2`` touch. The true pair has both signal inputs on two distinct
-   ports (score 2); a bias mirror has ``in1 = in2 = ibias`` (score 1); a spurious
-   stage pair has them on internal nets (score 0).
-2. **load** — candidates with ``in1``, ``in2``, or ``bias1`` on an external port
-   are dropped; among the rest, FBR prefers those whose ``in1``/``in2`` match the
-   winning input pair's ``out1``/``out2`` (following the signal chain).
-3. **tail_current** — candidates whose ``out`` is an external port are dropped;
-   among the rest, FBR prefers the one whose ``out`` matches the input pair's
-   ``tail`` net.
+1. **input_pair** — the one with the most of ``in1``/``in2`` on the circuit's
+   **inputs**: the external ports that only gates connect to.  An output is driven by a drain, ``ibias`` feeds a diode-connected device's
+   drain, and a supply carries sources; an input reaches nothing but gates.
+   This needs no port names.
+2. **load** — the candidate whose ``in1``/``in2`` are the input pair's
+   ``out1``/``out2``.
+3. **tail_current** — the candidate whose ``out`` is the input pair's ``tail``.
+   An input pair with no ``tail`` pin (the inverter-based one) has no tail
+   current.
 
 .. admonition:: Example
 
-   A bias mirror pair (both gates on ``ibias``) scores 1, while the true
-   differential pair (``in1``/``in2`` on two distinct signal ports) scores 2 — so
-   ranking by distinct external ports lifts the real pair above the bias mirror.
+   In a fully-differential op-amp the CMFB's sense pair also fits the
+   differential-pair pattern, with its inputs on ``outp`` and ``outn``: two
+   distinct external ports, like the real pair's ``in1`` and ``in2``. But the
+   second stage's drains drive ``outp`` and ``outn``, so they are not inputs,
+   and the real pair ranks first. A one-stage op-amp's load drains straight
+   into the external ``out`` port: it is found as the block on the input pair's
+   outputs.
 
-**Pass 3 — split a block that holds several stages.** A multi-stage op-amp lands
-its gain stages in one single-category block. FBR splits a ``gain_stage_*`` block
-that still has more than one candidate into consecutive ``gain_stage_N`` groups
-ordered by ascending external-port adjacency, so the stage driving the external
-output ends up in the highest-numbered group.
+**Pass 3 — follow the signal through the later stages.** The second stage is
+the ``amplification_stage`` candidate whose ``in`` is on the first stage's
+outputs (the load's ``out``, or its ``out1``/``out2``); the third is the one
+driven by the second's ``out``; and so on.  Each step keeps both halves of a fully-differential stage and drops two kinds
+of overlap: a pattern that matches only part of a larger stage's devices, and
+one that reuses a device an earlier stage already holds. A candidate off the
+chain is in no stage. An ``output_stage`` candidate is kept only where the
+last gain stage drives it and its ``out`` is an external port: a CMFB device
+sensing the outputs also fits the source-follower pattern, but drives nothing
+outside. The gain stages come first in the result, in signal order.
 
 .. admonition:: Example
 
-   A three-stage op-amp's ``gain_stage_2`` holds two ``common_source``
-   candidates. The one whose ``out`` is an internal net stays ``gain_stage_2``;
-   the one whose ``out`` reaches the external output port is promoted to
-   ``gain_stage_3``.
+   A three-stage op-amp's second stage is a non-inverting stage of four
+   devices; two of them also fit the common-source pattern, with ``in`` on the
+   first stage's output too. That pair is part of the larger match, so it is
+   dropped, and the third stage is the common-source stage the non-inverting
+   stage drives.
 
 The output,
 :class:`~circuitgenome.recognizer.models.CategoryGroupResult`, is the
