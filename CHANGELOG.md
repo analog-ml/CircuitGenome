@@ -11,6 +11,10 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ## [Unreleased]
 
+### Changed
+
+- 🔧 CI gives the test suite 90 minutes; on slower runners it took over 60 ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
+
 ### Fixed
 
 - 🐛 An LDO with no `vin` net leaves `vaux` out, in the sizer and in the bench alike ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
