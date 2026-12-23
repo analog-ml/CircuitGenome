@@ -194,17 +194,20 @@ optionally, maps them to a topology's named slots.
    circuitgenome recognize path/to/circuit.ckt \
      --topology two_stage_opamp_single_ended
 
-Sample output (topology-free, two-stage circuit)::
+Sample output (topology-free, a two-stage circuit with an active load; abridged
+at ``...``):
+
+.. code-block:: text
 
    Netlist: circuit_0001_flat.ckt
 
-   Recognized structures (6):
-     [input_pair]      differential_pair_pmos       (devices: m1_input_pair, m2_input_pair)
-     [load]            active_load_nmos             (devices: m1_load, m2_load)
-     [tail_current]    current_mirror_tail_pmos     (devices: m1_tail_current, m2_tail_current)
-     [bias_generation] diode_connected_mosfet_bias  (devices: mn1_bias_gen)
-     [second_stage]    common_source                (devices: mn_second_stage, mp_second_stage)
-     [compensation]    miller_cap                   (devices: c1_comp)
+   Recognized structures (61):
+     [None]  pmos  (devices: m1_input_pair)
+     [None]  pmos  (devices: m2_input_pair)
+     ...
+     [input_pair]  differential_pair_pmos  (devices: m1_input_pair, m2_input_pair)
+     [input_pair]  differential_pair_pmos  (devices: m2_tail_current, mp1_second_stage)
+     ...
 
    Unrecognized devices: none
 
@@ -216,15 +219,23 @@ Sample output (topology-free, two-stage circuit)::
        tail_current                      current_mirror_tail_pmos  (devices: m1_tail_current, m2_tail_current)
 
      [gain_stage_2]
-       second_stage                      common_source  (devices: mn_second_stage, mp_second_stage)
+       amplification_stage               common_source_nmos  (devices: mn1_second_stage, mp1_second_stage)
 
      [bias]
-       bias_generation                   diode_connected_mosfet_bias  (devices: mn1_bias_gen)
+       bias_generation                   diode_connected_mosfet_bias  (devices: mnref_bias_gen, mn5_bias_gen, mp5_bias_gen, mn7_bias_gen, m1_tail_current)
 
      [compensation]
-       compensation                      miller_cap  (devices: c1_comp)
+       compensation                      miller_cap  (devices: c1_compensation)
 
-For a three-stage circuit the split pass automatically promotes the final gain stage::
+*Recognized structures* is every match SR found: each device's one-device
+primitive (``[None]``), and the overlapping candidates, such as a "pair" of a
+tail device and a second-stage device.  *Unrecognized devices* are the devices
+no functional block covers.  The groups keep the blocks on the signal chain,
+best guess first (:doc:`../modules/functional_block_recognizer`).  A
+three-stage circuit's later stages follow the chain too: the second stage is
+the one the first stage's outputs drive, the third the one the second drives:
+
+.. code-block:: text
 
    Functional block groups (topology-free):
 
@@ -234,28 +245,29 @@ For a three-stage circuit the split pass automatically promotes the final gain s
        tail_current                      current_mirror_tail_pmos  (devices: m1_tail_current, m2_tail_current)
 
      [gain_stage_2]
-       second_stage                      common_source  (devices: mn1_second_stage, mp1_second_stage)
+       amplification_stage               noninverting_stage_nmos  (devices: mn1_second_stage, mp1_second_stage, mp2_second_stage, mn2_second_stage)
 
      [gain_stage_3]
-       second_stage                      common_source  (devices: mn1_third_stage, mp1_third_stage)
+       amplification_stage               common_source_nmos  (devices: mn1_third_stage, mp1_third_stage)
+     ...
 
-     [bias]
-       bias_generation                   diode_connected_mosfet_bias  (devices: mn1_bias_gen)
+Sample output (topology mode, the same two-stage circuit; abridged at ``...``):
 
-     [compensation]
-       compensation                      miller_cap  (devices: c1_comp1)
-
-Sample output (topology mode)::
-
-   ... (same recognized structures as above) ...
+.. code-block:: text
 
    Slot assignments (topology: two_stage_opamp_single_ended):
      input_pair                        differential_pair_pmos  (devices: m1_input_pair, m2_input_pair)
      load                              active_load_nmos  (devices: m1_load, m2_load)
      tail_current                      current_mirror_tail_pmos  (devices: m1_tail_current, m2_tail_current)
-     bias_gen                          diode_connected_mosfet_bias  (devices: mn1_bias_gen)
-     second_stage                      common_source  (devices: mn_second_stage, mp_second_stage)
-     compensation                      miller_cap  (devices: c1_comp)
+     bias_gen                          diode_connected_mosfet_bias  (devices: mnref_bias_gen, mn5_bias_gen, mp5_bias_gen, mn7_bias_gen, m1_tail_current)
+     compensation                      miller_cap  (devices: c1_compensation)
+     second_stage                      common_source_nmos  (devices: mn1_second_stage, mp1_second_stage)
+
+   Unassigned structures (55):
+     ...
+
+A netlist the parser cannot read is reported as an error, with the parser's
+reason, and the command exits with status 1.
 
 Options
 ~~~~~~~

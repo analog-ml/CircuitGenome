@@ -124,8 +124,10 @@ class SubcircuitRecognitionResult:
                         satisfies a smaller, unrelated pattern. SR reports
                         every candidate; it does not pick a winner. Layer 2
                         (FBR) resolves overlaps using topology context.
-    :param unrecognized_devices: Devices matched by *no* pattern. For a
-                                  netlist produced by
+    :param unrecognized_devices: Devices that no functional pattern (one
+                                  with a ``category``) covers.  Every device
+                                  also fits a one-device primitive, which
+                                  does not count.  For a netlist produced by
                                   :func:`~circuitgenome.synthesizer.netlist.to_flat_spice`
                                   from a known
                                   :class:`~circuitgenome.synthesizer.models.SynthesizedCircuit`,

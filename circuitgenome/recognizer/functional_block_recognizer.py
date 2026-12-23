@@ -12,24 +12,12 @@ Two modes:
 
 * **Topology-free mode** (:func:`group_by_category`): no topology needed.
   Groups SR structures by :attr:`~.models.RecognizedStructure.circuit_block`
-  (outer) and :attr:`~.models.RecognizedStructure.category` (inner) using a
-  three-pass algorithm: (1) filter pass for single-category ``gain_stage_*``
-  blocks — three classes of spurious candidates are dropped: (A) ``in`` pin on
-  an external port (bias nmos re-matched as a gain stage); (B) ``bias`` pin on
-  an external port (bias mirror pmos re-matched); (C) any nmos device whose
-  source is not ``gnd!`` (cascode load devices); (2) multi-category
-  ``gain_stage_*`` pass (``gain_stage_1``) — re-sorts ``input_pair``
-  candidates by the count of distinct external ports among ``{in1, in2}`` (real
-  differential pairs have both signal inputs on distinct external ports; bias
-  mirrors and spurious stage-device pairs do not), then uses the top
-  ``input_pair`` result to guide ``load`` and ``tail_current`` via signal-chain
-  following (``load.in1/in2`` matched against ``input_pair.out1/out2``;
-  ``tail_current.out`` matched against ``input_pair.tail``), with external-port
-  exclusion filters applied to each category first; (3) split pass —
-  single-category ``gain_stage_*`` blocks with more than one remaining candidate
-  are split into consecutive ``gain_stage_N`` groups ordered by ascending
-  external-port adjacency, enabling disambiguation of three-stage opamp stages
-  without a topology.
+  (outer) and :attr:`~.models.RecognizedStructure.category` (inner), and
+  follows the signal from the circuit's inputs to tell the real blocks from
+  SR's overlapping candidates: the input pair is the one driven by the
+  circuit's inputs (:func:`_input_nets`), the load and the tail current are
+  the ones on its outputs and its tail, and each later gain stage is the one
+  driven by the stage before it (:func:`_follow_gain_stages`).
 """
 from __future__ import annotations
 
@@ -105,6 +93,83 @@ def _external_port_score(structure: RecognizedStructure, external_ports: set[str
     return sum(1 for net in structure.pins.values() if net in external_ports)
 
 
+def _input_nets(netlist: ParsedNetlist) -> set[str]:
+    """The circuit's signal inputs: its external ports that only gates touch.
+
+    An output is driven by a drain, a bias pin feeds a diode-connected
+    device's drain, and a supply carries sources; an input reaches nothing
+    but gates.  So this needs no port names.
+
+    :param netlist: The parsed netlist.
+    :returns: The external ports no drain, source, bulk or two-terminal
+              device connects to.
+    """
+    driven = {net for d in netlist.devices for terminal, net in d.terminals.items()
+              if terminal != "g"}
+    return set(netlist.external_ports) - driven
+
+
+def _stage_outputs(structure: RecognizedStructure) -> set[str]:
+    """The nets a first-stage block drives the next stage from.
+
+    :param structure: A ``load`` or ``input_pair`` candidate.
+    :returns: Its ``out`` net, or its ``out1``/``out2`` nets.
+    """
+    return {structure.pins[pin] for pin in ("out", "out1", "out2") if pin in structure.pins}
+
+
+def _refs(structure: RecognizedStructure) -> set[str]:
+    """The refs of a structure's devices.
+
+    :param structure: A candidate structure.
+    :returns: Its devices' refs.
+    """
+    return {d.ref for d in structure.devices}
+
+
+def _driven_by(
+    candidates: list[RecognizedStructure], outputs: set[str], held: set[str],
+) -> list[RecognizedStructure]:
+    """The candidates one step along the signal chain.
+
+    SR's patterns overlap, so beside the real stage a pattern also matches
+    part of its devices (a common-source pair inside a non-inverting stage),
+    or devices an earlier stage already holds; both are dropped.
+
+    :param candidates: The stage candidates to choose from.
+    :param outputs: The nets the stage before drives.
+    :param held: The refs of the devices earlier stages hold.
+    :returns: The candidates whose ``in`` pin is on ``outputs``, that use no
+              held device, and whose devices are not part of another such
+              candidate's: both halves of a fully-differential stage.
+    """
+    level = [s for s in candidates if s.pins.get("in") in outputs and not _refs(s) & held]
+    return [s for s in level if not any(_refs(s) < _refs(other) for other in level)]
+
+
+def _follow_gain_stages(
+    stages: list[RecognizedStructure], first_outputs: set[str],
+) -> list[list[RecognizedStructure]]:
+    """Order the later gain stages along the signal chain: the second stage
+    is driven by the first stage's outputs, the third by the second's, and
+    so on (:func:`_driven_by`).
+
+    :param stages: The ``amplification_stage`` candidates.
+    :param first_outputs: The nets the first stage drives the next stage from.
+    :returns: One list per stage after the first, in signal order: the
+              candidates of that stage.  A candidate off the chain (a bias or
+              CMFB device that also fits a gain-stage pattern) is in none.
+    """
+    chain: list[list[RecognizedStructure]] = []
+    held: set[str] = set()
+    outputs = first_outputs
+    while level := _driven_by(stages, outputs, held):
+        chain.append(level)
+        held |= {ref for s in level for ref in _refs(s)}
+        outputs = {s.pins["out"] for s in level if "out" in s.pins}
+    return chain
+
+
 def group_by_category(
     sr_result: SubcircuitRecognitionResult,
     netlist: ParsedNetlist,
@@ -118,25 +183,29 @@ def group_by_category(
     ``"load"``). Structures with ``circuit_block=None`` (primitives, structural
     composites) are excluded.
 
-    **Two-pass algorithm**:
+    The candidates of each category are ranked by how many of their pins
+    reach an external port, then three passes follow the signal:
 
-    1. *Filter pass* — for every ``gain_stage_*`` candidate that has an ``in``
-       pin, check whether that pin's net is an external port. Real gain stages
-       receive their input from an internal intermediate net (the previous
-       stage's output); spurious matches arise when an input-pair nmos or a
-       bias device is re-matched by a gain-stage pattern, putting ``in1``/
-       ``in2`` or ``ibias`` on the ``in`` pin. Removing those candidates
-       eliminates the majority of SR noise before the split pass.
+    1. *Filter pass* — a ``gain_stage_*`` candidate whose ``in`` or ``bias``
+       pin is an external port is dropped: a real stage takes its input from
+       the stage before it, not from a signal input or ``ibias``.
 
-    2. *Split pass* — ``gain_stage_*`` blocks that have exactly **one**
-       remaining category and more than one remaining candidate are split into
-       consecutive ``gain_stage_N`` groups ordered by ascending
-       :func:`_external_port_score`. The instance whose ``out`` pin connects to
-       the external output port scores highest and is promoted to the
-       highest-numbered stage. Blocks with multiple categories (e.g.
-       ``gain_stage_1`` which holds ``input_pair``, ``load``, and
-       ``tail_current``) are never split; their candidates are simply sorted
-       descending and the top-1 is the best topology-free guess.
+    2. *First-stage pass* (``gain_stage_1``) — the input pair is the
+       candidate with the most of ``in1``/``in2`` on the circuit's inputs
+       (:func:`_input_nets`): a CMFB pair sensing the outputs, or a bias
+       mirror on ``ibias``, also reaches external ports, but not those.  The
+       load is the candidate whose ``in1``/``in2`` are the input pair's
+       ``out1``/``out2``, and the tail current the one whose ``out`` is its
+       ``tail``; an input pair with no ``tail`` pin has no tail current.
+
+    3. *Chain pass* — the ``amplification_stage`` candidates are kept only
+       along the signal chain from the first stage's outputs
+       (:func:`_follow_gain_stages`), and numbered ``gain_stage_2``,
+       ``gain_stage_3``, ... in signal order.  An ``output_stage`` candidate
+       is kept only where the last gain stage drives it and it drives an
+       external port: a CMFB device sensing the outputs also fits the
+       source-follower pattern, but drives nothing outside.  The gain stages
+       come first in the result, in signal order.
 
     :param sr_result: Layer 1 output from
                        :func:`~.subcircuit_recognizer.recognize`.
@@ -157,145 +226,74 @@ def group_by_category(
         for cat in groups[cb]:
             groups[cb][cat].sort(key=lambda s: _external_port_score(s, ext), reverse=True)
 
-    # --- Filter pass: drop spurious gain_stage_* candidates ---
-    # Three classes of spurious gain-stage matches are eliminated:
-    #
-    # Class A — input-pair nmos / bias-reference nmos re-matched as gain stage:
-    #   'in' pin connects to an external port (in1, in2, ibias).
-    # Class B — pmos leg of magic_battery_bias re-matched as gain stage:
-    #   'bias' pin connects to an external port (ibias).
-    # Class C — cascode load devices re-matched as gain stage (e.g. nmos cascode
-    #   current source paired with diode-connected pmos cascode reference, drains
-    #   meeting at the cascode output node):
-    #   applied only to single-category gain_stage_* blocks (second_stage slots)
-    #   to avoid incorrectly filtering input-pair transistors (whose nmos source
-    #   connects to net_tail, not gnd!).
-    #   Any nmos device whose source terminal is not 'gnd!' indicates a cascode
-    #   intermediate device, not a rail-to-rail gain stage.
-    _GND = "gnd!"
+    # --- Filter pass: a gain-stage candidate fed from an external port is a
+    # bias or input device re-matched (its 'in' on a signal input or ibias, or
+    # its 'bias' on ibias) ---
     for cb in list(groups.keys()):
         if not cb.startswith("gain_stage_"):
             continue
-        single_cat = len(groups[cb]) == 1
         for cat in groups[cb]:
-            filtered = []
-            for s in groups[cb][cat]:
-                # Class A & B: pin-level external-port check
-                if s.pins.get("in") in ext or s.pins.get("bias") in ext:
-                    continue
-                # Class C: nmos source-terminal check (single-category blocks only)
-                if single_cat and any(
-                    d.type == "nmos" and d.terminals.get("s") != _GND
-                    for d in s.devices
-                ):
-                    continue
-                filtered.append(s)
-            groups[cb][cat] = filtered
+            groups[cb][cat] = [s for s in groups[cb][cat]
+                               if s.pins.get("in") not in ext and s.pins.get("bias") not in ext]
         groups[cb] = {cat: st for cat, st in groups[cb].items() if st}
     groups = {cb: cats for cb, cats in groups.items() if cats}
 
-    # --- Multi-category gain_stage_* pass (gain_stage_1: input_pair, load, tail_current) ---
-    # The global _external_port_score ranking is inverted for these categories because
-    # bias-generation devices gate on ibias (external) and share supply rails, outscoring
-    # the real functional devices. Apply category-specific corrections in dependency order:
-    # input_pair first, then load and tail_current using the input_pair result for
-    # signal-chain following.
-    #
-    # input_pair: re-sort by count of *distinct* external ports among {in1, in2}.
-    #   Real differential pair: in1/in2 → two distinct signal ports (score 2).
-    #   Bias mirror: in1=in2=ibias (score 1). Spurious stage-pmos pairs: in1/in2 on
-    #   internal nets (score 0).
-    # load: drop candidates where in1, in2, or bias1 connect to external ports (spurious
-    #   bias-gen matches with ibias gate). Among survivors, prefer those whose in1/in2
-    #   match the input_pair's out1/out2 (signal-chain connection).
-    # tail_current: drop candidates where out is external (spurious match driving the
-    #   circuit output instead of the internal tail node). Among survivors, prefer those
-    #   whose out matches the input_pair's tail pin.
-    for cb, categories in list(groups.items()):
-        if not cb.startswith("gain_stage_") or len(categories) == 1:
-            continue
-
-        # Pass 1: input_pair
-        if "input_pair" in categories:
-            categories["input_pair"] = sorted(
-                categories["input_pair"],
-                key=lambda s: (
-                    len(({s.pins.get("in1"), s.pins.get("in2")} - {None}) & ext),
-                    _external_port_score(s, ext),
-                ),
-                reverse=True,
-            )
-
-        # Derive expected nets from the top input_pair candidate for chain following
-        ip_top = categories["input_pair"][0] if categories.get("input_pair") else None
-        ip_outputs: set[str] = (
-            {ip_top.pins.get("out1"), ip_top.pins.get("out2")} - {None}
-            if ip_top else set()
+    # --- First-stage pass (gain_stage_1: input_pair, load, tail_current) ---
+    # The raw external-port ranking favours bias devices, which gate on ibias
+    # and sit on the rails.  The input pair is the one driven by the circuit's
+    # inputs; the load and the tail current are then the ones on its outputs
+    # and its tail.  Without an input pair the external-port filters stand in.
+    inputs = _input_nets(netlist)
+    first = groups.get("gain_stage_1", {})
+    if "input_pair" in first:
+        first["input_pair"].sort(
+            key=lambda s: (
+                len(({s.pins.get("in1"), s.pins.get("in2")} - {None}) & inputs),
+                len(({s.pins.get("in1"), s.pins.get("in2")} - {None}) & ext),
+                _external_port_score(s, ext),
+            ),
+            reverse=True,
         )
-        ip_tail: str | None = (
-            ip_top.pins.get("tail")
-            if ip_top and ip_top.pins.get("tail") not in ext else None
-        )
+    ip_top = first["input_pair"][0] if first.get("input_pair") else None
+    if "load" in first:
+        if ip_top is not None:
+            ip_outputs = {ip_top.pins.get("out1"), ip_top.pins.get("out2")}
+            first["load"] = [s for s in first["load"]
+                             if {s.pins.get("in1"), s.pins.get("in2")} == ip_outputs]
+        else:
+            first["load"] = [s for s in first["load"]
+                             if not {s.pins.get(p) for p in ("in1", "in2", "bias1")} & ext]
+    if "tail_current" in first:
+        if ip_top is not None:
+            tail = ip_top.pins.get("tail")
+            first["tail_current"] = [s for s in first["tail_current"]
+                                     if tail is not None and s.pins.get("out") == tail]
+        else:
+            first["tail_current"] = [s for s in first["tail_current"]
+                                     if s.pins.get("out") not in ext]
 
-        # Pass 2: load
-        if "load" in categories:
-            structs = [
-                s for s in categories["load"]
-                if s.pins.get("in1") not in ext
-                and s.pins.get("in2") not in ext
-                and s.pins.get("bias1") not in ext
-            ]
-            if ip_outputs:
-                structs = sorted(
-                    structs,
-                    key=lambda s: (
-                        sum(1 for p in ("in1", "in2") if s.pins.get(p) in ip_outputs),
-                        _external_port_score(s, ext),
-                    ),
-                    reverse=True,
-                )
-            categories["load"] = structs
+    # --- Chain pass: the later gain stages, in signal order from the first
+    # stage's outputs, then the output stage the last of them drives ---
+    first_outputs = (_stage_outputs(first["load"][0]) if first.get("load")
+                     else _stage_outputs(ip_top) if ip_top is not None else set())
+    later = [s for cb, cats in groups.items() if cb.startswith("gain_stage_") and cb != "gain_stage_1"
+             for s in cats.pop("amplification_stage", [])]
+    chain = _follow_gain_stages(later, first_outputs)
+    if "output_stage" in groups.get("output_stage_block", {}):
+        last_outputs = ({s.pins["out"] for s in chain[-1] if "out" in s.pins} if chain
+                        else first_outputs)
+        held = {ref for level in chain for s in level for ref in _refs(s)}
+        buffers = [s for s in groups["output_stage_block"]["output_stage"]
+                   if s.pins.get("out") in ext]
+        groups["output_stage_block"]["output_stage"] = _driven_by(buffers, last_outputs, held)
 
-        # Pass 3: tail_current
-        if "tail_current" in categories:
-            structs = [
-                s for s in categories["tail_current"] if s.pins.get("out") not in ext
-            ]
-            if ip_tail:
-                structs = sorted(
-                    structs,
-                    key=lambda s: (
-                        1 if s.pins.get("out") == ip_tail else 0,
-                        _external_port_score(s, ext),
-                    ),
-                    reverse=True,
-                )
-            categories["tail_current"] = structs
-
-        groups[cb] = {cat: st for cat, st in categories.items() if st}
+    stages = {"gain_stage_1": first} if first else {}
+    stages.update({f"gain_stage_{number}": {"amplification_stage": level}
+                   for number, level in enumerate(chain, start=2)})
+    groups = {**stages, **{cb: cats for cb, cats in groups.items()
+                           if not cb.startswith("gain_stage_")}}
+    groups = {cb: {cat: st for cat, st in cats.items() if st} for cb, cats in groups.items()}
     groups = {cb: cats for cb, cats in groups.items() if cats}
-
-    # --- Split pass: split single-category gain_stage_* blocks with >1 candidate ---
-    to_remove: list[tuple[str, str]] = []
-    to_add: list[tuple[str, str, list[RecognizedStructure]]] = []
-    for cb, categories in list(groups.items()):
-        if not cb.startswith("gain_stage_") or len(categories) != 1:
-            continue
-        base = int(cb.split("_")[-1])
-        (cat, structs) = next(iter(categories.items()))
-        if len(structs) <= 1:
-            continue
-        structs.sort(key=lambda s: _external_port_score(s, ext))
-        to_remove.append((cb, cat))
-        for i, s in enumerate(structs):
-            to_add.append((f"gain_stage_{base + i}", cat, [s]))
-
-    for cb, cat in to_remove:
-        del groups[cb][cat]
-        if not groups[cb]:
-            del groups[cb]
-    for cb, cat, structs in to_add:
-        groups.setdefault(cb, {})[cat] = structs
 
     return CategoryGroupResult(
         groups=groups,

@@ -18,6 +18,10 @@ for netlists with that common typo). Net and ref names are treated as
 arbitrary strings -- the parser makes no assumptions about ``to_flat_spice``'s
 own naming conventions (e.g. ``net_bias{N}`` or ``{ref}_{slot}``).
 
+As in SPICE, a line starting with ``*`` is a comment, a line starting with
+``+`` continues the line before it, and the ``.subckt``/``.ends`` keywords
+may be written in any case (:func:`_statements`).
+
 **Sized dialect.** The parser also accepts the sized dialect that real flows
 and the sizer emit:
 
@@ -71,6 +75,30 @@ DEFAULT_MODEL_MAP: dict[str, str] = {
 }
 
 
+def _statements(spice: str) -> list[str]:
+    """The netlist's statements: its lines with comments dropped and
+    continuation lines joined to the line they continue.
+
+    :param spice: The netlist text.
+    :returns: One string per statement.  A ``*`` line is a comment and is
+              dropped; a ``+`` line's tokens are added to the statement
+              before it, past any comment in between.
+    :raises ValueError: When a ``+`` line comes before any statement.
+    """
+    statements: list[str] = []
+    for raw in spice.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("*"):
+            continue
+        if line.startswith("+"):
+            if not statements:
+                raise ValueError(f"Continuation line continues no line: {raw!r}")
+            statements[-1] += " " + line[1:]
+        else:
+            statements.append(line)
+    return statements
+
+
 def _split_positional_params(tokens: list[str], line: str) -> tuple[list[str], dict[str, str]]:
     """Split a device line's trailing tokens into positionals and ``key=value`` params.
 
@@ -102,7 +130,9 @@ def parse(spice: str, model_map: dict[str, str] | None = None) -> ParsedNetlist:
     preserved resistor/capacitor value tokens.
 
     :param spice: A SPICE netlist string. The header keyword may be ``.subckt``
-                   or ``.suckt`` (common typo).
+                   or ``.suckt`` (common typo), in any case; ``*`` comment
+                   lines and ``+`` continuation lines are read as SPICE reads
+                   them (:func:`_statements`).
     :param model_map: Optional model-name → ``"nmos"``/``"pmos"`` table,
                        merged over :data:`DEFAULT_MODEL_MAP` (caller entries
                        win) and matched case-insensitively. Use it to teach the
@@ -114,8 +144,9 @@ def parse(spice: str, model_map: dict[str, str] | None = None) -> ParsedNetlist:
               parameters ride along on each
               :attr:`~circuitgenome.synthesizer.models.Device.params`.
     :raises ValueError: If a MOSFET line's model token is unknown, a device
-                         line has an unexpected token count/shape, or a bare
-                         token follows a ``key=value`` parameter.
+                         line has an unexpected token count/shape, a bare
+                         token follows a ``key=value`` parameter, or a ``+``
+                         line continues no line.
 
     Example::
 
@@ -139,14 +170,13 @@ def parse(spice: str, model_map: dict[str, str] | None = None) -> ParsedNetlist:
     devices: list[Device] = []
     referenced_nets: set[str] = set()
 
-    for line in spice.splitlines():
+    for line in _statements(spice):
         tokens = line.split()
-        if not tokens:
-            continue
-        if tokens[0] in (".subckt", ".suckt"):
+        keyword = tokens[0].lower()
+        if keyword in (".subckt", ".suckt"):
             name = tokens[1]
             external_ports = tokens[2:]
-        elif tokens[0] in (".ends", ".end"):
+        elif keyword in (".ends", ".end"):
             continue
         else:
             ref = tokens[0]

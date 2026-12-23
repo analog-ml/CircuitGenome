@@ -1,3 +1,5 @@
+import random
+
 import pytest
 
 from circuitgenome.synthesizer.compatibility import (
@@ -215,6 +217,35 @@ def test_explain_incompatibility(topologies, by_name):
         topologies["two_stage_opamp_fully_differential"], asymmetric
     )
     assert any("is_half_symmetric" in r for r in reasons5)
+
+
+def test_a_combination_the_compensation_filter_rejects_has_a_reason(topologies, by_name):
+    """Miller compensation around a non-inverting second stage with gain is
+    positive feedback."""
+    positive_feedback = _variant_map(by_name, {
+        "input_pair": "differential_pair_nmos",
+        "load": "active_load_pmos",
+        "tail_current": "current_mirror_tail_nmos",
+        "compensation": "miller_cap",
+        "second_stage": "differential_ota_second_stage",
+    })
+    topo = topologies["two_stage_opamp_single_ended"]
+    assert build_circuit(topo, positive_feedback) is None
+    reasons = explain_incompatibility(topo, positive_feedback)
+    assert any("is_compensation_compatible" in r for r in reasons)
+
+
+def test_every_combination_build_circuit_rejects_has_a_reason(modules, topologies):
+    """200 random variant choices per op-amp template: each one that does
+    not assemble into a circuit says why."""
+    rng = random.Random(0)
+    for topo in topologies.values():
+        slots = [s for s in topo.slots if modules.get(s.category)]
+        for _ in range(200):
+            variant_map = {s.name: rng.choice(modules[s.category]) for s in slots}
+            if build_circuit(topo, variant_map) is None:
+                assert explain_incompatibility(topo, variant_map), (
+                    topo.name, {slot: v.name for slot, v in variant_map.items()})
 
 
 def test_enumerate_circuits_count_unchanged_after_refactor(modules, topologies):

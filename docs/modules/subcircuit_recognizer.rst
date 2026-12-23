@@ -243,9 +243,10 @@ not pick a winner. For example, ``current_mirror_tail_nmos`` and
 ``diode_connected_mosfet_bias`` share the same 2-terminal diode-connected
 shape, so a single diode-connected NMOS may match the base template of both
 patterns; disambiguation is FBR's job.
-``unrecognized_devices`` lists any device matched by no pattern -- for a
-netlist produced from a known ``SynthesizedCircuit`` with full pattern
-coverage, this should be empty.
+``unrecognized_devices`` lists any device that no functional pattern (one with
+a ``category``) covers -- every device also fits a one-device primitive, which
+does not count.  For a netlist produced from a known ``SynthesizedCircuit``
+with full pattern coverage, this should be empty.
 
 That diode-connected-NMOS overlap surfaces as two structures that both claim
 the same device (fields abbreviated for illustration; ``devices`` is really a

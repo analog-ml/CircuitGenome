@@ -17,6 +17,13 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 `recognize` without `--topology` finds the real load and stages, no phantom ones ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
+- 🐛 `unrecognized_devices` lists the devices no functional block covers ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
+- 🐛 The netlist parser reads `*` comments, `+` continuations and upper-case keywords ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
+- 🐛 `recognize` and `size` print the parser's reason as an error, not a traceback ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
+- 🐛 `build_circuit` accepts the variants of a circuit it built with a pruned slot ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
+- 🐛 `report.json` names each best point by its template and circuit ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
+- 🐛 The visualizer explains a combination the compensation filter rejects ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
 - 🐛 An LDO with no `vin` net leaves `vaux` out, in the sizer and in the bench alike ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
 - 🐛 A StrongARM's predicted energy counts both of its input pair's drains ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
 - 🐛 A sample-and-hold's predicted acquisition no longer grows with `t_track` ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).

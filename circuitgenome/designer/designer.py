@@ -711,6 +711,16 @@ def write_sized_netlist(directory: Path, name: str, sized_text: str,
 
 
 def _write_report(report: DesignReport, output_dir: Path) -> None:
+    """Write a design report as ``report.json``.
+
+    Each template numbers its circuits from ``circuit_0001``, so a best point
+    is named ``<template>/<circuit>``: the folder its netlist is written in,
+    and its name there.
+
+    :param report: the run's report.
+    :param output_dir: the run's output folder; it must exist.
+    :returns: nothing.
+    """
     def _solution(s: DesignSolution) -> dict:
         d = asdict(s)
         if d["worst_margin"] == float("inf"):  # unconstrained → not valid JSON
@@ -724,7 +734,7 @@ def _write_report(report: DesignReport, output_dir: Path) -> None:
         "unverified_specs": report.unverified_specs,
         "runtime_s": report.runtime_s,
         "templates": {name: asdict(st) for name, st in report.stats.items()},
-        "best_points": {crit: s.name for crit, s in report.best_points.items()},
+        "best_points": {crit: f"{s.topology}/{s.name}" for crit, s in report.best_points.items()},
         "solutions": [_solution(s) for s in report.solutions],
     }
     (output_dir / "report.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")

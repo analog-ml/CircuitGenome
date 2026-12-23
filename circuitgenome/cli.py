@@ -210,11 +210,27 @@ def _cmd_synthesize(args: argparse.Namespace) -> None:
         print(f" written to {args.output_dir}/")
 
 
-def _cmd_recognize(args: argparse.Namespace) -> None:
-    from .recognizer import parse, recognize, assign_slots, group_by_category
+def _read_netlist(path: Path):
+    """Read and parse a netlist file, or exit with the parser's reason.
 
-    netlist_text = args.netlist_file.read_text(encoding="utf-8")
-    parsed = parse(netlist_text)
+    :param path: The flat SPICE netlist file.
+    :returns: ``(netlist text, parsed netlist)``.  A netlist the parser
+        refuses is reported as an error, and the command exits 1.
+    """
+    from .recognizer import parse
+
+    netlist_text = path.read_text(encoding="utf-8")
+    try:
+        return netlist_text, parse(netlist_text)
+    except ValueError as e:
+        print(f"Error: {path.name}: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _cmd_recognize(args: argparse.Namespace) -> None:
+    from .recognizer import recognize, assign_slots, group_by_category
+
+    _netlist_text, parsed = _read_netlist(args.netlist_file)
     sr_result = recognize(parsed)
 
     print(f"Netlist: {args.netlist_file.name}")
@@ -264,12 +280,11 @@ def _cmd_recognize(args: argparse.Namespace) -> None:
 
 
 def _cmd_size(args: argparse.Namespace) -> None:
-    from .recognizer import parse, recognize, assign_slots
+    from .recognizer import recognize, assign_slots
     from .sizer import load_spec, load_tech, size_circuit, UnsupportedTechError
 
     _require_opamp_template(args.topology)
-    netlist_text = args.netlist_file.read_text(encoding="utf-8")
-    parsed = parse(netlist_text)
+    netlist_text, parsed = _read_netlist(args.netlist_file)
     sr_result = recognize(parsed)
 
     topology = next((t for t in load_topologies() if t.name == args.topology), None)
