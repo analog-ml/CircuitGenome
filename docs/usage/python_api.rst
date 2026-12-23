@@ -736,7 +736,8 @@ the best point's sizing and measurement, whether it meets the spec (``met``),
 why the run stopped, and ``trace``, every point the run tried as an
 :class:`~circuitgenome.sizer.opamp.optimize.OptimizePoint`.  The files in
 ``best/`` are ``<name>_sized.ckt`` (with its PDK-native sibling on a foundry
-technology) and ``<name>_trace.json``, named after the netlist's ``.subckt``.
+technology) and ``<name>_trace.json``, named after the netlist file:
+``circuit_0026_flat`` here.
 The best point is written even when nothing meets the spec.  The objectives
 are the keys of :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA`.
 ``workers`` only speeds a run up: up to the 8 to 12 points of a generation

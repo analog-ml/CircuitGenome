@@ -39,7 +39,7 @@ MAY_IMPORT = {
     "spice": {"models"},
     # the op-amp
     "opamp/models": {"models", "network"},
-    "opamp/loader": {"opamp/models"},
+    "opamp/loader": {"models", "opamp/models"},
     "opamp/bench_limits": set(),
     "opamp/physics": {"models", "devices", "network", "opamp/models", "opamp/bench_limits"},
     "opamp/gmid": {"models", "devices", "network", "opamp/physics", "opamp/models"},
