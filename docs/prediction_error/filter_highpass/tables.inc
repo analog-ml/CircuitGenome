@@ -15,8 +15,8 @@ High-pass filter run
   above the spec's 20 µA
 * **Sample:** every high-pass filter the synthesizer builds, 648
   at most per template (all 2,052)
-* **Run:** commit ``b779f18``, ngspice-44.2,
-  2026-12-17
+* **Run:** commit ``74feba7``, ngspice-45.2,
+  2026-12-19
 
 Which high-pass filter pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -99,36 +99,36 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`Cutoff error <pe-filter-highpass-f_cutoff_error>`
      - points
      - 2052
-     - +0.58
-     - -0.02
-     - +3.45
-     - -24.09
+     - +0.71
+     - +0.00
+     - +3.53
+     - -13.21
    * - :ref:`Passband gain error <pe-filter-highpass-gain_error_db>`
      - dB
      - 2052
      - +0.0
      - -0.2
-     - +0.2
-     - +2.5
+     - +0.3
+     - +1.8
    * - :ref:`Peaking <pe-filter-highpass-peaking_db>`
      - dB
      - 2052
      - +0.0
      - -0.0
      - +0.1
-     - -15.0
+     - -14.8
    * - :ref:`Stopband attenuation <pe-filter-highpass-stopband_atten_db>`
      - dB
      - 2052
      - -0.1
-     - -0.3
+     - -0.4
      - -0.0
      - -7.3
    * - :ref:`Power <pe-filter-highpass-power_w>`
      - %
      - 2052
-     - +1.6
-     - +0.4
+     - +1.7
+     - +0.5
      - +2.8
      - -10.2
 
@@ -153,46 +153,46 @@ High-pass filter Cutoff error (points)
      - Worst
    * - ``mfb_highpass_one_stage``
      - 54
-     - +0.37
-     - +0.05
-     - +1.50
-     - +2.06
+     - +0.26
+     - -0.44
+     - +2.04
+     - +6.61
    * - ``mfb_highpass_two_stage``
      - 324
-     - +0.70
+     - +0.78
      - -0.55
-     - +2.55
-     - +7.53
+     - +2.78
+     - +7.36
    * - ``mfb_highpass_two_stage_buffered``
      - 648
-     - +1.73
+     - +1.85
      - -0.04
      - +4.67
-     - +10.03
+     - +11.37
    * - ``sallen_key_highpass_one_stage``
      - 54
-     - +0.20
-     - -0.08
-     - +0.83
-     - +1.25
+     - +0.24
+     - +0.00
+     - +1.24
+     - +1.76
    * - ``sallen_key_highpass_two_stage``
      - 324
-     - +0.25
-     - -0.03
-     - +1.92
+     - +0.28
+     - -0.02
+     - +1.14
      - +11.93
    * - ``sallen_key_highpass_two_stage_buffered``
      - 648
-     - +0.40
-     - +0.09
-     - +1.34
-     - -24.09
+     - +0.56
+     - +0.14
+     - +1.50
+     - -13.21
    * - **All templates**
      - **2052**
-     - **+0.58**
-     - **-0.02**
-     - **+3.45**
-     - **-24.09**
+     - **+0.71**
+     - **+0.00**
+     - **+3.53**
+     - **-13.21**
 
 .. _pe-filter-highpass-gain_error_db:
 
@@ -215,8 +215,8 @@ High-pass filter Passband gain error (dB)
      - Worst
    * - ``mfb_highpass_one_stage``
      - 54
-     - +0.1
      - +0.0
+     - -0.0
      - +0.2
      - +0.4
    * - ``mfb_highpass_two_stage``
@@ -230,31 +230,31 @@ High-pass filter Passband gain error (dB)
      - -0.1
      - -0.3
      - +0.3
-     - +1.4
+     - +1.8
    * - ``sallen_key_highpass_one_stage``
      - 54
      - +0.0
      - -0.0
      - +0.1
-     - +0.1
+     - +0.2
    * - ``sallen_key_highpass_two_stage``
      - 324
      - +0.0
      - -0.0
      - +0.1
-     - +1.2
+     - +1.1
    * - ``sallen_key_highpass_two_stage_buffered``
      - 648
-     - +0.0
-     - +0.0
      - +0.1
-     - +2.5
+     - +0.0
+     - +0.2
+     - +1.7
    * - **All templates**
      - **2052**
      - **+0.0**
      - **-0.2**
-     - **+0.2**
-     - **+2.5**
+     - **+0.3**
+     - **+1.8**
 
 .. _pe-filter-highpass-peaking_db:
 
@@ -291,32 +291,32 @@ High-pass filter Peaking (dB)
      - 648
      - +0.0
      - -0.0
-     - +0.1
-     - +1.2
+     - +0.2
+     - +1.4
    * - ``sallen_key_highpass_one_stage``
      - 54
      - +0.0
      - -0.0
-     - +0.0
+     - +0.1
      - +0.1
    * - ``sallen_key_highpass_two_stage``
      - 324
      - +0.0
      - -0.0
-     - +0.0
-     - +7.8
+     - +0.1
+     - +8.8
    * - ``sallen_key_highpass_two_stage_buffered``
      - 648
      - +0.0
      - -0.0
-     - +0.0
-     - -15.0
+     - +0.1
+     - -14.8
    * - **All templates**
      - **2052**
      - **+0.0**
      - **-0.0**
      - **+0.1**
-     - **-15.0**
+     - **-14.8**
 
 .. _pe-filter-highpass-stopband_atten_db:
 
@@ -339,28 +339,28 @@ High-pass filter Stopband attenuation (dB)
      - Worst
    * - ``mfb_highpass_one_stage``
      - 54
-     - -0.1
-     - -0.2
      - -0.0
+     - -0.2
+     - +0.1
      - -0.4
    * - ``mfb_highpass_two_stage``
      - 324
      - -0.1
      - -0.3
      - +0.0
-     - -1.3
+     - -1.2
    * - ``mfb_highpass_two_stage_buffered``
      - 648
      - -0.2
      - -0.5
      - -0.1
-     - -1.4
+     - -1.8
    * - ``sallen_key_highpass_one_stage``
      - 54
      - -0.1
-     - -0.4
-     - -0.0
      - -0.6
+     - +0.0
+     - -0.8
    * - ``sallen_key_highpass_two_stage``
      - 324
      - -0.0
@@ -369,14 +369,14 @@ High-pass filter Stopband attenuation (dB)
      - -7.3
    * - ``sallen_key_highpass_two_stage_buffered``
      - 648
-     - -0.0
      - -0.1
+     - -0.2
      - -0.0
-     - -3.4
+     - -4.5
    * - **All templates**
      - **2052**
      - **-0.1**
-     - **-0.3**
+     - **-0.4**
      - **-0.0**
      - **-7.3**
 
@@ -401,15 +401,15 @@ High-pass filter Power (%)
      - Worst
    * - ``mfb_highpass_one_stage``
      - 54
-     - +1.0
+     - +1.1
      - -1.1
-     - +1.8
+     - +2.1
      - -9.1
    * - ``mfb_highpass_two_stage``
      - 324
      - +1.4
      - +0.4
-     - +3.2
+     - +3.3
      - +4.1
    * - ``mfb_highpass_two_stage_buffered``
      - 648
@@ -419,25 +419,25 @@ High-pass filter Power (%)
      - +4.5
    * - ``sallen_key_highpass_one_stage``
      - 54
-     - +1.0
+     - +1.1
      - -1.0
      - +2.0
      - -10.2
    * - ``sallen_key_highpass_two_stage``
      - 324
      - +1.4
-     - +0.3
-     - +3.2
+     - +0.4
+     - +3.3
      - +4.1
    * - ``sallen_key_highpass_two_stage_buffered``
      - 648
      - +1.7
-     - +0.5
-     - +2.6
+     - +0.6
+     - +2.7
      - +4.5
    * - **All templates**
      - **2052**
-     - **+1.6**
-     - **+0.4**
+     - **+1.7**
+     - **+0.5**
      - **+2.8**
      - **-10.2**

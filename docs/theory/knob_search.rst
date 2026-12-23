@@ -161,7 +161,8 @@ How it picks
 next pick is the setting whose shifted prediction has the best worst
 normalised margin.  The shift is re-estimated after every pick.  This is a
 change from issue #373's decision 5, which picked these points to fill the
-knob box evenly.  A replay of the benchmark below, run while the search was
+knob box evenly.  A replay of the benchmark below on its first draw of
+samples, run while the search was
 designed, showed that the evenly spread points tend to land in the box's
 corners, where circuits fail more often: on the circuits that can pass they
 needed a median of 8 picks to find a pass, against 3.6 in random order and 1
@@ -246,12 +247,13 @@ The replay benchmark
 
 The knob-search benchmark (``examples/knob_search_benchmark/``, issue #370)
 holds 20 circuits that missed their spec, each sized and measured at 100
-random knob settings.  ``tests/test_knob_search.py`` replays the search on
+random knob settings.  The settings were sized and measured again after the
+sizer fixes of #560 to #562; the numbers here are that second draw's.  ``tests/test_knob_search.py`` replays the search on
 them without SPICE.  Each circuit's settings that the live search could pick
 form a fixed menu, and the recorded measurement stands in for the bench set.
 
 On the 11 circuits where some setting passes, the search finds a pass in a
-median of **1 pick**.  A random order of the same menu needs **3.6** on
+median of **1 pick**.  A random order of the same menu needs **4.0** on
 average, capped at 30 picks as the replay's budget is.  This is a closed
 form: with :math:`N` settings of which :math:`k` pass, the expected picks are
 :math:`\sum_{t=0}^{29} \binom{N-k}{t} / \binom{N}{t}`.
@@ -276,8 +278,8 @@ What it cannot do
 * **Unmeasured metrics.**  A setting whose bench could not measure a
   constrained metric cannot pass, as in the designer.  The search does not
   model how likely that is, so it can spend bench sets on such settings.  On
-  two benchmark circuits the slew rate could not be read on about a quarter
-  of the settings.
+  three benchmark circuits the slew rate could not be read on 10 to 31 of
+  the 100 settings.
 * **Circuits that cannot bias.**  The search starts only from a circuit that
   passed the bias check and the analytic gain gate.
 * **Misses no knob reaches.**  A buffered op-amp's output follower caps the

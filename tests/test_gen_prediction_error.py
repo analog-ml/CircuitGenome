@@ -14,6 +14,8 @@ import pytest
 from circuitgenome.sizer.bandgap import BANDGAP_METRICS
 from circuitgenome.sizer.charge_pump import CHARGE_PUMP_METRICS
 from circuitgenome.sizer.filter import FILTER_METRICS
+from circuitgenome.sizer.ldo import LDO_METRICS
+from circuitgenome.sizer.opamp.models import OPAMP_METRICS
 from circuitgenome.sizer.sample_hold import SAMPLE_HOLD_METRICS
 
 _TOOL = Path(__file__).resolve().parent.parent / "scripts" / "gen_prediction_error.py"
@@ -195,6 +197,479 @@ def test_the_filter_profiles_split_the_templates_by_response():
         ("highpass", 3e5, 3e6, pytest.approx(3e4))
     assert high.data_dir == pe.DATA_DIR / "filter_highpass"
     assert pe.PROFILES["opamp"].templates(load_circuit_type("opamp")[1][0])
+
+
+def _snapshot(name: str, metric_defs) -> tuple[list[dict], object]:
+    """A profile's checked-in rows and its spec.
+
+    Each row gains ``variant``, its slot → variant name, and ``missed_pred``
+    and ``missed_meas``: the metrics whose bound its predicted and its
+    measured values miss, a missing value counting as a miss.
+
+    :param name: the profile's ``--type`` value.
+    :param metric_defs: the circuit type's metric table.
+    :returns: ``(rows, spec)``.
+    """
+    profile = pe.PROFILES[name]
+    spec = profile.load_spec(pe.ROOT / profile.spec)
+    rows = pe.load_rows(profile.data_dir / "results", profile.metrics)
+    for row in rows:
+        row["variant"] = dict(pair.split("=", 1) for pair in row["variants"].split(";"))
+        for which in ("pred", "meas"):
+            row[f"missed_{which}"] = [
+                m.key for m in metric_defs
+                if (bound := getattr(spec, m.spec_field)) is not None
+                and ((value := row[f"{which}_{m.key}"]) is None
+                     or (value < bound if m.is_min else value > bound))]
+    return rows, spec
+
+
+def _accepted(rows: list[dict]) -> dict[str, int]:
+    """How many of each template's rows meet every bound on the bench.
+
+    :param rows: snapshot rows from :func:`_snapshot`.
+    :returns: template → accepted count, templates with none left out.
+    """
+    counts: dict[str, int] = {}
+    for row in rows:
+        if not row["missed_meas"]:
+            counts[row["template"]] = counts.get(row["template"], 0) + 1
+    return counts
+
+
+def _median(values) -> float:
+    """The median as the page's tables take it.
+
+    :param values: the numbers.
+    :returns: their median.
+    """
+    return pe.stats(list(values))["median"]
+
+
+def _has_ringing_opamp(row: dict) -> bool:
+    """Whether a filter's op-amp has both a resistor load and a resistor tail."""
+    return ("resistor" in row["variant"]["load"]
+            and "resistor" in row["variant"]["tail_current"])
+
+
+def _has_cascoded_stage(row: dict) -> bool:
+    """Whether a circuit's second stage is the cascoded common-source one."""
+    return row["variant"].get("second_stage", "").startswith("cascode_")
+
+
+def test_docs_the_filter_benchmark_accepts_1103_and_none_is_over_the_power_bound():
+    """All 2,052 simulated; 1,103 meet the benchmark.  No filter measures
+    over 2 mW (#564), so every two-stage multiple-feedback filter that fails
+    misses the cutoff.  The predicted verdict differs on 84: 81 it passes
+    and the bench fails, 53 of them two-stage multiple-feedback, and 3 the
+    other way."""
+    rows, spec = _snapshot("filter", FILTER_METRICS)
+    assert [r["outcome"] for r in rows] == ["simulated"] * 2052
+    accepted = _accepted(rows)
+    assert accepted == {
+        "sallen_key_lowpass_one_stage": 5, "sallen_key_lowpass_two_stage": 272,
+        "sallen_key_lowpass_two_stage_buffered": 565, "mfb_lowpass_two_stage": 139,
+        "mfb_lowpass_two_stage_buffered": 122}
+    assert sum(accepted.values()) == 1103
+    assert round(1e3 * max(r["meas_power_w"] for r in rows), 2) == 1.99 < 1e3 * spec.power_max_w
+    failing = [r for r in rows if r["template"].startswith("mfb_lowpass_two_stage")
+               and r["missed_meas"]]
+    assert sum("buffered" not in r["template"] for r in failing) == 185
+    assert sum("buffered" in r["template"] for r in failing) == 526
+    assert all("f_cutoff_error" in r["missed_meas"] for r in failing)
+    optimistic = [r for r in rows if not r["missed_pred"] and r["missed_meas"]]
+    assert len(optimistic) == 81
+    assert sum(r["template"] == "mfb_lowpass_two_stage" for r in optimistic) == 8
+    assert sum(r["template"] == "mfb_lowpass_two_stage_buffered" for r in optimistic) == 45
+    assert sum(1 for r in rows if r["missed_pred"] and not r["missed_meas"]) == 3
+
+
+def test_docs_the_filter_snapshot_reads_the_response_and_the_power_as_the_page_says():
+    """The cutoff error is measured 0.32 points over its prediction at the
+    median and is the larger of the two in 1,935 filters; the power is read
+    1.7 % low; the 72 Sallen-Key filters whose op-amp rings are predicted to
+    peak by 4–11 dB and measured by 4–24 dB; 124 filters are far off, all
+    two-stage with a resistor load, and none changes its verdict."""
+    rows, _ = _snapshot("filter", FILTER_METRICS)
+    metrics = pe.PROFILES["filter"].metrics
+    errors = {k: [pe.error_of(r, k, metrics) for r in rows] for k in metrics}
+    cutoff = pe.stats(errors["f_cutoff_error"])
+    assert [round(cutoff[k], 2) for k in ("median", "p10", "p90")] == [0.32, 0.05, 0.96]
+    assert sum(r["meas_f_cutoff_error"] > r["pred_f_cutoff_error"] for r in rows) == 1935
+    stopband = pe.stats(errors["stopband_atten_db"])
+    assert -0.35 < stopband["p10"] and stopband["p90"] < 0.35
+    for key in ("gain_error_db", "peaking_db"):
+        assert -0.02 < pe.stats(errors[key])["p10"] and pe.stats(errors[key])["p90"] < 0.02
+    power = pe.stats(errors["power_w"])
+    assert [round(power[k], 1) for k in ("median", "p10", "p90")] == [1.7, 0.4, 2.9]
+    assert round(power["worst"]) == -10
+
+    fit = [r for r in rows if r["template"].startswith("mfb_lowpass_two_stage")
+           and not r["missed_pred"]]
+    assert len(fit) == 314
+    assert round(100 * _median(r["pred_f_cutoff_error"] for r in fit), 1) == 4.4
+    assert round(100 * _median(r["meas_f_cutoff_error"] for r in fit), 1) == 4.6
+    one_stage_sk = [r for r in rows if r["template"] == "sallen_key_lowpass_one_stage"]
+    leak = pe.stats([pe.error_of(r, "stopband_atten_db", metrics) for r in one_stage_sk])
+    assert (round(leak["median"], 1), round(leak["worst"])) == (-0.2, -2)
+
+    ringing = [r for r in rows if r["template"].startswith("sallen_key_lowpass_two_stage")
+               and _has_ringing_opamp(r)]
+    assert (len(ringing), sum("buffered" in r["template"] for r in ringing)) == (72, 48)
+    assert 4 < min(r["pred_peaking_db"] for r in ringing) and \
+        max(r["pred_peaking_db"] for r in ringing) < 11.5
+    assert 4 < min(r["meas_peaking_db"] for r in ringing) and \
+        23.5 < max(r["meas_peaking_db"] for r in ringing) < 24
+    assert sum(r["meas_peaking_db"] > r["pred_peaking_db"] for r in ringing) == 57
+
+    def far_off(row):
+        error = {k: abs(pe.error_of(row, k, metrics)) for k in metrics}
+        return (error["f_cutoff_error"] > 2 or error["gain_error_db"] > 0.5
+                or error["peaking_db"] > 0.5)
+
+    far = [r for r in rows if far_off(r)]
+    assert len(far) == 124
+    assert all("two_stage" in r["template"] and "resistor" in r["variant"]["load"] for r in far)
+    assert all(bool(r["missed_pred"]) == bool(r["missed_meas"]) for r in far)
+    assert sum(1 for r in far if not r["missed_meas"]) == 5
+
+
+def test_docs_the_filter_benchmark_counts_by_op_amp_as_the_page_says():
+    """The one-stage filters stop at a median 1.4 mW with 10 % and 17 % of
+    cutoff error; a follower adds current and takes the multiple-feedback
+    median from 6.4 % to 7.5 %; 96 PMOS and 26 NMOS followers are accepted
+    there; 507 of the 972 filters with the cascoded stage are accepted,
+    against 596 of the 1,080 without."""
+    rows, spec = _snapshot("filter", FILTER_METRICS)
+    by = {t: [r for r in rows if r["template"] == t] for t in {r["template"] for r in rows}}
+
+    def median_of(template, key, scale):
+        return round(scale * _median(r[key] for r in by[template]), 1)
+
+    one_stage = by["sallen_key_lowpass_one_stage"] + by["mfb_lowpass_one_stage"]
+    assert round(1e3 * _median(r["meas_power_w"] for r in one_stage), 1) == 1.4
+    assert median_of("sallen_key_lowpass_one_stage", "meas_f_cutoff_error", 100) == 9.8
+    assert median_of("mfb_lowpass_one_stage", "meas_f_cutoff_error", 100) == 17.2
+    assert median_of("sallen_key_lowpass_two_stage", "meas_power_w", 1e3) == 0.8
+    assert median_of("sallen_key_lowpass_two_stage_buffered", "meas_power_w", 1e3) == 1.0
+    assert median_of("mfb_lowpass_two_stage", "meas_power_w", 1e3) == 1.5
+    assert median_of("mfb_lowpass_two_stage_buffered", "meas_power_w", 1e3) == 1.7
+    assert median_of("mfb_lowpass_two_stage", "meas_f_cutoff_error", 100) == 6.4
+    assert median_of("mfb_lowpass_two_stage_buffered", "meas_f_cutoff_error", 100) == 7.5
+    assert sum(r["meas_f_cutoff_error"] <= spec.f_cutoff_error_max
+               for r in by["sallen_key_lowpass_two_stage_buffered"]) == 577
+
+    buffered_mfb = [r for r in by["mfb_lowpass_two_stage_buffered"] if not r["missed_meas"]]
+    assert sum(r["variant"]["output_stage"] == "common_drain_pmos" for r in buffered_mfb) == 96
+    assert sum(r["variant"]["output_stage"] == "common_drain_nmos" for r in buffered_mfb) == 26
+
+    cascoded = [r for r in rows if _has_cascoded_stage(r)]
+    plain = [r for r in rows if not _has_cascoded_stage(r)]
+    assert (len(cascoded), sum(1 for r in cascoded if not r["missed_meas"])) == (972, 507)
+    assert (len(plain), sum(1 for r in plain if not r["missed_meas"])) == (1080, 596)
+
+    def accepted_with_and_without(template):
+        return tuple(sum(1 for r in by[template]
+                         if _has_cascoded_stage(r) is with_it and not r["missed_meas"])
+                     for with_it in (True, False))
+
+    assert accepted_with_and_without("sallen_key_lowpass_two_stage") == (128, 144)
+    assert accepted_with_and_without("sallen_key_lowpass_two_stage_buffered") == (282, 283)
+    assert accepted_with_and_without("mfb_lowpass_two_stage") == (57, 82)
+    assert accepted_with_and_without("mfb_lowpass_two_stage_buffered") == (40, 82)
+
+
+def test_docs_the_highpass_benchmark_accepts_1002():
+    """All 2,052 simulated; 1,002 meet the high-pass benchmark and none
+    measures over 2 mW (#564).  The sizer cannot fit 504 of the 972 two-stage
+    Sallen-Key filters inside the bound and 143 of the multiple-feedback
+    ones.  The predicted verdict differs on 314: 308 it passes and the bench
+    fails, 6 the other way."""
+    rows, spec = _snapshot("filter-highpass", FILTER_METRICS)
+    assert [r["outcome"] for r in rows] == ["simulated"] * 2052
+    accepted = _accepted(rows)
+    assert accepted == {
+        "sallen_key_highpass_one_stage": 8, "sallen_key_highpass_two_stage": 144,
+        "sallen_key_highpass_two_stage_buffered": 212, "mfb_highpass_two_stage": 219,
+        "mfb_highpass_two_stage_buffered": 419}
+    assert sum(accepted.values()) == 1002
+    assert max(r["meas_power_w"] for r in rows) < spec.power_max_w
+
+    def predicted_to_miss(shape):
+        return sum(1 for r in rows
+                   if r["template"].startswith(f"{shape}_highpass_two_stage") and r["missed_pred"])
+
+    assert (predicted_to_miss("sallen_key"), predicted_to_miss("mfb")) == (504, 143)
+    optimistic = [tuple(r["missed_meas"]) for r in rows
+                  if not r["missed_pred"] and r["missed_meas"]]
+    assert len(optimistic) == 308
+    assert optimistic.count(("f_cutoff_error",)) == 259
+    assert optimistic.count(("f_cutoff_error", "gain_error_db")) == 48
+    assert optimistic.count(("gain_error_db",)) == 1
+    assert sum(1 for r in rows if r["missed_pred"] and not r["missed_meas"]) == 6
+
+    resistor_both = [r for r in rows if "two_stage" in r["template"] and _has_ringing_opamp(r)]
+    assert len(resistor_both) == 144
+    assert [r["template"] for r in resistor_both if not r["missed_meas"]] == \
+        ["mfb_highpass_two_stage_buffered"]
+
+    def accepted_where(template, slot, variant_test):
+        return sum(1 for r in rows if r["template"] == template
+                   and variant_test(r["variant"].get(slot, "")) and not r["missed_meas"])
+
+    def is_pmos_follower(variant): return variant == "common_drain_pmos"
+    def is_nmos_follower(variant): return variant == "common_drain_nmos"
+    def is_cascoded(variant): return variant.startswith("cascode_")
+    def is_plain(variant): return not variant.startswith("cascode_")
+
+    sk, mfb = "sallen_key_highpass_two_stage", "mfb_highpass_two_stage"
+    assert accepted_where(f"{sk}_buffered", "output_stage", is_pmos_follower) == 122
+    assert accepted_where(f"{sk}_buffered", "output_stage", is_nmos_follower) == 90
+    assert accepted_where(f"{mfb}_buffered", "output_stage", is_pmos_follower) == 202
+    assert accepted_where(f"{mfb}_buffered", "output_stage", is_nmos_follower) == 217
+    with_stage = [accepted_where(t, "second_stage", is_cascoded)
+                  for t in (sk, f"{sk}_buffered", mfb, f"{mfb}_buffered")]
+    without = [accepted_where(t, "second_stage", is_plain)
+               for t in (sk, f"{sk}_buffered", mfb, f"{mfb}_buffered")]
+    assert (with_stage, sum(with_stage)) == ([59, 81, 99, 211], 450)
+    assert (without, sum(without)) == ([85, 131, 120, 208], 544)
+
+
+def test_docs_the_highpass_snapshot_reads_the_cutoff_as_the_page_says():
+    """The cutoff error is measured 0.7 points over its prediction at the
+    median and 3.5 at the 90th percentile, 1.9 and 4.7 on the buffered
+    multiple-feedback filters, and moves with the passband gain's error in
+    four of the six templates.  The 72 ringing Sallen-Key op-amps are
+    predicted to peak by 4–18 dB and measured by 1–19 dB."""
+    import statistics
+
+    rows, _ = _snapshot("filter-highpass", FILTER_METRICS)
+    metrics = pe.PROFILES["filter-highpass"].metrics
+
+    def errors(key, subset=rows):
+        return [pe.error_of(r, key, metrics) for r in subset]
+
+    cutoff = pe.stats(errors("f_cutoff_error"))
+    assert (round(cutoff["median"], 1), round(cutoff["p90"], 1)) == (0.7, 3.5)
+    templates = sorted({r["template"] for r in rows})
+    by = {t: [r for r in rows if r["template"] == t] for t in templates}
+    worst = pe.stats(errors("f_cutoff_error", by["mfb_highpass_two_stage_buffered"]))
+    assert (round(worst["median"], 1), round(worst["p90"], 1)) == (1.9, 4.7)
+    correlation = {t: statistics.correlation(errors("f_cutoff_error", by[t]),
+                                             errors("gain_error_db", by[t]))
+                   for t in templates}
+    together = sorted(c for c in correlation.values() if c > 0.55)
+    assert len(together) == 4 and together[0] > 0.55 and together[-1] < 0.85
+    assert all(c < 0.3 for c in correlation.values() if c <= 0.55)
+    gain = pe.stats(errors("gain_error_db"))
+    assert -0.3 < gain["p10"] and gain["p90"] < 0.3
+    assert round(pe.stats(errors("stopband_atten_db"))["median"], 2) == -0.09
+    peaking = pe.stats(errors("peaking_db"))
+    assert -0.13 < peaking["p10"] and peaking["p90"] < 0.13
+    power = pe.stats(errors("power_w"))
+    assert [round(power[k], 1) for k in ("median", "p10", "p90")] == [1.7, 0.5, 2.8]
+
+    ringing = [r for r in rows if r["template"].startswith("sallen_key_highpass_two_stage")
+               and _has_ringing_opamp(r)]
+    assert (len(ringing), sum("buffered" in r["template"] for r in ringing)) == (72, 48)
+    assert 3.9 < min(r["pred_peaking_db"] for r in ringing) and \
+        17.5 < max(r["pred_peaking_db"] for r in ringing) < 18
+    assert 1 < min(r["meas_peaking_db"] for r in ringing) and \
+        18.5 < max(r["meas_peaking_db"] for r in ringing) < 19
+    assert sum(r["meas_peaking_db"] > r["pred_peaking_db"] for r in ringing) == 54
+    assert all(r["missed_pred"] and r["missed_meas"] for r in ringing)
+
+
+def test_docs_the_capless_benchmark_accepts_24_capless_and_44_nmos_pass_ldos():
+    """616 of the 972 LDOs reach SPICE at the capacitor-less benchmark.  It
+    accepts 24 capacitor-less LDOs and, behind an NMOS pass device and a
+    two-stage error amplifier, 40 with the plain second stage and 4 with the
+    cascoded one; none of the other templates'."""
+    rows, _ = _snapshot("ldo-capless", LDO_METRICS)
+    simulated = {t: sum(r["template"] == t and r["outcome"] == "simulated" for r in rows)
+                 for t in {r["template"] for r in rows}}
+    assert simulated == {
+        "ldo_one_stage_ea": 16, "ldo_one_stage_ea_buffered": 18,
+        "ldo_one_stage_ea_capless": 48, "ldo_one_stage_ea_nmos_pass": 24,
+        "ldo_two_stage_ea": 276, "ldo_two_stage_ea_nmos_pass": 234}
+    assert (len(rows), sum(simulated.values())) == (972, 616)
+    assert _accepted(rows) == {"ldo_one_stage_ea_capless": 24,
+                               "ldo_two_stage_ea_nmos_pass": 44}
+    nmos_pass = [r for r in rows if r["template"] == "ldo_two_stage_ea_nmos_pass"
+                 and not r["missed_meas"]]
+    assert sum(_has_cascoded_stage(r) for r in nmos_pass) == 4
+
+
+def test_docs_the_capless_snapshot_reads_the_droop_as_the_page_says():
+    """With the load stepping in a thousandth of the bench's window (#564)
+    the 48 capacitor-less LDOs dip 365–447 mV, 0.96–1.09 times the
+    prediction: 0.96–0.99 with the capacitor alone and 1.07–1.09 with a
+    resistor in series.  The one-stage and the PMOS-pass two-stage LDOs all
+    miss the 0.45 V bound; the NMOS-pass two-stage ones all meet it."""
+    rows, spec = _snapshot("ldo-capless", LDO_METRICS)
+    simulated = [r for r in rows if r["outcome"] == "simulated"]
+
+    def of(template):
+        return [r for r in simulated if r["template"] == template]
+
+    def span(values, digits):
+        values = list(values)
+        return round(min(values), digits), round(max(values), digits)
+
+    def ratio(row):
+        return row["meas_droop_v"] / row["pred_droop_v"]
+
+    capless = of("ldo_one_stage_ea_capless")
+    assert span((r["meas_droop_v"] for r in capless), 3) == (0.365, 0.447)
+    assert all(r["meas_droop_v"] < spec.droop_max_v for r in capless)
+    assert span(map(ratio, capless), 2) == (0.96, 1.09)
+    assert round(_median(map(ratio, capless)), 2) == 1.08
+    alone = [r for r in capless if r["variant"]["compensation"] == "miller_cap"]
+    in_series = [r for r in capless if r["variant"]["compensation"] != "miller_cap"]
+    assert (len(alone), span(map(ratio, alone), 2)) == (16, (0.96, 0.99))
+    assert (len(in_series), span(map(ratio, in_series), 2)) == (32, (1.07, 1.09))
+    accepted = [r for r in capless if not r["missed_meas"]]
+    assert span((r["meas_droop_v"] for r in accepted), 3) == (0.365, 0.419)
+
+    one_stage = of("ldo_one_stage_ea")
+    assert span((r["meas_droop_v"] for r in one_stage), 2) == (0.88, 1.76)
+    two_stage = [r for r in of("ldo_two_stage_ea") if not _has_cascoded_stage(r)]
+    assert len(two_stage) == 138 and all("droop_v" in r["missed_meas"] for r in two_stage)
+    assert round(min(r["meas_droop_v"] for r in two_stage), 2) == 0.93
+    assert span(map(ratio, two_stage), 1) == (1.3, 7.1)
+    nmos_pass = of("ldo_two_stage_ea_nmos_pass")
+    assert all(r["meas_droop_v"] < spec.droop_max_v for r in nmos_pass)
+    with_resistor = [r for r in nmos_pass if not _has_cascoded_stage(r)
+                     and r["variant"]["compensation"] == "miller_cap_with_nulling_resistor"]
+    assert span((r["meas_droop_v"] for r in with_resistor), 2) == (0.23, 0.29)
+
+
+def _opamp_snapshot() -> list[dict]:
+    """The op-amp snapshot's rows, each with ``variant`` (slot → variant
+    name), ``fully_differential`` and which stages are the cascoded one.
+
+    :returns: the rows of ``docs/prediction_error/results``.
+    """
+    rows, _ = _snapshot("opamp", OPAMP_METRICS)
+    for row in rows:
+        row["fully_differential"] = "fully_differential" in row["template"]
+        for stage in ("second", "third"):
+            row[f"cascoded_{stage}"] = any(
+                variant.startswith("cascode_common_source")
+                for slot, variant in row["variant"].items() if slot.startswith(f"{stage}_stage"))
+    return rows
+
+
+def test_docs_the_opamp_snapshot_counts_as_the_page_says():
+    """1,254 circuits, 910 simulated.  The sizer turns away all 311
+    difference-difference CMFB designs and the 29 cascoded-stage sizings it
+    predicts to oscillate; 4 fail the SPICE bias check.  Of the 616 circuits
+    with the cascoded stage 423 are simulated, and 27 of those have no slew
+    rate; 898 simulated circuits have a phase-margin pair."""
+    rows = _opamp_snapshot()
+    simulated = [r for r in rows if r["outcome"] == "simulated"]
+    assert (len(rows), len(simulated)) == (1254, 910)
+    rejected = [r for r in rows if r["outcome"] == "bias_infeasible_sizer"]
+    assert sum(r["detail"].startswith("cmfb:") for r in rejected) == 311
+    assert sum(r["variant"].get("cmfb", "").startswith("dda") for r in rows) == 311
+    oscillating = [r for r in rejected if "right-half-plane" in r["detail"]]
+    assert len(oscillating) == 29 == len(rejected) - 311
+    assert all("buffered" in r["template"] and "three_stage" in r["template"]
+               and (r["cascoded_second"] or r["cascoded_third"]) for r in oscillating)
+    assert sum(r["outcome"] == "bias_infeasible_spice" for r in rows) == 4
+
+    multi_stage = [r for r in rows if r["template"] != "one_stage_opamp"]
+    cascoded = [r for r in multi_stage if r["cascoded_second"] or r["cascoded_third"]]
+    plain = [r for r in multi_stage if not (r["cascoded_second"] or r["cascoded_third"])]
+    assert (len(cascoded), sum(r["outcome"] == "simulated" for r in cascoded)) == (616, 423)
+    assert (len(plain), sum(r["outcome"] == "simulated" for r in plain)) == (584, 433)
+    no_slew = [r for r in simulated if r["meas_slew_rate_vps"] is None]
+    assert len(no_slew) == 31
+    assert sum(r["template"] == "one_stage_opamp" for r in no_slew) == 4
+    assert sum(r["cascoded_second"] or r["cascoded_third"] for r in no_slew) == 27
+    assert sum("buffered" in r["template"] for r in no_slew) == 16
+    assert sum(pe.error_of(r, "phase_margin_deg") is not None for r in simulated) == 898
+
+
+def test_docs_the_opamp_snapshot_reads_the_pooled_errors_as_the_page_says():
+    """Gain −0.5 dB, GBW −5 %, phase margin −0.4°, slew +3 %, power +1.8 % and
+    swing +0.15 V / −0.16 V at the median over all simulated circuits; every
+    template's median gain within 2.4 dB and swing within 0.22 V; the five
+    swing errors over 0.3 V are on nested-Miller single-ended designs."""
+    rows = _opamp_snapshot()
+    pooled = {k: pe.stats([e for r in rows if (e := pe.error_of(r, k)) is not None])
+              for k in pe.METRICS}
+    assert round(pooled["gain_db"]["median"], 1) == -0.5
+    assert round(pooled["gain_db"]["p10"], 1) == -4.1
+    assert round(pooled["gbw_hz"]["median"]) == -5
+    assert [round(pooled["phase_margin_deg"][k], 1) for k in ("median", "p10", "p90")] == \
+        [-0.4, -2.6, 1.2]
+    assert [round(pooled["slew_rate_vps"][k]) for k in ("median", "p90", "worst")] == [3, 10, 57]
+    assert [round(pooled["power_w"][k], 1) for k in ("median", "p10", "p90", "worst")] == \
+        [1.8, 0.6, 3.5, 5.3]
+    assert round(pooled["output_swing_max_v"]["median"], 2) == 0.15
+    assert round(pooled["output_swing_min_v"]["median"], 2) == -0.16
+
+    def template_medians(key):
+        by_template: dict[str, list[float]] = {}
+        for row in rows:
+            if (error := pe.error_of(row, key)) is not None:
+                by_template.setdefault(row["template"], []).append(error)
+        return {t: _median(errors) for t, errors in by_template.items()}
+
+    gain = template_medians("gain_db")
+    assert round(min(gain.values()), 1) == -2.4 and round(max(gain.values()), 1) == 1.4
+    for key in ("output_swing_max_v", "output_swing_min_v"):
+        assert max(abs(m) for m in template_medians(key).values()) < 0.22
+    far = [r for r in rows for key in ("output_swing_max_v", "output_swing_min_v")
+           if (e := pe.error_of(r, key)) is not None and abs(e) > 0.3]
+    assert len(far) == 5
+    assert all("nmc" in r["template"] and "rnmc" not in r["template"]
+               and not r["fully_differential"] for r in far)
+    assert sum("buffered" in r["template"] for r in far) == 2
+    errors = sorted(abs(pe.error_of(r, key)) for r in far
+                    for key in ("output_swing_max_v", "output_swing_min_v")
+                    if abs(pe.error_of(r, key)) > 0.3)
+    assert (round(errors[0], 2), round(errors[-1], 2)) == (0.37, 0.50)
+
+
+def test_docs_the_opamp_snapshot_reads_a_cascoded_second_stages_psrr_too_high():
+    """The closed-form PSRR+ of a cascoded second stage (#561) is 103–120 dB
+    on the 164 simulated designs it applies to.  The 69 telescopic
+    single-ended ones are over-predicted by 24 dB at the median; all 95
+    fully-differential ones are, by 22–88 dB.  With a plain second stage the
+    closed form stays under: 41 dB (148 telescopic) and 21 dB (182
+    fully-differential) at the median."""
+    simulated = [r for r in _opamp_snapshot() if r["outcome"] == "simulated"]
+
+    def group(fully_differential, cascoded_second):
+        return [r for r in simulated
+                if r["fully_differential"] is fully_differential
+                and r["cascoded_second"] is cascoded_second
+                and (fully_differential or "telescopic" in r["variant"]["load"])]
+
+    def psrr_errors(rows):
+        return pe.stats([pe.error_of(r, "psrr_db") for r in rows])
+
+    telescopic, differential = group(False, True), group(True, True)
+    assert (len(telescopic), len(differential)) == (69, 95)
+    predicted = [r["pred_psrr_db"] for r in telescopic + differential]
+    assert (round(min(predicted)), round(max(predicted))) == (103, 120)
+    measured = [r["meas_psrr_db"] for r in telescopic]
+    assert (round(min(measured)), round(_median(measured)), round(max(measured))) == (67, 93, 133)
+    measured = [r["meas_psrr_db"] for r in differential]
+    assert (round(min(measured)), round(_median(measured)), round(max(measured))) == (31, 70, 82)
+    error = psrr_errors(telescopic)
+    assert (round(error["median"]), round(error["p10"])) == (-24, -46)
+    error = [pe.error_of(r, "psrr_db") for r in differential]
+    assert (round(max(error)), round(_median(error)), round(min(error))) == (-22, -43, -88)
+
+    telescopic_plain, differential_plain = group(False, False), group(True, False)
+    assert (len(telescopic_plain), len(differential_plain)) == (148, 182)
+    assert round(psrr_errors(telescopic_plain)["median"]) == 41
+    assert round(psrr_errors(differential_plain)["median"]) == 21
+    cmrr = pe.stats([pe.error_of(r, "cmrr_db") for r in group(False, True) + group(False, False)])
+    assert round(cmrr["median"]) == 40
 
 
 def test_the_bandgap_profile_reads_the_bandgap_benchmark():

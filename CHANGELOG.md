@@ -46,6 +46,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Docs
 
+- 📝 The benchmark pages and the knob-search samples are re-run on the fixed sizer ([#566](https://github.com/analog-ml/CircuitGenome/pull/566)).
 - 📝 The docs say a mirror load is sized as a `gain_stage` device, as the code does ([#563](https://github.com/analog-ml/CircuitGenome/pull/563)).
 
 ## [0.5.0] – 2026-12-17

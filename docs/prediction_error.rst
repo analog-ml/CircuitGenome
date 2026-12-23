@@ -23,9 +23,16 @@ docstring.
 Key observations
 ----------------
 
-From the run recorded below (commit ``4b0236f``, 1,254 circuits, 909
+From the run recorded below (commit ``74feba7``, 1,254 circuits, 910
 simulated).  These notes are hand-written; re-check them when the snapshot is
-regenerated.
+regenerated.  Every circuit is sized as in the run before it (commit
+``4b0236f``), and every measurement the two runs share agrees to 14 digits.
+Three things moved.  Two are predictions: the output swing of an unbuffered
+three-stage amplifier (#560), and the PSRR+ of a fully-differential or
+telescopic-load amplifier with a cascoded second stage (#561).  The third is
+one verdict: a buffered nested-Miller fully-differential design whose
+outputs the SPICE bias check found oscillating, 39 mV peak to peak, under
+ngspice 44.2 passes the check under 45.2, and is measured.
 
 * **Fully-differential results cover only resistive-sense CMFB designs.**
   The sizer knows a difference-difference (DDA) CMFB holds the output
@@ -36,7 +43,7 @@ regenerated.
   100.
 * **Half of the multi-stage sample has the cascoded gain stage** (#544,
   :ref:`gmid-cascoded-stage`): 616 of the 1,200 two- and three-stage
-  circuits, 422 of them simulated, against 433 of the 584 without it.  The
+  circuits, 423 of them simulated, against 433 of the 584 without it.  The
   stage measures a median gain of 138 dB where the plain stage's designs
   measure 120 dB, and it is read as closely: gain −0.2 dB at the median
   (p10 −3.8 dB), GBW −5 %, phase margin −0.5° (p10–p90 −3.0…+1.0°), power
@@ -48,24 +55,25 @@ regenerated.
     forms.  Behind an output follower the stage's output carries almost no
     capacitance, the Miller loop around the stage is fast, and the
     cascode's pole falls inside it.
-  - 26 of the 422 simulated designs do not settle after the slew bench's
+  - 27 of the 423 simulated designs do not settle after the slew bench's
     step, so they have no slew rate, though the open-loop sweep reads a
     healthy phase margin.  Nine are unbuffered nested-Miller designs, each
     with a bare Miller capacitor around the cascoded third stage (all 36
     such designs with a resistor in series with that capacitor settle);
-    15 are buffered three-stage designs and 2 are unbuffered
-    fully-differential nested-Miller ones.
+    16 are buffered three-stage designs, the one new to this run among
+    them, and 2 are unbuffered fully-differential nested-Miller ones.
   - Five unbuffered nested-Miller designs measure a phase margin far under
     their prediction: four predicted at 98° measure 28–39°, and one
     predicted at 34° measures 12°.
-* **Every simulated circuit counts for gain and GBW** (909), and 897 for
+* **Every simulated circuit counts for gain and GBW** (910), and 898 for
   phase margin: 12 one-stage designs with a resistor load have no mirror
   pole to place one from.  No design sits above the open-loop bench
   ceiling, which follows each design's GBW (#292); the highest measured
   gain is 190 dB.
-* **Gain lands within ~2 dB (median) on every template** (pooled −0.5 dB,
-  p10 −4.1 dB), from −2.1 dB on the buffered two-stage and nested-Miller
-  fully-differential templates to +1.4 dB on unbuffered RNMC single-ended.
+* **Gain lands within ~2.4 dB (median) on every template** (pooled −0.5 dB,
+  p10 −4.1 dB), from −2.1 dB and −2.4 dB on the buffered two-stage and
+  nested-Miller fully-differential templates to +1.4 dB on unbuffered RNMC
+  single-ended.
   One-stage designs read 1.4 dB low.  A buffered design's prediction now
   counts its output follower's gain, 0.2 to 1.1 dB under 1 (#544): the
   buffered single-ended templates read 1.3, 1.8 and 0.2 dB low (were 2–3 dB).
@@ -89,36 +97,60 @@ regenerated.
   already lags there, which used to read its margin 1° or more high.
 * **Slew rate is within ±5 % (median) on 10 of 13 templates** (pooled +3 %,
   p90 +10 %, worst +57 %).  The bench gives no slew rate to an output that
-  oscillates after the step: 4 one-stage designs and the 26 with the
+  oscillates after the step: 4 one-stage designs and the 27 with the
   cascoded stage above.  The misses — two-stage and unbuffered NMC
   single-ended at +8 % and +12 %, unbuffered RNMC single-ended at −7 % — come
   from multi-phase large-signal edges rather than a missing current limit.
   One-stage resistor-loaded designs read up to ~30 % low (p10 −27 %),
   likely the current the load resistor itself draws during the edge.
-* **Power is within 1.3–2.4 % (median) on every template** (pooled +1.8 %,
+* **Power is within 1.3–2.3 % (median) on every template** (pooled +1.8 %,
   p10–p90 +0.6…+3.5 %, worst +5.3 %).  The prediction sums the current
   leaving the positive rail, as the bench measures it (#291); the off-chip
   reference current is left out of both.
-* **Output swing is within 0.25 V (median) on every template**, and on the
+* **Output swing is within 0.22 V (median) on every template**, and on the
   safe side: the model predicts slightly less swing than SPICE measures
-  (pooled +0.14 V at the top, −0.15 V at the bottom).  A buffered
+  (pooled +0.15 V at the top, −0.16 V at the bottom).  An unbuffered
+  three-stage amplifier's swing is now read off the devices of its output
+  branch, where it was read off its second stage's (#560).  On those 299
+  designs the error, 10th to 90th percentile, went from +0.06…+0.27 V to
+  +0.08…+0.22 V at the top and from −0.27…−0.03 V to −0.22…−0.09 V at the
+  bottom; the nested-Miller single-ended template's median went from
+  +0.24 V to +0.15 V.  A buffered
   fully-differential design's two outputs swing as mirror images around
   mid-supply, so the follower's tighter side bounds both (#283).  The
   cascoded stage is read like the plain one: the bench follows the output
   past the cascode's knee, and its swing moves by about 0.05 V.  The
-  largest misses, up to ~0.45 V, are three single-ended designs.
+  largest misses, 0.37–0.50 V, are five nested-Miller single-ended designs,
+  two of them buffered.
 * **Single-ended CMRR and PSRR+ are within ~2 dB (median) on every
   single-ended template**, one-stage PSRR+ aside at −3.4 dB.  They come
   from a DC solve of the whole sized circuit (#294): on the 416 single-ended
   designs without a telescopic cascode load, CMRR lands at −1.0 dB median
   (p10–p90 −19…+8 dB) and PSRR+ at −0.7 dB (−5…+4 dB).  The 217 telescopic
-  designs are deliberately kept on the old closed form, which under-predicts
-  them (+40 dB CMRR, +40 dB PSRR+ median) — the solve cannot see the ~1 mV
-  drain imbalance that sets their floor and would over-predict them instead.
-* **Fully-differential CMRR and PSRR stay under-predicted** by 27–34 dB and
-  8–24 dB (median).  The bench reports the worst of eight PDK mismatch
-  draws (#261); the model has no mismatch term, and the technology files
-  carry no mismatch coefficients to build one from.
+  designs are deliberately kept on the old closed form: the solve cannot
+  see the ~1 mV drain imbalance that sets their floor and would
+  over-predict them.  The closed form under-predicts their CMRR by 40 dB at
+  the median, and the PSRR+ of the 148 with a plain second stage by 41 dB.
+* **A cascoded second stage's PSRR+ is now read too high.**  The closed
+  form reads the stage's load through its cascode since #561, which lifts
+  the predicted PSRR+ of the 164 simulated designs it applies to by
+  52–57 dB, to 103–120 dB.  The bench does not follow.  The 69 telescopic
+  single-ended ones measure 67–133 dB (93 dB at the median): the prediction
+  was 33 dB under at the median and is now 24 dB over, and 46 dB over at
+  the 10th percentile.  The 95 fully-differential ones measure 31–82 dB
+  (70 dB at the median), about what the designs with a plain second stage
+  measure, and every one is over-predicted, by 22–88 dB and 43 dB at the
+  median.  What bounds both groups, a drain imbalance and device mismatch,
+  is in the bench and not in the closed form.
+* **Fully-differential CMRR stays under-predicted** by 27–35 dB (median),
+  and so does the PSRR of the 182 fully-differential designs with a plain
+  second stage, by 21 dB.  The bench reports the worst of eight PDK
+  mismatch draws (#261); the model has no mismatch term, and the technology
+  files carry no mismatch coefficients to build one from.  With the
+  cascoded second stage read high, the fully-differential templates' median
+  PSRR error runs from −27 dB to −22 dB on the four templates that have the
+  stage second (two-stage and reversed nested-Miller) and is +22 dB and
+  +24 dB on the two nested-Miller ones, where it can only be third.
 
 .. include:: prediction_error/tables.inc
 
@@ -376,20 +408,16 @@ re-sample with its ``run --type ldo-capless --n 324``.
 Key capacitor-less LDO observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``db629f4``, 972 LDOs, 616 simulated: 48
+From the run recorded below (commit ``74feba7``, 972 LDOs, 616 simulated: 48
 capacitor-less, 276 with a two-stage error amplifier, 16 one-stage without a
 pass-gate buffer, 18 with one, and with an NMOS pass device 24 behind a
 one-stage and 234 behind a two-stage error amplifier).  These notes are hand-written; re-check
-them when the snapshot is regenerated.  The 648 LDOs without the cascoded
-second stage (#548) measure as they did before it was let in; the counts
-"of the 162" below are of those.
-
-.. note::
-
-   This run predates #564.  Its load stepped in 100 ns, over half of the
-   180 ns the bench follows a 100 pF output for, so the droops below read
-   low.  The bench now steps in a thousandth of that window;
-   :ref:`ldo-capless` has the worked example re-measured.
+them when the snapshot is regenerated.  The counts "of the 162" below are of
+the LDOs without the cascoded second stage (#548).  This run differs from
+the one before it (commit ``db629f4``) in one column, the droop: the bench
+now steps the load in a thousandth of the 180 ns it follows a 100 pF output
+for, where it took 100 ns (#564).  Every other measurement and every
+prediction agrees with that run's to eight digits.
 
 * **114 of the 162 capacitor-less LDOs never reach SPICE**, for the plain
   one-stage LDO's reasons: 90 have a PMOS-input error amplifier that cannot
@@ -399,24 +427,30 @@ second stage (#548) measure as they did before it was let in; the counts
   prediction, 1.8° at the median.  Their loop gain, 29–97 dB, reads 1.6 dB
   under at the median and at most 5.5 dB under.
 * **The droop is the pass gate's swing, as predicted.**  They dip
-  322–415 mV, 0.86–0.99 times the prediction (0.91 at the median).  The
-  prediction is an instant step's; the bench's load takes 100 ns to step,
-  and on 100 pF the output is already falling while it does.
+  365–447 mV, 0.96–1.09 times the prediction (1.08 at the median), and all
+  48 stay under the 0.45 V bound.  The 16 with the capacitor alone in the
+  network measure 0.96–0.99 times.  The 32 with a resistor in series with it
+  measure 1.07–1.09 times: the prediction has the capacitor pull the pass
+  gate as fast as the output falls, and the resistor slows that pull
+  (:ref:`ldo-capless`).  With the 100 ns edge of the run before this one
+  they read 322–415 mV, 0.86–0.99 times: on 100 pF the output was already
+  falling while the load was still stepping.
 * **The benchmark accepts 24 of the 162**, in
   ``design --all --type ldo --spec examples/ldo_specs/spec_gf180_capless.yaml``:
   the NMOS-input error amplifiers with a mirror or a wide-swing telescopic
   load, with each of the three compensation networks.  They measure
-  62–95 dB of loop gain, a 70–76° margin and a 323–354 mV droop.  Of the
+  62–95 dB of loop gain, a 70–76° margin and a 365–419 mV droop.  Of the
   other 24 that reach SPICE, the 12 resistor loads miss the loop gain and
   what follows from it, and the 12 folded cascodes miss only the dropout, at
   0.38–0.45 V.
 * **The NMOS pass device behind a two-stage error amplifier works on 100 pF
-  too** (#478): it accepts **40 of the 162**, and 72 with the searches
-  (the resistor-load first stages miss the output-error bound, #482).  A
+  too** (#478): it accepts **40 of the 162** (the resistor-load first stages
+  miss the output-error bound, #482).  With the searches the run before
+  this one accepted 72; they were not run again on the new load step.  A
   follower drives the output from a low resistance, ``1/gm``, so the
   output's pole stays fast on a small capacitor, and the error amplifier's
   compensation sets the loop.  With a series resistor they measure
-  105–118°, read 1.0° high at the median, and dip 0.19–0.29 V, under the
+  105–118°, read 1.0° high at the median, and dip 0.23–0.29 V, under the
   0.45 V bound.
 * **The cascoded second stage changes none of this** (#548).  Behind an
   NMOS pass device it is accepted on 4 of its 162, for the quiescent
@@ -431,13 +465,15 @@ second stage (#548) measure as they did before it was let in; the counts
     between 2° and 65°, and 13 miss the 45° floor.  On this small capacitor
     a higher bias current costs a mirror-load loop margin, and the bias loop
     used to raise it all the same: three of them measured 33–42° at
-    178–203 µA, and now measure 41–51° at 31–107 µA (#459).
+    178–203 µA, and now measure 41–51° at 31–107 µA (#459).  All 16 miss
+    the droop as well, at 0.88–1.76 V; the 100 ns edge had read five of
+    them at 0.40–0.44 V, inside the bound.
   - **One-stage, buffered:** no loop is stable enough: 13 of the 18 measure
     a negative margin, one 9.5°, and 4 cannot be measured at all.
   - **Two-stage:** the compensation rule still holds the margin on the 91
     networks with a resistor the bench can read, at 52–68°, but every one of
     the 138 misses the droop.
-    They dip 0.87 V or more, 1.3–6.4 times the prediction: the model has the
+    They dip 0.93 V or more, 1.3–7.1 times the prediction: the model has the
     resistor move the gate at once, and on 100 pF the output has fallen
     before the second stage can.
 
@@ -751,35 +787,33 @@ prediction.  Re-render with ``python scripts/gen_prediction_error.py render
 Key filter observations
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``4b0236f``, 2,052 filters, all 2,052
+From the run recorded below (commit ``74feba7``, 2,052 filters, all 2,052
 simulated).  These notes are hand-written; re-check them when the snapshot is
-regenerated.
-
-.. note::
-
-   This run predates #564.  The sizer then kept the raise of the bias
-   current that crossed the power bound, which is why failing filters below
-   measure over 2 mW.  It now keeps the last current whose predicted power
-   is inside the bound, so the same filters miss the response instead.
+regenerated.  This is the first run with the sizer keeping no raise of the
+bias current past the power bound (#564).  The run before it (commit
+``4b0236f``) sized 779 of these filters one raise further, to a predicted
+2.0 mW or more; they now carry a third less current.  The other 1,273 are
+sized as before, and measure the same to the last digit.
 
 * **The response is read closely.**  Over all 2,052 filters the cutoff error
-  is measured 0.27 points above its prediction at the median, and +0.04 to
-  +0.75 points between the 10th and 90th percentiles.  Between the same
-  percentiles the stopband attenuation is within 0.3 dB, and the passband
+  is measured 0.32 points above its prediction at the median, and +0.05 to
+  +0.96 points between the 10th and 90th percentiles.  Between the same
+  percentiles the stopband attenuation is within 0.35 dB, and the passband
   gain error and the peaking within 0.02 dB.  The
   prediction is the whole sized circuit's node equations, and the bench
   reads its sweep with the same function, so little is left to differ.
 * **The model is slightly optimistic about the cutoff.**  The measured
-  cutoff error is the larger of the two in 1,943 of the 2,052 filters.  The
-  benchmark's 5 % bound sits where many two-stage multiple-feedback filters
-  land (their measured median is 4.7 %, and 5.2 % with a buffered op-amp),
-  so the quarter point matters: 81 filters are predicted to meet the spec
+  cutoff error is the larger of the two in 1,935 of the 2,052 filters.  The
+  benchmark's 5 % bound sits close above where the sizer leaves a
+  multiple-feedback filter it can fit: the 314 two-stage ones predicted to
+  meet the spec are predicted at 4.4 % at the median and measure 4.6 %.  So
+  a fraction of a point matters: 81 filters are predicted to meet the spec
   and measured to miss it, 53 of them two-stage multiple-feedback (45 of
-  those buffered), and 4 the other way.  For the other 1,967 the prediction
+  those buffered), and 3 the other way.  For the other 1,968 the prediction
   and the measurement agree on the verdict.
-* **A one-stage op-amp's leak in a Sallen-Key filter is read 0.3 dB low.**
+* **A one-stage op-amp's leak in a Sallen-Key filter is read 0.2 dB low.**
   The stopband attenuation of the one-stage Sallen-Key filters is measured
-  0.3 dB under its prediction at the median and 2 dB at worst.  It is the
+  0.2 dB under its prediction at the median and 2 dB at worst.  It is the
   signal leaking through ``c1`` past the op-amp's output, which the model
   has, a little too small.
 * **An op-amp that rings in feedback is seen, but its height is misread.**
@@ -788,37 +822,45 @@ regenerated.
   predicted to peak by 4–11 dB and measured to peak by 4–24 dB: 57 higher
   than predicted, by 1–15 dB, and 15 lower, by 2–6 dB.  They carry the worst
   errors of the run: +30 points of cutoff error, +5.6 dB of gain error,
-  +15 dB of peaking.  In all, 119 filters are off by more than 2 points of
+  +15 dB of peaking.  In all, 124 filters are off by more than 2 points of
   cutoff error or 0.5 dB of gain error or peaking, every one two-stage with
-  a resistor-loaded op-amp, and none changes its verdict: 114 are rejected
+  a resistor-loaded op-amp, and none changes its verdict: 119 are rejected
   and 5 accepted on either reading.
-* **The power is read 1.6 % low**, +0.4 to +2.8 % between the 10th and 90th
+* **The power is read 1.7 % low**, +0.4 to +2.9 % between the 10th and 90th
   percentiles.  The filters whose op-amp has a resistor tail are the ones
   read high, by up to 10 %: their current is set by a resistor, not mirrored
   from the bias current.
-* **The benchmark accepts 1,104 of 2,052, and the shape of the op-amp
+* **The benchmark accepts 1,103 of 2,052, and the shape of the op-amp
   decides.**  A design run (``design --all --type filter``) accepts 272 of
-  the 324 two-stage Sallen-Key filters and 563 of the 648 buffered ones,
-  142 of the 324 two-stage multiple-feedback filters and 122 of the 648
+  the 324 two-stage Sallen-Key filters and 565 of the 648 buffered ones,
+  139 of the 324 two-stage multiple-feedback filters and 122 of the 648
   buffered ones, 5 of the 54 one-stage Sallen-Key filters and none of the
   54 one-stage multiple-feedback filters.  At 1 MHz a one-stage op-amp
-  needs more bias current than the 2 mW bound allows: the sizer raises the
-  current until the power reaches the bound (the one-stage filters' median
-  is 2.0 mW) and the cutoff error is still 7 % (Sallen-Key) or 12 %
-  (multiple-feedback) at the median.  A two-stage Sallen-Key filter meets
-  the spec at a median of 0.80 mW.  The two-stage multiple-feedback filters
-  that fail miss the power bound alone (100), the cutoff and the power (62)
-  or the cutoff alone (20).
+  needs more bias current than the 2 mW bound allows.  The sizer raises the
+  current by half at a time and keeps the last raise inside the bound, so a
+  filter still short of its response can stop a third under it: the
+  one-stage filters draw 1.4 mW at the median, and their cutoff error is
+  still 10 % (Sallen-Key) or 17 % (multiple-feedback).  A two-stage
+  Sallen-Key filter meets the spec at a median of 0.80 mW.
+* **A filter that fails now fails on its response.**  No filter measures
+  over 2 mW; the highest is 1.99 mW.  All 185 two-stage multiple-feedback
+  filters that fail miss the cutoff, where the run before this one had 162
+  of them over the power bound.  The change moves five verdicts.  Three
+  two-stage multiple-feedback filters that measured 1.995 mW, inside the
+  bound, at a predicted 2.005 mW are no longer accepted: one step lower
+  they miss the cutoff at 6.6–7.4 %.  Two buffered Sallen-Key filters that
+  measured 2.97 mW are accepted at 1.98 mW, with a cutoff error predicted
+  at 5.4 % and measured at 4.4 %.
 * **At this benchmark the output follower costs more than it gives**
   (#545).  The follower's branch adds current: a buffered Sallen-Key filter
   draws 1.0 mW at the median against 0.80 mW, and a buffered
-  multiple-feedback filter 2.3 mW against 2.0 mW.  It does not bring the
-  cutoff closer: the multiple-feedback median is 5.2 % against 4.7 %.  So
-  616 of the 648 buffered Sallen-Key filters fit the 2 mW bound, and 173 of
-  the 648 buffered multiple-feedback filters, where 162 of the 324
-  unbuffered ones do.  The buffered multiple-feedback filters that fail
-  miss the cutoff and the power (314), the power alone (158) or the cutoff
-  alone (51).  The follower's type matters there: 96 of the 324 with a PMOS
+  multiple-feedback filter 1.7 mW against 1.5 mW.  It does not bring the
+  cutoff closer: the multiple-feedback median is 7.5 % against 6.4 %.  So
+  122 of the 648 buffered multiple-feedback filters meet the 5 % bound,
+  where 139 of the 324 unbuffered ones do; 577 of the 648 buffered
+  Sallen-Key filters meet it.  All 526 buffered multiple-feedback filters
+  that fail miss the cutoff.  The follower's type matters there: 96 of the
+  324 with a PMOS
   follower are accepted, and 26 of the 324 with an NMOS one.  The resistor
   the follower is there to drive is 32 kΩ or more at this cutoff, which a
   second stage drives without help.  A smaller resistor, or a resistive
@@ -826,18 +868,18 @@ regenerated.
   this benchmark has neither.
 * **A cascoded second stage costs power and changes little else** (#544).
   Half of the two-stage filters have the cascoded common-source stage
-  (:ref:`synthesizer-cascoded-stage`) in their op-amp: 508 of those 972 are
+  (:ref:`synthesizer-cascoded-stage`) in their op-amp: 507 of those 972 are
   accepted, against 596 of the 1,080 without it.  The gain it adds does
   nothing for a filter whose op-amp already has 80 dB.  Its two cascode
   bias legs draw about 0.2 mW: a two-stage Sallen-Key filter takes 0.89 mW
   at the median with it and 0.68 mW without.  The Sallen-Key filters can
-  spare that (128 of 162 accepted against 144, and 280 of 324 buffered
-  against 283).  The multiple-feedback filters, already near the 2 mW
-  bound, cannot (60 of 162 against 82, and 40 of 324 buffered against 82).
+  spare that (128 of 162 accepted against 144, and 282 of 324 buffered
+  against 283).  The multiple-feedback filters, which want all the current
+  the 2 mW bound allows, cannot (57 of 162 against 82, and 40 of 324
+  buffered against 82).
   The response is read as closely as without it, with one difference: the
   stopband attenuation of the unbuffered Sallen-Key filters that have it is
-  measured 0.5 dB under its prediction at the median.  The 1,080 filters
-  without the stage measure exactly as they did before it was added.
+  measured 0.5 dB under its prediction at the median.
 
 .. include:: prediction_error/filter/tables.inc
 
@@ -852,51 +894,62 @@ samples the low-pass ones.  Re-render with ``python
 scripts/gen_prediction_error.py render --type filter-highpass`` and
 re-sample with its ``run --type filter-highpass --n 648``.
 
-From the run recorded below (commit ``b779f18``, 2,052 filters, all 2,052
-simulated; it predates #564 as the low-pass run does, so filters that "do
-not fit the 2 mW bound" below now stay inside it and miss the response):
+From the run recorded below (commit ``74feba7``, 2,052 filters, all 2,052
+simulated).  As in the low-pass run, the sizer keeps no raise of the bias
+current past the power bound (#564): the run before this one (commit
+``b779f18``) sized 710 of these filters one raise further, and the other
+1,342 measure as they did then.
 
-* **The benchmark accepts 1,001 of 2,052.**  A high-pass filter passes
+* **The benchmark accepts 1,002 of 2,052.**  A high-pass filter passes
   everything above its cutoff until its op-amp stops amplifying, so the
   op-amp must be fast beside 3 MHz, ten times the cutoff.  A one-stage
   op-amp is not, inside 2 mW: 8 of the 54 one-stage Sallen-Key filters are
   accepted and none of the 54 multiple-feedback ones.  Of the two-stage
   filters the multiple-feedback shape does better here, the reverse of the
-  low-pass benchmark: 219 of 324 and 416 of 648 buffered, against 146 of
+  low-pass benchmark: 219 of 324 and 419 of 648 buffered, against 144 of
   324 and 212 of 648 buffered for the Sallen-Key.  The Sallen-Key filters
-  need more current for the same response (1.7 mW at the median against
-  1.0 mW, 2.1 mW against 1.1 mW buffered), and 474 of the 972 do not fit
-  the 2 mW bound.  No filter whose op-amp has both a resistor load and a
-  resistor tail is accepted (144 two-stage ones).
+  need more current for the same response (1.5 mW at the median against
+  1.0 mW, 1.6 mW against 1.1 mW buffered): the sizer cannot fit the
+  response of 504 of the 972 inside the 2 mW bound, against 143 of the 972
+  multiple-feedback ones.  No filter measures over 2 mW.  One of the 144
+  two-stage filters whose op-amp has both a resistor load and a resistor
+  tail is accepted, a buffered multiple-feedback one.
+* **The power bound moved five verdicts.**  Three buffered
+  multiple-feedback filters that measured 2.5–2.9 mW are accepted at
+  1.7–1.9 mW: one step lower their passband gain error is predicted at
+  0.53–0.57 dB, over the 0.5 dB bound, and measures 0.16–0.34 dB.  Two
+  Sallen-Key filters that measured 1.995 mW at a predicted 2.005 mW are no
+  longer accepted.
 * **The cutoff is read less closely than a low-pass filter's.**  The
-  measured cutoff error is 0.6 points above its prediction at the median
-  and 3.4 points at the 90th percentile; the buffered multiple-feedback
-  filters are the worst, at 1.7 and 4.7 points.  A high-pass filter's
+  measured cutoff error is 0.7 points above its prediction at the median
+  and 3.5 points at the 90th percentile; the buffered multiple-feedback
+  filters are the worst, at 1.9 and 4.7 points.  A high-pass filter's
   cutoff is found 3 dB under its passband level, and that level is read at
   3 MHz, where the op-amp has little gain to spare: what the model misses
-  of the op-amp's speed, it misses there.  In five of the six templates the
-  misread cutoff moves with the misread passband gain (correlation 0.5 to
+  of the op-amp's speed, it misses there.  In four of the six templates the
+  misread cutoff moves with the misread passband gain (correlation 0.6 to
   0.8).  Against a 5 % bound this changes verdicts: 308 filters predicted
   to meet the spec miss it on the bench (259 on the cutoff alone, 48 on
-  the cutoff and the passband gain, 1 on the gain), and 5 go the other way.
-  The passband gain itself is read within 0.2 dB (10th to 90th percentile),
-  the stopband attenuation is measured 0.08 dB under its prediction at the
-  median, and the peaking is read within 0.12 dB.
+  the cutoff and the passband gain, 1 on the gain), and 6 go the other way.
+  The passband gain itself is read within 0.3 dB (10th to 90th percentile),
+  the stopband attenuation is measured 0.09 dB under its prediction at the
+  median, and the peaking is read within 0.13 dB.
 * **An op-amp that rings in feedback shows in the passband.**  The same 72
   two-stage Sallen-Key op-amps that ring in the low-pass filters (a
   resistor load and a resistor tail; 24 unbuffered, 48 buffered) are
-  predicted to peak by 4–17 dB and measured to peak by 1–15 dB: 54 higher
-  than predicted, by 1–8 dB, and 18 lower, by 2–15 dB.  All 72 are rejected
+  predicted to peak by 4–18 dB and measured to peak by 1–19 dB: 54 higher
+  than predicted, by 2–9 dB, and 18 lower, by 2–15 dB.  All 72 are rejected
   on either reading.
-* **A cascoded second stage costs acceptance here too** (#544): 449 of the
+* **A cascoded second stage costs acceptance here too** (#544): 450 of the
   972 two-stage filters with it are accepted, against 544 of the 972
-  without.  The buffered multiple-feedback filters are indifferent (208 of
-  324 either way); the others lose (99 against 120 of 162, 61 against 85 of
-  162, and 81 against 131 of 324 for the buffered Sallen-Key).
+  without.  The buffered multiple-feedback filters are indifferent (211 of
+  324 with it and 208 without); the others lose (99 against 120 of 162, 59
+  against 85 of 162, and 81 against 131 of 324 for the buffered
+  Sallen-Key).
 * **The follower's type matters little**: a PMOS follower is accepted in
   122 of 324 buffered Sallen-Key filters and an NMOS one in 90; in the
-  buffered multiple-feedback filters 202 and 214.
-* **The power is read 1.6 % low**, +0.4 to +2.8 % between the 10th and 90th
+  buffered multiple-feedback filters 202 and 217.
+* **The power is read 1.7 % low**, +0.5 to +2.8 % between the 10th and 90th
   percentiles, as for the low-pass filters.
 
 .. include:: prediction_error/filter_highpass/tables.inc
