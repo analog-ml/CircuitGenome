@@ -4,6 +4,7 @@ from pathlib import Path
 
 import yaml
 
+from ..models import read_spec_numbers
 from .models import SampleHoldSpec
 
 
@@ -14,12 +15,13 @@ def load_sample_hold_spec(path: Path | str) -> SampleHoldSpec:
         fields.
     :returns: the spec.
     :raises ValueError: when a key is not a :class:`~.models.SampleHoldSpec`
-        field (an op-amp spec given to a sample-and-hold, say), or the spec's
-        input range is empty (:class:`~.models.SampleHoldSpec`).
+        field (an op-amp spec given to a sample-and-hold, say), a value is
+        not a number, or the spec's input range is empty
+        (:class:`~.models.SampleHoldSpec`).
     """
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     unknown = sorted(set(data) - set(SampleHoldSpec.__dataclass_fields__))
     if unknown:
         raise ValueError(f"Not sample-and-hold spec fields: {', '.join(unknown)}")
-    return SampleHoldSpec(**data)
+    return SampleHoldSpec(**read_spec_numbers(data, SampleHoldSpec))

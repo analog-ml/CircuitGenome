@@ -4,9 +4,10 @@ Data models for the Initial Sizing module (Layer 3).
 All structures are plain dataclasses that can be freely inspected or passed
 between pipeline stages.  These are the ones any circuit type shares: the
 technology, one transistor's sizing, a sizing's result, the form of a
-metric definition (:class:`MetricDef`) and the margin rules a measurement is
-judged by (:func:`normalized_margins`, :func:`worst_margin`).  Each circuit
-type's spec and table of metric definitions are in its own package:
+metric definition (:class:`MetricDef`), the margin rules a measurement is
+judged by (:func:`normalized_margins`, :func:`worst_margin`) and how a spec
+file's numbers are read (:func:`read_spec_numbers`).  Each circuit type's spec
+and table of metric definitions are in its own package:
 :mod:`circuitgenome.sizer.opamp.models`, :mod:`circuitgenome.sizer.ldo.models`.
 """
 from __future__ import annotations
@@ -421,6 +422,31 @@ class MetricDef:
         :returns: the size of the limit, or 1 when the limit is 0.
         """
         return abs(getattr(spec, self.spec_field)) or 1.0
+
+
+def read_spec_numbers(data: dict, spec_class: type) -> dict:
+    """Turn the numbers a spec file holds as text into numbers.
+
+    YAML 1.1 reads an exponent as a number only when it follows a decimal
+    point and carries a sign, so ``20e-6`` and ``1.0e8`` load as text.
+
+    :param data: the spec file's keys and values; each key is a field of
+        ``spec_class``.
+    :param spec_class: the circuit type's spec dataclass.  A field it
+        declares as ``str`` keeps its text.
+    :returns: a copy of ``data`` with every other text value as a float; a
+        value that is not text is unchanged.
+    :raises ValueError: when a text value of a numeric field is not a number
+        (``20uA``, say).
+    """
+    numbers = dict(data)
+    for key, value in data.items():
+        if isinstance(value, str) and spec_class.__dataclass_fields__[key].type != "str":
+            try:
+                numbers[key] = float(value)
+            except ValueError:
+                raise ValueError(f"{key} must be a number, got {value!r}") from None
+    return numbers
 
 
 def normalized_margins(measured: dict[str, float | None], spec,
