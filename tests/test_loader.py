@@ -1,10 +1,12 @@
-"""Tests for tech-config loading and process-param validation (issue #158)."""
+"""Tests for tech-config loading, process-param validation (issue #158) and how
+spec files' numbers are read."""
 from pathlib import Path
 
 import pytest
 import yaml
 
-from circuitgenome.sizer import load_tech
+from circuitgenome.designer.circuit_types import CIRCUIT_TYPES
+from circuitgenome.sizer import load_spec, load_tech
 
 _BASE = {
     "name": "t",
@@ -93,3 +95,67 @@ def test_vth_sign_validated_for_any_tech(tmp_path):
                {"vth": -0.5, "mu_cox": 1e-4, "lam": 0.04})
     with pytest.raises(ValueError, match="nmos.vth"):
         load_tech(p)
+
+
+def test_a_folder_does_not_hide_a_builtin_tech(tmp_path, monkeypatch):
+    """A folder named after a built-in tech in the working directory."""
+    (tmp_path / "sky130").mkdir()
+    monkeypatch.chdir(tmp_path)
+    assert load_tech("sky130").name == "sky130_1v8"
+    assert load_tech(Path("sky130")).name == "sky130_1v8"
+
+
+def test_a_file_named_after_a_builtin_tech_is_read(tmp_path, monkeypatch):
+    square_law = {"vth": 0.4, "mu_cox": 1e-4, "lam": 0.1}
+    _write(tmp_path, square_law, {**square_law, "vth": -0.4}).rename(tmp_path / "sky130")
+    monkeypatch.chdir(tmp_path)
+    assert load_tech("sky130").name == "t"
+
+
+def test_a_wrong_path_is_not_taken_for_a_builtin_tech(tmp_path):
+    """Only the bare name means the built-in config, not a path that ends in it."""
+    with pytest.raises(FileNotFoundError):
+        load_tech(tmp_path / "sky130")
+    (tmp_path / "sky130").mkdir()
+    with pytest.raises(OSError):
+        load_tech(tmp_path / "sky130")
+
+
+_EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+@pytest.mark.parametrize("circuit_type, spec_file", [
+    ("opamp", "two_stage_se_specs/spec_gf180.yaml"),
+    ("ldo", "ldo_specs/spec_gf180.yaml"),
+    ("comparator", "comparator_specs/spec_gf180.yaml"),
+    ("vco", "vco_specs/spec_gf180.yaml"),
+    ("filter", "filter_specs/spec_gf180_highpass.yaml"),
+    ("bandgap", "bandgap_specs/spec_gf180.yaml"),
+    ("charge_pump", "charge_pump_specs/spec_gf180.yaml"),
+    ("sample_hold", "sample_hold_specs/spec_gf180.yaml"),
+])
+def test_spec_numbers_written_as_text_load_as_numbers(tmp_path, circuit_type, spec_file):
+    """YAML reads ``20e-6`` as text; a spec with every number as text loads the same."""
+    load = CIRCUIT_TYPES[circuit_type].load_spec
+    data = yaml.safe_load((_EXAMPLES / spec_file).read_text(encoding="utf-8"))
+    path = tmp_path / "spec.yaml"
+    path.write_text(yaml.safe_dump({key: str(value) for key, value in data.items()}),
+                    encoding="utf-8")
+    assert load(path) == load(_EXAMPLES / spec_file)
+
+
+def test_spec_exponents_and_empty_bounds(tmp_path):
+    path = tmp_path / "spec.yaml"
+    path.write_text("vdd: 3.3\nvss: 0\nibias: 20e-6\ncl: 5e-12\n"
+                    "gbw_min_hz: 1.0e7\ngain_min_db:\nnote: a two-stage op-amp\n",
+                    encoding="utf-8")
+    spec = load_spec(path)
+    assert (spec.ibias, spec.cl, spec.gbw_min_hz) == (20e-6, 5e-12, 1e7)
+    assert spec.gain_min_db is None
+
+
+def test_a_spec_value_that_is_no_number_is_refused_by_name(tmp_path):
+    path = tmp_path / "spec.yaml"
+    path.write_text("vdd: 3.3\nvss: 0.0\nibias: 20uA\ncl: 5.0e-12\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="ibias must be a number, got '20uA'"):
+        load_spec(path)

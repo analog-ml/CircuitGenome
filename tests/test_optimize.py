@@ -320,29 +320,29 @@ def test_optimize_writes_the_best_netlist_and_the_trace(netlist_file, two_stage,
     lines = []
     result = optimize(netlist_file, TWO_STAGE_SE, spec, tmp_path / "out", budget=12,
                       progress=lines.append)
-    name = two_stage[1].name
     out = tmp_path / "out"
-    sized = (out / f"{name}_sized.ckt").read_text(encoding="utf-8")
+    # Named after the netlist file: the .subckt name can be too long for a file.
+    sized = (out / "circuit_sized.ckt").read_text(encoding="utf-8")
     assert sized == sized_netlist(two_stage[0], result.sizing)
-    assert (out / f"{name}_sized.gf180mcu_3v3.spice").exists()
-    trace = json.loads((out / f"{name}_trace.json").read_text(encoding="utf-8"))
+    assert (out / "circuit_sized.gf180mcu_3v3.spice").exists()
+    trace = json.loads((out / "circuit_trace.json").read_text(encoding="utf-8"))
     assert trace["objective"] == "most_robust" and trace["budget"] == 12
     assert trace["met"] == result.met and trace["best"] == result.best
     assert trace["bench_sets"] == result.bench_sets
     assert len(trace["evaluations"]) == len(result.trace)
     assert trace["evaluations"][0]["knobs"] == {k.name: k.default for k in result.knobs}
-    assert lines[0].startswith(f"{name} ({TWO_STAGE_SE}") and "start:" in lines[1]
+    assert lines[0].startswith(f"{two_stage[1].name} ({TWO_STAGE_SE}") and "start:" in lines[1]
 
 
-def test_optimize_writes_the_closest_miss_when_nothing_passes(netlist_file, two_stage,
-                                                              monkeypatch, tmp_path):
+def test_optimize_writes_the_closest_miss_when_nothing_passes(netlist_file, monkeypatch,
+                                                              tmp_path):
     _fake_designer_run(monkeypatch)
     spec = SizingSpec(vdd=3.3, vss=0.0, ibias=20e-6, cl=5e-12, gain_min_db=45.0,
                       power_max_w=1e-6)
     result = optimize(netlist_file, TWO_STAGE_SE, spec, tmp_path, budget=12)
     assert not result.met and result.sizing is not None
-    assert (tmp_path / f"{two_stage[1].name}_sized.ckt").exists()
-    trace = (tmp_path / f"{two_stage[1].name}_trace.json").read_text(encoding="utf-8")
+    assert (tmp_path / "circuit_sized.ckt").exists()
+    trace = (tmp_path / "circuit_trace.json").read_text(encoding="utf-8")
     assert json.loads(trace)["met"] is False
 
 
@@ -371,8 +371,8 @@ def test_cli_optimize_defaults():
                      "--spec", "s.yaml", "-o", "out", "--objective", "best_looking"])
 
 
-def test_cli_optimize_prints_the_best_point_and_writes_it(netlist_file, two_stage,
-                                                          monkeypatch, tmp_path, capsys):
+def test_cli_optimize_prints_the_best_point_and_writes_it(netlist_file, monkeypatch,
+                                                          tmp_path, capsys):
     from circuitgenome.cli import main
     _fake_designer_run(monkeypatch)
     spec = tmp_path / "spec.yaml"
@@ -387,7 +387,7 @@ def test_cli_optimize_prints_the_best_point_and_writes_it(netlist_file, two_stag
     assert "Open-loop gain" in out and "[spec ≥ 45.00 dB]" in out
     assert "knobs moved: " in out
     assert f"Best sized netlist + trace written to {tmp_path / 'out'}/" in out
-    assert (tmp_path / "out" / f"{two_stage[1].name}_sized.ckt").exists()
+    assert (tmp_path / "out" / "circuit_sized.ckt").exists()
 
 
 def test_cli_optimize_errors_without_pycma(netlist_file, monkeypatch, tmp_path, capsys):

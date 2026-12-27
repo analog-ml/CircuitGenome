@@ -49,8 +49,9 @@ def optimize(
 
     The best point is written even when no point meets the spec, so the
     closest miss can be inspected; the result's ``met`` and the trace say
-    whether it meets the spec.  In ``output_dir``, named after the netlist's
-    ``.subckt`` name ``<name>``:
+    whether it meets the spec.  In ``output_dir``, with ``<name>`` the netlist
+    file's name without its extension (a ``.subckt`` name that spells out every
+    module can be too long for a file name):
 
     * ``<name>_sized.ckt``, and for a foundry technology its PDK-native
       sibling, as :func:`~circuitgenome.designer.designer.design` writes them
@@ -115,14 +116,15 @@ def optimize(
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    name = Path(netlist).stem
     if result.sizing is not None:
-        write_sized_netlist(output_dir, parsed.name,
+        write_sized_netlist(output_dir, name,
                             sized_netlist(netlist_text, result.sizing), tech)
     run = {"netlist": str(netlist), "topology": topology, "tech": tech.name,
            "spec": {k: v for k, v in asdict(spec).items() if v is not None},
            "objective": objective, "budget": budget, "seed": seed,
            "cma_version": cma.__version__, "popsize": result.popsize}
-    _write_trace(output_dir / f"{parsed.name}_trace.json", run, result)
+    _write_trace(output_dir / f"{name}_trace.json", run, result)
     return result
 
 

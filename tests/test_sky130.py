@@ -6,6 +6,7 @@ subcircuits — but its subckts take ``w=``/``l=`` in microns (the library sets
 (``msky130_fd_pr__nfet_01v8``) instead of GF180's ``m0``, exercising the
 ``wl_units``/``device_handle`` tech fields.  All pure — none require ngspice.
 """
+import ntpath
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,16 @@ def test_sky130_pdk_netlist_export():
     # No PDK form exists for a flat-model tech.
     with pytest.raises(ValueError):
         netlist.pdk_netlist(sized, load_tech("ptm45"))
+
+
+def test_pdk_netlist_exports_to_another_drive(monkeypatch):
+    """Windows has no relative path between two drives, so the header's is absolute."""
+    tech = load_tech("sky130")
+    # The Windows rules on every platform: no library here is on drive Z.
+    monkeypatch.setattr(netlist.os.path, "relpath", ntpath.relpath)
+    out = netlist.pdk_netlist(".subckt c out gnd!\nr1 out gnd! 1000\n.ends\n", tech,
+                              base_dir="Z:\\designs")
+    assert f'.lib "{tech.spice_lib.file}" tt' in out
 
 
 def test_sky130_op_handle_is_per_polarity():

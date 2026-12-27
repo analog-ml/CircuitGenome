@@ -633,10 +633,10 @@ The output directory gets the best point's sized netlist,
 ``<name>_sized.ckt`` (with ``<name>_sized.<tech>.spice`` on a foundry PDK, as
 ``design`` writes them), and ``<name>_trace.json``: the run's settings, why it
 stopped, and every point it tried with its knob values, status, metrics,
-margins and the number CMA-ES was given.  ``<name>`` is the netlist's
-``.subckt`` name.  When no point meets the spec, the closest one is written
-anyway and the last line says so; the command still exits 0, as ``design``
-does.
+margins and the number CMA-ES was given.  ``<name>`` is the netlist file's
+name without its extension, ``circuit_0026_flat`` above.  When no point meets
+the spec, the closest one is written anyway and the last line says so; the
+command still exits 0, as ``design`` does.
 
 Options
 ~~~~~~~

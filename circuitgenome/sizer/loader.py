@@ -54,8 +54,9 @@ def load_tech(path: Path | str | None = None) -> TechParams:
 
     :param path: Path to the technology YAML file, or the short name of a
         built-in config (e.g. ``"ptm45"``, ``"generic"``, resolving to the
-        bundled ``tech_<name>.yaml``). Defaults to the built-in
-        ``tech_generic.yaml`` when ``None``.
+        bundled ``tech_<name>.yaml``). A file with that name is read instead
+        of the built-in config; a folder with that name is not. Defaults to
+        the built-in ``tech_generic.yaml`` when ``None``.
     :returns: Parsed :class:`~.models.TechParams`.
     :raises FileNotFoundError: If the given path does not exist and is not a
         built-in config name.
@@ -63,9 +64,10 @@ def load_tech(path: Path | str | None = None) -> TechParams:
     """
     if path is None:
         path = _BUILTIN_DIR / "tech_generic.yaml"
-    elif not Path(path).exists():
-        # Not a real path → treat as a built-in config name ("ptm45" → tech_ptm45.yaml).
-        builtin = _BUILTIN_DIR / f"tech_{Path(path).name}.yaml"
+    elif not Path(path).is_file():
+        # Not a file → treat as a built-in config name ("ptm45" → tech_ptm45.yaml).
+        # The whole path must be the name: "pdks/sky130" is a wrong path, not sky130.
+        builtin = _BUILTIN_DIR / f"tech_{Path(path)}.yaml"
         if builtin.exists():
             path = builtin
     with open(path, encoding="utf-8") as f:

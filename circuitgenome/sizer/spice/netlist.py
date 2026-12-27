@@ -207,8 +207,15 @@ def pdk_netlist(sized_text: str, tech: TechParams,
     subcircuit names, native W/L units via ``wl_units``).  Header paths are
     emitted relative to ``base_dir`` (the export directory) when given,
     absolute otherwise — either way they are resolved on the machine that
-    exported the file.
+    exported the file.  They are absolute too when ``base_dir`` is on another
+    Windows drive than the library: no relative path leads from one drive to
+    another.
 
+    :param sized_text: the sized generic netlist (:func:`sized_netlist`).
+    :param tech: the technology it was sized in.
+    :param base_dir: the folder the file will be written to; ``None`` for
+        absolute paths.
+    :returns: the PDK-native netlist.
     :raises ValueError: for a tech without ``spice_lib`` + ``device_map`` —
         there is no PDK form to export; or for a netlist with a bipolar
         transistor in a technology without a unit PNP.
@@ -219,7 +226,13 @@ def pdk_netlist(sized_text: str, tech: TechParams,
     lib = tech.spice_lib
 
     def _path(p: str) -> str:
-        return os.path.relpath(p, base_dir) if base_dir is not None else p
+        """``p`` as the header names it, seen from ``base_dir``."""
+        if base_dir is None:
+            return p
+        try:
+            return os.path.relpath(p, base_dir)
+        except ValueError:      # base_dir is on another Windows drive
+            return p
 
     name, ports, body = parse_subckt(sized_text)
     out = [f"* {name} sized for {tech.name} — PDK-native export "

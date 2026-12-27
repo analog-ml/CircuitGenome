@@ -17,6 +17,11 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Fixed
 
+- 🐛 Spec files take numbers like `20e-6`, and an error names a value that is not one ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
+- 🐛 `optimize` names its files after the netlist file, so Windows can write them ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
+- 🐛 A PDK netlist can be written to another Windows drive than the package's ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
+- 🐛 `load_tech("sky130")` works next to a folder named `sky130` ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
+- 🐛 `extract_tech.py` updates only the values it measured, and no longer crashes ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
 - 🐛 `recognize` without `--topology` finds the real load and stages, no phantom ones ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
 - 🐛 `unrecognized_devices` lists the devices no functional block covers ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
 - 🐛 The netlist parser reads `*` comments, `+` continuations and upper-case keywords ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
