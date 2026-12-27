@@ -57,10 +57,18 @@ device type (``r`` → ``resistor``, ``c`` → ``capacitor``).
 Subcircuit recognition (Layer 1)
 ---------------------------------
 
-The SR pattern library
-(``circuitgenome/recognizer/config/subcircuit_patterns.yaml``, loaded by
-:func:`~circuitgenome.recognizer.subcircuit_recognizer.load_patterns`) is a
-list of small template graphs. Each pattern declares:
+The SR pattern library is three files in ``circuitgenome/recognizer/config/``,
+which :func:`~circuitgenome.recognizer.subcircuit_recognizer.load_patterns`
+loads in this order:
+
+- ``primitives.yaml`` -- the one-device patterns (a transistor, a
+  diode-connected transistor, a resistor, a capacitor).
+- ``structural_patterns.yaml`` -- composites any circuit type can contain
+  (current mirrors, cascode pairs).
+- ``opamp_patterns.yaml`` -- the op-amp's functional patterns, each with a
+  ``category``.
+
+Each file is a list of small template graphs. Each pattern declares:
 
 - ``devices`` -- typed template slots (``nmos``/``pmos``), e.g. ``m1``, ``m2``.
 - ``same_net`` -- terminal-equality constraints between slots, e.g.
@@ -83,7 +91,8 @@ and reuse its name, so a successful match's
 comparable to a
 :attr:`~circuitgenome.synthesizer.models.SynthesizedCircuit.variant_map`
 entry's variant name. The library covers every module variant across the
-templates the synthesizer produces -- 43 patterns across eight categories:
+templates the synthesizer produces -- 51 patterns across eight categories
+(the 13 primitive and structural patterns have no category):
 
 .. list-table::
    :header-rows: 1
@@ -157,9 +166,9 @@ templates the synthesizer produces -- 43 patterns across eight categories:
        subsets without hooks.
    * - ``amplification_stage``
      - 7
-     - - ``common_source`` — NMOS input + PMOS load, drains shorted to ``out``.
+     - - ``common_source_nmos`` — NMOS input + PMOS load, drains shorted to ``out``.
        - ``common_source_pmos`` — the mirror image (PMOS input + NMOS sink);
-         matches the same device pair as ``common_source`` with the
+         matches the same device pair as ``common_source_nmos`` with the
          ``in``/``bias`` gate roles swapped, so FBR's connectivity scoring picks
          the one whose ``in`` pin lands on the stage-input net.
        - ``differential_ota_second_stage`` — 2 PMOS + 2 NMOS, cross-coupled via
@@ -175,7 +184,7 @@ templates the synthesizer produces -- 43 patterns across eight categories:
          connectivity scoring tells them apart.
    * - ``output_stage``
      - 2
-     - - ``common_drain`` — PMOS source follower + PMOS current source (the
+     - - ``common_drain_pmos`` — PMOS source follower + PMOS current source (the
          follower's source/bulk tie and the source's bulk-on-vdd keep it
          disjoint from the CS and OTA shapes).
        - ``common_drain_nmos`` — NMOS source follower + NMOS sink (the
@@ -211,7 +220,7 @@ template match a variable-size structure — e.g. a bias generator with any
 number of output legs — or apply a guard a purely declarative pattern cannot
 express.
 
-Six hooks are implemented in :mod:`circuitgenome.recognizer.hooks`:
+Eight hooks are implemented in :mod:`circuitgenome.recognizer.hooks`:
 
 - :func:`~circuitgenome.recognizer.hooks.constructed_bias_legs` discovers
   the constructed generator's legs (NMOS-referenced pairs, the ``pref``
@@ -232,6 +241,11 @@ Six hooks are implemented in :mod:`circuitgenome.recognizer.hooks`:
   single-resistor ``tail_current`` match only if the resistor's supply-side
   terminal is the global ``vdd!``/``gnd!`` rail, preventing the unconstrained
   1-device template from spuriously matching every resistor in the netlist.
+- :func:`~circuitgenome.recognizer.hooks.resistor_load_vdd_check` and
+  :func:`~circuitgenome.recognizer.hooks.resistor_load_gnd_check` do the same
+  for a resistor ``load``: the two resistors' shared terminal must be the
+  rail.  Without it any two resistors on one node match, such as the sense
+  resistors of a resistive-sense CMFB (issue #160).
 
 Recognition result
 ~~~~~~~~~~~~~~~~~~~
@@ -283,7 +297,7 @@ devices. The table breaks the library down by template — the patterns each fir
 introduces, and the round-trip combos that exercise it:
 
 - **Patterns introduced** — the SR patterns this template is the first to need.
-  The counts total all 43, so the column doubles as a coverage checklist (every
+  The counts total all 51, so the column doubles as a coverage checklist (every
   pattern is introduced by some template).
 - **Round-trip combos** — the number of round-trip test cases targeting that
   template.
@@ -303,8 +317,8 @@ introduces, and the round-trip combos that exercise it:
      - +8 — 3 ``compensation``, 5 ``amplification_stage``
      - 17
    * - ``two_stage_opamp_fully_differential``
-     - +6 — 4 differential ``load`` (2 diff-output folded cascode + 2
-       ``current_source_load_*``), 2 ``cmfb``
+     - +12 — 4 differential ``load`` (2 diff-output folded cascode + 2
+       ``current_source_load_*``), 8 ``cmfb``
      - 22
    * - ``three_stage_opamp_{nmc,rnmc}_single_ended``
      - +2 — ``noninverting_stage_{nmos,pmos}`` (the NMC gm2 stage, issue #139)
@@ -313,7 +327,7 @@ introduces, and the round-trip combos that exercise it:
      - none — reuses existing patterns per output path
      - 10
    * - ``*_buffered_*``
-     - +2 — ``output_stage`` followers ``common_drain``/``common_drain_nmos``
+     - +2 — ``output_stage`` followers ``common_drain_{pmos,nmos}``
        (issue #125)
      - within the 2-/3-stage rows
 

@@ -317,25 +317,25 @@ Sample output (``generic`` tech — square-law analytical path):
    ⚠ second-stage gm requirement exceeds the weak-inversion ceiling — increase second_stage_current_ratio/ibias or relax gain.
 
    Transistor sizing:
-     m1_input_pair      W=4.000µm   L=1.000µm  IDS=5.00µA   VGS=-0.667V  VDS_sat=0.167V
+     m1_input_pair      W=3.000µm   L=1.000µm  IDS=5.00µA    VGS=-0.692V  VDS_sat=0.192V
      ...
-     mp1_second_stage   W=5.000µm   L=1.000µm  IDS=25.00µA  VGS=-0.833V  VDS_sat=0.333V
+     mp1_second_stage   W=20.000µm  L=1.000µm  IDS=100.00µA  VGS=-0.833V  VDS_sat=0.333V
      c1_compensation    C=1.43pF
      r1_load            R=130.00kΩ
 
    Feasibility: MARGINAL — biases, but does not meet spec (see ⚠ above)
 
    Performance metrics:
-     Open-loop gain     60.42 dB   [spec ≥ 80.00 dB]    margin -19.58 dB   ✗
-     GBW                2.54 MHz   [spec ≥ 2.50 MHz]    margin +0.04 MHz   ✓
-     Phase margin       63.03 °    [spec ≥ 60.00 °]     margin +3.03 °     ✓
-     Slew rate          1.17 V/µs  [spec ≥ 3.50 V/µs]   margin -2.33 V/µs  ✗
-     Quiescent power    0.28 mW    [spec ≤ 1.00 mW]     margin +0.72 mW    ✓
-     CMRR               41.34 dB
-     PSRR+              36.84 dB
+     Open-loop gain     59.17 dB   [spec ≥ 80.00 dB]    margin -20.83 dB   ✗
+     GBW                2.71 MHz   [spec ≥ 2.50 MHz]    margin +0.21 MHz   ✓
+     Phase margin       79.61 °    [spec ≥ 60.00 °]     margin +19.61 °    ✓
+     Slew rate          3.50 V/µs  [spec ≥ 3.50 V/µs]   margin +0.00 V/µs  ✓
+     Quiescent power    0.65 mW    [spec ≤ 1.00 mW]     margin +0.35 mW    ✓
+     CMRR               40.10 dB
+     PSRR+              35.59 dB
 
 The verdict line is **FEASIBLE**, **MARGINAL** (biases but misses a spec — failing
-rows are marked ``✗``, as the gain and slew rows are here), or **INFEASIBLE** (bias point
+rows are marked ``✗``, as the gain row is here), or **INFEASIBLE** (bias point
 cannot be established — the metrics table is suppressed).  For the ``generic`` tech
 the metrics are the square-law analytical estimates.
 
@@ -380,7 +380,7 @@ with ``scripts/extract_tech.py``.
 
    circuitgenome size circuit_0001_flat.ckt \
      --topology two_stage_opamp_single_ended \
-     --spec spec.yaml --tech ptm45
+     --spec examples/two_stage_se_specs/spec_ptm45.yaml --tech ptm45
 
 PTM / foundry PDK technologies (gm/Id path)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -388,25 +388,29 @@ PTM / foundry PDK technologies (gm/Id path)
 For a PTM node or a foundry PDK the sizer uses the gm/Id pipeline (not the square-law
 CP-SAT solver), and the performance section reports metrics **measured in ngspice**
 (BSIM4) rather than the analytical estimates — so ngspice must be on ``PATH`` (the
-command errors otherwise).  Only gain, GBW, phase margin, slew rate, and power are
-measured; CMRR, PSRR, and output swing have no ngspice test-bench yet and are
-omitted.  A metric ngspice cannot extract is shown as ``n/a``.
+command errors otherwise).  Gain, GBW, phase margin, slew rate, power, CMRR,
+PSRR+ and output swing are all measured.  A metric ngspice cannot extract is
+shown as ``n/a`` with ``[ngspice could not extract this metric]`` in place of
+its spec.  The command above prints, for the resistor-loaded first circuit:
 
 .. code-block:: text
 
    Solver: GMID
 
-   ... (transistor sizing) ...
+   ... (warnings, transistor sizing) ...
 
    Feasibility: MARGINAL — biases, but does not meet spec
 
    Performance metrics (ngspice / BSIM4):
-     Open-loop gain     48.63 dB   [spec ≥ 60.00 dB]   margin -11.37 dB   ✗
-     GBW                0.77 MHz   [spec ≥ 2.50 MHz]   margin -1.73 MHz   ✗
-     Phase margin       84.46 °    [spec ≥ 60.00 °]    margin +24.46 °    ✓
-     Slew rate          n/a        [ngspice could not extract this metric]
-     Quiescent power    0.05 mW    [spec ≤ 0.50 mW]    margin +0.45 mW    ✓
-     ⓘ CMRR, PSRR, and output swing are not measured by the current ngspice rig and are omitted.
+     Open-loop gain     47.89 dB    [spec ≥ 60.00 dB]    margin -12.11 dB   ✗
+     GBW                11.61 MHz   [spec ≥ 2.50 MHz]    margin +9.11 MHz   ✓
+     Phase margin       77.75 °     [spec ≥ 59.00 °]     margin +18.75 °    ✓
+     Slew rate          4.65 V/µs   [spec ≥ 0.50 V/µs]   margin +4.15 V/µs  ✓
+     Quiescent power    0.07 mW     [spec ≤ 0.50 mW]     margin +0.43 mW    ✓
+     CMRR               20.69 dB
+     PSRR+              20.59 dB
+     Output swing max   0.90 V      [spec ≥ 0.80 V]      margin +0.10 V     ✓
+     Output swing min   0.03 V      [spec ≤ 0.10 V]      margin +0.07 V     ✓
 
 A PTM/SPICE-model node *without* a characterized gm/Id LUT is rejected with
 ``UnsupportedTechError`` (the square-law numbers are not valid there).
@@ -416,23 +420,29 @@ open PDK: its devices are PDK **subcircuits** (``nmos_3p3``/``pmos_3p3``) and a
 process corner is selected with ``.lib "<file>" <corner>``.  Sizing is done at the
 nominal (``typical``) corner; after the typical-corner metrics the CLI re-measures
 the sized design across ``{typical, ss, ff, sf, fs}`` and prints a
-corner-verification table (sizing itself stays at ``typical``):
+corner-verification table (sizing itself stays at ``typical``).  The same
+circuit against ``examples/two_stage_se_specs/spec_gf180.yaml``:
 
 .. code-block:: text
 
    Feasibility: MARGINAL — biases, but does not meet spec
 
    Performance metrics (ngspice / BSIM4):
-     Open-loop gain     82.31 dB   [spec ≥ 45.00 dB]   margin +37.31 dB   ✓
-     GBW                0.64 MHz   [spec ≥ 0.80 MHz]   margin -0.16 MHz   ✗
+     Open-loop gain     52.34 dB   [spec ≥ 60.00 dB]   margin -7.66 dB    ✗
+     GBW                3.41 MHz   [spec ≥ 2.00 MHz]   margin +1.41 MHz   ✓
      ...
 
    Corner verification (re-measured; sized at typical):
      metric             typical        ss        ff        sf        fs
-     Gain (dB)            82.31     82.11     82.42     82.61     81.90
-     GBW (MHz)             0.64      0.61      0.67      0.65      0.63
-     PM (deg)             79.05     78.91     79.17     78.49     79.58
-     Power (mW)            0.38      0.38      0.39      0.38      0.39
+     Gain (dB)            52.34     51.87     52.66     52.71     51.90
+     GBW (MHz)             3.41      3.23      3.55      3.54      3.26
+     PM (deg)             81.81     82.07     81.70     81.36     82.28
+     Slew (V/µs)           6.37      7.05      5.48      6.97      5.70
+     Power (mW)            0.38      0.37      0.38      0.38      0.38
+     CMRR (dB)            39.15     35.31     40.49     40.53     37.54
+     PSRR+ (dB)           34.99     31.98     36.47     35.34     34.32
+     Swing hi (V)          3.20      3.21      3.11      3.22      3.13
+     Swing lo (V)          0.07      0.07      0.07      0.07      0.07
 
 Designer (DES)
 --------------

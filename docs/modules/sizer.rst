@@ -329,12 +329,12 @@ A two-stage single-ended op-amp sized on the ``generic`` tech::
    ⚠ second-stage gm requirement exceeds the weak-inversion ceiling — increase second_stage_current_ratio/ibias or relax gain.
 
    Transistor sizing:
-     m1_input_pair                   W=4.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.667V  VDS_sat=0.167V
-     m2_input_pair                   W=4.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.667V  VDS_sat=0.167V
+     m1_input_pair                   W=3.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.692V  VDS_sat=0.192V
+     m2_input_pair                   W=3.000µm  L=1.000µm  IDS=5.00µA  VGS=-0.692V  VDS_sat=0.192V
      m1_tail_current                 W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=-0.971V  VDS_sat=0.471V
      m2_tail_current                 W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=-0.971V  VDS_sat=0.471V
-     mn1_second_stage                W=29.000µm  L=1.000µm  IDS=25.00µA  VGS=0.580V  VDS_sat=0.080V
-     mp1_second_stage                W=5.000µm  L=1.000µm  IDS=25.00µA  VGS=-0.833V  VDS_sat=0.333V
+     mn1_second_stage                W=116.000µm  L=1.000µm  IDS=100.00µA  VGS=0.580V  VDS_sat=0.080V
+     mp1_second_stage                W=20.000µm  L=1.000µm  IDS=100.00µA  VGS=-0.833V  VDS_sat=0.333V
      mnref_bias_gen                  W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=0.772V  VDS_sat=0.272V
      mn5_bias_gen                    W=1.000µm  L=1.000µm  IDS=10.00µA  VGS=0.772V  VDS_sat=0.272V
      mp5_bias_gen                    W=2.000µm  L=1.000µm  IDS=10.00µA  VGS=-0.833V  VDS_sat=0.333V
@@ -346,21 +346,22 @@ A two-stage single-ended op-amp sized on the ``generic`` tech::
    Feasibility: MARGINAL — biases, but does not meet spec (see ⚠ above)
 
    Performance metrics:
-     Open-loop gain         60.42 dB          [spec ≥ 80.00 dB]               margin -19.58 dB  ✗
-     GBW                    2.54 MHz          [spec ≥ 2.50 MHz]               margin +0.04 MHz  ✓
-     Phase margin           63.03 °           [spec ≥ 60.00 °]                margin +3.03 °  ✓
-     Slew rate              1.17 V/µs         [spec ≥ 3.50 V/µs]              margin -2.33 V/µs  ✗
-     Quiescent power        0.28 mW           [spec ≤ 1.00 mW]                margin +0.72 mW  ✓
+     Open-loop gain         59.17 dB          [spec ≥ 80.00 dB]               margin -20.83 dB  ✗
+     GBW                    2.71 MHz          [spec ≥ 2.50 MHz]               margin +0.21 MHz  ✓
+     Phase margin           79.61 °           [spec ≥ 60.00 °]                margin +19.61 °  ✓
+     Slew rate              3.50 V/µs         [spec ≥ 3.50 V/µs]              margin +0.00 V/µs  ✓
+     Quiescent power        0.65 mW           [spec ≤ 1.00 mW]                margin +0.35 mW  ✓
      Output swing max       4.67 V            [spec ≥ 4.60 V]                 margin +0.07 V  ✓
      Output swing min       0.08 V            [spec ≤ 0.40 V]                 margin +0.32 V  ✓
-     CMRR                   41.34 dB
-     PSRR+                  36.84 dB
+     CMRR                   40.10 dB
+     PSRR+                  35.59 dB
 
 The verdict and per-metric margin columns make the trade-off explicit: this
-device biases and meets every spec except open-loop gain, which the second stage
-cannot reach without a higher ``second_stage_current_ratio`` — exactly what the
-weak-inversion warning flags — and slew rate: its 25 µA second stage charges the
-20 pF load at only 1.17 V/µs, while the sizer only bounds ``Cc`` for slew.
+circuit biases and meets every spec except open-loop gain.  Its resistor load
+leaves the first stage little gain, and the second stage cannot supply the
+rest: its gm requirement is clamped at the weak-inversion ceiling, which is
+what the warning flags.  The same spec is met in full by a circuit with a
+current-mirror load (:ref:`sizing-flow-example-sized`).
 
 Further reading
 ---------------

@@ -52,8 +52,9 @@ derives performance requirements in this order:
        (fully-differential and telescopic-cascode chains; other single-ended
        chains find it on the sized circuit, see `CMRR re-size (single-ended)`_)
    * - 2
-     - ``slew_rate_min_vps``
-     - :math:`C_c` initial upper bound
+     - ``cl``, ``slew_rate_min_vps``
+     - :math:`C_c`: the smallest stable value, :math:`C_L/4`, no higher than
+       the slew-rate ceiling
    * - 3
      - ``gbw_min_hz``
      - :math:`g_{m1}` from :math:`C_c`; refines :math:`C_c` if CMRR pushed :math:`g_{m1}` up
@@ -259,10 +260,13 @@ but shown here for illustration):
 
 .. note::
 
-   ``examples/two_stage_se_specs/spec_generic.yaml`` does *not* specify ``cmrr_min_db``
-   because CMRR = 50 dB + GBW = 2.5 MHz + SR = 3.5 V/µs are mutually
-   exclusive at :math:`I_{bias}` = 10 µA (see `Spec compatibility`_).
-   The bound above is shown purely to illustrate the formula.
+   ``examples/two_stage_se_specs/spec_generic.yaml`` does *not* specify
+   ``cmrr_min_db``; the bound above is shown purely to illustrate the formula.
+   It is more than the 125 µA/V the pair reaches at 5 µA (its weak-inversion
+   ceiling), so a chain sized against this closed form cannot meet 50 dB at
+   :math:`I_{bias}` = 10 µA (see `Spec compatibility`_).  The example's
+   mirror-loaded single-ended circuit is not sized against it: its CMRR comes
+   from the nodal solve (`CMRR re-size (single-ended)`_).
 
 Step 2 — SR sets the C\ :sub:`c` ceiling
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -273,11 +277,27 @@ Step 2 — SR sets the C\ :sub:`c` ceiling
    \;\implies\;
    C_c \;\leq\; \frac{k\,I_{bias}}{SR_{\min}}
 
-:math:`C_c` is then clamped to ``[cap.min, cap.max]`` from the technology config.
+The slew rate only bounds :math:`C_c` from above.  Under that ceiling the
+sizer takes the smallest :math:`C_c` that keeps the amplifier stable, a
+quarter of the load:
+
+.. math::
+
+   C_c = \min\!\left(\frac{C_L}{4},\; \frac{k\,I_{bias}}{SR_{\min}}\right)
+
+kept within ``[cap.min, cap.max]`` from the technology config.
 
 **Intuition:** During large-signal slewing, the input stage saturates and
 the tail current is the only drive available to charge or discharge
 :math:`C_c`.  A larger :math:`C_c` slows SR linearly.
+
+A smaller :math:`C_c` slews faster and asks less of the input pair: the
+:math:`g_{m1}` that GBW needs in Step 3 grows with every pF.  What stops it
+shrinking is stability.  :math:`C_c \geq C_L/4` keeps the output pole far
+enough above GBW for a phase margin near 60° (the textbook
+:math:`C_c > 0.22\,C_L`, rounded up).  When the slew-rate ceiling is below
+:math:`C_L/4`, the ceiling wins, and Step 5 asks the second stage for the
+:math:`g_{m2}` that restores the phase margin.
 
 :math:`k` is the share of the tail current the first stage steers into
 :math:`C_c`
@@ -291,18 +311,22 @@ fully-differential stage.  It is the same :math:`k` the slew-rate metric charges
 :math:`C_c` with (`Post-sizing performance metrics`_), so a :math:`C_c` on this
 bound puts the first stage's slew rate on the spec.
 
-**Why second:** SR provides the **upper bound** on :math:`C_c`.  All
-subsequent steps can only grow :math:`C_c` (never shrink it), so setting
-the SR ceiling first guarantees SR is never violated by later adjustments.
+**Why second:** SR provides the **upper bound** on :math:`C_c`.  Step 3 can
+only grow :math:`C_c`, and never past this ceiling, so no later step gives up
+the first stage's slew rate.
 
 Implementing function: :func:`~circuitgenome.sizer.opamp.physics.evaluate.closed_forms.slew_rate_vps`
 
 **Numerical example** — :math:`I_{bias}` = 10 µA, SR\ :sub:`min` = 3.5 V/µs,
-a current-mirror load (:math:`k = 1`):
+:math:`C_L` = 20 pF, a current-mirror load (:math:`k = 1`):
 
 .. math::
 
-   C_c = \frac{10\;\mu\text{A}}{3.5\;\text{V/µs}} = 2.857\;\text{pF}
+   C_c = \min\!\left(\frac{20\;\text{pF}}{4},\;
+         \frac{10\;\mu\text{A}}{3.5\;\text{V/µs}}\right)
+       = \min(5\;\text{pF},\; 2.857\;\text{pF}) = 2.857\;\text{pF}
+
+The slew-rate ceiling is the lower of the two here.
 
 Step 3 — GBW fixes g\ :sub:`m1`, refines C\ :sub:`c`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -330,6 +354,13 @@ stage for the :math:`g_{m2}` that keeps the phase margin there.
 On a one-stage amplifier the load is the compensation, so the same target
 reads :math:`GBW = g_{m1}/(2\pi C_L)` and sets
 :math:`g_{m1} \geq 2\pi \cdot GBW_{\min} \cdot C_L`.
+
+The equations on this page are written for a current-mirror load.  A
+single-ended output taken from a resistor or current-source load uses only one
+side of the pair, so the pair's :math:`g_{m1}` counts half in GBW, gain and
+phase margin
+(:func:`~circuitgenome.sizer.opamp.physics.structure.recognition.first_stage_gain_factor`),
+and Step 3 asks the devices for twice the :math:`g_{m1}`.
 
 **Intuition:** In a two-stage Miller amplifier the dominant pole sits at
 :math:`1/(R_{out1}\,C_c)` and the unity-gain frequency (where the gain
@@ -393,7 +424,7 @@ Implementing function: :func:`~circuitgenome.sizer.opamp.physics.evaluate.closed
 
 **Numerical example** — gain\ :sub:`min` = 80 dB, :math:`g_{m1}` = 44.88 µA/V:
 
-With the generic tech and ``second_stage_current_ratio`` = 2.5 → :math:`I_{DS,2}` = 25 µA:
+With the generic tech and ``second_stage_current_ratio`` = 10 → :math:`I_{DS,2}` = 100 µA:
 
 .. math::
 
@@ -406,18 +437,18 @@ With the generic tech and ``second_stage_current_ratio`` = 2.5 → :math:`I_{DS,
 
 .. math::
 
-   g_{d,n2} = 0.04 \times 25\;\mu\text{A} = 1.00\;\mu\text{A/V}, \quad
-   g_{d,p2} = 0.05 \times 25\;\mu\text{A} = 1.25\;\mu\text{A/V}
+   g_{d,n2} = 0.04 \times 100\;\mu\text{A} = 4.00\;\mu\text{A/V}, \quad
+   g_{d,p2} = 0.05 \times 100\;\mu\text{A} = 5.00\;\mu\text{A/V}
 
 .. math::
 
-   R_{out2} = \frac{1}{2.25\;\mu\text{A/V}} = 444\;\text{k}\Omega
+   R_{out2} = \frac{1}{9.00\;\mu\text{A/V}} = 111\;\text{k}\Omega
 
 .. math::
 
    g_{m2,\text{gain}} = \frac{10{,}000}{44.88\;\mu\text{A/V}
-                         \times 2.22\;\text{M}\Omega \times 444\;\text{k}\Omega}
-                      = 226\;\mu\text{A/V}
+                         \times 2.22\;\text{M}\Omega \times 111\;\text{k}\Omega}
+                      = 902\;\mu\text{A/V}
 
 Step 5 — PM (worst-case g\ :sub:`m1`) fixes g\ :sub:`m2`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -497,7 +528,10 @@ Input pair is PMOS (µ\ :sub:`p`\ C\ :sub:`ox` = 90 µA/V²), :math:`I_{DS,ip}` 
                     = \frac{1039.2\;\text{fA·F/V}}{1.650\;\text{pF}}
                     = 630\;\mu\text{A/V}
 
-Final :math:`g_{m2}` = max(226, 630) = **630 µA/V** ← PM is the binding constraint.
+Final :math:`g_{m2}` = max(902, 630) = **902 µA/V** ← gain is the binding
+constraint here.  At 100 µA the second stage reaches up to 2,500 µA/V (its
+weak-inversion ceiling, :math:`g_m/I_{DS}` = 25 V\ :sup:`-1`), so the plan
+keeps the value.
 
 .. note::
 
@@ -741,8 +775,19 @@ instead (see `Feasibility verdict and SPICE metrics (PTM / foundry PDKs)`_).
      - spec − actual
 
 A positive margin value means the spec is met with headroom; a negative
-margin means the spec is violated (only possible if the spec was not
-enforced by a CP-SAT constraint, e.g. PSRR, power, swing).
+margin means the spec is missed.  The solver's status does not tell the two
+apart.  CP-SAT looks for the smallest W/L that deliver the planned
+:math:`g_m` values, so it returns ``OPTIMAL`` whenever those have a solution
+on the grid, whatever the metrics then come to.  A spec is missed when the
+plan could not ask for enough:
+
+* a :math:`g_m` requirement was clamped at the device's weak-inversion
+  ceiling (the result carries a warning);
+* the slew rate is limited by a later stage's current, which no step sizes;
+* no step plans for the quantity at all (PSRR, power).
+
+``circuitgenome size`` reads the margins for its verdict: ``MARGINAL`` when
+any is negative (:doc:`../usage/cli`).
 
 The swing rows above are for an unbuffered output: :math:`\text{PMOS}_{out}`
 and :math:`\text{NMOS}_{out}` are the rail-side devices of the last gain
@@ -820,6 +865,73 @@ the swing spec by more than 0.15 V (``bias_feasible = False``,
 A larger sense-pair overdrive would widen the range, but only to about
 :math:`V_{ocm} - V_{th} - V_{DS,sat}(\text{tail})` (≈ ±0.75 V on gf180), and
 the sizer does not trade it against the CM loop's gain.
+
+----
+
+.. _sizing-flow-example-sized:
+
+The example, sized
+------------------
+
+The steps above follow one circuit: a PMOS pair into an NMOS current-mirror
+load, a PMOS mirror tail, a Miller capacitor and an NMOS common-source second
+stage.  Sized against ``examples/two_stage_se_specs/spec_generic.yaml``, it
+comes back ``OPTIMAL`` with no warning and meets every target:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 22 22
+
+   * - Metric
+     - Sized
+     - Spec
+     - Margin
+   * - Open-loop gain
+     - 81.53 dB
+     - ≥ 80 dB
+     - +1.53 dB
+   * - GBW
+     - 2.68 MHz
+     - ≥ 2.5 MHz
+     - +0.18 MHz
+   * - Phase margin
+     - 66.88°
+     - ≥ 60°
+     - +6.88°
+   * - Slew rate
+     - 3.50 V/µs
+     - ≥ 3.5 V/µs
+     - +0.00 V/µs
+   * - Quiescent power
+     - 0.65 mW
+     - ≤ 1 mW
+     - +0.35 mW
+   * - Output swing max
+     - 4.67 V
+     - ≥ 4.6 V
+     - +0.07 V
+   * - Output swing min
+     - 0.22 V
+     - ≤ 0.4 V
+     - +0.18 V
+
+The plan is in the result: :math:`C_c` = 2.86 pF, the input pair at
+W/L = 3 µm / 1 µm (Step 5's :math:`W_{\text{ceil}}`), and the second stage's
+NMOS at 16 µm / 1 µm, the narrowest that delivers 902 µA/V at 100 µA.
+
+The slew rate sits on its target because :math:`C_c` sits on Step 2's ceiling.
+That is only the first stage's share.  The metric is the slowest node, and the
+second stage has to move the load too:
+
+.. math::
+
+   \frac{I_{DS,2}}{C_L + C_c} = \frac{100\;\mu\text{A}}{22.86\;\text{pF}}
+   = 4.37\;\text{V/µs}
+
+No step sizes that current: it is the spec's ``second_stage_current_ratio``.
+At a ratio of 2.5 the same circuit slews at
+25 µA / 22.86 pF = 1.09 V/µs, 69 % short of the target, and the sizer still
+returns ``OPTIMAL``: the slew rate's miss shows only as its negative margin.
 
 ----
 
@@ -989,7 +1101,8 @@ Design variables
    * - Variable
      - Source
    * - :math:`C_{c1}` (outer)
-     - :math:`\min(k\,I_{bias}/SR,\; g_{m1}/(2\pi \cdot GBW))`
+     - As :math:`C_c` in the two-stage flow (Steps 2 and 3):
+       :math:`\min(C_L/4,\; k\,I_{bias}/SR)`
    * - :math:`C_{c2}` (inner)
      - NMC: inner-pair damping :math:`\zeta \geq 0.3` (see below);
        RNMC: :math:`C_{c1}/4` (Eschauzier–Huijsing heuristic), which RNMC
@@ -1121,18 +1234,21 @@ Specification: :math:`I_{bias}=10\,\mu\text{A}`,
 :math:`C_L=20\,\text{pF}`, :math:`SR=3.5\,\text{V/µs}`,
 :math:`GBW=2.5\,\text{MHz}`, :math:`\text{PM}\geq 60^{\circ}`,
 :math:`A_0 \geq 100\,\text{dB}`, :math:`I_{D2}/I_{bias}=2.5`,
-:math:`I_{D3}/I_{bias}=5`.
+:math:`I_{D3}/I_{bias}=10`
+(``examples/three_stage_se_specs/spec_generic.yaml``), a current-mirror load.
 
-1. **Cc1 from SR:** :math:`C_{c1} = 10\,\mu\text{A} / 3.5\,\text{V/µs} = 2.857\,\text{pF}`
-2. **Cc2:** :math:`C_{c2} = 2.857/4 = 0.714\,\text{pF}`
+1. **Cc1:** :math:`C_{c1} = \min(20\,\text{pF}/4,\; 10\,\mu\text{A} / 3.5\,\text{V/µs}) = 2.857\,\text{pF}`
+2. **Cc2 (damping, ζ = 0.3 at r = 3.5):**
+   :math:`C_{c2} = \min(2.857,\; 4 \times 0.3^2 \times 3.5 \times 20/2.5^2) = \min(2.857,\; 4.03) = 2.857\,\text{pF}`
 3. **gm1 from GBW:** :math:`g_{m1} = 2\pi \times 2.5\,\text{MHz} \times 2.857\,\text{pF} = 44.88\,\mu\text{A/V}`
 4. **θ for PM=60°:** :math:`\theta = 15^{\circ}`, :math:`\tan\theta = 0.2679`
-5. **gm2 (inner pole):** :math:`g_{m2} \geq 44.88 \times 0.714/(2.857 \times 0.2679) = 41.9\,\mu\text{A/V}`
-6. **gm3 (output pole, PM):** :math:`g_{m3} \geq 44.88 \times 20/(2.857 \times 0.2679) = 1175\,\mu\text{A/V}`
+5. **gm2 (inner pole):** :math:`g_{m2} \geq 44.88 \times 2.857/(2.857 \times 0.2679) = 167.5\,\mu\text{A/V}`
+6. **gm3 (output pole, PM):** :math:`g_{m3} \geq 44.88 \times 20/(2.857 \times 0.2679) = 1172\,\mu\text{A/V}`
 7. **gm3 (gain, 100 dB → 10⁵):** Using typical :math:`R_{out}\sim100\,\text{k}\Omega` per stage:
-   :math:`g_{m3,\text{gain}} = 10^5/(44.88 \times 10^5 \times 41.9 \times 10^5 \times 10^5) \ll g_{m3,\text{PM}}`
+   :math:`g_{m3,\text{gain}} = 10^5/(44.88 \times 10^5 \times 167.5 \times 10^5 \times 10^5) \ll g_{m3,\text{PM}}`
    → PM dominates.
-8. **Binding constraint:** :math:`g_{m3,\text{req}} = 1175\,\mu\text{A/V}` (output pole PM)
+8. **gm3 (damping floor):** :math:`g_{m3} \geq 3.5 \times 167.5 = 586\,\mu\text{A/V}`, below step 6.
+9. **Binding constraint:** :math:`g_{m3,\text{req}} = 1172\,\mu\text{A/V}` (output pole PM)
 
 .. note::
 

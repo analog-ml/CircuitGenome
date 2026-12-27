@@ -5,7 +5,12 @@ Requirements
 ------------
 
 - Python 3.9 or later
-- `PyYAML <https://pyyaml.org/>`_ ≥ 6.0 (installed automatically)
+- `PyYAML <https://pyyaml.org/>`_ ≥ 6.0, `NumPy <https://numpy.org/>`_ ≥ 1.21
+  and `OR-Tools <https://developers.google.com/optimization>`_ ≥ 9.8
+  (installed automatically)
+- `ngspice <https://ngspice.sourceforge.io/>`_ on your ``PATH``, for every
+  command that simulates (see `ngspice`_ below).  It is not a Python package,
+  so ``pip`` does not install it.
 
 Install from PyPI
 ------------------
@@ -14,6 +19,11 @@ Install from PyPI
 
    pip install circuitgenome
 
+If the ``circuitgenome`` command is not found afterwards, ``pip`` put it in a
+scripts folder that is not on your ``PATH`` (it prints a warning that names the
+folder).  Add that folder to ``PATH``, or run the command as
+``python -m circuitgenome.cli``.
+
 The knob search (``design --knob-search-budget``) fits its models with
 scikit-learn, and single-circuit mode (``circuitgenome optimize``) runs
 pycma's CMA-ES; the ``optimize`` extra installs both:
@@ -21,6 +31,38 @@ pycma's CMA-ES; the ``optimize`` extra installs both:
 .. code-block:: bash
 
    pip install 'circuitgenome[optimize]'
+
+The visualizer (``circuitgenome visualize``) needs the ``viz`` extra, which
+installs Streamlit and pyvis:
+
+.. code-block:: bash
+
+   pip install 'circuitgenome[viz]'
+
+The example specs these pages use (``examples/...``) are in the
+`repository <https://github.com/analog-ml/CircuitGenome/tree/main/examples>`_,
+not in the PyPI package.  Clone the repository, or copy the files you need,
+before running a command that names one.
+
+ngspice
+-------
+
+``circuitgenome design`` and ``circuitgenome optimize`` measure every circuit
+in ngspice, and so does ``circuitgenome size`` on a PTM node or a foundry PDK.
+These commands stop with an error when ``ngspice`` is not on your ``PATH``.
+``size --simulate`` on the ``generic`` technology uses it too, and only prints
+a note when it is missing.  ``synthesize``, ``recognize``, ``visualize`` and
+``size`` on the ``generic`` technology do not need it.
+
+.. code-block:: bash
+
+   sudo apt-get install ngspice     # Debian / Ubuntu
+   brew install ngspice             # macOS, with Homebrew
+   ngspice --version                # check that it is found
+
+On Windows, install ngspice from its
+`download page <https://ngspice.sourceforge.io/download.html>`_ and add its
+``bin`` folder to ``PATH``, or run CircuitGenome in WSL.
 
 Install from source
 -------------------
@@ -51,14 +93,15 @@ With pip 25.1 or later:
 Tests that simulate with ngspice are marked ``spice`` and are skipped when
 ``ngspice`` is not on your ``PATH``.
 
-The full suite takes about three minutes.  The six tests marked ``slow`` take
-over a minute of that; leave them out for a quick check (under two minutes)
-while you work, and run everything before opening a PR:
+The full suite takes 35 to 50 minutes on GitHub's runners, with ngspice
+installed.  While you work, run the test files for the code you changed, and
+leave the full run to the pull request:
 
 .. code-block:: bash
 
-   uv run pytest tests/ -m "not slow"      # quick check
-   uv run pytest tests/ -m "not spice"     # without ngspice tests
+   uv run pytest tests/test_synthesizer.py   # one module's tests
+   uv run pytest tests/ -m "not slow"        # leave out the longest tests
+   uv run pytest tests/ -m "not spice"       # leave out the ngspice tests
 
 Every pull request and every push to ``main`` runs the full suite on GitHub
 Actions with ngspice and every dependency group installed
