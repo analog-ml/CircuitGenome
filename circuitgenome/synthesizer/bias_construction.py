@@ -81,6 +81,11 @@ def rail_flavor_from_diode(devices: list[Device], node: str) -> str | None:
     stacked references (a cascode tail's ``d == g == bias`` device whose
     source is an internal node of the stack) resolve correctly.  Returns
     ``None`` when no diode-connected MOSFET sits on *node*.
+
+    :param devices: the devices to search.
+    :param node: the net name to look for, as the devices' terminals spell it.
+    :returns: ``"vdd"`` for a PMOS diode on *node*, ``"gnd"`` for an NMOS one
+        (the first such device decides), or ``None`` without one.
     """
     for dev in devices:
         if (
@@ -109,6 +114,12 @@ def _device_votes(
       its ``V_GS`` plus the stack's saturation floor, referenced to the
       supply its channel type conducts toward (``cascode_gnd`` for NMOS,
       ``cascode_vdd`` for PMOS).
+
+    :param variant: the consuming slot's variant.
+    :param port_name: the variant's port that the topology wires to a bias
+        rail.
+    :returns: three sets of rail-kind names, one per group above: the diode
+        votes, the supply-referenced gate votes and the cascode-gate votes.
     """
     diode_kinds: set[str] = set()
     gate_kinds: set[str] = set()
@@ -154,6 +165,12 @@ def required_rail_kinds(
       structural level implied" answer.
 
     Unconsumed rails are absent from the result and get no leg at all.
+
+    :param topology: the wiring template.
+    :param variant_map: the combination's variants by slot name, one for
+        every slot except a ``bias_generation`` one, which is skipped.
+    :returns: the kind of each consumed rail, keyed by the rail's number
+        (``1`` for ``net_bias1``).
     """
     diode_votes: dict[int, set[str]] = {}
     gate_votes: dict[int, set[str]] = {}
@@ -211,6 +228,14 @@ def construct_bias_generation(
     recognizer treat it like any other variant. ``pref`` (and the pref
     branch's ``prefsrc``/``ncasc``, and the cascode legs' ``mid{i}``) are not
     ports, so they resolve to slot-internal nets.
+
+    :param topology: the wiring template.
+    :param variant_map: the combination's variants by slot name, one for
+        every slot except the ``bias_generation`` one.
+    :param library: the leg templates, the master reference and the ``pref``
+        branch to assemble from.
+    :returns: the ``constructed_bias`` variant, with an ``ibias`` port, one
+        ``out{i}`` port per consumed rail, and ``vdd``/``gnd``.
     """
     kinds = required_rail_kinds(topology, variant_map)
 

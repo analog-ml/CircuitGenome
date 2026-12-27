@@ -20,11 +20,23 @@ from ..models import ModuleVariant
 
 
 def _delay_cells(variant_map: dict[str, ModuleVariant]) -> list[ModuleVariant]:
+    """The variants that fill a ring's ``delay_cell`` slots.
+
+    :param variant_map: the combination's variants by slot name.
+    :returns: the variants of category ``delay_cell``, in the map's order;
+        empty for a template without such slots.
+    """
     return [v for v in variant_map.values() if v.category == "delay_cell"]
 
 
 def is_ring_uniform(variant_map: dict[str, ModuleVariant]) -> bool:
-    """Return ``False`` if a ring's ``delay_cell`` slots use different variants."""
+    """Return ``False`` if a ring's ``delay_cell`` slots use different variants.
+
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
+    :returns: ``False`` when two ``delay_cell`` variants have different
+        names; ``True`` otherwise, and for a map with no delay cell.
+    """
     return len({v.name for v in _delay_cells(variant_map)}) <= 1
 
 

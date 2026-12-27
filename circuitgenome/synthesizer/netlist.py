@@ -14,6 +14,18 @@ from .models import Device, SynthesizedCircuit
 
 
 def _device_line(ref: str, dev: Device) -> str:
+    """Write one device as a SPICE line.
+
+    A MOSFET is written with its drain, gate, source and bulk nets and its
+    type as the model name, a PNP with its collector, base and emitter. A
+    resistor gets the placeholder value ``1k`` and a capacitor ``1p``. A
+    terminal one of these does not have is written ``?``. Any other type is
+    written with its terminals' nets in order, then the type.
+
+    :param ref: the reference designator to start the line with.
+    :param dev: the device, its terminals already on the nets to print.
+    :returns: the line, without a newline.
+    """
     t = dev.type.lower()
     if t in ("nmos", "pmos"):
         d = dev.terminals.get("d", "?")
@@ -129,6 +141,14 @@ def _recover_port_nets(
     """
     Recover the port→global_net mapping for a slot by scanning the flat
     device list and reversing the terminal substitution applied during synthesis.
+
+    :param slot_name: the slot's name, the suffix of its devices' refs.
+    :param variant: the :class:`~circuitgenome.synthesizer.models.ModuleVariant`
+        in that slot.
+    :param circuit: the assembled circuit the slot belongs to.
+    :returns: the global net of each port that could be recovered, by port
+        name: from a device terminal, the ``vdd!``/``gnd!`` default for an
+        unreferenced supply port, or the port it is an ``alias_of``.
     """
     port_names = {p.name for p in variant.ports}
     slot_suffix = f"_{slot_name}"

@@ -12,10 +12,9 @@ the shared node with no current path -- a non-functional circuit.
 
 Each variant declares its required polarity via the ``polarity`` field in
 ``opamp_modules.yaml``: ``"pmos_input"``, ``"nmos_input"``, or omitted/``None``
-for variants that work with either polarity (e.g. ``inverter_based_input``,
-and -- for now -- every ``bias_generation`` variant, since a single bias_gen
-variant feeds all four bias rails regardless of the load/input-pair polarity
-that consumes each one).
+for variants that work with either polarity (e.g. ``inverter_based_input``;
+the bias generator has no variants to tag: it is constructed per combination
+from what the other slots consume).
 
 ``input_pair`` is the reference: a combination is valid as long as every other
 polarity-tagged variant in it matches ``input_pair.polarity`` (or has no tag
@@ -39,6 +38,12 @@ def is_combination_valid(variant_map: dict[str, ModuleVariant]) -> bool:
     any) must match ``input_pair.polarity``. If ``input_pair`` itself has no
     polarity tag (``inverter_based_input``), it has no current-direction
     requirement, so every combination involving it is valid.
+
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
+    :returns: ``False`` when a variant's ``polarity`` tag differs from the
+        input pair's; ``True`` otherwise, and while ``variant_map`` holds no
+        ``input_pair``.
     """
     input_pair = variant_map.get("input_pair")
     if input_pair is None or input_pair.polarity is None:

@@ -28,7 +28,7 @@ Which level the signal device needs follows from its *source terminal*:
 
 The check is *structural* (actual device terminal references, no YAML tags,
 same approach as :mod:`~circuitgenome.synthesizer.bias_construction`), and it
-is scoped to the first-stage interface: only ``second_stage``-category slots
+is scoped to the first-stage interface: only ``amplification_stage`` slots
 whose ``in`` net is one of the load's output nets are constrained. In the
 3-stage topologies the ``third_stage`` slot (same category) senses the second
 stage's output instead -- a wide-swing common-source node that can meet
@@ -73,6 +73,10 @@ def _signal_device(variant: ModuleVariant, port: str = "in"):
 def signal_device_type(variant: ModuleVariant) -> str | None:
     """Return the channel type (``"nmos"``/``"pmos"``) of *variant*'s signal
     device, or ``None`` if no device gates ``in``.
+
+    :param variant: the variant to look in.
+    :returns: the type of the first device with its gate on ``in``, or
+        ``None``.
     """
     dev = _signal_device(variant)
     return dev.type if dev is not None else None
@@ -106,10 +110,18 @@ def is_stage_interface_compatible(
     topology: TopologyTemplate,
     variant_map: dict[str, ModuleVariant],
 ) -> bool:
-    """Return ``False`` if any ``second_stage``-category slot that senses the
+    """Return ``False`` if any ``amplification_stage`` slot that senses the
     first stage's output requires a gate level the ``input_pair``'s output
     window cannot reach (see the module docstring for the electrical
     rationale).
+
+    :param topology: the wiring template.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
+    :returns: ``False`` when an ``amplification_stage`` slot fed by a load
+        output net needs the other input-pair type
+        (:func:`required_pair_type`); ``True`` otherwise, and while
+        ``variant_map`` holds no polarity-tagged ``input_pair``.
     """
     input_pair = variant_map.get("input_pair")
     if input_pair is None or input_pair.polarity is None:

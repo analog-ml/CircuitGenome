@@ -4,8 +4,8 @@
 The overview page shows how many circuits each topology template enumerates.
 Computing those counts at documentation-build time (the retired
 ``topology-counts`` Sphinx directive) meant fully enumerating every template on
-every build -- several minutes, dominated by the two 3-stage fully-differential
-templates at ~23k circuits each.  Instead we snapshot the counts into a static
+every build -- over a minute, most of it on the four 3-stage fully-differential
+op-amp templates.  Instead we snapshot the counts into a static
 reStructuredText table, checked into the repo and ``.. include::``-ed by
 ``docs/overview.rst``, so the build stays fast.
 

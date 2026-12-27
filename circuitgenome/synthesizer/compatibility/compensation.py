@@ -37,7 +37,7 @@ The check is *structural* (actual device terminal references, no YAML
 tags, same approach as :mod:`~circuitgenome.synthesizer.compatibility.stage_interface`):
 a stage variant's inversion count is computed by walking gate-to-drain /
 gate-to-source hops from its ``in`` port, and chains are composed by
-following ``second_stage``-category slots' ``in``/``out`` nets between the
+following ``amplification_stage`` slots' ``in``/``out`` nets between the
 compensation slot's ``in`` and ``out`` nets. Anything unclassifiable (a
 compensation variant that does not couple ``in`` to ``out``, a chain the
 walk cannot follow, a stage with no device gating ``in``) imposes no
@@ -52,6 +52,10 @@ _MOS_TYPES = ("nmos", "pmos")
 def _couples_in_out(variant: ModuleVariant) -> bool:
     """Return ``True`` if *variant*'s devices form a connected path between
     its ``in`` and ``out`` ports (all current compensation variants do).
+
+    :param variant: a ``compensation`` variant.
+    :returns: ``True`` when ``out`` can be reached from ``in`` by stepping
+        from net to net through the devices; ``False`` otherwise.
     """
     adjacency: dict[str, set[str]] = {}
     for dev in variant.devices:
@@ -154,6 +158,13 @@ def is_compensation_compatible(
     positive even number -- non-inverting with gain, i.e. positive feedback
     through the compensation network (see the module docstring for the
     electrical rationale).
+
+    :param topology: the wiring template.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
+    :returns: ``False`` when a compensation slot wraps a chain with a
+        positive even inversion count; ``True`` otherwise, and for a chain
+        that cannot be followed or classified yet.
     """
     stage_by_in_net: dict[str, tuple[str, str]] = {}
     for slot in topology.slots:
