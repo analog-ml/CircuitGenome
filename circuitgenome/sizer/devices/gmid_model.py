@@ -77,29 +77,59 @@ class GmIdModel:
 
     # -- geometry / grid helpers -------------------------------------------
     def role_length(self, role: str) -> float:
-        """Channel length for ``role`` from the L-policy multiplier (µm, snapped)."""
+        """Channel length for ``role`` from the L-policy multiplier (µm, snapped).
+
+        :param role: the device's role: ``"current_source"`` or ``"cascode"``;
+            anything else reads as ``"signal"``.
+        :returns: the channel length in µm, on the technology's length grid.
+        """
         mult = {CURRENT_SOURCE: self.policy.cs_l_mult,
                 CASCODE: self.policy.cascode_l_mult}.get(role, self.policy.signal_l_mult)
         return self.length_for(mult)
 
     def length_for(self, l_mult: float) -> float:
-        """Channel length for an explicit L multiple of ``length.min`` (µm, snapped)."""
+        """Channel length for an explicit L multiple of ``length.min`` (µm, snapped).
+
+        :param l_mult: the length as a multiple of the technology's shortest
+            channel (no unit).
+        :returns: the channel length in µm, on the technology's length grid.
+        """
         return self.tech.length.snap(l_mult * self.tech.length.min)
 
     def _role_gm_id(self, role: str) -> float:
-        """Nominal gm/Id for a non-signal role (current source / cascode)."""
+        """Nominal gm/Id for a non-signal role (current source / cascode).
+
+        :param role: the device's role: ``"cascode"``; anything else reads as
+            ``"current_source"``.
+        :returns: the policy's gm/Id for that role, in 1/V.
+        """
         return (self.policy.cascode_gmid if role == CASCODE
                 else self.policy.cs_gmid)
 
     def _gm_id_at(self, dtype: str, w_um: float, l_um: float, ids: float) -> float:
-        """Recover the operating gm/Id from a solved (W, L, Id) via the LUT inverse."""
+        """Recover the operating gm/Id from a solved (W, L, Id) via the LUT inverse.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: the gm/Id in 1/V; the policy's current-source value for a
+            device with no width.
+        """
         if w_um <= 0:
             return self.policy.cs_gmid
         return self.lut.gm_id_from_idw(dtype, abs(ids) / w_um, l_um)
 
     # -- DeviceModel primitives (geometry known) ---------------------------
     def gm(self, dtype, w_um, l_um, ids):
-        """Transconductance ``(gm/Id)·|Id|`` at the geometry's operating point."""
+        """Transconductance ``(gm/Id)·|Id|`` at the geometry's operating point.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: gm in A/V.
+        """
         return self._gm_id_at(dtype, w_um, l_um, ids) * abs(ids)
 
     def gds(self, dtype, w_um, l_um, ids, vds=None):
@@ -112,6 +142,14 @@ class GmIdModel:
         device's Vdsat: below it the device would be in triode, so the level
         estimate that supplied ``vds`` (every device saturated) has failed,
         and the knee value keeps the gain on the over-predicting side.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :param vds: the device's quiescent ``|Vds|`` in V, or ``None`` to
+            keep the table's ``Vds = Vdd/2`` value.
+        :returns: gds in A/V.
         """
         gm_id = self._gm_id_at(dtype, w_um, l_um, ids)
         gm = gm_id * abs(ids)
@@ -122,12 +160,27 @@ class GmIdModel:
         return gds
 
     def gmb(self, dtype, w_um, l_um, ids, vsb):
-        """Body transconductance ``gm·(gmbs/gm)`` read from the LUT at ``vsb``."""
+        """Body transconductance ``gm·(gmbs/gm)`` read from the LUT at ``vsb``.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :param vsb: source-to-bulk reverse bias in V.
+        :returns: gmbs in A/V; ``0.0`` when the table has no Vsb axis.
+        """
         gm_id = self._gm_id_at(dtype, w_um, l_um, ids)
         return gm_id * abs(ids) * self.lut.gmb_gm(dtype, gm_id, l_um, vsb)
 
     def vds_sat(self, dtype, w_um, l_um, ids):
-        """Saturation overdrive ``VDS,sat`` read from the LUT (V)."""
+        """Saturation overdrive ``VDS,sat`` read from the LUT (V).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: ``VDS,sat`` in V.
+        """
         return self.lut.vdsat(dtype, self._gm_id_at(dtype, w_um, l_um, ids), l_um)
 
     def cgs(self, dtype, w_um, l_um):
@@ -136,13 +189,26 @@ class GmIdModel:
         Read from ``cox`` rather than inverted out of the LUT's ``ft``: the two
         agree to within tens of percent on the PDK nodes, and taking the process
         constant keeps this primitive identical across both backends.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :returns: the gate-source capacitance in F, or ``0.0`` when the tech
+            has no ``cox``.
         """
         return cgs(mosfet_params(self.tech, dtype).cox, w_um, l_um)
 
     def cgg(self, dtype, w_um, l_um, ids):
         """``gm/(2π·fT)`` read from the LUT at the operating gm/Id -- the
         simulator's own gate capacitance there -- or :meth:`cgs` when the
-        table has no ``fT``."""
+        table has no ``fT``.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: the total gate capacitance in F.
+        """
         gm_id = self._gm_id_at(dtype, w_um, l_um, ids)
         ft = self.lut.ft(dtype, gm_id, l_um)
         if ft <= 0:
@@ -173,26 +239,58 @@ class GmIdModel:
         return per_w[0] * w_um, per_w[1] * w_um
 
     def cdb(self, dtype, w_um):
-        """``W·cdb`` from the tech's ``cdb`` (:func:`~.device_model.cdb`)."""
+        """``W·cdb`` from the tech's ``cdb`` (:func:`~.device_model.cdb`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :returns: the drain-bulk junction capacitance in F, or ``0.0`` when
+            the tech has no ``cdb``.
+        """
         return cdb(mosfet_params(self.tech, dtype).cdb, w_um)
 
     def vgs(self, dtype, w_um, l_um, ids):
-        """Gate-source voltage from the LUT, signed +ve NMOS / −ve PMOS."""
+        """Gate-source voltage from the LUT, signed +ve NMOS / −ve PMOS.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: ``Vgs`` in V.
+        """
         mag = self.lut.vgs(dtype, self._gm_id_at(dtype, w_um, l_um, ids), l_um)
         return mag if dtype == "nmos" else -mag
 
     def body_vth_shift(self, dtype, vsb):
         """Body-effect ``ΔVth`` from the tech's ``gamma``/``phi``
-        (:func:`~.device_model.body_vth_shift`)."""
+        (:func:`~.device_model.body_vth_shift`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param vsb: source-to-bulk reverse bias in V; negative (forward
+            bias) counts as ``0``.
+        :returns: the threshold rise in V, never negative.
+        """
         p = mosfet_params(self.tech, dtype)
         return body_vth_shift(p.gamma, p.phi, vsb)
 
     def gm_ceiling(self, dtype, ids, l_um):
-        """Weak-inversion gm ceiling ``max_gm_id·|Id|`` from the table."""
+        """Weak-inversion gm ceiling ``max_gm_id·|Id|`` from the table.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param ids: drain current in A (sign ignored).
+        :param l_um: gate length in µm.
+        :returns: the most gm the device can reach at that current, in A/V.
+        """
         return self.lut.max_gm_id(dtype, l_um) * abs(ids)
 
     def gds_estimate(self, dtype, ids, role):
-        """Geometry-free gds from the role's nominal operating point."""
+        """Geometry-free gds from the role's nominal operating point.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param ids: drain current in A (sign ignored).
+        :param role: the device's role: ``"signal"``, ``"current_source"``
+            or ``"cascode"``; it picks the policy's length and gm/Id.
+        :returns: gds in A/V, at the table's ``Vds = Vdd/2``.
+        """
         l_um = self.role_length(role)
         gm_id = (self.policy.signal_nominal_gmid if role == SIGNAL
                  else self._role_gm_id(role))
@@ -206,12 +304,24 @@ class GmIdModel:
         ceiling to anticipate — but :meth:`geometry_for` never goes below the
         table's smallest gm/Id, so a request under ``gm_id_axis[0]·|Id|`` is
         delivered at that floor (e.g. gf180 at 10 µA: 60 µS for a 16 µS ask).
+
+        :param dtype: ``"nmos"`` or ``"pmos"`` (unused).
+        :param gm_req: the transconductance asked for, in A/V.
+        :param ids: drain current in A (sign ignored).
+        :returns: the gm the geometry will deliver, in A/V.
         """
         return max(gm_req, float(self.lut.gm_id_axis[0]) * abs(ids))
 
     def width_for_gm(self, dtype, gm, ids, l_um):
         """The table width of a signal device sized for ``gm``
-        (:meth:`geometry_for`)."""
+        (:meth:`geometry_for`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm: the transconductance to reach, in A/V.
+        :param ids: drain current in A.
+        :param l_um: gate length in µm.
+        :returns: the gate width in µm, not snapped to the grid.
+        """
         return self.geometry_for(dtype, ids, SIGNAL, gm, l_um=l_um).w_um
 
     # -- geometry inversion (procedural sizer) -----------------------------

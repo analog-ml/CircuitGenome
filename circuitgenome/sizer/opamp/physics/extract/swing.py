@@ -67,6 +67,15 @@ def _fd_symmetric(
     rails (gf180: 0.01-0.05 V from each) -- so mirroring the larger of them
     would only make the other edge more pessimistic.  Single-ended and
     unbuffered circuits, and a side left unplaced, come back unchanged.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param hi: the output's headroom below ``Vdd`` in V, or ``None`` when it
+        could not be placed.
+    :param lo: the output's headroom above ``Vss`` in V, or ``None`` when it
+        could not be placed.
+    :returns: ``(below_vdd, above_vss)`` in V: the larger of the two on both
+        sides for a buffered fully-differential circuit, else ``(hi, lo)``
+        unchanged.
     """
     if (not is_fully_differential(slot_transistors)
             or output_follower(slot_transistors)[0] is None or hi is None or lo is None):
@@ -76,7 +85,14 @@ def _fd_symmetric(
 
 
 def _vdsat_of(devs: list[Device], sizing, dtype: str) -> float | None:
-    """``Vdsat`` in V of the first ``dtype`` device of ``devs`` that is sized."""
+    """``Vdsat`` in V of the first ``dtype`` device of ``devs`` that is sized.
+
+    :param devs: the devices to look through.
+    :param sizing: ref -> the device's solved sizing.
+    :param dtype: the device type wanted, ``"nmos"`` or ``"pmos"``.
+    :returns: the saturation voltage in V of the first device of that type,
+        or ``None`` when there is none or it is unsized.
+    """
     d = next((d for d in devs if d.type == dtype), None)
     s = sizing.get(d.ref) if d is not None else None
     return s.vds_sat_v if s is not None else None
@@ -130,6 +146,13 @@ def _stage_swing_headroom(
     ``(Vdd − Vss) − headroom`` from the bulk rail, so the headroom is solved as
     a fixed point (the shift shrinks as the headroom grows, so it converges in
     a few steps).  An entry is ``None`` when the device it needs is unsized.
+
+    :param view: the circuit, by slot.
+    :param sizing: ref -> the device's solved sizing.
+    :param model: the device model, read for the follower's body effect.
+    :param spec: the spec, read for the rail voltages.
+    :returns: ``(below_vdd, above_vss)``: the output's headroom to each rail
+        in V.
     """
     fol, bias_devs = output_follower(view.slot_transistors)
     if fol is None:
@@ -177,6 +200,11 @@ def cmfb_sense_range(
     The sense devices are the CMFB signal devices gated directly by a net that
     a MOSFET outside the CMFB drives, i.e. an amplifier output.  If several
     are sized, the narrowest range wins.
+
+    :param view: the circuit; its ``cmfb`` slot and its MOSFETs are read.
+    :param sizing: ref -> the device's solved sizing.
+    :returns: the range in V, ``√2 · Vdsat`` of the sense device with the
+        smallest ``Vdsat``; ``None`` without a sized sense device.
     """
     cmfb = [d for d in view.slot_transistors.get("cmfb", [])
             if d.type in ("nmos", "pmos")]
@@ -208,6 +236,13 @@ def output_swing_headroom(
     symmetrically about ``Vocm``, so the follower-shifted side bounds both
     edges (:func:`_fd_symmetric`).  An entry is ``None`` when neither limit can be
     placed on that side.
+
+    :param view: the circuit, by slot.
+    :param sizing: ref -> the device's solved sizing.
+    :param model: the device model, read for a follower's body effect.
+    :param spec: the spec, read for the rail voltages.
+    :returns: ``(below_vdd, above_vss)``: the output's headroom to each rail
+        in V.
     """
     hi, lo = _fd_symmetric(view.slot_transistors,
                            *_stage_swing_headroom(view, sizing, model, spec))
@@ -235,6 +270,13 @@ def check_follower_swing(
     sizing knob can recover it: the shift is the follower's ``|Vgs|``, which
     even weak inversion cannot take below roughly ``Vth``.  Circuits without a
     follower always pass.
+
+    :param view: the circuit, by slot.
+    :param sizing: ref -> the device's solved sizing.
+    :param model: the device model, read for the follower's body effect.
+    :param spec: the spec, read for the rail voltages and the swing bounds.
+    :returns: ``(warnings, feasible)``: one message naming the missed swing
+        edges when ``feasible`` is ``False``, else an empty list.
     """
     fol, _bias = output_follower(view.slot_transistors)
     if fol is None:
@@ -277,6 +319,12 @@ def check_cmfb_sense_swing(
     would widen it, but only up to about ``Vocm − Vth − Vdsat(tail)`` (the
     tail must stay saturated while one device carries it all) and at the
     cost of CM-loop gain.  Circuits without a DDA CMFB always pass.
+
+    :param view: the circuit, by slot.
+    :param sizing: ref -> the device's solved sizing.
+    :param spec: the spec, read for the rail voltages and the swing bounds.
+    :returns: ``(warnings, feasible)``: one message naming the missed swing
+        edges when ``feasible`` is ``False``, else an empty list.
     """
     rng = cmfb_sense_range(view, sizing)
     if rng is None:

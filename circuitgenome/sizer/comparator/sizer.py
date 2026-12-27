@@ -307,8 +307,14 @@ class _Sizer:
                 w_min_um: float = 0.0) -> TransistorSizing:
         """A device of the input pair or the latch, at ``gm_id`` with ``ids``.
 
+        :param ref: the device's reference name.
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param ids: the drain current it is sized for, in A.
+        :param gm_id: the gm/Id it is sized at, in 1/V.
         :param w_min_um: the least width it may have, in µm; a device this
             widens carries ``ids`` at a higher gm/Id than ``gm_id``.
+        :returns: its sizing: the width on the grid, the minimum length, and
+            the ``Vgs`` it has with ``ids``.
         """
         geom = self.model.geometry_for(dtype, ids, CURRENT_SOURCE, gm_id=gm_id,
                                        l_um=self.l_um)
@@ -322,7 +328,12 @@ class _Sizer:
         """A device at a width, rounded up to the grid (so a switch sized for a
         bound still meets it) and split into fingers.
 
+        :param ref: the device's reference name.
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: the width wanted, in µm, before the grid.
+        :param ids: the current recorded for it, in A.
         :param vgs: its gate-source voltage; a switch's is the full supply.
+        :returns: its sizing, at the minimum length.
         """
         width = self.tech.width
         w_um = width.snap_total(math.ceil(w_um / width.step - 1e-9) * width.step)
@@ -351,7 +362,11 @@ class _Sizer:
         return DEGENERATION / self.model.gm(self.pair_type, pair.w_um, self.l_um, built / 2.0)
 
     def _input_to_rail(self) -> float:
-        """The input common mode's distance from the tail's rail, in V."""
+        """The input common mode's distance from the tail's rail, in V.
+
+        :returns: ``vcm`` for an NMOS input pair, ``vdd − vcm`` for a PMOS
+            one, in V.
+        """
         return self.spec.vcm if self.pair_type == "nmos" else self.spec.vdd - self.spec.vcm
 
     def tail_vds(self) -> float:
@@ -360,7 +375,12 @@ class _Sizer:
         the degeneration's drop, ``DEGENERATION`` over the pair's gm/Id.  The
         ``Vgs`` is the pair's at its rule's gm/Id; a pair widened for the
         offset has a smaller one, so the switch has no less than this across
-        it."""
+        it.
+
+        :returns: the voltage across the tail switch in V; it is under
+            :data:`TAIL_VDS_MIN`, or negative, when the common mode leaves
+            the stack too little room.
+        """
         gm_id = self.pair_gm_id
         drop = DEGENERATION / gm_id if self.degenerated else 0.0
         return self._input_to_rail() - self.model.lut.vgs(self.pair_type, gm_id, self.l_um) - drop
@@ -368,7 +388,10 @@ class _Sizer:
     def _buffer_current(self) -> float:
         """The output buffer's on-current in A: enough to swing ``cl`` through
         half the supply in its share of the delay, and 90 % of it in its share
-        of the reset."""
+        of the reset.
+
+        :returns: the on-current in A, the larger of the two needs.
+        """
         spec = self.spec
         return spec.cl * spec.vdd * max(0.5 / (BUFFER_SHARE * spec.delay_max_s),
                                         0.9 / (BUFFER_SHARE * self.reset_target))
@@ -394,13 +417,24 @@ class _Sizer:
 
     def size(self, i_peak: float):
         """Every device's sizing at ``i_peak``, by the fixed rules: see
-        :func:`size_at`."""
+        :func:`size_at`.
+
+        :param i_peak: the tail current the devices are sized for, in A.
+        :returns: ``(transistors, resistors, state)``, as :func:`size_at`
+            returns them; the same objects for the same ``i_peak``.
+        """
         if i_peak not in self._sized:
             self._sized[i_peak] = self._size(i_peak)
         return self._sized[i_peak]
 
     def _size(self, i_peak: float):
-        """Every device's sizing at ``i_peak``: see :func:`size_at`."""
+        """Every device's sizing at ``i_peak``: see :func:`size_at`.
+
+        :param i_peak: the tail current the devices are sized for, in A.
+        :returns: ``(transistors, resistors, state)``: each device's sizing,
+            the degeneration resistors' values in Ω and the
+            :class:`~.timing.LatchState` the models read.
+        """
         spec, model, iv, l_um = self.spec, self.model, self.iv, self.l_um
         half = i_peak / 2.0
         t = {ref: self._device(ref, self.pair_type, half, self.pair_gm_id, self.pair_w_min_um)
@@ -490,7 +524,11 @@ class _Sizer:
                 "noise_sigma_v": noise_sigma(state)}
 
     def delay(self, i_peak: float) -> float:
-        """The predicted delay in s of the comparator sized for ``i_peak``."""
+        """The predicted delay in s of the comparator sized for ``i_peak``.
+
+        :param i_peak: the tail current the devices are sized for, in A.
+        :returns: the decision delay in s.
+        """
         return self.size(i_peak)[2].decision.delay()
 
     def meets_bounds(self, i_peak: float) -> bool:
@@ -538,7 +576,12 @@ class _Sizer:
         return pair.w_um * pair.l_um * cox * self._input_to_rail()
 
     def result(self, i_peak: float) -> SizingResult:
-        """The sizing at ``i_peak``, with its predicted metrics and margins."""
+        """The sizing at ``i_peak``, with its predicted metrics and margins.
+
+        :param i_peak: the tail current the devices are sized for, in A.
+        :returns: every device's sizing, the degeneration resistors' values,
+            the predicted metrics and a margin for each bound the spec sets.
+        """
         transistors, resistors, state = self.size(i_peak)
         cm_low, cm_high = self.input_cm_range()
         metrics = {**self._timing(state),
@@ -570,7 +613,14 @@ class _DoubleTailSizer(_Sizer):
         self.cross_tail = (f"{tail}1_{LATCH_STAGE}", f"{tail}2_{LATCH_STAGE}")
 
     def _size(self, i_peak: float):
-        """Every device's sizing at ``i_peak``: see :func:`size_at`."""
+        """Every device's sizing at ``i_peak``: see :func:`size_at`.
+
+        :param i_peak: the preamp's tail current the devices are sized for,
+            in A.
+        :returns: ``(transistors, resistors, state)``: each device's sizing,
+            the degeneration resistors' values in Ω and the
+            :class:`~.double_tail.DoubleTailState` the models read.
+        """
         spec, model, iv, l_um = self.spec, self.model, self.iv, self.l_um
         pair_type, other_type = self.pair_type, self.top_type
         i_latch = LATCH_CURRENT_RATIO * i_peak

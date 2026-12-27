@@ -97,6 +97,13 @@ def _waveforms(spec: SampleHoldSpec) -> tuple[str, str, str]:
             signal += [(moves, level), (moves + INPUT_EDGES * edge, levels[k + 1])]
 
     def points(pairs, flipped: bool = False) -> str:
+        """A waveform's corner points as the text of a ``PWL`` source.
+
+        :param pairs: the ``(time in s, level in V)`` points, in time order.
+        :param flipped: write each level as ``vdd`` less it, which turns a
+            clock phase into its opposite.
+        :returns: the points as ``time value`` pairs, separated by spaces.
+        """
         return " ".join(f"{t:.12g} {spec.vdd - v if flipped else v:g}" for t, v in pairs)
 
     return points(clock), points(clock, flipped=True), points(signal)

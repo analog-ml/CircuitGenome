@@ -32,6 +32,11 @@ def loop_gain(G, C, b, out, w):
     :returns: Complex gains, signed so that ``A(0) > 0``.
     """
     def read(v):
+        """The output read off solved node voltages.
+
+        :param v: the node voltages in V, indexed by node on the last axis.
+        :returns: the voltage at ``out``, or ``v[p] − v[n]`` for a pair.
+        """
         return v[..., out[0]] - v[..., out[1]] if isinstance(out, tuple) else v[..., out]
     rhs = np.broadcast_to(b[:, None], (len(w), len(b), 1))
     v = np.linalg.solve(G + 1j * w[:, None, None] * C, rhs)[..., 0]
@@ -96,6 +101,11 @@ def zero_db_crossings(G, C, b, out, sweep) -> list[tuple[float, float]]:
     :returns: ``(ω in rad/s, phase margin in °)`` per crossing.
     """
     def gain(lw):
+        """The loop gain at one frequency.
+
+        :param lw: the base-10 logarithm of the angular frequency in rad/s.
+        :returns: the complex gain there (:func:`loop_gain`).
+        """
         return loop_gain(G, C, b, out, np.array([10.0 ** lw]))[0]
 
     w, mag_db, phase = sweep

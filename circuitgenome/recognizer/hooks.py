@@ -88,8 +88,8 @@ def constructed_bias_legs(
               ``extra_devices`` and its output net as ``legN_out`` in
               ``extra_pins`` (1-indexed by discovery order; rail indices are
               not a structural property of a leg), plus ``vdd`` from the
-              first pmos diode found. ``None`` if no PMOS-referenced leg
-              exists.
+              first pmos diode found. ``None`` if there is neither a
+              PMOS-referenced leg nor a constructed-only shape.
     """
     mref = assignment["mref"]
     ibias_net = mref.terminals["g"]
@@ -103,6 +103,13 @@ def constructed_bias_legs(
     pnodes: list[tuple[str, str]] = []  # (diode node, its vdd supply)
 
     def _resistor_between(net_a: str, net_b: str) -> Device | None:
+        """Find an unclaimed resistor connected between two nets.
+
+        :param net_a: The net on one of the resistor's terminals.
+        :param net_b: The net on its other terminal.
+        :returns: The first such resistor in netlist order, either way
+                  round, or ``None`` when there is none.
+        """
         return next(
             (
                 r for r in netlist.devices
@@ -296,7 +303,7 @@ def diode_connected_mosfet_bias_legs(
     Each discovered leg's nmos+pmos pair is appended to
     :attr:`HookMatch.extra_devices`, and its output net is recorded as
     ``legN_out`` in :attr:`HookMatch.extra_pins` (1-indexed by discovery
-    order -- which of the eight canonical bias rails (``out1``..``out8``) a
+    order -- which of the canonical bias rails (``out1``..``out13``) a
     leg corresponds to is not a structural property of the leg itself, and
     is left for FBR/topology context to determine if needed). The first
     discovered leg's supply net is also recorded as ``vdd``.

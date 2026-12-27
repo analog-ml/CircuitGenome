@@ -177,6 +177,22 @@ class OpenLoopResponse:
         comp_r: tuple[tuple[float, ...], ...] | None = None,
         cmfb: tuple[float, float | None] | None = None,
     ):
+        """Build the amplifier's nodal equations and find its poles.
+
+        Each parameter is described in full on the class.
+
+        :param scheme: the compensation scheme the amplifier is wired as.
+        :param stages: the gain stages, input pair first.
+        :param caps_f: each compensation cap in F, outer cap first.
+        :param cl_f: load capacitance in F.
+        :param mirror_pole_hz: pole in Hz of the non-inverting stage's
+            current mirror, or ``None`` when it has none.
+        :param buffer: the output buffer, or ``None``.
+        :param comp_r: per half, the resistor in Ω in series with each cap;
+            ``None`` is one half of bare caps.
+        :param cmfb: ``(gm_c, pole_hz)`` of a fully-differential amplifier's
+            common-mode feedback, in A/V and Hz; ``None`` without one.
+        """
         stages = _floored(stages)
         self._scheme = scheme
         self._G, self._C, self._b, self._out = _amplifier_network(
@@ -188,14 +204,22 @@ class OpenLoopResponse:
     @cached_property
     def _sweep_points(self):
         """The gain and phase sweep (:func:`~.frequency_response.gain_sweep`),
-        run once."""
+        run once.
+
+        :returns: ``(ω in rad/s, gain in dB, phase in °)`` arrays, one entry
+            per sweep point.
+        """
         return gain_sweep(self._G, self._C, self._b, self._out, self._poles,
                           self._nominal_crossover)
 
     @cached_property
     def _zero_db_crossings(self) -> list[tuple[float, float]]:
         """Every 0 dB crossing (:func:`~.frequency_response.zero_db_crossings`),
-        found once."""
+        found once.
+
+        :returns: ``(ω in rad/s, phase margin in °)`` per crossing, in order
+            of frequency; empty when the gain never reaches 0 dB.
+        """
         return zero_db_crossings(self._G, self._C, self._b, self._out, self._sweep_points)
 
     @property
@@ -259,7 +283,13 @@ class OpenLoopResponse:
 def _floored(stages):
     """``stages`` with each output conductance floored at ``1e-9·gm``: a zero
     one would make the DC gain infinite, and the floor keeps it finite
-    without moving anything near crossover."""
+    without moving anything near crossover.
+
+    :param stages: The gain stages (:class:`SmallSignalStage`), input pair
+        first.
+    :returns: The same stages as a tuple, each output conductance ``g`` at
+        least ``1e-9`` times its ``gm``, in A/V.
+    """
     return tuple(s._replace(g=max(s.g, 1e-9 * s.gm)) for s in stages)
 
 
@@ -300,6 +330,18 @@ def _amplifier_network(scheme, stages, caps_f, cl_f, mirror_pole_hz, buffer,
     :class:`OpenLoopResponse`, whose docstring also says how one or two
     halves in ``comp_r`` are built and coupled.
 
+    :param scheme: The :class:`CompensationScheme` to wire.
+    :param stages: Floored stages, input pair first.
+    :param caps_f: Each compensation cap in F, in ``scheme.cap_nodes`` order.
+    :param cl_f: Load capacitance in F.
+    :param mirror_pole_hz: Pole in Hz of the non-inverting stage's current
+        mirror, or ``None`` when it has none.
+    :param buffer: The output :class:`Buffer`, or ``None``.
+    :param comp_r: Per half, the resistor in Ω in series with each cap
+        (``0.0`` for a bare cap); one entry single-ended, two fully
+        differential.
+    :param cmfb: ``(gm_c, pole_hz)`` of the common-mode feedback, in A/V and
+        Hz, or ``None`` without one.
     :returns: ``(G, C, b, out)``; ``out`` is the output node, or the ``(p, n)``
         pair of nodes.
     """
@@ -307,6 +349,13 @@ def _amplifier_network(scheme, stages, caps_f, cl_f, mirror_pole_hz, buffer,
     gm1 = stages[0].gm
 
     def half(drive, r):
+        """Add one half of the amplifier to the network.
+
+        :param drive: The input pair's transconductance for this half in
+            A/V, signed.
+        :param r: The resistor in Ω in series with each of this half's caps.
+        :returns: ``(first-stage node, node carrying CL)``.
+        """
         return _half_circuit(net, drive, scheme, stages, caps_f, cl_f,
                              mirror_pole_hz, buffer, r)
     if len(comp_r) == 1:

@@ -51,7 +51,13 @@ _SPICE_SCALE = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3,
 def _netlist_ohms(r: Device) -> float | None:
     """The value a resistor's netlist line carries (``1k`` -> 1000.0), or
     ``None`` when it has none: what ngspice simulates for a resistor the
-    sizer left at its placeholder."""
+    sizer left at its placeholder.
+
+    :param r: the resistor; its ``value`` parameter is read, with any SPICE
+        scale suffix (``k``, ``meg``, ``u``, ...).
+    :returns: the resistance in Ω, or ``None`` when the device has no value
+        that reads as a number.
+    """
     text = r.params.get("value", "").lower()
     for suffix in sorted(_SPICE_SCALE, key=len, reverse=True):
         if text.endswith(suffix):
@@ -136,6 +142,10 @@ def reports_nodal_rejection(slot_transistors: dict[str, list[Device]]) -> bool:
     That is a single-ended two-device pair whose load is not a telescopic
     cascode (:func:`~.recognition.telescopic_cascode_load`).  A sizer sizes a CMRR target
     against the same model (issue #296).
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: ``True`` when the nodal solve reports the circuit's rejection,
+        ``False`` when the closed forms do.
     """
     ip_devs = slot_transistors.get("input_pair", [])
     return (not is_fully_differential(slot_transistors) and len(ip_devs) == 2

@@ -17,9 +17,10 @@ from ..models import MetricDef
 class LdoSpec:
     """Performance specification for an LDO sizing.
 
-    The first eight fields are the operating point; the bounds after them are
-    optional, ``None`` meaning unconstrained.  ``vdd`` is the input supply,
-    the one the pass device draws the load current from.  The error amplifier
+    The first eight fields, ``i_bleed`` and ``vaux`` are the operating point;
+    the bounds are optional, ``None`` meaning unconstrained.  ``vdd`` is the
+    input supply, the one the pass device draws the load current from.  The
+    error amplifier
     runs from it too, unless ``vaux`` gives it a higher rail of its own, as
     an NMOS pass device needs: its gate must sit one ``Vgs`` above ``vout``
     (#399).
@@ -82,6 +83,9 @@ class LdoSpec:
     vaux: float | None = None
 
     def __post_init__(self):
+        """Reject an operating point that cannot be regulated: ``vout`` not
+        between ``vref`` and ``vdd``, a load range that is empty or negative,
+        or a ``vaux`` not above ``vdd``."""
         if not self.vref < self.vout < self.vdd:
             raise ValueError(
                 f"An LDO needs vref < vout < vdd; got vref={self.vref} V, "
@@ -97,13 +101,19 @@ class LdoSpec:
 
     @property
     def vss(self) -> float:
-        """The ground rail, 0 V: an LDO here runs from one supply."""
+        """The ground rail, 0 V: an LDO here runs from one supply.
+
+        :returns: the ground rail's voltage in V, always 0.
+        """
         return 0.0
 
     @property
     def ea_vdd(self) -> float:
         """The error amplifier's supply in V, the level of the ``vdd!`` rail:
-        ``vaux`` when given, else ``vdd``."""
+        ``vaux`` when given, else ``vdd``.
+
+        :returns: the error amplifier's supply in V.
+        """
         return self.vaux if self.vaux is not None else self.vdd
 
     def without_unused_vaux(self, has_vin: bool) -> "LdoSpec":
@@ -121,7 +131,10 @@ class LdoSpec:
     @property
     def feedback_ratio(self) -> float:
         """The divider's ratio ``vref / vout``, the fraction of the output
-        the error amplifier sees."""
+        the error amplifier sees.
+
+        :returns: the ratio in V/V, below 1.
+        """
         return self.vref / self.vout
 
 

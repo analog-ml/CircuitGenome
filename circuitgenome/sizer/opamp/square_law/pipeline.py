@@ -121,7 +121,13 @@ def _size_planned(
 
     def _solve(gm_req_map):
         """CP-SAT geometry for ``gm_req_map``: ``(status_name, sizing)``, the
-        sizing ``None`` when no assignment was found."""
+        sizing ``None`` when no assignment was found.
+
+        :param gm_req_map: ref -> required gm in A/V, 0 for a device with
+            none.
+        :returns: ``(status_name, sizing)``: the solver's status, and ref ->
+            the device's sizing or ``None``.
+        """
         cp_mdl, W_vars, L_vars = build_model(
             all_transistors, slot_transistors, currents.ids_map, gm_req_map,
             requirements.vod_max_map, tech
@@ -153,6 +159,12 @@ def _size_planned(
         )
 
     def _chain(sizing):
+        """The stage chain of the circuit at a sizing, with the planned
+        compensation caps.
+
+        :param sizing: ref -> the device's sizing.
+        :returns: the stage chain.
+        """
         return build_stage_chain(view, sizing, dev_model, spec,
                                  cc_pf=requirements.cc_pf, cc2_pf=requirements.cc2_pf,
                                  gd_load_r=currents.gd_load_r)

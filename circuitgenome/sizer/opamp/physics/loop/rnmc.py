@@ -136,7 +136,12 @@ def stabilize_rnmc(
 
     def c2_at(gm3: float) -> float:
         """Second-stage output parasitic in F, which holds the third stage's
-        gate, with the third stage sized for ``gm3``."""
+        gate, with the third stage sized for ``gm3``.
+
+        :param gm3: the third-stage gm in A/V.
+        :returns: the parasitic in F: the amplifier's ``c2_of_gm3`` when it
+            has one, else the starting value scaled in proportion to gm3.
+        """
         if amplifier.c2_of_gm3:
             return amplifier.c2_of_gm3(gm3)
         return second.c * gm3 / third.gm
@@ -147,7 +152,14 @@ def stabilize_rnmc(
 
         The damping is read on the same network without the CMFB, so it is
         the least damped half's: the CMFB loop's own poles are not the pair
-        ``DAMPING_TARGET`` is for (#315)."""
+        ``DAMPING_TARGET`` is for (#315).
+
+        :param gm2: the second-stage gm in A/V.
+        :param cc2_f: the inner compensation cap in F.
+        :param gm3: the third-stage gm in A/V.
+        :returns: the candidate, with its damping, its phase margin in
+            degrees and whether it meets both targets.
+        """
         c1_f = amplifier.c1_of_gm2(gm2) if amplifier.c1_of_gm2 else first.c
         pole2_hz = (amplifier.pole2_of_gm2(gm2) if amplifier.pole2_of_gm2
                     else second.pole_hz)

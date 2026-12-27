@@ -291,6 +291,12 @@ def first_stage_output(
 
 
 def _has_diode(devs: list[Device]) -> bool:
+    """Whether any MOSFET of ``devs`` is diode-connected (gate on its own
+    drain).
+
+    :param devs: the devices of one slot.
+    :returns: ``True`` when one of them has its gate on its drain.
+    """
     return any(d.type in ("nmos", "pmos") and d.terminals.get("g") == d.terminals.get("d")
                for d in devs)
 
@@ -308,7 +314,11 @@ def has_cascode(devs: list[Device]) -> bool:
 
 def cascode_device_refs(slot_transistors: dict[str, list[Device]]) -> set[str]:
     """Refs of cascode devices: a non-signal device whose *source* sits on
-    another same-slot device's *drain* (i.e. it is stacked on a device below)."""
+    another same-slot device's *drain* (i.e. it is stacked on a device below).
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: the refs of the cascode devices, over every slot.
+    """
     out: set[str] = set()
     for devs in slot_transistors.values():
         mos = [d for d in devs if d.type in ("nmos", "pmos")]
@@ -321,7 +331,14 @@ def cascode_device_refs(slot_transistors: dict[str, list[Device]]) -> set[str]:
 
 
 def classify_load(mosfets: list[Device], resistors: list[Device]) -> LoadKind:
-    """Classify a load slot by its devices."""
+    """Classify a load slot by its devices.
+
+    :param mosfets: the slot's MOSFETs.
+    :param resistors: the slot's resistors.
+    :returns: ``CASCODE`` for stacked MOSFETs, else ``MIRROR`` with a
+        diode-connected one, else ``RESISTOR`` with any resistor, else
+        ``CURRENT_SOURCE`` with any MOSFET, else ``NONE``.
+    """
     if has_cascode(mosfets):
         return LoadKind.CASCODE
     if _has_diode(mosfets):

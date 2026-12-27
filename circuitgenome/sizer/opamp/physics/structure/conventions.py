@@ -64,6 +64,11 @@ BIAS_NETS = frozenset({"vdd!", "vss!", "gnd!", "ibias"})
 def is_signal_device(device: Device) -> bool:
     """
     True if ``device``'s gate is driven by a signal net (the previous stage's output), not a bias net.
+
+    :param device: the MOSFET to classify.
+    :returns: ``True`` when its gate is on a net that is neither a supply
+        or bias net (:data:`BIAS_NETS`), nor a ``net_bias*`` rail, nor a
+        ``*_pref`` or ``*_ncasc`` reference gate; ``False`` without a gate.
     """
     # ``*_pref`` and ``*_ncasc`` are the constructed bias generator's internal
     # reference gates (``pref``/``ncasc`` in ``synthesizer/config/bias_legs.yaml``)

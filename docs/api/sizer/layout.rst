@@ -391,7 +391,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Thirteen rules follow from it.
+These rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.

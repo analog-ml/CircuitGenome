@@ -71,7 +71,14 @@ _MARGIN_V = 0.05
 
 
 def _pin_level(dev, s: TransistorSizing, spec: SizingSpec) -> float | None:
-    """DC level ``dev`` pins its gate (the stage-interface node) at."""
+    """DC level ``dev`` pins its gate (the stage-interface node) at.
+
+    :param dev: the signal device gated by the first stage's output.
+    :param s: its sizing, read for ``|V_GS|``.
+    :param spec: the performance spec, read for the supply rails.
+    :returns: the level in V; ``None`` when neither its source nor its drain
+        is on a rail.
+    """
     vgs = abs(s.vgs_v)
     src, drn = dev.terminals.get("s"), dev.terminals.get("d")
     if src in RAILS:  # common-source: gate = source rail ± V_GS
@@ -189,6 +196,12 @@ def _check_fd_interface(
     gm_req = max(gm_req_map.get(d.ref, 0.0) for d in ss)
 
     def apply(gm_s):
+        """Re-size both second-stage devices at one gm/Id.
+
+        :param gm_s: the gm/Id to re-size them at, in 1/V.
+        :returns: a copy of ``sizing`` with both re-sized, or ``None`` when
+            the model cannot re-size one of them.
+        """
         cand = dict(sizing)
         for d in ss:
             s = cand.get(d.ref)
@@ -269,11 +282,26 @@ def check_stage_interface(
     stack_devs = load_devs + ip_devs
 
     def window(szg):
+        """The saturation window the load needs the first-stage output in.
+
+        :param szg: ref -> the device's sizing.
+        :returns: ``(lo, hi)`` in V: the bound its NMOS stack sets from
+            below and the one its PMOS stack sets from above, each ``None``
+            without such a stack.
+        """
         levels = (spec.vdd, spec.vss, spec.vcm)
         return (stack_bound(net_mid, "nmos", stack_devs, pair_refs, szg, *levels),
                 stack_bound(net_mid, "pmos", stack_devs, pair_refs, szg, *levels))
 
     def slack(pin, lo, hi):
+        """Room between the pin and the nearer bound of the window.
+
+        :param pin: the level the second stage pins the node at, in V.
+        :param lo: the window's lower bound in V, or ``None`` for none.
+        :param hi: the window's upper bound in V, or ``None`` for none.
+        :returns: the room in V, negative when the pin is outside the
+            window; ``inf`` when neither bound exists.
+        """
         vals = [pin - lo if lo is not None else float("inf"),
                 hi - pin if hi is not None else float("inf")]
         return min(vals)

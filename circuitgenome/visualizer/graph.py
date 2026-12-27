@@ -90,6 +90,10 @@ def _build_edges(topology: TopologyTemplate) -> list[VizEdge]:
     represent a separate inter-slot connection, so only the first connection
     per slot is kept per net before pairing -- this avoids both self-loops
     and duplicate edges between the same pair of slots.
+
+    :param topology: The topology template whose connections to read.
+    :returns: The edges, net by net in the order the template first names
+              each net. The supply nets (:data:`SUPPLY_NETS`) give none.
     """
     nets: dict[str, list[Connection]] = {}
     for conn in topology.connections:
@@ -113,6 +117,11 @@ def topology_to_graph(topology: TopologyTemplate, variant_map: dict[str, ModuleV
     Slots absent from *variant_map* (the ``bias_generation`` slot before
     :func:`~circuitgenome.synthesizer.synthesizer.build_circuit` has
     constructed its variant) are rendered as placeholder nodes.
+
+    :param topology: The topology template to draw.
+    :param variant_map: The chosen variant of each slot, keyed by slot name.
+    :returns: The graph: one node per slot, in the template's slot order,
+              and the edges between slots that share a net.
     """
     nodes = []
     for slot in topology.slots:
@@ -133,7 +142,13 @@ def explain_incompatibility(topology: TopologyTemplate, variant_map: dict[str, M
     """Return human-readable reasons why
     :func:`~circuitgenome.synthesizer.synthesizer.build_circuit` would return
     ``None`` for *topology* and *variant_map*. Returns ``[]`` if the
-    combination is valid."""
+    combination is valid.
+
+    :param topology: The topology template the variants fill.
+    :param variant_map: The chosen variant of each slot, keyed by slot name.
+    :returns: One sentence per compatibility filter the combination fails,
+              each ending with the filter's name in brackets.
+    """
     reasons = []
     if not is_combination_valid(variant_map):
         reasons.append(

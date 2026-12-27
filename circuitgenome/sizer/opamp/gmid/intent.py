@@ -287,7 +287,14 @@ def resolve_transistor_intents(
     cascode_refs: set[str],
     block_intents: dict[str, BlockIntent] = DEFAULT_BLOCK_INTENTS,
 ) -> dict[str, TransistorIntent]:
-    """Resolve the block registry onto every device (Level 2 → Level 3)."""
+    """Resolve the block registry onto every device (Level 2 → Level 3).
+
+    :param all_transistors: ref -> ``(device, slot)``, each device once.
+    :param cascode_refs: refs of the stacked (cascode) current-source devices.
+    :param block_intents: block name -> the block's design intent; it must
+        have every name :func:`functional_block` can return.
+    :returns: ref -> the device's resolved intent.
+    """
     out: dict[str, TransistorIntent] = {}
     on_signal_device = stage_cascode_refs(all_transistors)
     for ref, (device, slot) in all_transistors.items():
@@ -383,7 +390,13 @@ def make_intent(
     :returns: the intent, its resistor knobs at their defaults.
     """
     def _tune(name: str, bi: BlockIntent) -> BlockIntent:
-        if name == "output_stage":                 # source-follower buffer
+        """Apply this call's per-role L and gm/Id to one default block.
+
+        :param name: the block's name, a key of :data:`DEFAULT_BLOCK_INTENTS`.
+        :param bi: the block's default intent.
+        :returns: a copy of ``bi`` with its role's L multiple and gm/Id.
+        """
+        if name == "output_stage":               # source-follower buffer
             return replace(bi, l_mult=follower_l_mult, gm_id=follower_gm_id)
         if name == "input_stage":                  # also the signal role's nominal gm/Id
             return replace(bi, l_mult=signal_l_mult, nominal_gm_id=signal_gm_id)
@@ -415,5 +428,9 @@ INTENT_BY_TECH: dict[str, GmIdIntent] = {}
 
 def intent_for_tech(name: str) -> GmIdIntent:
     """Per-tech gm/Id intent from :data:`INTENT_BY_TECH` (``DEFAULT_INTENT`` if
-    the tech is not registered)."""
+    the tech is not registered).
+
+    :param name: the technology's name, e.g. ``"ptm45"``.
+    :returns: the tech's registered intent, or ``DEFAULT_INTENT``.
+    """
     return INTENT_BY_TECH.get(name, DEFAULT_INTENT)

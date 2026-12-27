@@ -33,7 +33,16 @@ def _loop_stages(chain: StageChain, gm1_loop: float,
                  n: int) -> tuple[olr.SmallSignalStage, ...]:
     """The chain's first ``n`` stages as the open-loop model sees them: each
     stage's gm (``gm1_loop`` for the input pair), output conductance,
-    output-node capacitance and cascode pole."""
+    output-node capacitance and cascode pole.
+
+    :param chain: The stage chain.
+    :param gm1_loop: The input pair's transconductance as the loop sees it,
+        in A/V.
+    :param n: How many stages to take, counted from the input.
+    :returns: One :class:`~.open_loop_response.SmallSignalStage` per stage,
+        input first; a stage with no finite output resistance gets an output
+        conductance of ``0``.
+    """
     s = chain.stages[:n]
     gms = (gm1_loop, *(st.gm for st in s[1:]))
     return tuple(olr.SmallSignalStage(gm, 1.0 / st.rout if st.rout < float("inf") else 0.0,
@@ -260,7 +269,12 @@ def evaluate_metrics(
 
     def _record(key: str, value: float) -> None:
         """Report ``value`` under ``key``, with its margin when the spec
-        constrains that metric (:meth:`~.models.MetricDef.margin`)."""
+        constrains that metric (:meth:`~.models.MetricDef.margin`).
+
+        :param key: the metric's name, a key of ``OPAMP_METRIC``
+            (``"gain_db"``, ``"gbw_hz"``, ...).
+        :param value: the metric's value, in that metric's own unit.
+        """
         metrics[key] = value
         margin = OPAMP_METRIC[key].margin(value, spec)
         if margin is not None:

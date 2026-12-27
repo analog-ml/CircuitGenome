@@ -13,7 +13,7 @@ an independent testbench and any that fails to converge/parse returns ``None``
 (printed as ``n/a``) instead of raising.
 
 This is a peer of the sizers, not a dependency of them: it consumes a
-:class:`~..models.SizingResult` rather than helping to produce one, and neither
+:class:`~circuitgenome.sizer.models.SizingResult` rather than helping to produce one, and neither
 sizing pipeline imports it.  Its consumers are the CLI and the designer, which
 reach it through the sizer's own interface (``from circuitgenome.sizer import
 simulate_metrics``).

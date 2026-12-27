@@ -36,7 +36,10 @@ PRECISE_OPTIONS = ".options reltol=1e-6 vntol=1e-9 abstol=1e-15\n"
 
 
 def ngspice_available() -> bool:
-    """True if the ``ngspice`` binary is on PATH."""
+    """True if the ``ngspice`` binary is on PATH.
+
+    :returns: ``True`` when it is, ``False`` otherwise.
+    """
     return shutil.which("ngspice") is not None
 
 
@@ -48,7 +51,13 @@ def _limit_cpu() -> None:
 
 def _ngspice(sp: Path) -> subprocess.CompletedProcess | None:
     """Run deck file ``sp`` in ngspice -b from its own directory --
-    single-threaded and CPU-time limited; ``None`` when it does not finish."""
+    single-threaded and CPU-time limited; ``None`` when it does not finish.
+
+    :param sp: the deck file; a ``.spiceinit`` is written beside it.
+    :returns: the finished process, with its printed text; ``None`` when
+        ngspice cannot be started, runs past the wall-clock limit or is
+        killed (the CPU limit).
+    """
     (sp.parent / ".spiceinit").write_text(_SPICEINIT, encoding="utf-8")
     try:
         p = subprocess.run(

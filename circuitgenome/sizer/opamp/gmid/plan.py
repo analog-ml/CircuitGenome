@@ -55,7 +55,10 @@ class SizingPlan(Requirements):
 
     @property
     def all_warnings(self) -> list[str]:
-        """``warnings`` followed by the RNMC advisories that apply."""
+        """``warnings`` followed by the RNMC advisories that apply.
+
+        :returns: the warnings, as a new list.
+        """
         return self.warnings + [a for a in self.rnmc_advisories if a]
 
 
@@ -67,6 +70,11 @@ def _load_seed_v(tech: TechParams, intent: GmIdIntent) -> dict[str, float]:
     ``Vgs`` at the nominal signal gm/Id (and signal length) is the self-consistent
     seed — sourced from the same LUT that drives sizing, so a gm/Id tech needs no
     hand-curated ``vth`` (issue #158).
+
+    :param tech: the technology, with its gm/Id table and minimum length.
+    :param intent: the design intent; its signal role gives the length
+        multiple and the nominal gm/Id the table is read at.
+    :returns: ``{"nmos": |Vgs|, "pmos": |Vgs|}`` in V.
     """
     lut = GmIdLut(tech.gmid_lut)
     policy = intent.role_policy()

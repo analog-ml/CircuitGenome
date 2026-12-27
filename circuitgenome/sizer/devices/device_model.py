@@ -54,7 +54,14 @@ class DeviceModel(Protocol):
     """
 
     def gm(self, dtype: str, w_um: float, l_um: float, ids: float) -> float:
-        """Transconductance gm in A/V at the device's operating point."""
+        """Transconductance gm in A/V at the device's operating point.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A.
+        :returns: gm in A/V.
+        """
         ...
 
     def gds(self, dtype: str, w_um: float, l_um: float, ids: float,
@@ -63,6 +70,13 @@ class DeviceModel(Protocol):
 
         ``vds`` is the device's quiescent ``|Vds|`` in V when known; ``None``
         keeps the backend's single-point value.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A.
+        :param vds: the device's quiescent ``|Vds|`` in V, or ``None``.
+        :returns: gds in A/V.
         """
         ...
 
@@ -72,11 +86,25 @@ class DeviceModel(Protocol):
 
         A cascode whose source swings against a fixed bulk adds it to its
         ``gm`` in the ``ro·(1 + gm·R)`` boost.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A.
+        :param vsb: source-to-bulk reverse bias in V.
+        :returns: gmbs in A/V.
         """
         ...
 
     def vds_sat(self, dtype: str, w_um: float, l_um: float, ids: float) -> float:
-        """Minimum \\|VDS\\| for saturation in V."""
+        """Minimum \\|VDS\\| for saturation in V.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A.
+        :returns: the saturation voltage in V.
+        """
         ...
 
     def cgs(self, dtype: str, w_um: float, l_um: float) -> float:
@@ -85,6 +113,11 @@ class DeviceModel(Protocol):
         Bias-independent in both backends: it comes from the geometry and the
         process ``Cox`` alone (see :func:`~.device_model.cgs`), which is why it
         takes no current.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :returns: the capacitance in F.
         """
         ...
 
@@ -94,6 +127,12 @@ class DeviceModel(Protocol):
         Unlike :meth:`cgs` it follows the inversion level: a wide device in
         weak inversion has a fraction of ``(2/3)·W·L·Cox`` on its gate (a
         100 µm PTM45 device at gm/Id 24: 34 fF, not 166 fF; issue #274).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A.
+        :returns: the capacitance in F.
         """
         ...
 
@@ -101,16 +140,35 @@ class DeviceModel(Protocol):
                   ids: float) -> tuple[float, float]:
         """The gate's capacitance to the source and to the drain in F, as a
         small signal sees them: ``(Cgs, Cgd)``, overlaps included where the
-        backend measures them."""
+        backend measures them.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A.
+        :returns: ``(Cgs, Cgd)`` in F.
+        """
         ...
 
     def cdb(self, dtype: str, w_um: float) -> float:
         """Drain junction capacitance in F, or ``0.0`` when the tech has no
-        ``cdb`` (see :func:`~.device_model.cdb`)."""
+        ``cdb`` (see :func:`~.device_model.cdb`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :returns: the capacitance in F.
+        """
         ...
 
     def vgs(self, dtype: str, w_um: float, l_um: float, ids: float) -> float:
-        """Gate-source voltage in V (signed: +ve NMOS, −ve PMOS)."""
+        """Gate-source voltage in V (signed: +ve NMOS, −ve PMOS).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A.
+        :returns: ``Vgs`` in V.
+        """
         ...
 
     def body_vth_shift(self, dtype: str, vsb: float) -> float:
@@ -118,11 +176,21 @@ class DeviceModel(Protocol):
 
         Neither backend's ``vgs`` carries it (the LUT is characterised at
         ``Vsb = 0``); ``0.0`` when the tech supplies no ``gamma``.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param vsb: source-to-bulk reverse bias in V.
+        :returns: the threshold rise in V.
         """
         ...
 
     def gm_ceiling(self, dtype: str, ids: float, l_um: float) -> float:
-        """Physical upper bound on gm in A/V (weak-inversion limit)."""
+        """Physical upper bound on gm in A/V (weak-inversion limit).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param ids: drain current in A.
+        :param l_um: gate length in µm.
+        :returns: the most gm the device can reach at that current, in A/V.
+        """
         ...
 
     def gds_estimate(self, dtype: str, ids: float, role: str) -> float:
@@ -131,6 +199,12 @@ class DeviceModel(Protocol):
         Used during requirement derivation, before geometry is chosen, where
         the square law returns ``λ·Id`` and gm/Id uses the role's nominal operating
         point (see :data:`SIGNAL` / :data:`CURRENT_SOURCE` / :data:`CASCODE`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param ids: drain current in A.
+        :param role: the device's role: ``"signal"``, ``"current_source"``
+            or ``"cascode"``.
+        :returns: gds in A/V.
         """
         ...
 
@@ -142,6 +216,11 @@ class DeviceModel(Protocol):
         asked for).  Where the geometry step rounds up to a discrete grid or
         floors the operating point, the delivered gm overshoots the request and
         the model says so; otherwise ``gm_req`` comes back unchanged.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_req: the transconductance asked for, in A/V.
+        :param ids: drain current in A.
+        :returns: the gm the geometry will deliver, in A/V.
         """
         ...
 
@@ -151,6 +230,12 @@ class DeviceModel(Protocol):
 
         The inverse of :meth:`gm`.  The width is neither snapped to the grid
         nor kept inside the technology's range.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm: the transconductance to reach, in A/V.
+        :param ids: drain current in A.
+        :param l_um: gate length in µm.
+        :returns: the gate width in µm.
         """
         ...
 
@@ -210,7 +295,10 @@ class SizedDevice:
 
     @property
     def gm(self) -> float:
-        """Transconductance in A/V."""
+        """Transconductance in A/V.
+
+        :returns: gm in A/V, read from the model at the device's size.
+        """
         s = self.sizing
         return self.model.gm(self.device.type, s.w_um, s.l_um, s.ids_a)
 
@@ -219,31 +307,47 @@ class SizedDevice:
 
         :param vds: the device's quiescent ``|Vds|`` in V when known; ``None``
             keeps the model's single-point value.
+        :returns: gds in A/V.
         """
         s = self.sizing
         return self.model.gds(self.device.type, s.w_um, s.l_um, s.ids_a, vds=vds)
 
     def gmb(self, vsb: float) -> float:
-        """Body transconductance in A/V at source-to-bulk voltage ``vsb`` (V)."""
+        """Body transconductance in A/V at source-to-bulk voltage ``vsb`` (V).
+
+        :param vsb: source-to-bulk reverse bias in V.
+        :returns: gmbs in A/V.
+        """
         s = self.sizing
         return self.model.gmb(self.device.type, s.w_um, s.l_um, s.ids_a, vsb)
 
     @property
     def cgs(self) -> float:
-        """Gate-source capacitance in F."""
+        """Gate-source capacitance in F.
+
+        :returns: the capacitance in F, or ``0.0`` when the tech has no
+            ``cox``.
+        """
         return self.model.cgs(self.device.type, self.sizing.w_um, self.sizing.l_um)
 
     @property
     def gate_caps(self) -> tuple[float, float]:
         """The gate's capacitance in F to the source and to the drain, as a
         small signal sees them, overlaps included
-        (:meth:`DeviceModel.gate_caps`)."""
+        (:meth:`DeviceModel.gate_caps`).
+
+        :returns: ``(Cgs, Cgd)`` in F.
+        """
         s = self.sizing
         return self.model.gate_caps(self.device.type, s.w_um, s.l_um, s.ids_a)
 
     @property
     def cdb(self) -> float:
-        """Drain-bulk junction capacitance in F."""
+        """Drain-bulk junction capacitance in F.
+
+        :returns: the capacitance in F, or ``0.0`` when the tech has no
+            ``cdb``.
+        """
         return self.model.cdb(self.device.type, self.sizing.w_um)
 
 
@@ -285,6 +389,11 @@ def node_cap_at(model: DeviceModel, dtype: str, s: TransistorSizing,
     c_now = gate_cap(s.w_um)
 
     def at(gm: float) -> float:
+        """The node's capacitance with the device re-sized for ``gm``.
+
+        :param gm: the transconductance to re-size the device for, in A/V.
+        :returns: the node's capacitance in F.
+        """
         w_um = max(model.width_for_gm(dtype, gm, s.ids_a, s.l_um), width.min)
         if capped:
             w_um = min(w_um, width.max)
@@ -344,13 +453,15 @@ def cdb(cdb_f_per_um: float | None, w_um: float) -> float:
 
     Cdb = W·cdb
 
-    The drain's area grows with the width, not the length.  Only the RNMC
-    open-loop model reads it: behind an output buffer the third stage's drains
-    are most of what its output node carries (#266).
+    The drain's area grows with the width, not the length.  It matters
+    where a node carries little else: behind an output buffer the third
+    stage's drains are most of what its output node carries (#266), and so
+    are the drains on a comparator's or a ring oscillator's internal nodes.
 
     :param cdb_f_per_um: Junction capacitance per µm of width in F/µm, or
         ``None`` when the tech gives none (returns ``0.0``).
     :param w_um: The device's total gate width in µm.
+    :returns: The capacitance in F.
     """
     return (cdb_f_per_um or 0.0) * w_um
 

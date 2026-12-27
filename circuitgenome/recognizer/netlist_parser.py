@@ -105,6 +105,12 @@ def _split_positional_params(tokens: list[str], line: str) -> tuple[list[str], d
     Positional tokens (no ``=``) come first and are returned in order; every
     ``key=value`` token is parsed into the params dict keyed as written. A bare
     token appearing *after* a ``key=value`` token is malformed and raises.
+
+    :param tokens: The device line's tokens after its ref.
+    :param line: The whole statement, quoted in the error message.
+    :returns: ``(positional tokens in order, parameter name -> value
+              string)``.
+    :raises ValueError: When a bare token follows a ``key=value`` token.
     """
     positionals: list[str] = []
     params: dict[str, str] = {}

@@ -22,6 +22,12 @@ def _validate_mosfets(
     supplies every operating-point voltage. Square-law techs (no
     ``gmid_lut``) require all three, with ``lam``/``mu_cox`` positive and the
     ``vth`` sign matching the polarity, so a bad fit can't be committed silently.
+
+    :param nmos: The NMOS process parameters read from the YAML.
+    :param pmos: The PMOS process parameters read from the YAML.
+    :param is_square_law: ``True`` for a tech without a gm/Id LUT, which
+        the square-law sizer sizes from these parameters.
+    :raises ValueError: When a parameter is missing or has the wrong sign.
     """
     if not is_square_law:
         # Only sanity-check a vth if one is present (it is optional here).
@@ -74,6 +80,12 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         data = yaml.safe_load(f)
 
     def _mosfet(d: dict) -> MosfetParams:
+        """Read one polarity's process parameters.
+
+        :param d: The YAML's ``nmos`` or ``pmos`` block; a key it omits
+            keeps the default of :class:`~.models.MosfetParams`.
+        :returns: The parameters, each number read as a float.
+        """
         return MosfetParams(
             vth=float(d["vth"]) if "vth" in d else None,
             mu_cox=float(d["mu_cox"]) if "mu_cox" in d else None,
@@ -87,6 +99,13 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         )
 
     def _grid(d: dict, min_key: str = "min", max_key: str = "max") -> GridSpec:
+        """Read one size grid.
+
+        :param d: The YAML's ``width`` or ``length`` block, in µm.
+        :param min_key: The key of the grid's smallest value.
+        :param max_key: The key of the grid's largest value.
+        :returns: The grid, with its step read from the ``step`` key.
+        """
         return GridSpec(
             min=float(d[min_key]),
             max=float(d[max_key]),
@@ -96,6 +115,13 @@ def load_tech(path: Path | str | None = None) -> TechParams:
     cap_d = data["cap"]
 
     def _resolve(rel: str | None) -> str | None:
+        """Make a file path from the YAML absolute.
+
+        :param rel: The path as written; a relative one is taken from the
+            folder of the technology file.
+        :returns: The absolute path, or ``None`` when ``rel`` is empty or
+            ``None``.
+        """
         if not rel:
             return None
         p = Path(rel)
@@ -104,7 +130,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         return str(p)
 
     # Resolve relative to the config file's directory, as absolute paths:
-    # ngspice runs from its own temporary directory (verify.ngspice._ngspice).
+    # ngspice runs from its own temporary directory (spice.ngspice._ngspice).
     spice_model = _resolve(data.get("spice_model"))
     gmid_lut = _resolve(data.get("gmid_lut"))
     iv_table = _resolve(data.get("iv_table"))

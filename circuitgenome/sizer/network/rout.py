@@ -19,7 +19,19 @@ from .stacks import devices_by_drain
 
 
 def _parallel_rout(devices, by_drain, model, sizing, stop, degen, levels) -> float:
-    """Parallel combination (Ω) of each device's looking-in drain resistance."""
+    """Parallel combination (Ω) of each device's looking-in drain resistance.
+
+    :param devices: the MOSFETs whose drains share the node.
+    :param by_drain: net -> the MOSFETs that drain onto it
+        (:func:`~.stacks.devices_by_drain`).
+    :param model: the device model, read for ``gm``, ``gds`` and ``gmb``.
+    :param sizing: each device's sizing by ref.
+    :param stop: nets treated as AC ground.
+    :param degen: net -> series resistance in Ω between it and AC ground.
+    :param levels: quiescent level in V of each net; ``None`` reads every
+        device at the model's own bias point.
+    :returns: the resistance in Ω; infinite when no device conducts.
+    """
     g = 0.0
     for d in devices:
         r = looking_in_drain(d, by_drain, model, sizing, stop, degen, levels)
@@ -83,6 +95,11 @@ def looking_in_drain(device, by_drain, model, sizing, stop, degen,
     r_deg = degen.get(src)
 
     def gm_boost() -> float:
+        """The transconductance that multiplies the resistance below.
+
+        :returns: ``gm`` in A/V, plus ``gmb`` when the source's level is
+            known and the source is off the bulk.
+        """
         gm = sd.gm
         if vsb is not None and device.terminals.get("b") != src:
             gm += sd.gmb(vsb)
@@ -111,6 +128,18 @@ def node_rout(out_net: str, mosfets: list[Device], model, sizing,
     ``degen`` maps a net to the series source resistance between it and that AC
     ground, which boosts the device above it by ``1 + gm·R``.  ``levels``
     reads each device at its own quiescent bias (see :func:`looking_in_drain`).
+
+    :param out_net: the net whose output resistance is read.
+    :param mosfets: every MOSFET of the circuit.
+    :param model: the device model, read for ``gm``, ``gds`` and ``gmb``.
+    :param sizing: each device's sizing by ref.
+    :param stop: nets treated as AC ground.
+    :param degen: net -> series resistance in Ω between it and AC ground;
+        ``None`` for no degeneration.
+    :param levels: quiescent level in V of each net; ``None`` reads every
+        device at the model's own bias point.
+    :returns: the resistance in Ω; infinite when no device that drains onto
+        ``out_net`` conducts.
     """
     by_drain = devices_by_drain(mosfets)
     return _parallel_rout(by_drain.get(out_net, []), by_drain, model, sizing,

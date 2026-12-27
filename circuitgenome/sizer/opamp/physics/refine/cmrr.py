@@ -47,6 +47,13 @@ def lift_nodal_cmrr(
     monotone in gm1, and a larger gm1 at the same Cc lifts GBW and costs
     phase margin.  A target left short shows as a negative ``cmrr_db``
     margin.
+
+    :param size: sizes the circuit with a gm1 floor in A/V (``0.0`` for
+        none) and returns its result.
+    :param all_transistors: ref -> ``(device, slot)``, each device once.
+    :param model: the device model, for the input pair's gm and its ceiling.
+    :param spec: the spec; its ``cmrr_min_db`` is the target in dB.
+    :returns: the first sizing, or the last re-size that was kept.
     """
     best = size(0.0)
     for _ in range(_CMRR_PASSES):
@@ -69,7 +76,12 @@ def lift_nodal_cmrr(
 def _lifts_cmrr(trial: SizingResult, best: SizingResult) -> bool:
     """Whether ``trial`` reports a higher CMRR than ``best`` at no cost to its
     bias or any other spec: none ``best`` met is lost, and none it missed
-    falls further short."""
+    falls further short.
+
+    :param trial: the re-sized result.
+    :param best: the result to beat; it must report a ``cmrr_db``.
+    :returns: ``True`` when ``trial`` should replace ``best``.
+    """
     if trial.metrics.get("cmrr_db", -math.inf) <= best.metrics["cmrr_db"]:
         return False
     if best.bias_feasible and not trial.bias_feasible:

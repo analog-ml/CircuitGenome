@@ -43,7 +43,16 @@ _BODY_PASSES = 4
 
 def _vgs_mag(dev: Device, s: TransistorSizing, model: DeviceModel,
              v_src: float | None, levels: dict[str, float]) -> float:
-    """Planned ``|Vgs|`` plus the body shift at source level ``v_src``."""
+    """Planned ``|Vgs|`` plus the body shift at source level ``v_src``.
+
+    :param dev: the MOSFET.
+    :param s: its sizing; ``vgs_v`` is the planned gate-source voltage.
+    :param model: supplies the body-effect threshold shift.
+    :param v_src: the source's level in V, or ``None`` when not known yet.
+    :param levels: the level in V of each net known so far.
+    :returns: ``|Vgs|`` in V.  The planned one alone when the source's or
+        the bulk's level is unknown, or the source is tied to the bulk.
+    """
     bulk = dev.terminals.get("b")
     vb = levels.get(bulk)
     if v_src is None or vb is None or bulk == dev.terminals.get("s"):
@@ -56,6 +65,13 @@ def _current_into(net: str, mosfets: list[Device],
     """Net DC current (A) the MOSFETs on ``net`` draw out of it.
 
     Drain current flows drain→source in an NMOS and source→drain in a PMOS.
+
+    :param net: the net.
+    :param mosfets: every MOSFET of the circuit.
+    :param sizing: each device's sizing by ref; a device without one counts
+        nothing.
+    :returns: the current in A: positive when the MOSFETs draw current out
+        of ``net``, negative when they push it in.
     """
     i = 0.0
     for d in mosfets:
@@ -87,6 +103,8 @@ def estimate_node_levels(
     :param model: supplies the body-effect threshold shift.
     :param pinned: nets whose level is set from outside the device graph
         (the rails at least).  Their values are never overwritten.
+    :returns: the level in V of each pinned net and of every net reached
+        from them, by net name.
 
     Nets are filled breadth-first from ``pinned``; when two devices reach a
     net in the same pass the first in ``mosfets`` order sets it.
@@ -101,6 +119,11 @@ def estimate_node_levels(
         new: dict[str, float] = {}
 
         def put(net: str | None, v: float) -> None:
+            """Note a net's level for this pass, unless it already has one.
+
+            :param net: the net's name; ``None`` is ignored.
+            :param v: its level in V.
+            """
             if net and net not in levels and net not in new:
                 new[net] = v
 
@@ -134,7 +157,13 @@ def estimate_node_levels(
 
 
 def device_bias(dev: Device, levels: dict[str, float]) -> tuple[float | None, float | None]:
-    """``(|Vds|, |Vsb|)`` in V from ``levels``, each ``None`` when unknown."""
+    """``(|Vds|, |Vsb|)`` in V from ``levels``, each ``None`` when unknown.
+
+    :param dev: the MOSFET.
+    :param levels: the quiescent level in V of each net, by net name.
+    :returns: ``(|Vds|, |Vsb|)`` in V; one is ``None`` when ``levels`` lacks
+        a net it is read between.
+    """
     t = dev.terminals
     vd, vs, vb = levels.get(t.get("d")), levels.get(t.get("s")), levels.get(t.get("b"))
     vds = abs(vd - vs) if vd is not None and vs is not None else None

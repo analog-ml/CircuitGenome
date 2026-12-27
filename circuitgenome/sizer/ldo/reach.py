@@ -207,7 +207,16 @@ def dropout(circuit: SynthesizedCircuit, transistors: dict[str, TransistorSizing
     own_input = any("vin" in d.terminals.values() for _, d in circuit.devices)
 
     def network_at(vin: float):
-        rail = spec.ea_vdd if own_input else vin
+        """The error amplifier as a network to settle, with the pass
+        device's supply at ``vin``.
+
+        :param vin: the supply the pass device draws from, in V.
+        :returns: ``(network, levels_at, rail)``: the first two as
+            :func:`_error_amp_network` returns them, and the error
+            amplifier's rail in V: its own supply when the LDO has a ``vin``
+            net, else ``vin``.
+        """
+        rail =spec.ea_vdd if own_input else vin
         return (*_error_amp_network(circuit, transistors, resistors, tech, rail, vin,
                                     spec.vref), rail)
 
@@ -225,7 +234,13 @@ def dropout(circuit: SynthesizedCircuit, transistors: dict[str, TransistorSizing
     def misses(vin: float) -> tuple[float, float] | None:
         """How far the settled gate sits from its level, with ``fb`` at the
         band's lower and upper edge, each settling from where the last one
-        at that edge ended; ``None`` when either does not settle."""
+        at that edge ended; ``None`` when either does not settle.
+
+        :param vin: the supply the pass device draws from, in V.
+        :returns: ``(miss at the lower edge, miss at the upper edge)`` in V,
+            each the settled gate's level less the level that carries
+            ``iload_max``; ``None`` when either does not settle.
+        """
         network, levels_at, rail = network_at(vin)
         gate, node, found = gate_at(vin, nominal), network.nodes.index(GATE), []
         for k, fb in enumerate(edges):
@@ -237,6 +252,14 @@ def dropout(circuit: SynthesizedCircuit, transistors: dict[str, TransistorSizing
         return found[0], found[1]
 
     def held(miss: tuple[float, float] | None) -> bool:
+        """Whether the loop holds the output in its band at a supply: the
+        pass gate's level lies between the two the error amplifier settles
+        at.
+
+        :param miss: what ``misses`` read at that supply.
+        :returns: ``True`` when both settled and the two misses do not have
+            the same sign.
+        """
         return miss is not None and miss[0] * miss[1] <= 0
 
     low, high = nominal + SUPPLY_FLOOR_V, spec.vdd
@@ -273,7 +296,14 @@ def _closed_loop_output(network: Network, levels_at: Callable[[float], np.ndarra
     node = network.nodes.index(GATE)
 
     def settled_gate(fb: float, start: np.ndarray) -> tuple[float | None, np.ndarray]:
-        x = _settle(network, levels_at(fb), start, top_v)
+        """The level the pass gate settles at for one feedback level.
+
+        :param fb: the feedback input's level in V.
+        :param start: the nodes' levels to start the settling from, in V.
+        :returns: ``(gate level in V, the nodes' settled levels in V)``;
+            ``(None, start)`` when the circuit does not settle.
+        """
+        x =_settle(network, levels_at(fb), start, top_v)
         return (None, start) if x is None else (float(x[node]), x)
 
     start = np.full(network.n_nodes, top_v / 2)

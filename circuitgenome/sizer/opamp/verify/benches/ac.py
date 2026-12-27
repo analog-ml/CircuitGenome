@@ -30,6 +30,10 @@ def _pm_plausible(pm: float | None) -> bool:
     gain/GBW/PM measurement.  (The FD bench has no feedback loop to corrupt,
     so :func:`_measure_ac` reports its PM ≤ 0° as a real instability.)
     ``None`` (no crossing found) carries no such evidence.
+
+    :param pm: the phase margin in degrees at the first 0 dB crossing, or
+        ``None`` when the sweep has no crossing.
+    :returns: ``True`` for ``None`` or a value in ``(0°, 180°]``.
     """
     return pm is None or 0.0 < pm <= 180.0
 
@@ -55,6 +59,13 @@ def _zero_db_crossings(f, gdb, phase) -> list[tuple[float, float]]:
     Each crossing is interpolated linearly in log-frequency; its margin is
     ``180° + phase`` there.  Crossings in either direction count: a gain that
     comes back above 0 dB crosses twice more.
+
+    :param f: the sweep's frequencies in Hz, lowest first.
+    :param gdb: the gain in dB at each frequency.
+    :param phase: the phase in degrees relative to DC at each frequency
+        (:func:`_phase_from_dc`).
+    :returns: ``(frequency in Hz, phase margin in °)`` per crossing, in
+        order of frequency; empty when the gain never crosses 0 dB.
     """
     out = []
     for i0 in np.nonzero(np.diff(np.sign(gdb)))[0]:
@@ -93,6 +104,13 @@ def _measure_ac(bench: Bench):
     one exception is a fully-differential PM ≤ 0°, which is a real open-loop
     instability and is returned as measured (issue #236).  ``reason`` is ``None`` on a normal
     (positive-gain) measurement.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :returns: ``(gain_db, gbw_hz, pm_deg, reason, polarity)``: the
+        low-frequency gain in dB, the GBW in Hz, the phase margin in
+        degrees, why a value is missing (or ``None``), and the
+        ``(non-inverting, inverting)`` input ports (or ``None``).
     """
     topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     settled = False

@@ -35,6 +35,7 @@ def gm(mu_cox: float, w_um: float, l_um: float, ids_a: float) -> float:
     :param w_um: Gate width in µm.
     :param l_um: Gate length in µm.
     :param ids_a: Drain current in A (sign ignored).
+    :returns: gm in A/V.
     """
     return math.sqrt(2.0 * mu_cox * (w_um / l_um) * abs(ids_a))
 
@@ -54,6 +55,7 @@ def gm_ceiling(ids_a: float) -> float:
     promise gm the device cannot deliver.
 
     :param ids_a: Drain current in A (sign ignored).
+    :returns: The gm ceiling in A/V.
     """
     return _GM_OVER_ID_MAX * abs(ids_a)
 
@@ -66,6 +68,7 @@ def gd(lam: float, ids_a: float) -> float:
 
     :param lam: Channel-length modulation λ in 1/V (positive).
     :param ids_a: Drain current in A (sign ignored).
+    :returns: gd in A/V.
     """
     return lam * abs(ids_a)
 
@@ -114,32 +117,79 @@ class SquareLawModel:
     """Shichman-Hodges (square-law) primitives, each a call into a formula above."""
 
     def __init__(self, tech: TechParams):
-        """Bind the technology whose ``µCox``/``vth``/``λ`` drive the square law."""
+        """Bind the technology whose ``µCox``/``vth``/``λ`` drive the square law.
+
+        :param tech: the technology.
+        """
         self.tech = tech
 
     def gm(self, dtype, w_um, l_um, ids):
-        """Square-law gm ``√(2·µCox·(W/L)·|Id|)`` (:func:`~.square_law_model.gm`)."""
+        """Square-law gm ``√(2·µCox·(W/L)·|Id|)`` (:func:`~.square_law_model.gm`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: gm in A/V.
+        """
         return gm(mosfet_params(self.tech, dtype).mu_cox, w_um, l_um, ids)
 
     def gds(self, dtype, w_um, l_um, ids, vds=None):
-        """Square-law gds ``λ·|Id|`` — geometry- and ``vds``-independent."""
+        """Square-law gds ``λ·|Id|`` — geometry- and ``vds``-independent.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm (unused).
+        :param l_um: gate length in µm (unused).
+        :param ids: drain current in A (sign ignored).
+        :param vds: the device's quiescent ``|Vds|`` in V (unused).
+        :returns: gds in A/V.
+        """
         return gd(mosfet_params(self.tech, dtype).lam, ids)
 
     def gmb(self, dtype, w_um, l_um, ids, vsb):
         """``0.0``: the square-law card this backend is verified against is
-        emitted with ``gamma=0`` (see ``verify.netlist._emit_model``)."""
+        emitted with ``gamma=0`` (see ``spice.netlist._emit_model``).
+
+        :param dtype: ``"nmos"`` or ``"pmos"`` (unused).
+        :param w_um: gate width in µm (unused).
+        :param l_um: gate length in µm (unused).
+        :param ids: drain current in A (unused).
+        :param vsb: source-to-bulk reverse bias in V (unused).
+        :returns: ``0.0`` A/V.
+        """
         return 0.0
 
     def vds_sat(self, dtype, w_um, l_um, ids):
-        """Square-law saturation overdrive (:func:`~.square_law_model.vds_sat`)."""
+        """Square-law saturation overdrive (:func:`~.square_law_model.vds_sat`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: ``VDS,sat`` in V, always positive.
+        """
         return vds_sat(mosfet_params(self.tech, dtype).mu_cox, w_um, l_um, ids)
 
     def cgs(self, dtype, w_um, l_um):
-        """``(2/3)·W·L·Cox`` from the tech's ``cox`` (:func:`~.device_model.cgs`)."""
+        """``(2/3)·W·L·Cox`` from the tech's ``cox`` (:func:`~.device_model.cgs`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :returns: the gate-source capacitance in F, or ``0.0`` when the tech
+            has no ``cox``.
+        """
         return cgs(mosfet_params(self.tech, dtype).cox, w_um, l_um)
 
     def cgg(self, dtype, w_um, l_um, ids):
-        """:meth:`cgs`: the square law carries no inversion level."""
+        """:meth:`cgs`: the square law carries no inversion level.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (unused).
+        :returns: the total gate capacitance in F.
+        """
         return self.cgs(dtype, w_um, l_um)
 
     def gate_caps(self, dtype, w_um, l_um, ids):
@@ -155,26 +205,57 @@ class SquareLawModel:
         return self.cgs(dtype, w_um, l_um), 0.0
 
     def cdb(self, dtype, w_um):
-        """``W·cdb`` from the tech's ``cdb`` (:func:`~.device_model.cdb`)."""
+        """``W·cdb`` from the tech's ``cdb`` (:func:`~.device_model.cdb`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :returns: the drain-bulk junction capacitance in F, or ``0.0`` when
+            the tech has no ``cdb``.
+        """
         return cdb(mosfet_params(self.tech, dtype).cdb, w_um)
 
     def vgs(self, dtype, w_um, l_um, ids):
-        """Square-law gate-source voltage (:func:`~.square_law_model.vgs_from_ids`)."""
+        """Square-law gate-source voltage (:func:`~.square_law_model.vgs_from_ids`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: gate width in µm.
+        :param l_um: gate length in µm.
+        :param ids: drain current in A (sign ignored).
+        :returns: ``Vgs`` in V, positive for NMOS and negative for PMOS.
+        """
         p = mosfet_params(self.tech, dtype)
         return vgs_from_ids(p.mu_cox, w_um, l_um, ids, p.vth)
 
     def body_vth_shift(self, dtype, vsb):
         """Body-effect ``ΔVth`` from the tech's ``gamma``/``phi``
-        (:func:`~.device_model.body_vth_shift`)."""
+        (:func:`~.device_model.body_vth_shift`).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param vsb: source-to-bulk reverse bias in V; negative (forward
+            bias) counts as ``0``.
+        :returns: the threshold rise in V, never negative.
+        """
         p = mosfet_params(self.tech, dtype)
         return body_vth_shift(p.gamma, p.phi, vsb)
 
     def gm_ceiling(self, dtype, ids, l_um):
-        """Weak-inversion gm ceiling ``25·|Id|`` (dtype/L-independent)."""
+        """Weak-inversion gm ceiling ``25·|Id|`` (dtype/L-independent).
+
+        :param dtype: ``"nmos"`` or ``"pmos"`` (unused).
+        :param ids: drain current in A (sign ignored).
+        :param l_um: gate length in µm (unused).
+        :returns: the most gm the device can reach at that current, in A/V.
+        """
         return gm_ceiling(ids)
 
     def gds_estimate(self, dtype, ids, role):
-        """Geometry-free gds ``λ·|Id|`` — ``role`` is irrelevant under the square law."""
+        """Geometry-free gds ``λ·|Id|`` — ``role`` is irrelevant under the square law.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param ids: drain current in A (sign ignored).
+        :param role: the device's role (unused).
+        :returns: gds in A/V.
+        """
         return gd(mosfet_params(self.tech, dtype).lam, ids)
 
     def realized_gm(self, dtype, gm_req, ids):
@@ -184,6 +265,13 @@ class SquareLawModel:
         pair delivers the ceiling, not the request.  A downstream requirement
         (the PM-derived gm2) must anticipate that or the built amplifier misses
         the spec its own constraints were satisfied against.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_req: the transconductance asked for, in A/V.
+        :param ids: drain current in A.
+        :returns: the gm in A/V of the narrowest on-grid width that reaches
+            ``gm_req`` at the technology's shortest length, the width kept
+            inside the technology's range.
         """
         p = mosfet_params(self.tech, dtype)
         lhs = 2.0 * p.mu_cox * ids
@@ -193,5 +281,13 @@ class SquareLawModel:
         return math.sqrt(lhs * w_um / l_min)
 
     def width_for_gm(self, dtype, gm, ids, l_um):
-        """The square law solved for the width: ``W = gm²·L / (2·µCox·Id)``."""
+        """The square law solved for the width: ``W = gm²·L / (2·µCox·Id)``.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm: the transconductance to reach, in A/V.
+        :param ids: drain current in A.
+        :param l_um: gate length in µm.
+        :returns: the gate width in µm, neither snapped to the grid nor kept
+            inside the technology's range.
+        """
         return gm * gm * l_um / (2.0 * mosfet_params(self.tech, dtype).mu_cox * ids)
