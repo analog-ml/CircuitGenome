@@ -147,6 +147,13 @@ That is the gm2 rule in
 :func:`~circuitgenome.sizer.opamp.physics.plan.requirements.compute_requirements`;
 :doc:`sizing_flow`, *Step 5*, works through it with numbers.
 
+The bound grows without limit as the target nears 90°, where the tangent
+reaches zero: a target of 90° or more leaves the output pole no lag at all.
+The sizer then asks the second stage for the most it can give, its
+weak-inversion gm ceiling, and reports the shortfall as a warning and a
+negative phase-margin margin, as it does for any gm requirement above that
+ceiling.
+
 Worked examples
 ---------------
 

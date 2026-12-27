@@ -90,6 +90,17 @@ def test_a_spec_with_an_empty_range_is_refused(change, message):
         replace(SPEC, **change)
 
 
+@pytest.mark.parametrize("bound, unit", [("vref_error_max_v", "V"),
+                                         ("line_reg_max_v_per_v", "V/V")])
+def test_a_bound_the_op_amp_gain_is_sized_from_must_be_positive(bound, unit):
+    """The op-amp's gain is one over each of these bounds, so a bound of zero
+    is refused by name where the spec is made, not as a division by zero in
+    the sizer."""
+    for value in (0.0, -1e-3):
+        with pytest.raises(ValueError, match=f"{bound} = {value} {unit} must be positive"):
+            replace(SPEC, **{bound: value})
+
+
 def test_a_spec_loads_from_yaml_and_refuses_another_types_fields(tmp_path):
     path = tmp_path / "bandgap.yaml"
     path.write_text("vdd: 3.3\nibias: 1.0e-5\ncl: 1.0e-12\ntemp_drift_max_ppm_per_c: 50\n",

@@ -126,6 +126,15 @@ def test_a_spec_needs_a_range_inside_the_rails_and_a_bound_the_track_phase_fits(
         replace(SPEC, **change)
 
 
+def test_a_pedestal_bound_must_be_positive():
+    """The hold capacitor is sized as one over the pedestal bound, so a bound
+    of zero is refused by name where the spec is made, not as a division by
+    zero in the sizer."""
+    for value in (0.0, -1e-3):
+        with pytest.raises(ValueError, match=f"pedestal_max_v = {value} V must be positive"):
+            replace(SPEC, pedestal_max_v=value)
+
+
 def test_every_metric_is_a_ceiling_on_a_spec_field():
     fields = SampleHoldSpec.__dataclass_fields__
     assert [m.key for m in SAMPLE_HOLD_METRICS] == [
