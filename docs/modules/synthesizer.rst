@@ -466,6 +466,13 @@ compliance versus the wide-swing ``cascode_current_mirror_tail_*``'s
 predicted to fail the DC bias gate, which is exactly the correct-but-infeasible
 mutation seed design-space exploration wants.
 
+**Self-biased NMOS telescopic load** (``telescopic_cascode_load_nmos``,
+``bias_infeasible``, issue #189) — its stacked-diode PMOS cascode pins the
+internal cascode node at a fixed level with no tunable rail, which leaves the
+input-side NMOS cascode too little ``Vds`` to saturate at gf180.  The
+wide-swing ``telescopic_cascode_load_wideswing_nmos``, whose cascodes are gated
+from a bias rail, is the feasible equivalent.
+
 Number of Combination Analysis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -595,7 +602,8 @@ The bias generator is not an enumerated module: ``enumerate_circuits``
 *constructs* it per combination from what the other slots actually consume on
 each of the bias rails (``out1``..``out4`` feed
 ``load.bias1``/``bias2``/``bias3``/``bias_cmfb``, ``out5`` feeds
-``second_stage*.bias``, ``out6`` feeds ``third_stage*.bias``, ``out7`` feeds
+``second_stage*.bias``, ``out6`` feeds ``third_stage*.bias`` or a buffered
+two-stage template's ``output_stage*.bias``, ``out7`` feeds
 ``tail_current.bias``, ``out8`` feeds ``tail_current.bias_casc``, ``out9`` a
 buffered three-stage template's ``output_stage*.bias``, ``out10``/``out11``
 feed ``second_stage*.bias_casc``/``bias_casc_load`` and ``out12``/``out13``
@@ -871,7 +879,8 @@ is set by how fast each stage switches.  In a **current-starved** ring, extra
 current, and the control voltage ``vctrl`` sets that limit.  More ``vctrl``
 means more current, faster stages and a higher frequency.
 
-**Modules.**  ``vco_modules.yaml`` holds the ring's three categories:
+**Modules.**  ``vco_modules.yaml`` holds the current-starved ring's
+categories, then the differential ring's (below):
 
 .. literalinclude:: ../../circuitgenome/synthesizer/config/vco_modules.yaml
    :language: yaml

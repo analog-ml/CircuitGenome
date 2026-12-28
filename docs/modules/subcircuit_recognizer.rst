@@ -117,13 +117,13 @@ templates the synthesizer produces -- 51 patterns across eight categories
          wide-swing/Sooch flavours.
        - differential-output folded cascode
          (``folded_cascode_load_{nmos,pmos}_input_differential_output``, 8
-         devices each), used only by ``two_stage_opamp_fully_differential``.
+         devices each), taken by the fully-differential templates.
    * - ``tail_current``
      - 8
      - - current mirror (PMOS / NMOS, 2 devices each).
-       - cascode current mirror (PMOS / NMOS, 4 devices each).
-       - stacked-diode cascode current mirror (PMOS / NMOS) — parked
-         ``bias_infeasible`` (issue #111), kept for round-trips.
+       - cascode current mirror (PMOS / NMOS, 3 devices each).
+       - stacked-diode cascode current mirror (PMOS / NMOS, 4 devices each) —
+         parked ``bias_infeasible`` (issue #111), kept for round-trips.
        - resistor (VDD-side / GND-side) — each uses a hook to reject resistors
          whose supply-side terminal isn't the global rail.
    * - ``bias_generation``
@@ -337,8 +337,8 @@ The table's 74 combos plus 2 opt-in stacked-diode cascode-tail round-trips
 hand-picked to cover every variant and to avoid a few known bias-pattern
 ambiguities that would otherwise need extra disambiguation code.
 
-Primitive/multi-level pattern composition and topology identification from an
-arbitrary netlist are deferred to later milestones.
+Topology identification from an arbitrary netlist is deferred to a later
+milestone.
 
 API reference
 -------------

@@ -64,7 +64,7 @@ Supported filter keys for ``synthesize(config)``:
    # StrongARM and double-tail comparators (see the synthesizer page's "Comparator circuits")
    comparators = synthesize(circuit_type="comparator")
 
-   # Current-starved ring VCOs (see the synthesizer page's "VCO circuits")
+   # Ring VCOs, current-starved and differential (see the synthesizer page's "VCO circuits")
    vcos = synthesize(circuit_type="vco")
 
    # Sallen-Key and multiple-feedback filters (see "Active filter circuits")
@@ -343,8 +343,8 @@ example.
 gm/Id sizing with a foundry PDK (GF180MCU)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A technology that carries a gm/Id LUT — the PTM nodes and the **GF180MCU** foundry
-PDK — sizes through the gm/Id pipeline instead of the square-law CP-SAT solver: the
+A technology that carries a gm/Id LUT — the PTM nodes and the foundry PDKs,
+**GF180MCU** here — sizes through the gm/Id pipeline instead of the square-law CP-SAT solver: the
 same :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` call, just a different
 :func:`~circuitgenome.sizer.loader.load_tech` name.  Performance is then
 **measured in ngspice** (BSIM4) across process corners rather than estimated
@@ -422,7 +422,8 @@ error amplifier goes to the op-amp sizer
 
 ``result.metrics`` holds the predicted ``dropout_v``, ``loop_gain_db``,
 ``phase_margin_deg``, ``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db``,
-``iq_a`` and ``droop_v`` (:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing
+``iq_a``, ``droop_v`` and ``vout_error_v``
+(:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing
 whose error amplifier cannot swing the pass gate far enough comes back
 ``bias_feasible = False``, with the reason in ``result.warnings``.  With a
 ``phase_margin_min_deg``, the sizer raises the error amplifier's bias current

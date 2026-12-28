@@ -50,6 +50,12 @@ Listing available resources
      three_stage_opamp_rnmc_single_ended  (stages=3, output=single_ended, compensation=reversed_nested_miller)
      three_stage_opamp_nmc_fully_differential  (stages=3, output=fully_differential, compensation=nested_miller)
      three_stage_opamp_rnmc_fully_differential  (stages=3, output=fully_differential, compensation=reversed_nested_miller)
+     two_stage_opamp_buffered_single_ended  (stages=2, output=single_ended)
+     two_stage_opamp_buffered_fully_differential  (stages=2, output=fully_differential)
+     three_stage_opamp_nmc_buffered_single_ended  (stages=3, output=single_ended, compensation=nested_miller)
+     three_stage_opamp_rnmc_buffered_single_ended  (stages=3, output=single_ended, compensation=reversed_nested_miller)
+     three_stage_opamp_nmc_buffered_fully_differential  (stages=3, output=fully_differential, compensation=nested_miller)
+     three_stage_opamp_rnmc_buffered_fully_differential  (stages=3, output=fully_differential, compensation=reversed_nested_miller)
 
 .. code-block:: bash
 
@@ -94,7 +100,7 @@ Generating circuits
    # whose load has no CMFB input
    circuitgenome synthesize --stages 2 --include-infeasible --dry-run
 
-   # LDOs: an error amplifier of one or two stages, a PMOS pass device and a divider
+   # LDOs: an error amplifier of one or two stages, a pass device and a divider
    circuitgenome synthesize --type ldo --output-dir ./ldos/
 
    # StrongARM and double-tail comparators, with and without an output buffer
@@ -371,8 +377,9 @@ Options
 
 ``--tech`` accepts either a path to a technology YAML or the short name of a
 built-in config: ``generic`` (default); ``ptm45`` (ASU Predictive Technology
-Model 45 nm planar-bulk node); or ``gf180mcu`` (GlobalFoundries GF180MCU 180 nm
-open PDK, 3.3 V core).  See *Technology configurations* on the
+Model 45 nm planar-bulk node); ``gf180mcu`` (GlobalFoundries GF180MCU 180 nm
+open PDK, 3.3 V core); or ``sky130`` (SkyWater SKY130 130 nm open PDK, 1.8 V
+core).  See *Supported technologies* on the
 :doc:`Sizer (SZ) module page </modules/sizer>` for details and how to add a node
 with ``scripts/extract_tech.py``.
 

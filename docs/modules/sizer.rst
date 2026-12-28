@@ -110,6 +110,10 @@ targets** the sizer solves against:
    * - ``cmrr_min_db``
      - dB
      - Minimum common-mode rejection ratio
+   * - ``psrr_min_db``
+     - dB
+     - Minimum power-supply rejection ratio (positive supply).  The sizer
+       does not size for it; a measured PSRR+ is checked against it
    * - ``power_max_w``
      - W
      - Maximum quiescent power
@@ -252,7 +256,7 @@ Path selection
 :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` picks the path from the
 technology:
 
-- ``tech.gmid_lut`` present (``ptm45``, GF180MCU) → the **gm/Id sizer**.
+- ``tech.gmid_lut`` present (``ptm45``, GF180MCU, SKY130) → the **gm/Id sizer**.
 - card-less ``generic`` (no LUT) → the **analytical square-law sizer**.
 - a PTM/SPICE-model node **without** a characterised LUT → ``UnsupportedTechError``:
   the square law is not valid there, and the gm/Id path needs a table the tech
