@@ -42,6 +42,17 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
     loads each output with ``spec.cl`` — the load ``evaluate_metrics``
     predicts against.  ``corner`` overrides the PDK library corner (foundry
     techs only); ``None`` uses the tech's nominal corner.
+
+    :param netlist_text: the circuit's flat netlist, unsized.
+    :param result: its sizing, written into the simulated netlist.
+    :param tech: the technology it was sized in, whose device models the
+        decks include.
+    :param spec: the spec, read for the supply in V, the bias current in A,
+        the load in F, the input common mode in V and the slew-rate target.
+    :param corner: the PDK library corner, or ``None`` for the nominal one.
+    :returns: metric key -> the measured value in the unit its key names
+        (dB, Hz, °, V/s, W, V), or ``None`` when it was not measured; plus a
+        ``"notes"`` list of plain-language remarks when any bench left one.
     """
     name, ports, body = parse_subckt(netlist_text)
     unsized = unsized_mos_refs(body, result)
@@ -62,7 +73,11 @@ def simulate_metrics(netlist_text: str, result: SizingResult,
     @contextmanager
     def noting_failure(label: str) -> Iterator[None]:
         """Run one bench; a bench that raises leaves its metric empty and a
-        note behind, and the benches after it still run."""
+        note behind, and the benches after it still run.
+
+        :param label: the bench's name, as the note spells it.
+        :yields: nothing; the ``with`` block is the bench to run.
+        """
         try:
             yield
         except Exception as e:

@@ -13,10 +13,13 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Changed
 
+- ⚡ Fully-differential three-stage op-amps enumerate in seconds, not tens of minutes ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 🔧 CI gives the test suite 90 minutes; on slower runners it took over 60 ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
 
 ### Fixed
 
+- 🐛 A phase-margin target of 90° or more no longer crashes the op-amp sizer ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
+- 🐛 Bandgap, filter and sample-and-hold specs refuse a zero bound the sizer divides by ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 🐛 A mirror-loaded circuit meets the generic example specs, slew rate included ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
 - 🐛 Spec files take numbers like `20e-6`, and an error names a value that is not one ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
 - 🐛 `optimize` names its files after the netlist file, so Windows can write them ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
@@ -52,6 +55,8 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Docs
 
+- 📝 Every function's docstring names its parameters and result, and a test keeps it so ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
+- 📝 Comments and counts that no longer matched the code are corrected ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 📝 The sizing theory page gives the Cc rule the sizer uses and a tested example ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
 - 📝 The Python API page's snippets run as written and give the current circuit count ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
 - 📝 The CLI page shows current sample outputs, with CMRR, PSRR and swing measured ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
@@ -251,7 +256,7 @@ Continuous integration now tests every pull request and publishes releases.
 
 ### Removed
 
-- 🔥 Unused examples, `gallery/` and `docs/papers/` are removed; `tools/` is now `scripts/` ([#367](https://github.com/analog-ml/CircuitGenome/pull/367)).
+- 🔥 Unused examples, `gallery/` and `docs/papers/` are gone; `tools/` is now `scripts/` ([#367](https://github.com/analog-ml/CircuitGenome/pull/367)).
 - 🔥 **Breaking:** unused sizer code is removed, such as `unstable_needs_crossing` ([#360](https://github.com/analog-ml/CircuitGenome/pull/360)).
 - 🔥 The hand-written HTML code walkthroughs are removed ([#318](https://github.com/analog-ml/CircuitGenome/pull/318)).
 - 🔥 `build_device_model()` is removed; nothing called it ([#214](https://github.com/analog-ml/CircuitGenome/pull/214)).
@@ -373,7 +378,7 @@ gain, CMRR and PSRR, and a recognizer that now reads *sized* netlists.
 - 📝 Documented why the follower slots are left out of `_FD_PAIRS` ([#177](https://github.com/analog-ml/CircuitGenome/pull/177)).
 - 📝 The `blocks.py` walkthrough now derives the cascode input-resistance formula ([#176](https://github.com/analog-ml/CircuitGenome/pull/176)).
 - 📝 The `intent.py` walkthrough is updated for the follower `output_stage` ([#174](https://github.com/analog-ml/CircuitGenome/pull/174)).
-- 📝 Restructure this changelog to the Keep a Changelog + SemVer format (one line per PR).
+- 📝 This changelog now follows Keep a Changelog and SemVer, one line per PR ([#156](https://github.com/analog-ml/CircuitGenome/pull/156)).
 - 📝 Clarify the overview template table and buffered op-amps ([#154](https://github.com/analog-ml/CircuitGenome/pull/154)).
 
 ### Internal / Build

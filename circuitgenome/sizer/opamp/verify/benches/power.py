@@ -16,6 +16,11 @@ def _measure_power(bench: Bench):
     ``None`` when neither polarity settles inside 10–90 % of the supply.
     Fully differential: both inputs and ``vcm_ref`` at Vcm, the CMFB owning
     the output CM.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :returns: the quiescent power in W, the supply voltage times the supply
+        current; ``None`` when the run fails or no polarity settles.
     """
     topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     if topo.fd:

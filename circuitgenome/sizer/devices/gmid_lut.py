@@ -83,7 +83,13 @@ _GATE_CAP_FIELDS = ("cgs_w", "cgd_w")
 
 
 def _bracket(axis: np.ndarray, x: float) -> tuple[int, float]:
-    """``(j, t)`` with ``x`` clamped into ``axis[j-1] .. axis[j]`` at fraction ``t``."""
+    """``(j, t)`` with ``x`` clamped into ``axis[j-1] .. axis[j]`` at fraction ``t``.
+
+    :param axis: the grid axis, a 1-D array in ascending order.
+    :param x: the value to place on it, in the axis's unit.
+    :returns: the upper index ``j`` of the two axis points around ``x`` and
+        the fraction ``t`` (0 to 1) of the way from the lower one.
+    """
     x = float(np.clip(x, axis[0], axis[-1]))
     j = int(np.clip(np.searchsorted(axis, x), 1, len(axis) - 1))
     return j, (x - axis[j - 1]) / (axis[j] - axis[j - 1])
@@ -93,7 +99,10 @@ class GmIdLut:
     """Interpolating gm/Id table for both NMOS and PMOS."""
 
     def __init__(self, path: Path | str):
-        """Load the committed ``*_gmid.npz`` table from ``path``."""
+        """Load the committed ``*_gmid.npz`` table from ``path``.
+
+        :param path: the table file.
+        """
         data = np.load(path)
         self.gm_id_axis: np.ndarray = data["gm_id_axis"]
         self.l_axis: np.ndarray = data["l_axis"]
@@ -115,6 +124,12 @@ class GmIdLut:
 
         Linear interpolation between the two bracketing length rows (clamped to
         the L-axis range).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param field: the grid to read, e.g. ``"id_w"`` or ``"vdsat"``.
+        :param l_um: channel length in µm.
+        :returns: the field's values along ``gm_id_axis``, in the field's own
+            unit.
         """
         la = self.l_axis
         grid = self._fields[dtype][field]
@@ -129,7 +144,14 @@ class GmIdLut:
         return grid[j - 1] * (1.0 - t) + grid[j] * t
 
     def _lookup(self, dtype: str, field: str, gm_id: float, l_um: float) -> float:
-        """Bilinear interpolation of ``field`` at ``(gm_id, l_um)`` (clamped)."""
+        """Bilinear interpolation of ``field`` at ``(gm_id, l_um)`` (clamped).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param field: the grid to read, e.g. ``"id_w"`` or ``"vdsat"``.
+        :param gm_id: the operating point gm/Id in 1/V.
+        :param l_um: channel length in µm.
+        :returns: the field's value there, in the field's own unit.
+        """
         row = self._row(dtype, field, l_um)
         g = float(np.clip(gm_id, self.gm_id_axis[0], self.gm_id_axis[-1]))
         return float(np.interp(g, self.gm_id_axis, row))
@@ -138,7 +160,20 @@ class GmIdLut:
                      bias: float, log: bool) -> float | None:
         """``field`` at ``(gm_id, l_um)`` and bias ``bias`` (clamped), or ``None``
         without that table.  Bilinear on each bias layer, then along the bias
-        axis -- in ``log`` space for the convex, decade-spanning ``gds_scale``."""
+        axis -- in ``log`` space for the convex, decade-spanning ``gds_scale``.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param field: the correction table to read: ``"gds_scale"`` or
+            ``"gmb_gm"``.
+        :param gm_id: the operating point gm/Id in 1/V.
+        :param l_um: channel length in µm.
+        :param bias: the voltage in V on the table's bias axis: ``|Vds|`` for
+            ``gds_scale``, ``Vsb`` for ``gmb_gm``.
+        :param log: ``True`` to interpolate the logarithm of the field along
+            the bias axis; ``False`` to interpolate the field itself.
+        :returns: the field's value there (a ratio, no unit), or ``None``
+            when the file has no such table.
+        """
         if field not in self._bias:
             return None
         axis, grids = self._bias[field]
@@ -155,11 +190,23 @@ class GmIdLut:
 
     # -- public reads -------------------------------------------------------
     def id_per_w(self, dtype: str, gm_id: float, l_um: float) -> float:
-        """Drain current per µm of width (A/µm) at the operating point."""
+        """Drain current per µm of width (A/µm) at the operating point.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point gm/Id in 1/V, clamped to the table.
+        :param l_um: channel length in µm, clamped to the table.
+        :returns: ``Id/W`` in A/µm.
+        """
         return self._lookup(dtype, "id_w", gm_id, l_um)
 
     def gm_gds(self, dtype: str, gm_id: float, l_um: float) -> float:
-        """Intrinsic-gain ratio gm/gds (V/V)."""
+        """Intrinsic-gain ratio gm/gds (V/V).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point gm/Id in 1/V, clamped to the table.
+        :param l_um: channel length in µm, clamped to the table.
+        :returns: ``gm/gds`` in V/V, at ``Vds = Vdd/2``.
+        """
         return self._lookup(dtype, "gm_gds", gm_id, l_um)
 
     def gds_scale(self, dtype: str, gm_id: float, l_um: float, vds: float) -> float:
@@ -168,18 +215,39 @@ class GmIdLut:
         Rises steeply toward the saturation knee: a device ~0.1 V above its
         Vdsat (under a cascode) has several times the Vdd/2 gds.  ``1.0`` when
         the table has no Vds axis.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point gm/Id in 1/V, clamped to the table.
+        :param l_um: channel length in µm, clamped to the table.
+        :param vds: the drain-source voltage in V (sign ignored), clamped to
+            the table's Vds axis.
+        :returns: the ratio of the two gds values (no unit).
         """
         v = self._bias_lookup(dtype, "gds_scale", gm_id, l_um, abs(vds), log=True)
         return 1.0 if v is None else v
 
     def gmb_gm(self, dtype: str, gm_id: float, l_um: float, vsb: float) -> float:
         """Body transconductance ratio ``gmbs/gm`` at reverse body bias ``vsb``
-        (V); ``0.0`` when the table has no Vsb axis."""
+        (V); ``0.0`` when the table has no Vsb axis.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point gm/Id in 1/V, clamped to the table.
+        :param l_um: channel length in µm, clamped to the table.
+        :param vsb: source-to-bulk reverse bias in V, clamped to the table's
+            Vsb axis; negative (forward bias) counts as ``0``.
+        :returns: ``gmbs/gm`` (no unit).
+        """
         v = self._bias_lookup(dtype, "gmb_gm", gm_id, l_um, max(vsb, 0.0), log=False)
         return 0.0 if v is None else v
 
     def ft(self, dtype: str, gm_id: float, l_um: float) -> float:
-        """Transition frequency gm/(2π·Cgg) in Hz."""
+        """Transition frequency gm/(2π·Cgg) in Hz.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point gm/Id in 1/V, clamped to the table.
+        :param l_um: channel length in µm, clamped to the table.
+        :returns: ``fT`` in Hz.
+        """
         return self._lookup(dtype, "ft", gm_id, l_um)
 
     def gate_caps_per_w(self, dtype: str, gm_id: float,
@@ -199,11 +267,23 @@ class GmIdLut:
                 self._lookup(dtype, "cgd_w", gm_id, l_um))
 
     def vdsat(self, dtype: str, gm_id: float, l_um: float) -> float:
-        """Saturation overdrive ``VDS,sat`` in V."""
+        """Saturation overdrive ``VDS,sat`` in V.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point gm/Id in 1/V, clamped to the table.
+        :param l_um: channel length in µm, clamped to the table.
+        :returns: ``VDS,sat`` in V.
+        """
         return self._lookup(dtype, "vdsat", gm_id, l_um)
 
     def vgs(self, dtype: str, gm_id: float, l_um: float) -> float:
-        """Gate-source voltage magnitude in V."""
+        """Gate-source voltage magnitude in V.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param gm_id: the operating point gm/Id in 1/V, clamped to the table.
+        :param l_um: channel length in µm, clamped to the table.
+        :returns: ``|Vgs|`` in V.
+        """
         return self._lookup(dtype, "vgs", gm_id, l_um)
 
     def min_gm_id_for_vdsat(self, dtype: str, l_um: float,
@@ -229,6 +309,10 @@ class GmIdLut:
 
         The last point of the gm/Id axis, so the same for every polarity and
         length; both arguments are unused.
+
+        :param dtype: ``"nmos"`` or ``"pmos"`` (unused).
+        :param l_um: channel length in µm (unused).
+        :returns: the gm/Id in 1/V.
         """
         return float(self.gm_id_axis[-1])
 
@@ -238,6 +322,12 @@ class GmIdLut:
         Inverse of :meth:`id_per_w`: ``id_w`` decreases monotonically with gm/Id,
         so we invert the per-length curve.  Used to read back the operating point
         from a solved ``(W, L, Id)`` for accurate metric evaluation.
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param id_w: the current density ``Id/W`` in A/µm.
+        :param l_um: channel length in µm, clamped to the table.
+        :returns: the gm/Id in 1/V, held at the end of the gm/Id axis for a
+            current density outside the table.
         """
         curve = self._row(dtype, "id_w", l_um)        # decreasing in gm/Id
         xs = curve[::-1]                               # ascending current density

@@ -159,9 +159,18 @@ def _opened(body: list[str]) -> list[str]:
 def _loop(tech, name, ports, body, spec, ibias, iload, corner) -> tuple[float | None, float | None]:
     """The loop gain and phase margin at one load.
 
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, loads, output
+        capacitor).
+    :param ibias: the bias current in A.
+    :param iload: the load current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``(loop gain in dB at LOOP_GAIN_HZ, phase margin in °)``: the
-        margin is the worst over every 0 dB crossing; either is ``None``
-        when the run fails or the gain never reaches 0 dB.
+        margin is the worst over every 0 dB crossing, and ``None`` when
+        the gain never reaches 0 dB; both are ``None`` when the run fails.
     """
     control = (f"ac dec 50 {LOOP_GAIN_HZ} 1e9\n"
                "let tl = -v(xdut.fb)/v(xdut.ea_in)\nwrdata __OUT__ real(tl) imag(tl)")
@@ -179,6 +188,14 @@ def _loop(tech, name, ports, body, spec, ibias, iload, corner) -> tuple[float | 
 def _supply_sweep(tech, name, ports, body, spec, ibias, corner) -> tuple[float | None, float | None]:
     """Line regulation and dropout from a DC sweep of the supply at ``iload_max``.
 
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, loads, output
+        capacitor).
+    :param ibias: the bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``(line regulation in V/V, dropout in V)``; ``None`` when the
         run fails or the output never leaves its 1 % band within the sweep.
     """
@@ -205,6 +222,14 @@ def _vout_error(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """How far ``vout`` sits from its target at DC, the worse of
     ``iload_min`` and ``iload_max``.
 
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, loads, output
+        capacitor).
+    :param ibias: the bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``max |vout − spec.vout|`` in V, ``None`` when a run fails
         or settles ``vout`` outside ground and ``vdd``: ngspice's dead state,
         which the output cannot physically reach.
@@ -223,6 +248,14 @@ def _vout_error(tech, name, ports, body, spec, ibias, corner) -> float | None:
 def _load_sweep(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """Load regulation from a DC sweep of the load ±10 % around ``iload_max``.
 
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, loads, output
+        capacitor).
+    :param ibias: the bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``|Δvout/Δiload|`` in Ω, ``None`` when the run fails.
     """
     lo, hi = 0.9 * spec.iload_max, 1.1 * spec.iload_max
@@ -236,6 +269,14 @@ def _load_sweep(tech, name, ports, body, spec, ibias, corner) -> float | None:
 def _psrr(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """PSRR at :data:`LOOP_GAIN_HZ`, the loop closed, at ``iload_max``.
 
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, loads, output
+        capacitor).
+    :param ibias: the bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``−20·log10 |vout / vdd|`` in dB, ``None`` when the run fails.
     """
     control = f"ac lin 1 {LOOP_GAIN_HZ} {LOOP_GAIN_HZ}\nwrdata __OUT__ mag(v(vout))"
@@ -249,6 +290,14 @@ def _psrr(tech, name, ports, body, spec, ibias, corner) -> float | None:
 def _iq(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """The supply current at no external load.
 
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, loads, output
+        capacitor).
+    :param ibias: the bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``|I(vdd)|``, plus ``|I(vin)|`` on an LDO with an input
         supply of its own, in A; ``None`` when the run fails.
     """
@@ -268,6 +317,14 @@ def _load_step(tech, name, ports, body, spec, ibias, corner) -> float | None:
     :data:`LOAD_STEP_EDGE_WINDOW_FRACTION` of the window when that is
     shorter, so the step is as good as instant on any output capacitor.
 
+    :param tech: the technology.
+    :param name: the LDO subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the LDO spec (supply, reference, loads, output
+        capacitor).
+    :param ibias: the bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: how far ``vout`` dips below its level before the step, in V
         (0 when it never does); ``None`` when the run fails or stops before
         the step.

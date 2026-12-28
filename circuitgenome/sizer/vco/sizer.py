@@ -122,8 +122,8 @@ DIFF_SWING_V = 1.0
 PAIR_OVERDRIVE_SHARE = 0.5
 #: The design margin a differential ring's predicted frequency at
 #: ``vctrl_max`` is sized above ``f_high_min_hz`` by.  On GF180 the two
-#: differential rings measure 0.98 and 0.86 times the prediction, so they
-#: need far less than the current-starved rings' :data:`F_MARGIN`.
+#: differential rings measure 0.98 and 0.86 times the prediction, which the
+#: current-starved rings' margin (:data:`F_MARGIN`) covers too.
 DIFF_F_MARGIN = 0.2
 #: The share of a half-period in which a differential ring's output buffer
 #: moves its internal node through the whole supply.  Its input devices see
@@ -135,7 +135,7 @@ DIFFERENTIAL_CELL = "differential_delay_cell"
 
 
 def size_vco(circuit: SynthesizedCircuit, tech: TechParams, spec: VcoSpec) -> SizingResult:
-    """Size a current-starved ring VCO to a spec.
+    """Size a ring VCO, current-starved or differential, to a spec.
 
     :param circuit: a VCO, as ``synthesize(circuit_type="vco")`` builds it.
     :param tech: the technology; it must have a gm/Id table and an I–V table.
@@ -246,22 +246,43 @@ class _Sizer:
 
     def starving_lengths(self) -> list[float]:
         """The starving devices' candidate lengths, shortest first: the I–V
-        table's length axis within the technology's range."""
+        table's length axis within the technology's range.
+
+        :returns: the lengths in µm, shortest first.
+        """
         length = self.tech.length
         return [float(l) for l in self.iv.l_axis if length.min <= l <= length.max]
 
     def vth(self, l_um: float) -> float:
-        """The starving NMOS's threshold at ``l_um``, in V."""
+        """The starving NMOS's threshold at ``l_um``, in V.
+
+        :param l_um: the starving devices' length in µm.
+        :returns: the threshold voltage in V.
+        """
         return self.iv.vth("nmos", l_um)
 
     def _snap(self, w_um: float) -> float:
-        """A width rounded up to the grid, at least the narrowest device."""
+        """A width rounded up to the grid, at least the narrowest device.
+
+        :param w_um: the width wanted, in µm.
+        :returns: the width on the grid, in µm.
+        """
         width = self.tech.width
         return width.snap_total(math.ceil(w_um / width.step - 1e-9) * width.step)
 
     def _device(self, ref: str, dtype: str, w_um: float, l_um: float, ids: float,
                 vgs: float) -> TransistorSizing:
-        """A device at a width, rounded up to the grid and split into fingers."""
+        """A device at a width, rounded up to the grid and split into fingers.
+
+        :param ref: the device's reference name.
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param w_um: the width wanted, in µm, before the grid.
+        :param l_um: its length in µm.
+        :param ids: the current the rules sized it for, in A.
+        :param vgs: the size of its gate-source voltage in V; a PMOS's is
+            recorded negative.
+        :returns: its sizing.
+        """
         width = self.tech.width
         w_um = self._snap(w_um)
         return TransistorSizing(ref=ref, w_um=w_um, l_um=self.tech.length.snap(l_um),
@@ -271,7 +292,11 @@ class _Sizer:
     def _on(self, dtype: str, l_um: float, vgs: float, vdd: float | None = None) -> float:
         """Current per µm of a device at ``vgs`` with half the supply across it.
 
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: the device's length in µm.
+        :param vgs: the size of its gate-source voltage in V.
         :param vdd: the supply in V; the spec's when ``None``.
+        :returns: the drain current per µm of width, in A/µm.
         """
         return self.iv.id_per_w(dtype, l_um, vgs, (vdd or self.spec.vdd) / 2)
 
@@ -316,9 +341,19 @@ class _Sizer:
         half the supply across it: the I–V table's slopes over ``vgs`` and
         over ``vds`` there.
 
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: the device's length in µm.
+        :param vgs: the size of its gate-source voltage in V.
         :param vdd: the supply in V.
+        :returns: the noise conductance per µm of width, in S/µm.
         """
         def current(d_vgs: float, d_vds: float) -> float:
+            """Current per µm of the device a little off its bias point.
+
+            :param d_vgs: how far the gate-source voltage is moved, in V.
+            :param d_vds: how far the drain-source voltage is moved, in V.
+            :returns: the drain current per µm of width, in A/µm.
+            """
             return self.iv.id_per_w(dtype, l_um, vgs + d_vgs, vdd / 2 + d_vds)
 
         gm = (current(SLOPE_STEP_V, 0.0) - current(-SLOPE_STEP_V, 0.0)) / (2 * SLOPE_STEP_V)
@@ -344,6 +379,13 @@ class _Sizer:
         caps = high.node_caps
 
         def f(vctrl: float, vdd: float) -> float | None:
+            """The sized ring's frequency at a control voltage and a supply.
+
+            :param vctrl: the control voltage in V.
+            :param vdd: the supply in V.
+            :returns: the frequency in Hz; ``None`` when the ring has none
+                there.
+            """
             return self._frequency(self._state(transistors, caps, vctrl, vdd), vdd)
 
         grid = tuning_grid(spec)
@@ -372,19 +414,39 @@ class _Sizer:
 
     def _frequency(self, state, vdd: float) -> float | None:
         """The followed ring's frequency in Hz for a state; ``None`` when it
-        does not swing rail to rail there."""
+        does not swing rail to rail there.
+
+        :param state: the ring's state at a control voltage and a supply
+            (:meth:`_state`).
+        :param vdd: the supply in V; not read here, the ring was followed
+            at it.
+        :returns: the frequency in Hz, or ``None``.
+        """
         return state.followed.frequency_hz
 
     def _power(self, state, vdd: float) -> float | None:
         """The followed ring's power in W for a state; ``None`` with no
-        frequency."""
+        frequency.
+
+        :param state: the ring's state at a control voltage and a supply
+            (:meth:`_state`).
+        :param vdd: the supply in V; not read here, the ring was followed
+            at it.
+        :returns: the power drawn from the supply in W, or ``None``.
+        """
         return state.followed.power_w
 
     def _period_jitter(self, state, vdd: float) -> float:
         """The period jitter in s for a state: the closed form's
         (:func:`~.ring.period_jitter`) as a share of the closed form's own
         period, times the followed ring's period.  An edge that takes longer
-        gathers noise for longer."""
+        gathers noise for longer.
+
+        :param state: the ring's state at a control voltage and a supply
+            (:meth:`_state`); the followed ring must have a frequency there.
+        :param vdd: the supply in V.
+        :returns: the period jitter in s, one standard deviation.
+        """
         return period_jitter(state, vdd) * frequency(state, vdd) / state.followed.frequency_hz
 
     def _ring(self, l_um: float, target: float):
@@ -414,10 +476,24 @@ class _Sizer:
         floor = self.tech.width.min * self._on("nmos", l_um, spec.vctrl_max)
 
         def caps_for(w_inv):
+            """The ring's node capacitances with inverters of given widths.
+
+            :param w_inv: ``{dtype: inverter width in µm}``.
+            :returns: the capacitance on each ring node in F, the buffer's
+                gates included on the first.
+            """
             c_node = sum(model.cdb(d, w) + model.cgs(d, w, l_min) for d, w in w_inv.items())
             return (c_node + c_buffer,) + (c_node,) * (n - 1)
 
         def needed(caps, current, w_inv):
+            """The starving current the ring needs to run at the target.
+
+            :param caps: the capacitance on each ring node in F.
+            :param current: the starving current assumed so far, in A.
+            :param w_inv: ``{dtype: inverter width in µm}``.
+            :returns: the current in A that switches these nodes at the
+                target frequency.
+            """
             # The current that switches these nodes at the target: the pull-up
             # is the starving current too, or the inverter PMOS's on-current.
             rise = current if self.starved_both else w_inv["pmos"] * on["pmos"]
@@ -442,6 +518,7 @@ class _Sizer:
     def size(self, l_um: float):
         """The sizing at a starving length, with its predicted frequencies and power.
 
+        :param l_um: the starving devices' length in µm.
         :returns: ``(transistors, f_low, f_high, power at vctrl_max)``.
         """
         transistors, high, low = self.size_states(l_um)
@@ -457,6 +534,11 @@ class _Sizer:
         as the followed frequency at ``vctrl_max`` is off ``f_high_min_hz``
         plus :data:`F_MARGIN`, until it lands within :data:`F_TOLERANCE` of
         it or :data:`F_ROUNDS` are spent.
+
+        :param l_um: the starving devices' length in µm.
+        :returns: ``(transistors, state at vctrl_max, state at vctrl_min)``,
+            as :func:`size_at` returns them; the same objects for the same
+            length.
         """
         if l_um not in self._sized:
             spec = self.spec
@@ -512,13 +594,19 @@ class _Sizer:
 class _DifferentialSizer(_Sizer):
     """The rules for a differential ring of symmetric-load stages."""
 
-    #: The device refs of one stage, of the replica bias and of the buffer.
+    #: The device refs of one stage; the replica bias has the tail, one pair
+    #: device and two loads of them.
     TAIL, PAIR, LOADS = "mn1", ("mn2", "mn3"), ("mp1", "mp2", "mp3", "mp4")
 
     def _load_current(self, vsg: float) -> float:
         """Current per µm of a load PMOS with ``vsg`` on its gate and across
         it: the diode-connected one's, and the gated one's at the bottom of
-        the swing."""
+        the swing.
+
+        :param vsg: the source-gate voltage, and the voltage across the
+            device, in V.
+        :returns: the drain current per µm of width, in A/µm.
+        """
         return self.iv.id_per_w("pmos", self.l_min, vsg, vsg)
 
     def _swing(self, current: float, w_load: float) -> float:
@@ -563,10 +651,23 @@ class _DifferentialSizer(_Sizer):
         floor = self.tech.width.min * self._on("nmos", l_um, spec.vctrl_max)
 
         def widths(current, scale):
+            """A stage's load and input widths for a tail current.
+
+            :param current: the tail current in A.
+            :param scale: how many times wider than their rule the input
+                devices are made.
+            :returns: ``{"load": width, "pair": width}`` in µm, on the grid.
+            """
             return {"load": self._snap(current / 2.0 / self._load_current(DIFF_SWING_V)),
                     "pair": self._snap(scale * current / self._on("nmos", l_min, pair_vgs))}
 
         def caps_for(w):
+            """The ring's node capacitances with a stage's widths.
+
+            :param w: the widths ``widths`` returned, in µm.
+            :returns: the capacitance on one output of each stage in F, the
+                buffer's input gate included on the first.
+            """
             # One output: its own input device's drain, its load's two drains
             # and the diode's gate, and the next stage's input gate.
             c_node = (model.cdb("nmos", w["pair"]) + 2.0 * model.cdb("pmos", w["load"])
@@ -575,6 +676,11 @@ class _DifferentialSizer(_Sizer):
             return (c_node + model.cgs("pmos", w_input, l_min),) + (c_node,) * (n - 1)
 
         def needed(caps):
+            """The tail current the ring needs to run at the target.
+
+            :param caps: the capacitance on one output of each stage in F.
+            :returns: the tail current in A.
+            """
             # The tail current that switches these nodes at the target.
             return target * 2.0 * math.log(2.0) * sum(caps) * DIFF_SWING_V
 
@@ -594,14 +700,25 @@ class _DifferentialSizer(_Sizer):
         return current, w, w_input, caps
 
     def size_states(self, l_um: float):
-        """Every device's sizing at a tail length: see :func:`size_at`."""
+        """Every device's sizing at a tail length: see :func:`size_at`.
+
+        :param l_um: the tail devices' length in µm.
+        :returns: ``(transistors, state at vctrl_max, state at vctrl_min)``.
+        """
         spec, l_min = self.spec, self.l_min
         vdd = spec.vdd
         current, w, w_input, caps = self._cell(l_um)
         pair_vgs = self.iv.vth("nmos", l_min) + PAIR_OVERDRIVE_SHARE * DIFF_SWING_V
 
         def stage(slot: str, pair: tuple[str, ...], loads: tuple[str, ...]):
-            """The tail, input and load devices of a stage or of the replica."""
+            """The tail, input and load devices of a stage or of the replica.
+
+            :param slot: the slot the devices belong to, a stage's name or
+                ``"bias"``; it ends each device's ref.
+            :param pair: the ref prefixes of its input devices.
+            :param loads: the ref prefixes of its load devices.
+            :returns: ``{ref: sizing}`` for the slot's devices.
+            """
             sized = {f"{self.TAIL}_{slot}": self._device(
                 f"{self.TAIL}_{slot}", "nmos", w["tail"], l_um, current, spec.vctrl_max)}
             for ref in pair:
@@ -666,14 +783,33 @@ class _DifferentialSizer(_Sizer):
             i_buffer=i_buffer, noise_g_buffer=noise_g_buffer)
 
     def _frequency(self, state, vdd: float) -> float:
-        """The differential model's frequency in Hz (:func:`~.differential.frequency`)."""
+        """The differential model's frequency in Hz (:func:`~.differential.frequency`).
+
+        :param state: the ring's state at a control voltage and a supply
+            (:meth:`_state`).
+        :param vdd: the supply in V; not read here, the state holds what the
+            model needs.
+        :returns: the frequency in Hz.
+        """
         return differential.frequency(state)
 
     def _power(self, state, vdd: float) -> float:
-        """The differential model's power in W (:func:`~.differential.power`)."""
+        """The differential model's power in W (:func:`~.differential.power`).
+
+        :param state: the ring's state at a control voltage and a supply
+            (:meth:`_state`).
+        :param vdd: the supply in V.
+        :returns: the power drawn from the supply in W.
+        """
         return differential.power(state, vdd, self.spec.cl)
 
     def _period_jitter(self, state, vdd: float) -> float:
         """The differential model's period jitter in s
-        (:func:`~.differential.period_jitter`)."""
+        (:func:`~.differential.period_jitter`).
+
+        :param state: the ring's state at a control voltage and a supply
+            (:meth:`_state`).
+        :param vdd: the supply in V.
+        :returns: the period jitter in s, one standard deviation.
+        """
         return differential.period_jitter(state, vdd)

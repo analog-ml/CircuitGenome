@@ -38,7 +38,7 @@ VTH_CURRENT_DENSITY = 1e-7
 _FLOOR = 1e-30
 
 #: How many times :meth:`IvTable.vgs_for` halves the gate range: about
-#: 0.1 µV of a 3.3 V range.
+#: 0.1 pV of a 3.3 V range.
 _HALVINGS = 45
 #: Rounds of a diode's gate voltage: each reads the table at the drain voltage
 #: the round before found.
@@ -57,7 +57,13 @@ def load_iv_table(path: str) -> "IvTable":
 
 def _bracket(axis: np.ndarray, x: float) -> tuple[int, float]:
     """The upper index of the two axis points around ``x`` and the fraction
-    of the way from the lower one, ``x`` clamped to the axis."""
+    of the way from the lower one, ``x`` clamped to the axis.
+
+    :param axis: the grid axis, a 1-D array in ascending order.
+    :param x: the value to place on it, in the axis's unit.
+    :returns: ``(j, t)``: ``x`` lies between ``axis[j-1]`` and ``axis[j]``,
+        the fraction ``t`` (0 to 1) of the way from the first.
+    """
     x = float(np.clip(x, axis[0], axis[-1]))
     j = int(np.clip(np.searchsorted(axis, x), 1, axis.size - 1))
     return j, (x - axis[j - 1]) / (axis[j] - axis[j - 1])
@@ -79,7 +85,12 @@ class IvTable:
 
     def _at_length(self, dtype: str, l_um: float) -> np.ndarray:
         """The ``(n_vgs, n_vds)`` grid at ``l_um``, between the two nearest
-        lengths in ``log Id/W`` (clamped to the axis)."""
+        lengths in ``log Id/W`` (clamped to the axis).
+
+        :param dtype: ``"nmos"`` or ``"pmos"``.
+        :param l_um: channel length in µm.
+        :returns: ``|Id|/W`` in A/µm over ``vgs_axis`` and ``vds_axis``.
+        """
         grid = self._id_w[dtype]
         j, t = _bracket(self.l_axis, l_um)
         low, high = np.log(np.maximum(grid[j - 1], _FLOOR)), np.log(np.maximum(grid[j], _FLOOR))

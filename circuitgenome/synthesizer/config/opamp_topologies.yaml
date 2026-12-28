@@ -12,7 +12,7 @@
 # net_diff2/net_fold2 — the load's folding nodes). load.out1/out2
 # (fully_differential templates: net_loadout1/net_loadout2) and load.out/out2
 # (single-ended templates: the stage-output net) are the load's actual output
-# node(s), sensed by cmfb.in1/in2, second_stage*.in, and comp*.in. in1/in2 and
+# node(s), sensed by second_stage*.in and comp*.in. in1/in2 and
 # out1/out2/out are deliberately DISTINCT nets here: for the 8 cascode load
 # variants these are genuinely separate device terminals (e.g. a folded
 # cascode's source vs. drain); for the other 6 (resistor/active/
@@ -32,7 +32,7 @@
 # load.bias_cmfb via a new net_cmfb_out net (replacing the static net_bias4
 # connection used directly elsewhere).  The CM loop therefore traverses the
 # stages after the first; enumerate_circuits swaps in the polarity-correct
-# amp orientation per stage count (compatibility/cmfb.py orient_cmfb).
+# amp orientation per inversion parity (compatibility/cmfb.py orient_cmfb).
 #
 # config.compensation_scheme (3-stage templates only) – "nested_miller" (NMC)
 # or "reversed_nested_miller" (RNMC). Filterable via synthesize(config=...).
@@ -644,9 +644,9 @@ topologies:
       - {slot: comp_n,          port: out,   net: net_ampout_n}
 
   # ── 3-STAGE BUFFERED, NESTED MILLER (single-ended) ─────────────────────
-  # Buffered NMC enumerates ZERO: comp1 wraps second+third (CS+CS = 2
-  # inversions = positive-even) and is rejected by the compensation parity
-  # filter, same as the unbuffered NMC. Kept for symmetry / round-trip.
+  # comp1 wraps second+third, so the compensation parity filter rejects a
+  # CS+CS chain (2 inversions = positive-even), same as the unbuffered NMC;
+  # the second stage is a noninverting_stage_* variant (issue #139).
   - name: three_stage_opamp_nmc_buffered_single_ended
     config:
       output_type: single_ended

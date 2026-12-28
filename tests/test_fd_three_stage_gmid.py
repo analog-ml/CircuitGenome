@@ -58,9 +58,8 @@ def test_fd_two_stage_gmid(cmfb):
 
 @pytest.mark.parametrize("topo,load,ss,ts,follower", [
     # NMC's comp1 wraps the ss+ts cascade: CS+CS composes non-inverting and
-    # is rejected by the compensation parity filter (issue #114). The
-    # followers moved to the output_stage category (issue #125) and can no
-    # longer be a gain stage, so plain NMC enumerates zero -- use the buffered
+    # is rejected by the compensation parity filter (issue #114), so NMC
+    # needs a non-inverting second stage. This row uses the buffered
     # NMC topology with the parity-legal ota second stage (ota + CS = 3
     # inversions) and a follower output_stage. RNMC's comp1 wraps the same
     # cascade but its comp2 wraps ss alone (issue #236), so it takes an
@@ -72,7 +71,8 @@ def test_fd_two_stage_gmid(cmfb):
 ])
 def test_three_stage_se_gmid(topo, load, ss, ts, follower):
     # fc_pmos_single's bias1 is gnd-flavored, the tail and stages vdd-flavored
-    # -- mixed, so only resistor_bias survives the flavor filter.
+    # -- mixed, so the bias generator is constructed per combination to match
+    # (circuitgenome/synthesizer/bias_construction.py).
     want = {"input_pair": "differential_pair_pmos", "load": load,
             "tail_current": "current_mirror_tail_pmos",
             "second_stage": ss, "third_stage": ts,

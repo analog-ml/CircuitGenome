@@ -52,6 +52,17 @@ def refine_two_stage_plan(
     plan's ``wide_refs``, so the geometry builds it past the widest single
     device (a PTM45 second stage sits at 100 µm already).  A chain that is not
     two-stage, or already meets both specs, comes back unchanged.
+
+    :param view: the circuit.
+    :param currents: its bias currents; ``gd_load_r`` is read for the stage
+        chain.
+    :param plan: the plan ``sizing`` was sized against, with the Miller cap
+        in pF.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec, read for the GBW and phase-margin
+        targets and the load capacitance.
+    :returns: ``(plan, changed)``: the plan with the raised gm requirements
+        in A/V, and whether the caller must re-size.
     """
     if not plan.cc_pf:
         return plan, False

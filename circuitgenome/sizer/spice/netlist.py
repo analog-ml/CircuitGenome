@@ -64,7 +64,13 @@ def _emit_model(tech: TechParams, corner: str | None = None,
     * ``spice_model`` (PTM): flat ``.include`` of ``.model nmos``/``pmos`` cards.
     * neither: synthesise a square-law ``.model`` from ``mu_cox``/``vth``/``lam``.
 
+    :param tech: the technology whose models the block loads.
+    :param corner: the PDK library corner; ``None`` uses the technology's
+        nominal corner.
+    :param mismatch_seed: turns on the PDK's device mismatch with this
+        random seed; ``None`` leaves it off.
     :param bjt: load the bipolar models too: the circuit has a PNP.
+    :returns: the block as deck text, each line ended by a newline.
     :raises ValueError: when ``mismatch_seed`` is given for a tech without a
         ``mismatch_switch`` — there is no mismatch model to turn on; or when
         ``bjt`` is asked of a technology without a unit PNP.
@@ -96,7 +102,12 @@ def _emit_model(tech: TechParams, corner: str | None = None,
 
 
 def _xref(ref: str) -> str:
-    """Subcircuit instance name for a MOSFET ``ref`` (``m1_in`` → ``x1_in``)."""
+    """Subcircuit instance name for a MOSFET ``ref`` (``m1_in`` → ``x1_in``).
+
+    :param ref: the device's reference in the generic netlist.
+    :returns: the instance name: a leading ``m`` replaced by ``x``, or ``x``
+        put in front of any other ref.
+    """
     return ("x" + ref[1:]) if ref[:1].lower() == "m" else ("x" + ref)
 
 
@@ -130,6 +141,11 @@ def _emit_body(tech: TechParams, body: list[str]) -> list[str]:
     ``w=10.0u`` → ``w=10.0`` — because the library's ``.option scale=1.0u``
     already interprets bare instance W/L as microns.  A generic ``q… pnp``
     line becomes an instance of the technology's unit PNP, its ``m=`` kept.
+
+    :param tech: the technology the deck is built for.
+    :param body: the ``.subckt`` body lines (:func:`parse_subckt`).
+    :returns: the body lines, with each mapped device line rewritten and
+        every other line kept as it is.
     """
     dm = tech.device_map
     if not dm:
@@ -179,6 +195,10 @@ def sized_netlist(netlist_text: str, result: SizingResult) -> str:
     lines before the ``.subckt`` (title/comments) are preserved, so the output
     is a standalone flat netlist ready for SPICE.
 
+    :param netlist_text: the unsized flat netlist, holding one ``.subckt``
+        block.
+    :param result: the sizing whose values are written in.
+    :returns: the sized netlist text.
     :raises ValueError: when a MOSFET has no sizing entry — an exported design
         must be fully sized (an unsized device would silently run at the
         simulator's default W/L).
@@ -226,7 +246,12 @@ def pdk_netlist(sized_text: str, tech: TechParams,
     lib = tech.spice_lib
 
     def _path(p: str) -> str:
-        """``p`` as the header names it, seen from ``base_dir``."""
+        """``p`` as the header names it, seen from ``base_dir``.
+
+        :param p: a library file's absolute path.
+        :returns: the path relative to ``base_dir``; ``p`` unchanged when
+            ``base_dir`` is ``None`` or on another Windows drive.
+        """
         if base_dir is None:
             return p
         try:
@@ -250,7 +275,13 @@ def pdk_netlist(sized_text: str, tech: TechParams,
 
 
 def unsized_mos_refs(body: list[str], result: SizingResult) -> list[str]:
-    """MOSFET refs in ``body`` that :func:`inject_sizes` would leave unsized."""
+    """MOSFET refs in ``body`` that :func:`inject_sizes` would leave unsized.
+
+    :param body: the ``.subckt`` body lines (:func:`parse_subckt`).
+    :param result: the sizing to look the refs up in.
+    :returns: the refs of the MOSFET lines ``result.transistors`` has no
+        entry for, in body order.
+    """
     return [tok[0] for line in body
             if len(tok := line.split()) >= 6 and tok[5].lower() in MOS_MODELS
             and tok[0] not in result.transistors]

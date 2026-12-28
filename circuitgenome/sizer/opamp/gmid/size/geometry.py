@@ -64,6 +64,13 @@ def swing_gm_id_floor(
     target.  ``fits_raw_budget`` is ``False`` when even the weakest inversion
     cannot fit the *raw* budget — the output stage cannot meet the swing
     spec at all.
+
+    :param model: the gm/Id device model.
+    :param dtype: ``"nmos"`` or ``"pmos"``.
+    :param l_um: the device's channel length in µm.
+    :param vod_max: the device's swing-derived Vdsat budget in V.
+    :returns: ``(floor, fits_raw_budget)``: the gm/Id floor in 1/V, and
+        whether the device can fit the raw budget.
     """
     floor = model.lut.min_gm_id_for_vdsat(dtype, l_um,
                                           vod_max * _SWING_VDSAT_FRACTION)
@@ -80,6 +87,10 @@ def _output_stage_slots(slot_transistors: dict[str, list]) -> frozenset[str]:
     *and* on the first-stage load; for a multi-stage circuit only the last
     stage touches the output, so the load's entry must not re-bias the first
     stage here.  One-stage circuits keep the load as the output path.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: the second- and third-stage slot names for a multi-stage
+        circuit, ``{"load"}`` for a one-stage circuit.
     """
     if gain_stage_count(slot_transistors) > 1:
         return STAGE_SLOTS
@@ -156,6 +167,10 @@ def _apply_load_current_margin(
     :attr:`~.recognition.LoadKind.CURRENT_SOURCE` balancing a MOSFET tail's fixed
     current.  This is an explicit design-intent margin — the old uncascoded
     pref branch's ~4% current surplus provided it by accident (issue #103).
+
+    :param W: ref -> width in µm, updated in place.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param snap: snaps a total width to the grid.
     """
     fd = is_fully_differential(slot_transistors)
     load = [d for d in slot_transistors.get("load", [])
@@ -199,12 +214,27 @@ def assign_geometry_gmid(
       past the Vdsat point, so the floor is not needed there.
 
     ``wide_refs`` keep their full LUT width past ``tech.width.max`` (parallel
-    fingers, :attr:`~..models.TransistorSizing.fingers`); every other device
+    fingers, :attr:`~circuitgenome.sizer.models.TransistorSizing.fingers`); every other device
     is capped at the widest single device.
 
     ``feasible`` is ``False`` when an output-path device cannot fit its raw
     budget even at the weakest inversion.  The warnings that say so come
     first; the gm/Id-ceiling advisories, which set no verdict, follow them.
+
+    :param model: the gm/Id device model.
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param ids_map: ref -> planned drain current in A.
+    :param intents: ref -> the device's resolved design intent.
+    :param gm_target_map: ref -> required gm in A/V, for the signal devices.
+    :param tech: the technology, for its width grid and widest device.
+    :param vod_max_map: ref -> the device's swing-derived Vdsat budget in V,
+        or ``None`` for no swing budgets.
+    :param wide_refs: refs of the devices built past ``tech.width.max`` from
+        parallel fingers.
+    :returns: ``(sizing, warnings, feasible)``: ref -> the device's sizing,
+        the warnings, and whether every output-path device fits its raw
+        swing budget.
     """
     warnings: list[str] = []
     advisories: list[str] = []

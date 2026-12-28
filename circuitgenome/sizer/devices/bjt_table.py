@@ -57,6 +57,10 @@ class BjtTable:
     """
 
     def __init__(self, path: str):
+        """Load the ``*_bjt.npz`` table from ``path``.
+
+        :param path: the table file.
+        """
         data = np.load(path)
         self.i_axis = data["i_axis"].astype(float)
         self.temp_axis = data["temp_axis"].astype(float)

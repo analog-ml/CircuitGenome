@@ -128,6 +128,11 @@ def output_resistor(table: BjtTable, r1_ohm: float, ratio: int,
     veb = np.array([table.veb(i, t) for i, t in zip(currents, temps_c)])
 
     def movement(r2_ohm: float) -> float:
+        """How far the output moves in all over the temperatures.
+
+        :param r2_ohm: the output resistor tried, in Ω.
+        :returns: the highest output minus the lowest, in V.
+        """
         return float(np.ptp(veb + r2_ohm * currents))
 
     low, high = 0.0, _R2_MAX_RATIO * r1_ohm

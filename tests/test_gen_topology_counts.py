@@ -59,7 +59,7 @@ def test_docs_the_summary_is_the_sum_of_the_per_template_tables():
 
 def test_docs_the_small_types_tables_match_the_synthesizer():
     """The types cheap enough to enumerate here (the op-amp's 108,594 take
-    half an hour) build exactly what their tables record."""
+    over a minute) build exactly what their tables record."""
     for circuit_type in ("vco", "charge_pump", "comparator", "bandgap"):
         built = len(synthesize(circuit_type=circuit_type))
         assert built == sum(n for _, n in counts.recorded_counts(circuit_type)), circuit_type

@@ -27,7 +27,16 @@ _SYMMETRIC_CATEGORIES = ("amplification_stage", "output_stage")
 
 def is_half_symmetric(topology: TopologyTemplate,
                       variant_map: dict[str, ModuleVariant]) -> bool:
-    """Return ``False`` if a ``_p``/``_n`` stage-slot pair uses different variants."""
+    """Return ``False`` if a ``_p``/``_n`` stage-slot pair uses different variants.
+
+    :param topology: the wiring template.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
+    :returns: ``False`` when an ``amplification_stage`` or ``output_stage``
+        slot ``<name>_p`` and its ``<name>_n`` twin hold variants of
+        different names; ``True`` otherwise, and for a pair ``variant_map``
+        does not hold both halves of.
+    """
     for slot in topology.slots:
         if slot.category not in _SYMMETRIC_CATEGORIES or not slot.name.endswith("_p"):
             continue

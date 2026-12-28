@@ -23,7 +23,12 @@ from .size.resistors import MetricModifiers
 
 def _driven_cs_device(view: GmIdCircuitView):
     """The next stage's signal device when it is a common-source stage (source
-    on a rail), else ``None`` — the device the first-stage output must bias."""
+    on a rail), else ``None`` — the device the first-stage output must bias.
+
+    :param view: the circuit, by slot.
+    :returns: that signal device, or ``None`` when there is no next stage or
+        its signal device's source is not on a rail.
+    """
     sig = next_stage_signal_device(view.slot_transistors)
     return sig if sig is not None and sig.terminals.get("s") in RAILS else None
 
@@ -54,6 +59,14 @@ def _resistor_load_bias(
     resistor cannot track ``Vth`` across PVT the way an active load can.  Only
     single-ended resistor loads feeding a common-source stage are in scope (a
     fully-differential node is held by CMFB, not the driven gate).
+
+    :param view: the circuit, by slot.
+    :param currents: its bias currents; ``gd_load_r`` is the load resistors'
+        conductance in S, ``0`` without a resistor load.
+    :param sizing: ref -> the device's solved sizing.
+    :param spec: the spec, read for the bias current ``ibias`` in A.
+    :returns: ``(invalid, notes)``: whether the load cannot bias the driven
+        stage, and the advisories to report.
     """
     if currents.gd_load_r <= 0 or is_fully_differential(view.slot_transistors):
         return False, []

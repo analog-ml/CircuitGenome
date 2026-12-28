@@ -37,7 +37,11 @@ _SCALE = 10**12
 
 
 def _coeff(value: float) -> int:
-    """Round a physical coefficient to its integer CP-SAT representation."""
+    """Round a physical coefficient to its integer CP-SAT representation.
+
+    :param value: the coefficient as a float, e.g. ``2·µCox·IDS·w_step``.
+    :returns: ``value`` scaled by ``_SCALE`` and rounded to an integer.
+    """
     return round(value * _SCALE)
 
 
@@ -59,7 +63,7 @@ def build_model(
         Entries with value ≤ 0 are skipped.
     :param vod_max_map: Maximum VDS_sat (overdrive) in V.
         Entries with value ≥ a large number are skipped.
-    :param tech: Technology parameters supplying µCox, Vth, λ and grids.
+    :param tech: Technology parameters supplying µCox and the W/L grids.
     :returns: ``(model, W_vars, L_vars)`` where ``W_vars`` and ``L_vars``
         are dicts mapping device reference to the corresponding
         :class:`cp_model.IntVar` (in integer grid steps, not µm).

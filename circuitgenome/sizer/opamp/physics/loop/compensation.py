@@ -149,7 +149,14 @@ class CompensationRules:
 
         def resistor(has_resistor: bool, cc_f: float) -> float:
             """The series resistor in Ω on the branch of ``cc_f``; ``0.0``
-            for a bare cap."""
+            for a bare cap.
+
+            :param has_resistor: whether the cap's branch has a series
+                resistor.
+            :param cc_f: the branch's compensation cap in F.
+            :returns: the resistance in Ω; ``0.0`` without a resistor, or
+                when the last gain stage's gm is not positive.
+            """
             if not has_resistor or gm_out <= 0:
                 return 0.0
             return nulling_resistor_ohm(cc_f, load_f, gm_out)

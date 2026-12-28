@@ -87,6 +87,31 @@ def rout(gd_top: float, gd_bot: float) -> float:
     return 1.0 / total if total > 0.0 else float("inf")
 
 
+def _gm_for_pole_lag(gm_loop_times_c: float, cc_f: float, lag_rad: float) -> float:
+    """The gm in A/V that holds a non-dominant pole's phase lag to ``lag_rad``.
+
+    The loop crosses unity gain at ``ωt = gm_loop/Cc``, where a pole at
+    ``gm/C`` lags ``atan(ωt·C/gm)``.  Holding that to ``lag_rad`` takes
+
+        gm = gm_loop·C / (Cc·tan(lag))
+
+    The planner's phase margin is 90° less such lags, so a target of 90° or
+    more leaves a pole no lag at all and no gm is large enough.  The answer
+    is then infinite: the weak-inversion clamp of
+    :func:`compute_requirements` turns it into the most the stage can give
+    and records its warning.
+
+    :param gm_loop_times_c: ``gm_loop·C``: the transconductance into the loop
+        in A/V times the pole's capacitance in F.
+    :param cc_f: the outer compensation capacitor in F.
+    :param lag_rad: the phase lag the pole may add at ``ωt``, in radians.
+    :returns: the gm in A/V; ``inf`` when ``lag_rad`` is zero or negative.
+    """
+    if lag_rad <= 0.0:
+        return math.inf
+    return gm_loop_times_c / (cc_f * math.tan(lag_rad))
+
+
 def _signal_cgs_estimate(model: DeviceModel, dtype: str, gm: float, ids: float,
                          tech: TechParams) -> float:
     """Gate capacitance in F of a signal device sized for ``gm`` at ``ids``.
@@ -227,7 +252,12 @@ def compute_requirements(
     ts_devices = first_present_devices(slot_transistors, THIRD_STAGE_ORDER)
 
     def _gds_est(device: Device, ids: float) -> float:
-        """Pre-geometry gds estimate, role-aware (signal vs current source)."""
+        """Pre-geometry gds estimate, role-aware (signal vs current source).
+
+        :param device: the transistor; its type and its role set the estimate.
+        :param ids: its drain current in A.
+        :returns: the output conductance in A/V.
+        """
         role = SIGNAL if is_signal_device(device) else CURRENT_SOURCE
         return model.gds_estimate(device.type, ids, role)
 
@@ -340,10 +370,9 @@ def compute_requirements(
         # Inner pole: ωp2 ≈ gm2/Cc2; output pole: ωp3 ≈ gm3/CL.
         if spec.phase_margin_min_deg and gm1_req > 0.0:
             half_lag = math.radians((90.0 - spec.phase_margin_min_deg) / 2.0)
-            t = math.tan(half_lag)
             gm1_loop = k_fs * gm1_req  # transconductance into the loop (ωt = gm1_loop/Cc1)
-            gm2_req = max(gm2_req, gm1_loop * cc2_f / (cc_f * t))
-            gm3_req = max(gm3_req, gm1_loop * spec.cl / (cc_f * t))
+            gm2_req = max(gm2_req, _gm_for_pole_lag(gm1_loop * cc2_f, cc_f, half_lag))
+            gm3_req = max(gm3_req, _gm_for_pole_lag(gm1_loop * spec.cl, cc_f, half_lag))
 
         # Gain: A0 = k_fs·gm1·Rout1·gm2·Rout2·gm3·Rout3.
         # With gm1 and gm2 determined, gm3 takes what they leave.  With no
@@ -366,8 +395,10 @@ def compute_requirements(
         # The gm3/gm2 floor the Cc2 above assumes, against the gm2 the
         # second stage will really deliver.  At gm3 ≈ 2·gm2 the inner loop
         # rings above GBW, which the open-loop AC bench cannot see (#208).
+        # An infinite gm2 comes from a phase-margin target that leaves no lag,
+        # which made gm3 infinite with it: the floor has nothing to add.
         ss_sig = next((d for d in ss_devices if is_signal_device(d)), None)
-        if inner_gm_ratio is not None and ss_sig is not None:
+        if inner_gm_ratio is not None and ss_sig is not None and math.isfinite(gm2_req):
             gm2_real = model.realized_gm(ss_sig.type, gm2_req, ids_2)
             gm3_req = max(gm3_req, inner_gm_ratio * gm2_real)
 
@@ -392,7 +423,7 @@ def compute_requirements(
             pm_rad = math.radians(spec.phase_margin_min_deg)
             gm2_req = max(
                 gm2_req,
-                k_fs * gm1_eff * spec.cl / (cc_f * math.tan(math.pi / 2.0 - pm_rad)),
+                _gm_for_pole_lag(k_fs * gm1_eff * spec.cl, cc_f, math.pi / 2.0 - pm_rad),
             )
 
     else:

@@ -93,6 +93,13 @@ def _supply_sweep(tech, name, ports, body, spec, ibias,
                   corner) -> tuple[float | None, float | None, float | None]:
     """The output and the supply current at ``vdd``, and the line regulation.
 
+    :param tech: the technology.
+    :param name: the bandgap subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the bandgap spec (supply range, load capacitor).
+    :param ibias: the op-amp's bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``(output in V, supply current in A, |Δvref/Δvdd| in V/V
         between the spec's lowest and highest supply)``; all ``None`` when
         the run fails.
@@ -111,6 +118,14 @@ def _supply_sweep(tech, name, ports, body, spec, ibias,
 def _drift(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """The temperature drift over the spec's range, at ``vdd``.
 
+    :param tech: the technology.
+    :param name: the bandgap subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the bandgap spec (supply, temperature range, load
+        capacitor).
+    :param ibias: the op-amp's bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: the drift in ppm/°C (:func:`~.core.drift_ppm_per_c`), ``None``
         when the run fails.
     """
@@ -125,6 +140,13 @@ def _drift(tech, name, ports, body, spec, ibias, corner) -> float | None:
 def _psrr(tech, name, ports, body, spec, ibias, corner) -> float | None:
     """PSRR at :data:`LOW_HZ`, the loop closed.
 
+    :param tech: the technology.
+    :param name: the bandgap subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the bandgap spec (supply, load capacitor).
+    :param ibias: the op-amp's bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: ``−20·log10 |vref / vdd|`` in dB, ``None`` when the run fails.
     """
     control = f"ac lin 1 {LOW_HZ} {LOW_HZ}\nwrdata __OUT__ mag(v(vref))"
@@ -185,6 +207,13 @@ def _loop(tech, name, ports, body, spec, ibias, corner) -> float | None:
     joins them through the test voltage ``Vcut`` and the ammeter ``Vgates``,
     with the test current ``Icut`` feeding the net between.
 
+    :param tech: the technology.
+    :param name: the bandgap subcircuit's name.
+    :param ports: its ports.
+    :param body: its sized body lines.
+    :param spec: the bandgap spec (supply, load capacitor).
+    :param ibias: the op-amp's bias current in A.
+    :param corner: the PDK corner; ``None`` for the nominal one.
     :returns: the margin in ° (:func:`read_loop`), ``None`` when the run
         fails or the gain never crosses 0 dB.
     """

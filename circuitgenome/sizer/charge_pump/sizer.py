@@ -156,7 +156,11 @@ class _Builder:
         self.sizing: dict[str, TransistorSizing] = {}
 
     def _on_grid(self, w_um: float) -> float:
-        """A width on the technology's grid, at least its narrowest device."""
+        """A width on the technology's grid, at least its narrowest device.
+
+        :param w_um: the width wanted, in µm.
+        :returns: the width on the grid, in µm.
+        """
         return max(self.tech.width.snap_total(w_um), self.tech.width.min)
 
     def mirror(self, device: Device, unit: GeomResult, units: float, ids_a: float) -> None:
@@ -265,7 +269,14 @@ def size_charge_pump(circuit: SynthesizedCircuit, tech: TechParams,
 
     def size_outputs(source: str, dtype: str) -> list[str]:
         """Size a branch's output device and its cascode at the branch's
-        present multiple; returns their refs."""
+        present multiple; returns their refs.
+
+        :param source: the branch's current-source slot, ``"up_source"`` or
+            ``"down_sink"``.
+        :param dtype: the type of its transistors, ``"nmos"`` or ``"pmos"``.
+        :returns: the refs of the devices sized: the output device, then the
+            cascode when the branch has one.
+        """
         devices = [d for d in (roles[source]["output"], roles[source]["cascode"])
                    if d is not None]
         for device in devices:
@@ -287,7 +298,12 @@ def size_charge_pump(circuit: SynthesizedCircuit, tech: TechParams,
         SizingSpec(vdd=spec.vdd, vss=spec.vss, ibias=spec.ibias, cl=0.0), tech)
 
     def read() -> dict:
-        """The sized pump's currents, wide devices counted in fingers."""
+        """The sized pump's currents, wide devices counted in fingers.
+
+        :returns: ``up_a`` and ``down_a``, the up and the down current in A
+            over the output range, and ``supply_a``, the supply current in A
+            at rest (:func:`~.held_pump.current_readings`).
+        """
         for ref, s in transistors.items():
             transistors[ref] = replace(s, fingers=max(
                 s.fingers, math.ceil(s.w_um / tech.width.max - 1e-9)))

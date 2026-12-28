@@ -1,14 +1,24 @@
 Compatibility Filters
 =====================
 
-:func:`~circuitgenome.synthesizer.synthesizer.enumerate_circuits` forms the
-Cartesian product of every slot's candidate variants. Most of those
-combinations are not circuits worth emitting: some assemble into an
-electrically **non-functional** netlist (a node with no DC path, a stage that
-cannot be biased), and others are exact **duplicates** that differ only in a
-variant this combination never references. A set of small, pure-function
-*compatibility filters* rejects those combinations before they are assembled,
-one slot-level rule per filter.
+:func:`~circuitgenome.synthesizer.synthesizer.enumerate_circuits` yields the
+valid members of the Cartesian product of every slot's candidate variants.
+Most of that product's combinations are not circuits worth emitting: some
+assemble into an electrically **non-functional** netlist (a node with no DC
+path, a stage that cannot be biased), and others are exact **duplicates**
+that differ only in a variant this combination never references. A set of
+small, pure-function *compatibility filters* rejects those combinations
+before they are assembled, one slot-level rule per filter.
+
+The product itself is never walked in full. The slots are filled one at a
+time and the filters are asked after each one, so a choice they reject is
+dropped at once, with every combination that would have been built on it. A
+fully-differential three-stage op-amp has 131 million combinations and 15,552
+circuits; a single-output load in it is rejected once, not once for each of
+the 2.5 million ways of filling the slots after it. This is why every
+filter accepts a *partial* combination: a slot that is not filled yet imposes
+no constraint, and a filter that rejects a partial combination says that no
+choice for the remaining slots can make it valid.
 
 .. admonition:: Example
 
@@ -37,7 +47,7 @@ empties that variant's ports and devices so it contributes no dead devices and
 stops "needing" its bias rail
 (see :func:`~circuitgenome.synthesizer.bias_construction.required_rail_kinds`).
 The :ref:`CMFB <compat-cmfb>` and :ref:`tail-current <compat-tail-current>`
-filters are the two filter + prune pairs.
+filters are the op-amp's two filter + prune pairs.
 
 .. admonition:: Example
 
@@ -115,17 +125,42 @@ The filters at a glance
      - structural
      - The ``tail_current`` variant choice when the ``input_pair`` never
        references ``tail``; prune empties it so rail 7 is not needed.
+   * - :ref:`Ring-oscillator <compat-ring>`
+     - filter + prune
+     - structural
+     - Rings whose ``delay_cell`` slots hold different variants; prune
+       empties a ``vctrl_bias`` branch whose ``vbp`` no stage reads.
+   * - :ref:`Pass-gate buffer <compat-pass-gate>`
+     - filter
+     - structural
+     - A follower on an LDO's pass gate that is not of the pass device's
+       type (it could never turn the pass device off).
+   * - :ref:`Current-source gate <compat-source-gate>`
+     - filter
+     - structural
+     - A bandgap's op-amp whose output cannot reach the level its current
+       sources' gate needs.
+   * - :ref:`Charge-pump branch <compat-pump-branch>`
+     - filter
+     - structural
+     - A charge-pump block of the wrong transistor type for its branch.
+   * - :ref:`Unwired port <compat-wiring>`
+     - filter
+     - structural
+     - A variant with a port its devices use and the template leaves
+       unwired.
 
 Where they run
 --------------
 
-The filters run in a fixed order inside
-:func:`~circuitgenome.synthesizer.synthesizer.enumerate_circuits`, after the
-variant product is formed and before the circuit is assembled: polarity →
-stage-interface → compensation → half-circuit symmetry → output-cardinality →
-untapped-load-branch →
-CMFB (filter, then prune) → tail-current (filter, then prune). The two prunes
-must precede
+The filters run in a fixed order, both while
+:func:`~circuitgenome.synthesizer.synthesizer.enumerate_circuits` fills the
+slots (after each slot, on the combination so far) and once more on the
+complete combination, before the circuit is assembled: polarity →
+stage-interface → compensation → half-circuit symmetry → ring-oscillator →
+pass-gate buffer → current-source gate → charge-pump branch → unwired port →
+output-cardinality → untapped-load-branch → CMFB → tail-current. The prunes
+follow the filters, ring-oscillator → CMFB → tail-current, and must precede
 :func:`~circuitgenome.synthesizer.bias_construction.construct_bias_generation`
 so that emptied placeholders demand no bias rail. The synthesizer's
 :doc:`API reference <../api/synthesizer>` and the :doc:`../overview` document the full

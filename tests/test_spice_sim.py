@@ -880,7 +880,7 @@ def test_fd_two_stage_ac_metrics_are_real(cmfb):
 
 
 # A GMID-sized three-stage FD op-amp (rnmc, folded-cascode differential-output
-# load), frozen because enumerating this topology live takes minutes. The CMFB
+# load), frozen so the test reads one known circuit. The CMFB
 # senses the true outputs (outp/outn) per #167, so the output CM regulates and
 # the open-loop FD bench measures a real ~71 dB gain.  Both caps start at the
 # first-stage output and the third stage is non-inverting (issue #236): the
@@ -1004,7 +1004,7 @@ def test_fd_cmrr_psrr_none_without_mismatch_model():
 
 # A gf180 RNMC buffered FD op-amp from #266's sample (design #7210: PMOS
 # second stage, noninverting_stage_nmos third stage, bare Miller caps on both
-# halves), frozen because enumerating this topology live takes minutes.
+# halves), frozen so the test reads one known circuit.
 # Behind the source follower its third-stage output carries only its drains,
 # so with gm3 >= gm2 the inner pair sits in the right half plane and rings at
 # ~120 MHz.  Two things damp it: a gm2 well above gm3 (the second stage's
@@ -1591,8 +1591,9 @@ def test_fd_large_signal_metrics_measured_ptm45():
     mods = load_modules()
     topo = next(t for t in load_topologies()
                 if t.name == "two_stage_opamp_fully_differential")
-    # mixed bias-rail flavors (rail 1/4 gnd, rail 5/7 vdd): only resistor_bias
-    # survives the flavor filter (bias_compatibility.py)
+    # mixed bias-rail flavors (rail 1/4 gnd, rail 5/7 vdd): the bias generator
+    # is constructed per combination to match
+    # (circuitgenome/synthesizer/bias_construction.py)
     want = {"input_pair": "differential_pair_pmos",
             "load": "folded_cascode_load_pmos_input_differential_output",
             "tail_current": "current_mirror_tail_pmos",

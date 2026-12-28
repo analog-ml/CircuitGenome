@@ -43,6 +43,12 @@ _POLARITIES = (("in1", "in2"), ("in2", "in1"))
 
 class _Topo:
     def __init__(self, ports: list[str]):
+        """Read off the ports what kind of amplifier the DUT is: fully
+        differential when it has both ``outp`` and ``outn``, and whether it
+        takes an output common-mode reference (``vcm_ref``).
+
+        :param ports: the DUT subcircuit's ports, in subcircuit order.
+        """
         self.ports = ports
         self.fd = "outp" in ports and "outn" in ports
         self.out = ["outp", "outn"] if self.fd else ["out"]
@@ -74,13 +80,28 @@ class Bench:
 
 
 def _xline(name: str, ports: list[str], netmap: dict) -> str:
-    """X-instance wiring DUT ports to testbench nets via ``netmap``."""
+    """X-instance wiring DUT ports to testbench nets via ``netmap``.
+
+    :param name: the DUT subcircuit's name.
+    :param ports: its ports, in subcircuit order.
+    :param netmap: DUT port -> the testbench net it connects to.
+    :returns: the ``Xdut`` instance line, without a line ending.
+    """
     nodes = " ".join(netmap[p] for p in ports)
     return f"Xdut {nodes} {name}"
 
 
 def _fb_netmap(topo: _Topo, inp: str, inn: str) -> dict:
-    """Port→net map for a feedback testbench with the given input polarity."""
+    """Port→net map for a feedback testbench with the given input polarity.
+
+    :param topo: which port is which (:class:`_Topo`).
+    :param inp: the DUT input port taken as the non-inverting one, ``"in1"``
+        or ``"in2"``.
+    :param inn: the other input port, taken as the inverting one.
+    :returns: DUT port -> testbench net: the supply, ground and bias pins,
+        the two inputs on ``inp``/``inn``, and the output(s); a
+        fully-differential DUT's ``vcm_ref`` goes to ``ocm``.
+    """
     netmap = {"ibias": "ibias", "vdd!": "vdd", "gnd!": "0",
               inp: "inp", inn: "inn"}
     if topo.fd:
@@ -101,6 +122,15 @@ def _deck(bench: Bench, fb: str, netmap: dict, control: str,
     carries the load capacitance ``cl`` (F) to ground — both outputs of a fully-differential DUT — because that is
     the amplifier ``evaluate_metrics`` predicts: ``cl`` *is* a single stage's
     compensation, and a Miller stage's output pole sits on it (issue #222).
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param fb: the testbench's own lines -- its feedback network and its
+        sources -- each ending in a line break.
+    :param netmap: DUT port -> the testbench net it connects to.
+    :param control: the commands of the deck's ``.control`` block.
+    :param sup_ac: ride a 1 V AC stimulus on the supply (the PSRR bench).
+    :returns: the deck's text, ready for ngspice.
     """
     name, ports, body_dut = bench.name, bench.ports, bench.body_dut
     loads = "".join(f"Cload_{o} {netmap[o]} 0 {bench.cl}\n"
@@ -112,8 +142,8 @@ def _deck(bench: Bench, fb: str, netmap: dict, control: str,
             + f".control\n{control}\n.endc\n.end\n")
 
 
-# Feedback L must be AC-OPEN even at the lowest sweep frequency (1 Hz):
-# ωL = 2π·1·1e12 ≈ 6e12 Ω. C is an AC-short that grounds/couples at AC.
+# Feedback L must be AC-OPEN even at the lowest sweep frequency (1 mHz):
+# ωL = 2π·1e-3·1e12 ≈ 6e9 Ω. C is an AC-short that grounds/couples at AC.
 _LH, _CH = LOOP_L_H, LOOP_C_F
 _RH = "1e9"   # FD input-anchor resistors (zero DC drop into MOS gates)
 
@@ -126,6 +156,11 @@ def _pols(polarity):
     always tell the two assignments apart (their small-signal magnitudes are
     symmetric for a differential pair).  The large-signal benches keep their
     own validity check and fall back to the other polarity when the hint rails.
+
+    :param polarity: the ``(non-inverting, inverting)`` input ports the AC
+        bench detected, or ``None`` when it detected none.
+    :returns: the ``(non-inverting, inverting)`` pairs to try, in order: the
+        hint first, then the other assignment.
     """
     if polarity is None:
         return _POLARITIES
@@ -136,8 +171,8 @@ def _loop_fb(topo, vcm, drive: str) -> tuple[str, str]:
     """The DC-bias network + output expression, with ``drive`` lines.
 
     SE: ``Lfb`` (DC feedback) + ``Cfb`` (AC ground to ``cm``).  FD (issue
-    #165): inputs DC-anchored at Vcm through huge inductors (DC shorts, AC
-    opens) with the CMFB owning the output CM — the standard FD bench.  The
+    #165): inputs DC-anchored at Vcm through 1 GΩ resistors (no DC drop
+    into a gate) with the CMFB owning the output CM — the standard FD bench.  The
     old cross-feedback ties (``outp``→``inn``/``outn``→``inp``) were a
     pre-#165 crutch that invented an output CM for unregulated circuits;
     against a real CM loop they form a bistable DC network whose degenerate
@@ -145,6 +180,15 @@ def _loop_fb(topo, vcm, drive: str) -> tuple[str, str]:
     circuits measured −79 dB), and they made the FD DC sanity check vacuous
     (ties force ``outp == outn``).  With free outputs that check is
     meaningful again.
+
+    :param topo: which port is which (:class:`_Topo`).
+    :param vcm: the input common mode in V; a fully-differential DUT's
+        ``vcm_ref`` is held there too.
+    :param drive: the SPICE lines of the bench's own stimulus source, added
+        after the network's.
+    :returns: ``(fb, outexpr)``: the network's lines, and the ngspice
+        expression of the output: ``v(out)``, or ``v(outp)-v(outn)`` fully
+        differential.
     """
     if topo.fd:
         # Resistor anchors, not inductors: L anchors + the 0 V differential
@@ -174,6 +218,13 @@ def _fd_inverting_fb(vcm, drive: str) -> str:
     — a latched operating point ngspice finds (issue #208).  The sources also
     draw no current, so the outputs carry only ``cl``.  ``drive`` must define
     the differential source node ``vd``.
+
+    :param vcm: the level in V the input common mode is pinned at and
+        ``vcm_ref`` is held at.
+    :param drive: the SPICE lines of the source that sets ``v(vd)``, the
+        differential output the rig asks for.
+    :returns: the rig's lines: the ``vcm_ref`` source, ``drive`` and the two
+        behavioural input sources.
     """
     fb = "(v(vd)+v(outp)-v(outn))/4"
     return (f"Vocm ocm 0 {vcm}\n" + drive

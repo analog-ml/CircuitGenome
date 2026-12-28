@@ -32,6 +32,7 @@ class Network:
     """
 
     def __init__(self):
+        """Start an empty network: no nodes and no elements."""
         self.n = 0
         #: Node index by net name, for the nodes :meth:`node` named.
         self.named: dict[str, int] = {}
@@ -63,22 +64,46 @@ class Network:
     @staticmethod
     def _stamp(entries, i, j, x):
         """Add a two-terminal element of value ``x`` between ``i`` and ``j``
-        to ``entries``, the standard nodal-analysis pattern."""
+        to ``entries``, the standard nodal-analysis pattern.
+
+        :param entries: the list of ``(row, column, value)`` cells to add
+            to: the conductances' or the capacitors'.
+        :param i: one end: a node's index or name, or a held net.
+        :param j: the other end, likewise; ``None`` for ground.
+        :param x: the element's value: A/V for a conductance, F for a
+            capacitor.
+        """
         entries.append((i, i, x))
         if j is not None:
             entries += [(j, j, x), (i, j, -x), (j, i, -x)]
 
     def cap(self, i, j, c):
-        """Capacitor ``c`` in F between nodes ``i`` and ``j``."""
+        """Capacitor ``c`` in F between nodes ``i`` and ``j``.
+
+        :param i: one end: a node's index or name, or a held net.
+        :param j: the other end, likewise; ``None`` for ground.
+        :param c: the capacitance in F.
+        """
         self._stamp(self._c, i, j, c)
 
     def conductance(self, i, j, g):
-        """Conductance ``g`` in A/V between nodes ``i`` and ``j``."""
+        """Conductance ``g`` in A/V between nodes ``i`` and ``j``.
+
+        :param i: one end: a node's index or name, or a held net.
+        :param j: the other end, likewise; ``None`` for ground.
+        :param g: the conductance in A/V.
+        """
         self._stamp(self._g, i, j, g)
 
     def vccs(self, i, ctrl, gm):
         """Current ``gm·v[ctrl]`` drawn out of node ``i`` (a transistor's
-        controlled current)."""
+        controlled current).
+
+        :param i: the node the current is drawn out of.
+        :param ctrl: the node whose voltage controls the current.
+        :param gm: the transconductance in A/V; a negative one pushes the
+            current into ``i``.
+        """
         self._g.append((i, ctrl, gm))
 
     def mosfet(self, d, g, s, gm, gds, *, b=None, gmb=0.0):
@@ -105,7 +130,13 @@ class Network:
     def input_stage(self, gm, g, c) -> int:
         """The input pair: current ``gm·Vin`` (inverting, ``Vin = 1``) into a
         new node with conductance ``g`` and capacitance ``c``.  Returns the
-        node."""
+        node.
+
+        :param gm: the pair's transconductance in A/V.
+        :param g: the conductance from the new node to ground, in A/V.
+        :param c: the capacitance from the new node to ground, in F.
+        :returns: the new node's index.
+        """
         v = self.node()
         self._b[v] = -gm
         self.conductance(v, None, g)
@@ -120,6 +151,16 @@ class Network:
         non-inverting stage) or a cascode before it reaches the output gets
         an extra node that follows ``v[ctrl]`` behind a pole at ``pole_hz``.
         Returns the output node.
+
+        :param ctrl: the node that drives the stage.
+        :param gm: the stage's transconductance in A/V.
+        :param g: the conductance from the new node to ground, in A/V.
+        :param c: the capacitance from the new node to ground, in F.
+        :param inverting: ``True`` when the stage's output falls as
+            ``v[ctrl]`` rises; ``False`` for a non-inverting stage.
+        :param pole_hz: the pole in Hz of the extra node; ``None`` (or 0)
+            for a stage without one.
+        :returns: the output node's index.
         """
         if pole_hz:
             m = self.node()
@@ -135,7 +176,13 @@ class Network:
 
     def branch(self, i, j, c, r):
         """Compensation cap ``c`` from ``i`` to ``j``, through resistor ``r``
-        in Ω when it is non-zero."""
+        in Ω when it is non-zero.
+
+        :param i: the node the capacitor starts from.
+        :param j: the node the branch ends on.
+        :param c: the capacitance in F.
+        :param r: the series resistance in Ω; ``0`` for a bare capacitor.
+        """
         if not r:
             self.cap(i, j, c)
             return
@@ -146,7 +193,16 @@ class Network:
     def load(self, v, cl_f, buffer) -> int:
         """Load ``cl_f`` on node ``v``, or on a source-follower ``buffer``'s
         output, which the follower drives from ``v``.  Returns the node that
-        carries the load."""
+        carries the load.
+
+        :param v: the last gain stage's output node.
+        :param cl_f: the load capacitance in F.
+        :param buffer: the follower as ``(gm, cgs, g)``: its transconductance
+            in A/V, its gate-source capacitance in F and every other
+            conductance on its output in A/V; ``None`` without a buffer.
+        :returns: the index of the node that carries the load: ``v``, or the
+            follower's new output node.
+        """
         if buffer is None:
             self.cap(v, None, cl_f)
             return v

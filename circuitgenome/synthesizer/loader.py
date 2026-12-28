@@ -24,6 +24,11 @@ _CONFIG_DIR = Path(__file__).parent / "config"
 
 
 def _config_path(filename: str) -> Path:
+    """The path of a built-in configuration file.
+
+    :param filename: the file's name, e.g. ``opamp_modules.yaml``.
+    :returns: its path inside the package's ``config/`` directory.
+    """
     return _CONFIG_DIR / filename
 
 
@@ -77,6 +82,13 @@ def load_modules(path: str | Path | None = None) -> dict[str, list[ModuleVariant
 
 
 def _load_devices(entries: list[dict]) -> list[Device]:
+    """Turn a YAML list of device entries into devices.
+
+    :param entries: the device entries; each has ``ref`` and ``type``, and
+        every other key is a terminal name with its net.
+    :returns: one :class:`~circuitgenome.synthesizer.models.Device` per
+        entry, in the same order.
+    """
     return [
         Device(
             ref=d["ref"],

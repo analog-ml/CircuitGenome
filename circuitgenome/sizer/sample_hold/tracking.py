@@ -129,12 +129,22 @@ class TrackingCircuit:
 
     def _held(self, vin: float) -> np.ndarray:
         """The driven nets' voltages with the switch closed and the input at
-        ``vin``."""
+        ``vin``.
+
+        :param vin: the input voltage in V.
+        :returns: the voltage in V of each net of :data:`DRIVEN`, in its
+            order.
+        """
         spec = self.spec
         return np.array([spec.vdd, spec.vss, spec.vdd, spec.vss, vin, self._ibias_v])
 
     def _at_rest(self, vin: float) -> np.ndarray:
-        """The nodes' voltages at rest with the input held at ``vin``."""
+        """The nodes' voltages at rest with the input held at ``vin``.
+
+        :param vin: the input voltage in V.
+        :returns: the voltage in V of each of the network's free nodes, in
+            the network's order.
+        """
         return self._network.settle(self._mid.x, self._held(vin)).x
 
     def tracking_error(self, vin: float) -> float:

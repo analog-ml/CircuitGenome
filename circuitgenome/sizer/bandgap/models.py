@@ -57,7 +57,8 @@ class BandgapSpec:
     :param phase_margin_min_deg: Minimum phase margin of the loop in degrees.
     :raises ValueError: when the PNP group is not larger than one device, the
         temperature range is shorter than one step of the drift's sweep, the
-        supply range is empty, or ``vdd`` lies outside the supply range.
+        supply range is empty, ``vdd`` lies outside the supply range, or
+        ``vref_error_max_v`` or ``line_reg_max_v_per_v`` is not positive.
     """
     vdd: float
     ibias: float
@@ -76,6 +77,11 @@ class BandgapSpec:
     phase_margin_min_deg: float | None = None
 
     def __post_init__(self):
+        """Reject a spec no bandgap can be sized for: a PNP group of one, a
+        temperature range too short to read a drift over, a supply range
+        that is empty or leaves ``vdd`` out, or an output-error or
+        line-regulation bound that is not positive (the op-amp's gain is
+        sized as one over each)."""
         if self.pnp_ratio < 2:
             raise ValueError(
                 f"A bandgap needs a PNP group of at least 2; got pnp_ratio={self.pnp_ratio}.")
@@ -89,22 +95,35 @@ class BandgapSpec:
             raise ValueError(
                 f"A bandgap needs vdd_min <= vdd <= vdd_max over a range; got "
                 f"{self.supply_low} V, {self.vdd} V and {self.supply_high} V.")
+        for name, unit in (("vref_error_max_v", "V"), ("line_reg_max_v_per_v", "V/V")):
+            bound = getattr(self, name)
+            if bound is not None and bound <= 0:
+                raise ValueError(f"{name} = {bound} {unit} must be positive.")
 
     @property
     def vss(self) -> float:
-        """The ground rail, 0 V: a bandgap here runs from one supply."""
+        """The ground rail, 0 V: a bandgap here runs from one supply.
+
+        :returns: the ground rail's voltage in V, always 0.
+        """
         return 0.0
 
     @property
     def supply_low(self) -> float:
         """The lowest supply in V: ``vdd_min`` when given, else
-        :data:`SUPPLY_SPAN` below ``vdd``."""
+        :data:`SUPPLY_SPAN` below ``vdd``.
+
+        :returns: the lowest supply in V.
+        """
         return self.vdd_min if self.vdd_min is not None else self.vdd * (1.0 - SUPPLY_SPAN)
 
     @property
     def supply_high(self) -> float:
         """The highest supply in V: ``vdd_max`` when given, else
-        :data:`SUPPLY_SPAN` above ``vdd``."""
+        :data:`SUPPLY_SPAN` above ``vdd``.
+
+        :returns: the highest supply in V.
+        """
         return self.vdd_max if self.vdd_max is not None else self.vdd * (1.0 + SUPPLY_SPAN)
 
 

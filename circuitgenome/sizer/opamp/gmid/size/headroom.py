@@ -9,7 +9,7 @@ which can leave the PMOS tail less than its ``Vdsat`` of headroom against the
 rail — the tail drops into triode and sources far less than the assumed current,
 collapsing gm1 and GBW (issue #76, cause A).
 
-:func:`check_dc_operating_point` runs three passes and returns
+:func:`check_dc_operating_point` runs four passes and returns
 ``(sizing, warnings, bias_feasible)`` without mutating its input:
 
 1. **Headroom repair** — when the tail's Vdsat does not fit, try to lower it by
@@ -21,10 +21,12 @@ collapsing gm1 and GBW (issue #76, cause A).
    spec-safe.  If even the table's weak-inversion limit does not fit, emit an
    honest warning (the SPICE DC bias-soundness check then grounds the final
    feasibility verdict).
-2. **Resistor tail** — a tail resistor has no device to repair: it only needs
+2. **CMFB headroom repair** — the same repair for the CMFB amplifier's tail,
+   whose pair sits at the output common mode (issue #208).
+3. **Resistor tail** — a tail resistor has no device to repair: it only needs
    room to drop between the pair's source and its rail.  With the source at
    or past the rail no resistance carries the tail current.
-3. **Cascode-aware budget** — a *stacked* tail (cascode current source) needs
+4. **Cascode-aware budget** — a *stacked* tail (cascode current source) needs
    the **sum** of the series devices' Vdsat, which a single-device check misses
    (e.g. circuit_0110).
 
@@ -48,6 +50,13 @@ def _tail_gm_id_for_headroom(
     """Smallest gm/Id whose Vdsat fits ``headroom_v`` (highest rout that fits).
 
     Returns ``None`` when even the table's weak-inversion ceiling does not fit.
+
+    :param model: the gm/Id device model.
+    :param dtype: the tail device's type, ``"nmos"`` or ``"pmos"``.
+    :param l_um: the tail device's channel length in µm.
+    :param headroom_v: the room in V between the pair's source and the
+        tail's rail.
+    :returns: the gm/Id in 1/V, or ``None`` when no table point fits.
     """
     margin = 0.9 * headroom_v  # keep a little slack below the rail
     return model.lut.min_gm_id_for_vdsat(dtype, l_um, margin)
@@ -76,7 +85,12 @@ def tail_headroom(pair_type: str, vgs_pair: float, vcm: float,
 
 def _tail_stack_to_rail(tail_devs, net_tail: str) -> list:
     """Series-stacked tail devices from ``net_tail`` up to the supply rail.
-    Where two tail devices drain onto one net, the later one is followed."""
+    Where two tail devices drain onto one net, the later one is followed.
+
+    :param tail_devs: the ``tail_current`` slot's MOSFETs.
+    :param net_tail: the net the tail's drain sits on.
+    :returns: the stack's devices, the one draining onto ``net_tail`` first.
+    """
     return list(stack_from(net_tail, {d.terminals.get("d"): d for d in tail_devs}))
 
 
@@ -155,6 +169,10 @@ def _cmfb_pair_and_tail(cmfb_devs: list) -> tuple[list, object | None]:
 
     Tail: gate on a bias rail (``net_bias*``).  Pair: every device whose
     source is a tail's drain (both pairs of a DDA).
+
+    :param cmfb_devs: the ``cmfb`` slot's MOSFETs.
+    :returns: ``(pair, tail)``: the pair devices, and the first tail device
+        or ``None`` without one.
     """
     tails = [d for d in cmfb_devs if d.terminals.get("g", "").startswith("net_bias")]
     tail_drains = {t.terminals.get("d") for t in tails}
@@ -171,6 +189,15 @@ def _apply_cmfb_headroom(model, slot_transistors, all_transistors, sizing,
     low supplies — and since the low-gain CMFB mirrors its branch current
     into the load, a tail starved in triode starves the whole first stage
     (ptm45 at 1 V: 17 mV across a 160 mV-Vdsat tail, 1.6 of 10 µA).
+
+    :param model: the gm/Id device model.
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param all_transistors: ref -> ``(Device, slot)``.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec.
+    :param tech: the technology.
+    :returns: ``(sizing, warnings, fits)``; ``fits`` is ``True`` when there
+        is no CMFB amp to check, or its tail has room.
     """
     devs = [d for d in slot_transistors.get("cmfb", []) if d.type in ("nmos", "pmos")]
     pair, tail = _cmfb_pair_and_tail(devs)
@@ -190,6 +217,16 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
     fit, move the pair toward weak inversion too (smaller ``|Vgs|`` → more
     tail headroom).  ``label`` names the tail in the warning.
 
+    :param model: the gm/Id device model.
+    :param ip: the differential pair's devices.
+    :param tc_dev: the tail device under the pair.
+    :param all_transistors: ref -> ``(Device, slot)``; the tail's mirror
+        group is found in it.
+    :param sizing: ref -> the device's sizing; not mutated.
+    :param spec: the performance spec, read for the supply rails.
+    :param tech: the technology, for its width grid.
+    :param vcm: the level of the pair's gates in V.
+    :param label: the tail's name in the warning.
     :returns: ``(sizing, warnings, fits)``.  ``fits`` is ``False`` when no
         repair gives the tail its Vdsat of room; the closest attempt and a
         warning come back with it.
@@ -207,6 +244,11 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
         return sizing, [], True  # tail already fits
 
     def _warn() -> list[str]:
+        """The warning for a tail left short of saturation headroom.
+
+        :returns: one warning, with the room available and the tail's Vdsat
+            as first sized, both in mV.
+        """
         return [
             f"{label} has insufficient saturation headroom "
             f"({headroom * 1e3:.0f} mV available vs {vdsat_tail * 1e3:.0f} mV Vdsat "
@@ -219,7 +261,14 @@ def _repair_tail_headroom(model, ip, tc_dev, all_transistors, sizing, spec,
                       ) -> dict[str, TransistorSizing]:
         """Re-size *devs* at ``gm_id`` preserving each device's current.  The
         width is not capped at the widest single device: a mirror group's
-        widths must keep their current ratio."""
+        widths must keep their current ratio.
+
+        :param base: ref -> the device's sizing; not mutated.
+        :param devs: the devices to re-size.
+        :param gm_id: the gm/Id to re-size them at, in 1/V.
+        :returns: a copy of ``base`` with each of ``devs`` the model could
+            re-size replaced.
+        """
         out = dict(base)
         for dev in devs:
             s = base.get(dev.ref)

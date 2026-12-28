@@ -11,13 +11,17 @@ Adding a module variant
 
 Open ``circuitgenome/synthesizer/config/opamp_modules.yaml`` and append an
 entry under the ``modules`` list.  A variant of an LDO-only category
-(``pass_device``, ``feedback_network``) goes in ``ldo_modules.yaml`` instead
+(``pass_device``, ``follower_pass_device``, ``feedback_network``) goes in
+``ldo_modules.yaml`` instead
 (:ref:`synthesizer-ldo`), and one of a comparator-only category
-(``clocked_tail``, ``latch``, ``reset``, ``output_buffer``) in
+(``clocked_tail``, ``latch``, ``reset``, ``latch_stage``, ``output_buffer``) in
 ``comparator_modules.yaml`` (:ref:`synthesizer-comparator`), one of a
-VCO-only category (``delay_cell``, ``vctrl_bias``, ``output_inverter``) in
+VCO-only category (``delay_cell``, ``vctrl_bias``, ``output_inverter``,
+``differential_delay_cell``, ``replica_bias``,
+``differential_output_buffer``) in
 ``vco_modules.yaml`` (:ref:`synthesizer-vco`), a filter's network
-(``sallen_key_network``, ``mfb_network``) in ``filter_modules.yaml``
+(``sallen_key_network``, ``mfb_network``, ``sallen_key_highpass_network``,
+``mfb_highpass_network``) in ``filter_modules.yaml``
 (:ref:`synthesizer-filter`), one of a bandgap-only category
 (``current_sources``, ``pnp_core``) in ``bandgap_modules.yaml``
 (:ref:`synthesizer-bandgap`), one of a charge-pump-only category
@@ -43,17 +47,24 @@ Required fields:
        ``second_stage``/``third_stage`` slots), and ``output_stage`` (the
        source followers that fill the ``output_stage`` slot in the buffered
        topologies).  ``bias_generation`` has no authored variants — the bias
-       generator is constructed per combination (see :doc:`overview`).
+       generator is constructed per combination (see *Demand-driven bias
+       construction* on the :doc:`Topology Synthesizer page
+       <modules/synthesizer>`).
    * - ``display_name``
      - Human-readable label shown in ``--list-modules``.
    * - ``ports``
      - List of port objects ``{name, role}``.  Must include all ports from
-       the canonical interface for the category (see :doc:`overview`).
+       the canonical interface for the category (see *Modular interface
+       contract* on the :doc:`Topology Synthesizer page
+       <modules/synthesizer>`).
    * - ``devices``
      - List of device objects (see below).
 
-Optional variant tags (all default to *unset*; see the :doc:`Overview
-</overview>` for the electrical rationale and the filters that consume them):
+Optional variant tags (all default to *unset*; see
+:doc:`theory/compatibility_filters` for the electrical rationale and the
+filters that consume ``polarity`` and ``output_cardinality``, and *Enumeration
+and compatibility* on the :doc:`Topology Synthesizer page
+<modules/synthesizer>` for the two parking tags):
 
 .. list-table::
    :header-rows: 1

@@ -45,6 +45,18 @@ def size_load_resistors(
 
     Only the ``load`` slot is sized; other resistor roles keep their netlist
     value.  Returns ``{ref: ohms}``.
+
+    :param slot_resistors: FBR slot name -> resistors in that slot.
+    :param spec: the spec, read for the bias current ``ibias`` in A, the
+        supply rails and the output level in V.
+    :param tech: the technology, read for ``vth`` when ``seed_v`` is not
+        given.
+    :param seed_v: the driven device's turn-on ``|Vgs|`` in V per polarity,
+        or ``None`` for the ``|vth| + Vov`` estimate.
+    :param single_stage: the load drives no next stage, so its node is the
+        amplifier's output.
+    :returns: ref -> resistance in Ω for every rail-referenced ``load``
+        resistor; empty when ``ibias`` is not positive.
     """
     out: dict[str, float] = {}
     branch_i = spec.ibias / 2.0
@@ -84,6 +96,13 @@ def size_compensation_caps(
 
     Returns ``{ref: farads}`` — empty when ``cc_pf`` is ``None``
     (uncompensated).
+
+    :param slot_capacitors: FBR slot name -> capacitors in that slot.
+    :param cc_pf: the outer compensation cap in pF, or ``None`` for an
+        uncompensated circuit.
+    :param cc2_pf: the inner compensation cap in pF, or ``None``.
+    :returns: ref -> capacitance in F for every capacitor in a ``comp*``
+        slot.
     """
     if cc_pf is None:
         return {}

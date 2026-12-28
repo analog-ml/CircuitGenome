@@ -1063,10 +1063,11 @@ negative margin; the solver still returns a sizing.
 Three-Stage NMC / RNMC
 -----------------------
 
-The sizer also supports all four three-stage topologies
+The sizer also supports the three-stage topologies
 (``three_stage_opamp_nmc_single_ended``, ``three_stage_opamp_rnmc_single_ended``,
 ``three_stage_opamp_nmc_fully_differential``,
-``three_stage_opamp_rnmc_fully_differential``).  NMC uses the conservative
+``three_stage_opamp_rnmc_fully_differential``, and the ``*_buffered_*`` form
+of each).  NMC uses the conservative
 two-separate-poles equations below; RNMC starts from them and then re-plans
 its inner loop (see `RNMC: the inner pole pair`_).
 
@@ -1155,7 +1156,10 @@ This leads to two independent lower bounds:
 
 For :math:`\text{PM}_{\min} = 60^{\circ}`: :math:`\theta = 15^{\circ}`,
 :math:`\tan\theta \approx 0.268`, so each non-dominant pole must be placed
-at :math:`\approx 3.73 \times \omega_t`.
+at :math:`\approx 3.73 \times \omega_t`.  A target of 90° or more leaves
+:math:`\theta \le 0`: no pole position meets it, so both stages are asked
+for their weak-inversion gm ceiling and the shortfall is reported as a
+warning.
 
 .. note::
 

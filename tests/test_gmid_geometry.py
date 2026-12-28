@@ -171,7 +171,7 @@ def _fd_follower_pair():
 
     All four devices share polarity (a common_drain follower and its current
     source are the same type) and carry the same series IDS — the exact shape
-    that a naive ``_FD_PAIRS`` entry would mis-equalize (issue #175).
+    that a naive ``FD_STAGE_PAIRS`` entry would mis-equalize (issue #175).
     """
     def follower(ref, side):
         return Device(ref=ref, type="pmos",
@@ -193,11 +193,11 @@ def _fd_follower_pair():
 
 
 def test_fd_follower_pair_matches_per_role(tech, model):
-    """FD follower buffers match p↔n from identical intent, not via _FD_PAIRS.
+    """FD follower buffers match p↔n from identical intent, not via FD_STAGE_PAIRS.
 
     Guards issue #175: ``output_stage_p``/``_n`` are deliberately absent from
-    ``_FD_PAIRS``.  Each slot's follower and bias current source share polarity
-    and IDS, so the type-only ``_FD_PAIRS`` equalizer would wrongly fuse them.
+    ``FD_STAGE_PAIRS``.  Each slot's follower and bias current source share polarity
+    and IDS, so the type-only ``FD_STAGE_PAIRS`` equalizer would wrongly fuse them.
     The correct outcome, asserted here: p == n *per role*, and the follower is
     sized differently from its current source.
     """
@@ -212,7 +212,7 @@ def test_fd_follower_pair_matches_per_role(tech, model):
     # p and n match device-for-device (the invariant #172 relies on)
     assert (sizing["mfp"].w_um, sizing["mfp"].l_um) == (sizing["mfn"].w_um, sizing["mfn"].l_um)
     assert (sizing["mcp"].w_um, sizing["mcp"].l_um) == (sizing["mcn"].w_um, sizing["mcn"].l_um)
-    # follower and its bias source are distinct — a naive _FD_PAIRS entry would fuse them
+    # follower and its bias source are distinct — a naive FD_STAGE_PAIRS entry would fuse them
     assert (sizing["mfp"].w_um, sizing["mfp"].l_um) != (sizing["mcp"].w_um, sizing["mcp"].l_um)
 
 

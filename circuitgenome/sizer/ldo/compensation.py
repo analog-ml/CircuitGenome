@@ -143,7 +143,11 @@ def size_compensation(spec: LdoSpec, gm1: float, gm2: float, c_mid: float, c_gat
     :returns: ``(R in Ω, C in F)``.
     """
     def crossover_per_gain(gm_pass: float) -> float:
-        """The loop's crossover in Hz for each V/V of flat amplifier gain."""
+        """The loop's crossover in Hz for each V/V of flat amplifier gain.
+
+        :param gm_pass: the pass device's transconductance in A/V.
+        :returns: the crossover per unit of amplifier gain, in Hz.
+        """
         return spec.feedback_ratio * gm_pass / (2.0 * math.pi * spec.cl)
 
     heavy, light = crossover_per_gain(gm_pass_heavy), crossover_per_gain(gm_pass_light)

@@ -34,6 +34,14 @@ def _measure_swing(bench: Bench, polarity=None):
     (small-signal slope ≤ −0.7 — outside it the output stage has saturated
     and the output no longer follows).  The region's edge values are the
     reachable output extremes.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param polarity: the ``(non-inverting, inverting)`` input ports the AC
+        bench detected, tried first; ``None`` tries both assignments.
+    :returns: ``(swing_max, swing_min)``: the highest and the lowest output
+        level in V the output still tracks to, or ``(None, None)`` when no
+        polarity tracks at the common mode.
     """
     topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     if topo.fd:
@@ -77,6 +85,13 @@ def _measure_swing_fd(bench: Bench, polarity=None):
     sizer predicts
     it (``Vdd − Vdsat`` / ``Vss + Vdsat`` of the output device): the lower of
     the two outputs' highs and the higher of their lows.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param polarity: the ``(non-inverting, inverting)`` input ports the AC
+        bench detected, tried first; ``None`` tries both assignments.
+    :returns: ``(swing_max, swing_min)`` in V, or ``(None, None)`` when no
+        polarity tracks at zero differential drive.
     """
     topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     step = max(vdd / 200.0, 1e-3)

@@ -164,6 +164,15 @@ def test_a_spec_that_asks_for_no_filter_is_refused(field):
         replace(SPEC, stopband_freq_hz=SPEC.f_cutoff_hz)
 
 
+def test_a_gain_error_bound_must_be_positive():
+    """The op-amp's gain is one over the gain-error bound, so a bound of zero
+    is refused by name where the spec is made, not as a division by zero in
+    the sizer."""
+    for value in (0.0, -0.1):
+        with pytest.raises(ValueError, match=f"gain_error_max_db = {value} dB must be positive"):
+            replace(SPEC, gain_error_max_db=value)
+
+
 def test_a_high_pass_spec_reads_its_stopband_below_and_its_passband_above():
     """A decade each way unless the spec names the frequencies; each must be
     on its own side of the cutoff, and a low-pass spec takes no passband

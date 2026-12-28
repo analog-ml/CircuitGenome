@@ -11,6 +11,12 @@ from .synthesizer.loader import CIRCUIT_TYPE_FILES, load_circuit_type, load_topo
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Read the command line: which command to run, and its options.
+
+    :param argv: the command-line words after the program name; ``None``
+        reads them from ``sys.argv``.
+    :returns: the parsed options; ``command`` names the chosen command.
+    """
     parser = argparse.ArgumentParser(
         prog="circuitgenome",
         description="Analog circuit topology synthesizer",
@@ -147,6 +153,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _cmd_synthesize(args: argparse.Namespace) -> None:
+    """Run ``synthesize``: write every circuit of the chosen topologies as
+    SPICE netlists, or only list the topologies or the module variants.
+
+    Exits 1 when no topology matches the filters.
+
+    :param args: the parsed ``synthesize`` options.
+    """
     modules, topologies = load_circuit_type(args.circuit_type)
 
     if args.list_topologies:
@@ -228,6 +241,14 @@ def _read_netlist(path: Path):
 
 
 def _cmd_recognize(args: argparse.Namespace) -> None:
+    """Run ``recognize``: print the building blocks found in a netlist.
+
+    With ``--topology`` it also prints which block fills each slot of that
+    template; without it, the blocks grouped by category.  Exits 1 for an
+    unknown topology.
+
+    :param args: the parsed ``recognize`` options.
+    """
     from .recognizer import recognize, assign_slots, group_by_category
 
     _netlist_text, parsed = _read_netlist(args.netlist_file)
@@ -280,6 +301,16 @@ def _cmd_recognize(args: argparse.Namespace) -> None:
 
 
 def _cmd_size(args: argparse.Namespace) -> None:
+    """Run ``size``: size an op-amp netlist for a spec and print the result.
+
+    Prints each transistor's size and bias, the passive values, a
+    feasibility verdict and the performance against the spec.  Exits 1 for
+    an unknown topology, a technology the sizer does not support, a spec no
+    sizing meets, or a technology measured with ngspice when ngspice is not
+    installed.
+
+    :param args: the parsed ``size`` options.
+    """
     from .recognizer import recognize, assign_slots
     from .sizer import load_spec, load_tech, size_circuit, UnsupportedTechError
 
@@ -508,6 +539,15 @@ def _require_opamp_template(name: str) -> None:
 
 
 def _cmd_design(args: argparse.Namespace) -> None:
+    """Run ``design``: design the chosen templates against a spec and print
+    a summary of the run.
+
+    The summary gives the count of circuits at each outcome per template,
+    the most common rejection reasons and the best design points.  Exits 1
+    when the designer refuses the run.
+
+    :param args: the parsed ``design`` options.
+    """
     from .designer import design
 
     templates = None if args.all_templates else [args.topology]
@@ -578,6 +618,15 @@ def _cmd_design(args: argparse.Namespace) -> None:
 
 
 def _cmd_optimize(args: argparse.Namespace) -> None:
+    """Run ``optimize``: search one circuit's design knobs and print the
+    best point found.
+
+    Prints why the search stopped, the best point's metrics against the
+    spec, and the knobs it moved from their defaults.  Exits 1 when the
+    optimizer refuses the run.
+
+    :param args: the parsed ``optimize`` options.
+    """
     from .designer import optimize
     from .sizer import OPAMP_METRICS, describe_point, load_spec
 
@@ -630,6 +679,12 @@ def _cmd_optimize(args: argparse.Namespace) -> None:
 
 
 def _cmd_visualize(args: argparse.Namespace) -> None:
+    """Run ``visualize``: start the Streamlit topology visualizer.
+
+    Exits 1 when Streamlit (the ``viz`` extra) is not installed.
+
+    :param args: the parsed ``visualize`` options (it has none; unused).
+    """
     try:
         import streamlit.web.cli as stcli
     except ImportError:
@@ -657,6 +712,12 @@ def _print_as_utf8() -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """The ``circuitgenome`` command: parse the command line and run the
+    chosen command.
+
+    :param argv: the command-line words after the program name; ``None``
+        reads them from ``sys.argv``.
+    """
     _print_as_utf8()
     args = _parse_args(argv)
     if args.command == "synthesize":

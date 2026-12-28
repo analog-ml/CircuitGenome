@@ -136,7 +136,12 @@ def _write_trace(path: Path, run: dict, result: OptimizeResult) -> None:
     :param result: the run's result.
     """
     def finite(value: float) -> float | None:
-        """``value``, or ``None`` when it is infinite (not valid JSON)."""
+        """``value``, or ``None`` when it is infinite (not valid JSON).
+
+        :param value: a point's worst margin, as a fraction of the spec.
+        :returns: ``value``, or ``None`` when it is infinite or not a
+            number.
+        """
         return value if math.isfinite(value) else None
 
     payload = {

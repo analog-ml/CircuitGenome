@@ -260,7 +260,7 @@ moved by the measured shortfall, up to ``N`` times.
 ``--knob-search-budget N`` turns on the knob search
 (:func:`~circuitgenome.sizer.ldo.knob_search.knob_search_ldo`) for an LDO
 that still misses a spec after that.  Its knobs are the error amplifier's,
-the pass device's, the buffer's and the bias current
+the pass device's, the buffer's, the compensation's and the bias current
 (:ref:`knob-search-ldo`).
 
 .. code-block:: bash

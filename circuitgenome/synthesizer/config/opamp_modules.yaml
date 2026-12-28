@@ -37,15 +37,20 @@
 #                                     (net_bias1/2/3/4), produced by bias_gen's
 #                                     out1/out2/out3/out4.
 #   tail_current:     out, bias, vdd, gnd
-#   bias_generation:  ibias, out1..out7 (consumed rails only), vdd, gnd
+#   bias_generation:  ibias, out1..out13 (consumed rails only), vdd, gnd
 #                       No variants live in this file -- the bias generator
 #                       is constructed per combination from consumer demands
 #                       (bias_construction.py + bias_legs.yaml). out1..out4
 #                       feed load.bias1/bias2/bias3/bias_cmfb (net_bias1..4);
 #                       out5 feeds second_stage*.bias (net_bias5); out6 feeds
-#                       third_stage*.bias (net_bias6); out7 feeds
-#                       tail_current.bias (net_bias7). Only consumed rails
-#                       get a port and a leg.
+#                       third_stage*.bias, or a buffered two-stage
+#                       template's output_stage*.bias (net_bias6); out7 feeds
+#                       tail_current.bias (net_bias7); out8 feeds
+#                       tail_current.bias_casc (net_bias8); out9 feeds a
+#                       buffered three-stage template's output_stage*.bias
+#                       (net_bias9); out10..out13 feed the second and third
+#                       stages' bias_casc/bias_casc_load (net_bias10..13).
+#                       Only consumed rails get a port and a leg.
 #   compensation:     in, out
 #   second_stage:     in, out, bias, vdd, gnd
 #                       (category: amplification_stage -- voltage-gain stages,
@@ -59,8 +64,8 @@
 #   cmfb:             in1, in2, vref, bias, out, vdd, gnd
 #                       - in1, in2  : differential sense inputs. In
 #                                     fully_differential topologies, wired to
-#                                     net_diff1/net_diff2 (the load's
-#                                     first-stage differential outputs).
+#                                     the external outputs outp/outn
+#                                     (issue #165).
 #                       - vref      : common-mode reference voltage, wired to
 #                                     the external vcm_ref port.
 #                       - bias      : tail-current bias input, wired to
@@ -77,7 +82,7 @@
 #   input_pair, load, and tail_current variants whose current-flow direction
 #   depends on the input pair's polarity declare `polarity: pmos_input` or
 #   `polarity: nmos_input`. enumerate_circuits() skips any combination that
-#   mixes the two tags (see circuitgenome.synthesizer.polarity_compatibility), since
+#   mixes the two tags (see circuitgenome.synthesizer.compatibility.polarity), since
 #   that leaves a shared node with no DC current path -- e.g. an NMOS input
 #   pair (drains out1/out2 into the tail) paired with active_load_nmos (also
 #   sinks out1/out2 to gnd), or with current_mirror_tail_pmos (sources
@@ -161,7 +166,8 @@ modules:
     display_name: "Inverter-Based Input Stage"
     # Two back-to-back CMOS inverters used as a differential input --
     # self-biased, no tail-current source needed. tail_current is pruned to
-    # an empty placeholder for this variant; see tail_current_compatibility.py.
+    # an empty placeholder for this variant; see
+    # circuitgenome/synthesizer/compatibility/tail_current.py.
     # Parked (issue #113): the quiescent current is set by W/L at the pinned
     # gate voltage (Vgs = Vcm - rail), not by spec.ibias, and the gm/Id sizer
     # has no fixed-Vgs sizing path -- it sizes these as tail-limited pairs,
@@ -756,7 +762,7 @@ modules:
   # combination from what the other slots consume on each bias rail
   # (bias_construction.py), assembling typed leg templates from
   # bias_legs.yaml. The topology's bias_generation slot and its static
-  # net_bias1..7 wiring are unchanged.
+  # net_bias* wiring are unchanged.
 
   # ─── COMPENSATION ─────────────────────────────────────────────────────────
 

@@ -109,6 +109,8 @@ class StageChain:
     * the follower behind the last gain stage -- ``output_buffer``,
       ``buffer_ids``.
 
+    ``miller_cgd_f`` comes last: it adds to ``Cc``.
+
     :param stages: one :class:`Stage` per *gain* stage, input pair first (a
         follower ``output_stage`` has A ≈ 1 and is deliberately absent).
     :param k_fs: first-stage gain/transconductance factor — ``0.5`` for a
@@ -175,6 +177,7 @@ class StageChain:
         ``compensation_scheme`` and number of gain stages
         (:func:`~.compensation.rules_for`).
 
+        :returns: the scheme's rules.
         :raises ValueError: for a three-stage chain whose scheme is missing
             or unknown."""
         return rules_for(self.compensation_scheme, len(self.stages))
@@ -291,15 +294,35 @@ def _node_caps(first_out: str | None, signal_devs: list[Device | None],
 
     def cap_on(net: str | None, terminal: str, cap) -> float:
         """``cap`` of each sized device whose ``terminal`` is on ``net``,
-        summed (an output buffer's own gate aside)."""
+        summed (an output buffer's own gate aside).
+
+        :param net: the net to add up on, or ``None`` for no net.
+        :param terminal: the device terminal that must sit on ``net``:
+            ``"g"`` or ``"d"``.
+        :param cap: a function from a sized device to the capacitance in F
+            it puts on that terminal (``gate`` or ``cdb`` below).
+        :returns: the total capacitance in F; ``0.0`` without a net.
+        """
         return sum(cap(SizedDevice(model, d, sizing[d.ref])) for d in mosfets
                    if net and d.ref in sizing and d.terminals.get(terminal) == net
                    and not (terminal == "g" and d is follower))
 
     def gate(sd: SizedDevice) -> float:
+        """What a device's gate puts on the node it is gated by.
+
+        :param sd: the sized device.
+        :returns: its gate capacitance to its source in F: the ``Cox``
+            estimate when ``gate_caps_from_cox`` is set, else the
+            AC-measured value.
+        """
         return sd.cgs if gate_caps_from_cox else sd.gate_caps[0]
 
     def cdb(sd: SizedDevice) -> float:
+        """What a device's drain junction puts on its drain node.
+
+        :param sd: the sized device.
+        :returns: its drain-bulk junction capacitance in F.
+        """
         return sd.cdb
 
     inner = [d.terminals.get("g") if d else None for d in signal_devs[1:]]

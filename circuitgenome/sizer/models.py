@@ -18,9 +18,10 @@ from dataclasses import dataclass, field
 class UnsupportedTechError(ValueError):
     """Raised when a technology cannot be sized by the requested method.
 
-    Currently raised when a PTM/SPICE-model node has no gm/Id LUT: such nodes
-    must use the gm/Id pipeline, and the analytical (square-law) sizer is not a
-    valid fallback for them.
+    Raised when a PTM/SPICE-model node has no gm/Id LUT: such nodes must use
+    the gm/Id pipeline, and the analytical (square-law) sizer is not a valid
+    fallback for them.  The other circuit types' sizers raise it for a
+    technology without a table they need (gm/Id, I–V or PNP).
     """
 
 
@@ -91,8 +92,9 @@ class MosfetParams:
         Unlike ``mu_cox``, this is required by *neither* sizing path: both the
         square-law and gm/Id backends read it only for those capacitances.
     :param cdb: Drain-bulk junction capacitance per µm of gate width in F/µm,
-        at a mid-supply drain voltage. Only the RNMC phase-margin model reads
-        it, for the third stage's output behind an output buffer (issue #266).
+        at a mid-supply drain voltage. The op-amp's open-loop model reads
+        it for a stage's output behind an output buffer (issue #266) and for
+        a cascode node, and the comparator and VCO sizers for their nodes.
         ``None`` when the tech YAML omits it: drain capacitance is then not
         modelled.
     :param mismatch: How well two of these devices match
@@ -124,14 +126,25 @@ class GridSpec:
     step: float
 
     def snap(self, x: float) -> float:
-        """Snap ``x`` to ``step``, clamped to ``[min, max]``."""
+        """Snap ``x`` to ``step``, clamped to ``[min, max]``.
+
+        :param x: The value to snap, in the grid's unit (µm for W/L, pF
+            for cap).
+        :returns: The nearest multiple of ``step``, no lower than ``min``
+            and no higher than ``max``.
+        """
         v = round(x / self.step) * self.step
         return float(min(max(v, self.min), self.max))
 
     def snap_total(self, x: float) -> float:
         """Snap a *total* width ``x`` to ``step``, floored at ``min`` but not
         capped: the netlist splits one past ``max`` into parallel fingers of
-        at most ``max`` each (:attr:`TransistorSizing.fingers`)."""
+        at most ``max`` each (:attr:`TransistorSizing.fingers`).
+
+        :param x: The total width in µm.
+        :returns: The nearest multiple of ``step`` in µm, no lower than
+            ``min``.
+        """
         v = round(x / self.step) * self.step
         return float(max(v, self.min))
 

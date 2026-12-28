@@ -28,6 +28,14 @@ def read_op_operating_point(
     read through ``@m.xdut.<ref>[...]`` (``id`` is the whole device's current,
     every parallel finger included); returns ``None`` when ngspice is
     unavailable or the bias doesn't settle.
+
+    :param netlist_text: the circuit's flat netlist, unsized.
+    :param result: its sizing.
+    :param tech: the technology it was sized in.
+    :param spec: the spec, read for the supply in V, the bias current in A
+        and the input common mode in V.
+    :returns: ref -> that MOSFET's ``id`` in A and ``vds`` and ``vdsat`` in
+        V, or ``None`` when no operating point could be read.
     """
     op, _fail = _read_op(netlist_text, result, tech, spec)
     # The probe reads the first finger of a multi-finger device: report the
@@ -48,6 +56,15 @@ def _read_op(
     or a split output CM) from "ngspice never produced a usable run"
     (``"sim-failed"`` — crash, non-convergence, or nothing probed); it is
     ``None`` when an operating point is returned.
+
+    :param netlist_text: the circuit's flat netlist, unsized.
+    :param result: its sizing.
+    :param tech: the technology it was sized in.
+    :param spec: the spec, read for the supply in V, the bias current in A
+        and the input common mode in V.
+    :returns: ``(op, failure)``: ref -> that MOSFET's ``id`` in A (one
+        finger's) and ``vds`` and ``vdsat`` in V, with ``None``; or ``None``
+        with ``"railed"`` or ``"sim-failed"``.
     """
     if not ngspice_available():
         return None, "sim-failed"
@@ -103,7 +120,14 @@ def _read_op(
 
 
 def _parse_probes(prefixes: dict[str, str], txt: str) -> dict[str, dict[str, float]]:
-    """Collect ``{ref: {param: value}}`` from printed ``@m...[param]`` probes."""
+    """Collect ``{ref: {param: value}}`` from printed ``@m...[param]`` probes.
+
+    :param prefixes: ref -> the ngspice handle its probes are printed under
+        (``dev_prefix``).
+    :param txt: what ngspice printed.
+    :returns: ref -> each probed quantity's value (``id`` in A, ``vds`` and
+        ``vdsat`` in V); a device with no printed probe is left out.
+    """
     op: dict[str, dict[str, float]] = {}
     for r, pre in prefixes.items():
         for m in re.finditer(re.escape(pre) + r"\[(\w+)\]\s*=\s*([-\d.eE+]+)", txt):
@@ -130,6 +154,16 @@ def _read_op_fd(name, ports, body, topo: _Topo, result: SizingResult,
     Verdict ``"railed"`` when either output leaves the ``0.1–0.9·Vdd``
     window or the outputs split apart at zero differential input; otherwise
     the per-device operating points feed the usual starved/triode checks.
+
+    :param name: the DUT subcircuit's name.
+    :param ports: its ports, in subcircuit order.
+    :param body: its body lines, unsized.
+    :param topo: which port is which (:class:`~.rig._Topo`).
+    :param result: the circuit's sizing.
+    :param tech: the technology it was sized in.
+    :param spec: the spec, read for the rail voltages in V and the bias
+        current in A.
+    :returns: ``(op, failure)``, as :func:`_read_op` returns them.
     """
     body_dut = dut(tech, name, inject_sizes(body, result))
     refs = list(result.transistors)
@@ -207,6 +241,16 @@ def _fd_ringing(netlist_text: str, result: SizingResult, tech: TechParams,
     and is caught by the AC bench's RHP check instead.
     The limit is on CPU, not wall-clock, time, so machine load alone cannot
     turn a healthy design's transient into ``None``.
+
+    :param netlist_text: the circuit's flat netlist, unsized.
+    :param result: its sizing; its predicted ``gbw_hz`` sets the window
+        (1 MHz when it has none).
+    :param tech: the technology it was sized in.
+    :param spec: the spec, read for the rail voltages in V, the bias current
+        in A and the load in F.
+    :returns: ``(cm_p2p, dm_p2p)``: the peak-to-peak in V of the output
+        common mode and of the differential output over the last quarter of
+        the window, or ``None`` when the transient gave nothing to read.
     """
     name, ports, body = parse_subckt(netlist_text)
     topo = _Topo(ports)
@@ -244,6 +288,12 @@ def _op_bias_problems(op: dict[str, dict[str, float]]) -> tuple[list[str], list[
     Starved: drain current below 0.1 µA (device effectively off). Triode:
     ``|Vds| < |Vdsat|`` (a current source/amplifier device pushed out of
     saturation).
+
+    :param op: ref -> that MOSFET's ``id`` in A and ``vds`` and ``vdsat`` in
+        V (:func:`read_op_operating_point`).
+    :returns: ``(triode_refs, starved_refs)``: the refs of the devices in
+        triode, and of the starved ones; a starved device is not also
+        listed as in triode.
     """
     triode, starved = [], []
     for ref, d in op.items():
@@ -298,6 +348,13 @@ def check_bias_soundness(netlist_text: str, result: SizingResult,
     bench cannot see) — is condemned too (:func:`_fd_ringing`, issue #208).  Conservative by design: returns ``(True, None)`` when
     it cannot check (ngspice absent), so it only ever downgrades a feasible
     verdict.
+
+    :param netlist_text: the circuit's flat netlist, unsized.
+    :param result: its sizing.
+    :param tech: the technology it was sized in.
+    :param spec: the spec whose supply, bias current and load the check uses.
+    :returns: ``(sound, reason)``; ``reason`` explains what the check found
+        when the bias is not sound, else it is ``None``.
     """
     if not ngspice_available():
         return True, None
@@ -344,6 +401,15 @@ def _bias_diagnostic(netlist_text: str, result: SizingResult,
 
     Reuses the feedback-biased ``.op`` reader to explain *why* a circuit doesn't
     amplify (the usual cause: stacked devices don't fit the supply headroom).
+
+    :param netlist_text: the circuit's flat netlist, unsized.
+    :param result: its sizing.
+    :param tech: the technology it was sized in.
+    :param spec: the spec, read for the supply in V, the bias current in A
+        and the input common mode in V.
+    :returns: the summary line, naming up to four devices of each kind; or
+        ``None`` when no operating point could be read or it shows no such
+        device.
     """
     try:
         op = read_op_operating_point(netlist_text, result, tech, spec)

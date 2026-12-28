@@ -106,7 +106,16 @@ def simulate_vco(netlist_text: str, result: SizingResult, tech: TechParams,
     not_oscillating, notes = [], []
 
     def reading_at(vctrl: float, f_pred: float, vdd: float = spec.vdd):
-        """``(frequency, supply current)`` of one run, or ``None`` with a note."""
+        """``(frequency, supply current)`` of one run, or ``None`` with a note.
+
+        :param vctrl: the control voltage in V.
+        :param f_pred: the predicted frequency there, in Hz, which sets the
+            run's length.
+        :param vdd: the supply the run is made at, in V.
+        :returns: ``(frequency in Hz, average supply current in A)``;
+            ``None``, with a line added to the notes, when the run did not
+            finish or the ring does not oscillate rail to rail.
+        """
         where = (f"vctrl = {round(vctrl, 6)} V"
                  + ("" if vdd == spec.vdd else f", vdd = {round(vdd, 6)} V"))
         table = run(_deck(tech, name, ports, body, spec, vctrl, f_pred, corner, vdd))

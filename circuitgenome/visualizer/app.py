@@ -41,10 +41,24 @@ PRUNED_COLOR = "#d3d3d3"
 
 @st.cache_data
 def _load_data():
+    """Load the built-in op-amp module variants and topology templates.
+
+    Streamlit caches the result, so the YAML files are read once.
+
+    :returns: ``(module variants by category, topology templates)``.
+    """
     return load_modules(), load_topologies()
 
 
 def _render_graph(graph: VizGraph) -> str:
+    """Draw a block diagram as an interactive pyvis network.
+
+    A node is coloured by its slot's category (grey when the slot was
+    pruned), and an edge is labelled with the net the two slots share.
+
+    :param graph: the block diagram to draw.
+    :returns: the HTML page of the drawing.
+    """
     net = Network(height="550px", width="100%", directed=False)
     for node in graph.nodes:
         color = PRUNED_COLOR if node.is_pruned else CATEGORY_COLORS.get(node.category, "#cccccc")
@@ -64,6 +78,15 @@ def _render_graph(graph: VizGraph) -> str:
 
 
 def _topology_explorer(modules, topologies) -> None:
+    """Render the Topology Explorer tab.
+
+    The sidebar picks a topology and a variant for each of its slots; the
+    tab shows the block diagram, and the SPICE netlist when the choice
+    assembles into a circuit, or the reasons when it does not.
+
+    :param modules: the module variants by category.
+    :param topologies: the topology templates to choose from.
+    """
     topology = st.sidebar.selectbox("Topology", topologies, format_func=lambda t: t.name)
 
     variant_map = {}
@@ -96,6 +119,11 @@ def _topology_explorer(modules, topologies) -> None:
 
 
 def _module_browser(modules) -> None:
+    """Render the Module Browser tab: every variant of the chosen category,
+    with its polarity, output cardinality, ports and device count.
+
+    :param modules: the module variants by category.
+    """
     category = st.selectbox("Category", sorted(modules.keys()))
     for variant in modules[category]:
         with st.expander(f"{variant.display_name} ({variant.name})"):
@@ -106,6 +134,7 @@ def _module_browser(modules) -> None:
 
 
 def main() -> None:
+    """Build the Streamlit page: its title and its two tabs."""
     st.set_page_config(page_title="CircuitGenome Visualizer", layout="wide")
     st.title("CircuitGenome Topology Visualizer")
 
