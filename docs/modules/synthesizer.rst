@@ -63,7 +63,7 @@ explained below the table.
        | PMOS with source degeneration
        | NMOS with source degeneration
        | :strike:`Inverter-based` †
-   * - Load (14)
+   * - Load (13 + 1)
      - | Resistor (VDD-side)
        | Resistor (GND-side)
        | PMOS active (current mirror)
@@ -75,7 +75,7 @@ explained below the table.
        | Folded cascode, NMOS-input, differential-output
        | Folded cascode, PMOS-input, differential-output
        | Telescopic cascode (PMOS), self-biased
-       | Telescopic cascode (NMOS), self-biased
+       | :strike:`Telescopic cascode (NMOS), self-biased` ¶
        | Telescopic cascode (PMOS), wide-swing / Sooch
        | Telescopic cascode (NMOS), wide-swing / Sooch
    * - Tail current (6 + 2)
@@ -96,9 +96,11 @@ explained below the table.
      - | Miller capacitor
        | Miller cap with nulling resistor
        | Indirect compensation
-   * - Amplification stage (4 + 1)
+   * - Amplification stage (6 + 1)
      - | Common-source (NMOS)
        | Common-source (PMOS)
+       | Cascoded common-source (NMOS)
+       | Cascoded common-source (PMOS)
        | Non-inverting current-mirror (NMOS-input)
        | Non-inverting current-mirror (PMOS-input)
        | :strike:`Differential OTA` §
@@ -123,6 +125,11 @@ in with ``config={"include_unsupported": True}`` or
   composite is non-inverting (Miller compensation around it is positive
   feedback), and its internal node is a second in-band pole the single-gm2
   sizer cannot model.
+| **¶** ``telescopic_cascode_load_nmos`` — ``bias_infeasible`` (issue #189): its
+  self-biased PMOS cascode stack fixes the level of the internal cascode node,
+  which leaves the NMOS cascode on the input side too little ``Vds`` and puts
+  it in triode. ``telescopic_cascode_load_wideswing_nmos``, whose cascode
+  level is tunable, is the feasible equivalent.
 
 .. admonition:: Bias generation — constructed, not enumerated
    :class: important
@@ -130,9 +137,8 @@ in with ``config={"include_unsupported": True}`` or
    The ``bias_generation`` slot carries **no enumerated variants**: it is
    *constructed* per combination from what the other slots consume on each bias
    rail — an NMOS master reference on ``ibias`` plus one typed leg per consumed
-   rail (rails 1–4 for ``load``, rail 5 for ``second_stage``, rail 6 for
-   ``third_stage``, rail 7 for ``tail_current``).  See
-   `Demand-driven bias construction`_ below.
+   rail.  `Demand-driven bias construction`_ below lists which slot each of
+   the 13 rails feeds.
 
 Topology templates
 ------------------
@@ -163,7 +169,7 @@ hang off it as side structures:
                   │
              tail_current
 
-   bias_generation ─▶ net_bias1..8   (feeds load / stages / tail)
+   bias_generation ─▶ net_bias1..13  (feeds load / stages / tail)
    cmfb ─▶ load.bias_cmfb            (differential-output loads only)
 
 - The **input_pair** converts the differential input into a current, sunk by
@@ -340,11 +346,8 @@ internal device structure is invisible to the template.
        - ``vdd`` / ``gnd`` — supply rails.
    * - ``bias_generation``
      - - ``ibias`` — external master reference current.
-       - ``out1``..``out8`` — bias rails, consumed rails only: ``out1``-``out4``
-         feed ``load``'s ``bias1``/``bias2``/``bias3``/``bias_cmfb``, ``out5``
-         feeds ``second_stage.bias``, ``out6`` feeds ``third_stage.bias``,
-         ``out7`` feeds ``tail_current.bias``, ``out8`` feeds
-         ``tail_current.bias_casc``.
+       - ``out1``..``out13`` — bias rails, consumed rails only;
+         `Demand-driven bias construction`_ lists which port each one feeds.
        - ``vdd`` / ``gnd`` — supply rails.
 
        The variant is constructed per combination by
@@ -463,6 +466,13 @@ compliance versus the wide-swing ``cascode_current_mirror_tail_*``'s
 predicted to fail the DC bias gate, which is exactly the correct-but-infeasible
 mutation seed design-space exploration wants.
 
+**Self-biased NMOS telescopic load** (``telescopic_cascode_load_nmos``,
+``bias_infeasible``, issue #189) — its stacked-diode PMOS cascode pins the
+internal cascode node at a fixed level with no tunable rail, which leaves the
+input-side NMOS cascode too little ``Vds`` to saturate at gf180.  The
+wide-swing ``telescopic_cascode_load_wideswing_nmos``, whose cascodes are gated
+from a bias rail, is the feasible equivalent.
+
 Number of Combination Analysis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -478,11 +488,11 @@ valid ones:
    * - Combinations
      - Count
      - Filter
-   * - 4 ``input_pair`` × 14 ``load`` × 6 ``tail_current`` (raw)
-     - 336
+   * - 4 ``input_pair`` × 13 ``load`` × 6 ``tail_current`` (raw)
+     - 312
      - —
    * - compatible PMOS/NMOS polarities
-     - 84
+     - 78
      - †
    * - valid for single-ended templates
      - 54
@@ -536,7 +546,7 @@ follows from the slots it adds:
 | **‡** :ref:`Output-cardinality <compat-output-cardinality>` — single-ended
   templates exclude the 24 differential-only loads (12 differential-output
   cascode + 12 ``current_source_load_*``); fully-differential templates exclude
-  the 36 single-output cascode / telescopic loads. The
+  the 30 single-output cascode / telescopic loads. The
   :ref:`untapped-load-branch filter <compat-load-branch>` structurally
   co-guards the ``current_source_load_*`` exclusion (issue #112).
 | **§** :ref:`Stage-interface <compat-stage-interface>` — the first-stage-sensing
@@ -567,9 +577,9 @@ follows from the slots it adds:
 
 .. note::
 
-   ``54`` = 30 PMOS-pair + 24 NMOS-pair combinations: the 6 NMOS-pair
-   combinations with ``telescopic_cascode_load_nmos`` are ``bias_infeasible``
-   (issue #189) and left out by default.
+   ``54`` = 30 PMOS-pair + 24 NMOS-pair combinations, and ``78`` = 42 + 36:
+   the NMOS pair has one load fewer, since ``telescopic_cascode_load_nmos`` is
+   ``bias_infeasible`` (issue #189) and left out by default.
 
    A `Buffered templates`_ variant's follower ``output_stage`` slot multiplies
    the base count by its follower variants — **×2**, for single-ended (one
@@ -592,7 +602,8 @@ The bias generator is not an enumerated module: ``enumerate_circuits``
 *constructs* it per combination from what the other slots actually consume on
 each of the bias rails (``out1``..``out4`` feed
 ``load.bias1``/``bias2``/``bias3``/``bias_cmfb``, ``out5`` feeds
-``second_stage*.bias``, ``out6`` feeds ``third_stage*.bias``, ``out7`` feeds
+``second_stage*.bias``, ``out6`` feeds ``third_stage*.bias`` or a buffered
+two-stage template's ``output_stage*.bias``, ``out7`` feeds
 ``tail_current.bias``, ``out8`` feeds ``tail_current.bias_casc``, ``out9`` a
 buffered three-stage template's ``output_stage*.bias``, ``out10``/``out11``
 feed ``second_stage*.bias_casc``/``bias_casc_load`` and ``out12``/``out13``
@@ -644,8 +655,8 @@ portable.
    .subckt circuit_0001 ibias in1 in2 out vdd! gnd!
    m1_input_pair net_diff1 in1 net_tail net_tail pmos
    m2_input_pair net_mid in2 net_tail net_tail pmos
-   r1_load vdd! net_diff1 1k
-   r2_load vdd! net_mid 1k
+   r1_load net_diff1 gnd! 1k
+   r2_load net_mid gnd! 1k
    ...
    .ends
 
@@ -868,7 +879,8 @@ is set by how fast each stage switches.  In a **current-starved** ring, extra
 current, and the control voltage ``vctrl`` sets that limit.  More ``vctrl``
 means more current, faster stages and a higher frequency.
 
-**Modules.**  ``vco_modules.yaml`` holds the ring's three categories:
+**Modules.**  ``vco_modules.yaml`` holds the current-starved ring's
+categories, then the differential ring's (below):
 
 .. literalinclude:: ../../circuitgenome/synthesizer/config/vco_modules.yaml
    :language: yaml

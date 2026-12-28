@@ -20,6 +20,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 - 🐛 A phase-margin target of 90° or more no longer crashes the op-amp sizer ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 🐛 Bandgap, filter and sample-and-hold specs refuse a zero bound the sizer divides by ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
+- 🐛 A mirror-loaded circuit meets the generic example specs, slew rate included ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
 - 🐛 Spec files take numbers like `20e-6`, and an error names a value that is not one ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
 - 🐛 `optimize` names its files after the netlist file, so Windows can write them ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
 - 🐛 A PDK netlist can be written to another Windows drive than the package's ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
@@ -56,6 +57,14 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 - 📝 Every function's docstring names its parameters and result, and a test keeps it so ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 📝 Comments and counts that no longer matched the code are corrected ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
+- 📝 The sizing theory page gives the Cc rule the sizer uses and a tested example ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
+- 📝 The Python API page's snippets run as written and give the current circuit count ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
+- 📝 The CLI page shows current sample outputs, with CMRR, PSRR and swing measured ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
+- 📝 The recognizer and synthesizer pages give the current pattern and variant counts ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
+- 📝 The install page lists every dependency and ngspice, and the test suite's real time ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
+- 📝 The README's first command runs from a PyPI install, without `examples/` ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
+- 🔥 The synthesizer's `CLAUDE.md` explainer is gone; the Sphinx pages cover it ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
+- 🧪 Tests pin the numbers the theory, Python API and module pages quote ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
 - 📝 The docs say a mirror load is sized as a `gain_stage` device, as the code does ([#563](https://github.com/analog-ml/CircuitGenome/pull/563)).
 
 ## [0.5.0] – 2026-12-17

@@ -2,8 +2,12 @@
 # Technology: generic, circuitgenome/sizer/config/tech_generic.yaml
 # Supply: 5.0 V, 10 µA bias current.  3-stage spec applies to both NMC and RNMC variants.
 #
+# A circuit with a current-mirror load meets every target, e.g. circuit_0109
+# of either scheme (PMOS pair, NMOS mirror load).  The resistor-loaded NMC
+# circuit_0001 falls short of the 100 dB gain.
+#
 # Usage:
-#   circuitgenome size circuits/three_stage_opamp_nmc_single_ended/circuit_0001_flat.ckt \
+#   circuitgenome size circuits/three_stage_opamp_nmc_single_ended/circuit_0109_flat.ckt \
 #     --topology three_stage_opamp_nmc_single_ended \
 #     --spec examples/three_stage_se_specs/spec_generic.yaml \
 #     --tech generic
@@ -14,7 +18,8 @@ ibias: 10.0e-6      # A — input bias current
 cl: 20.0e-12       # F — output load capacitance
 
 second_stage_current_ratio: 2.5   # iDS_2 = ratio × ibias = 25 µA
-third_stage_current_ratio: 5.0    # iDS_3 = ratio × ibias = 50 µA
+third_stage_current_ratio: 10.0   # iDS_3 = ratio × ibias = 100 µA.  The last stage must
+                                  # slew the load too: SR × (cl + Cc1 + Cc2) = 90 µA
 
 # DC and frequency performance
 gain_min_db: 100          # dB — minimum open-loop DC gain
@@ -23,6 +28,6 @@ phase_margin_min_deg: 60  # °  — minimum phase margin
 slew_rate_min_vps: 3.5e+6  # V/s — minimum slew rate (ibias / Cc)
 
 # Power and swing
-power_max_w: 1.0e-3      # W  — maximum total quiescent power
+power_max_w: 1.5e-3      # W  — maximum total quiescent power
 output_swing_max_v: 4.6   # V  — 0.4 V headroom from VDD
 output_swing_min_v: 0.4    # V  — 0.4 V headroom from VSS
