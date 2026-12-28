@@ -127,8 +127,8 @@ untapped-load-branch →
 CMFB (filter, then prune) → tail-current (filter, then prune). The two prunes
 must precede
 :func:`~circuitgenome.synthesizer.bias_construction.construct_bias_generation`
-so that emptied placeholders demand no bias rail. The synthesizer package
-:doc:`README <../api/synthesizer>` and the :doc:`../overview` document the full
+so that emptied placeholders demand no bias rail. The synthesizer's
+:doc:`API reference <../api/synthesizer>` and the :doc:`../overview` document the full
 pipeline and the enumeration counts that these filters produce.
 
 ----
@@ -314,7 +314,7 @@ only the 4 tagged ``output_cardinality: "differential"`` declare
 ``bias_cmfb`` as a real ``role: input`` consumer:
 ``folded_cascode_load_*_input_differential_output`` (gating ``mn3``/``mn4``
 or ``mp1``/``mp2``) and ``current_source_load_{pmos,nmos}`` (gating both
-branch devices; issue #112). The other 8 declare it ``role: optional`` and
+branch devices; issue #112). The other 10 declare it ``role: optional`` and
 never reference it, so ``net_cmfb_out`` would drive nothing.
 
 For a consuming load the CMFB's output stage must match it. Each CMFB amp's

@@ -122,7 +122,7 @@ stage's output), not from ``ibias`` or a signal input.
 
 .. admonition:: Example
 
-   A bias-reference NMOS is re-matched by the ``common_source`` pattern with its
+   A bias-reference NMOS is re-matched by the ``common_source_nmos`` pattern with its
    gate (the ``in`` pin) on the external ``ibias`` port. A real gain stage's
    ``in`` is an internal net, so the candidate is dropped.
 
