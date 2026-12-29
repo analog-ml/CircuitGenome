@@ -14,8 +14,8 @@ Comparator run
   (#426), a 1 mV noise bound (#425), sized by ``size_comparator``
 * **Sample:** every comparator the synthesizer builds, 100
   at most per template (all 24)
-* **Run:** commit ``424cf28``, ngspice-44.2,
-  2026-12-12
+* **Run:** commit ``c1cea19``, ngspice-45.2,
+  2026-12-28
 
 Which comparator pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -101,10 +101,10 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`Energy per decision <pe-cmp-energy_j>`
      - %
      - 17
-     - +103.8
-     - +69.1
-     - +120.6
-     - +125.8
+     - +69.5
+     - +63.7
+     - +82.7
+     - +86.7
    * - :ref:`Reset time <pe-cmp-reset_s>`
      - %
      - 17
@@ -231,22 +231,22 @@ Comparator Energy per decision (%)
      - +69.5
    * - ``strongarm_comparator``
      - 4
-     - +114.7
-     - +106.7
-     - +124.3
-     - +125.8
+     - +73.4
+     - +68.2
+     - +79.9
+     - +81.2
    * - ``strongarm_comparator_buffered``
      - 7
-     - +103.9
-     - +97.1
-     - +119.6
-     - +120.6
+     - +66.4
+     - +60.5
+     - +70.8
+     - +71.6
    * - **All templates**
      - **17**
-     - **+103.8**
-     - **+69.1**
-     - **+120.6**
-     - **+125.8**
+     - **+69.5**
+     - **+63.7**
+     - **+82.7**
+     - **+86.7**
 
 .. _pe-cmp-reset_s:
 

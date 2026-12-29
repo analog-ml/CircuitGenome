@@ -461,23 +461,15 @@ re-sample with its ``run --type comparator``.
 Key comparator observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``424cf28``, 24 comparators, 17 counted).
+From the run recorded below (commit ``c1cea19``, 24 comparators, 17 counted).
 These notes are hand-written; re-check them when the snapshot is regenerated.
-This is the first run with the delay and the offset read from the sized
-comparator's decision (#459): the sizer follows one decision through the
+Since #459 the delay and the offset are read from the sized comparator's
+decision: the sizer follows one decision through the
 clock's edge with the currents the devices really pass, instead of working
 both out from the current the rules size for
 (:ref:`comparator-decision`).  Unless it says otherwise, a note is about the
 16 StrongARMs, of which 11 count; the eight double-tail comparators (#428)
 have their own notes at the end.
-
-.. note::
-
-   This run predates #565 for the StrongARMs' predicted energy.  The model
-   then counted one of the input pair's two drains.  Counting both raises
-   the predictions by 21–29 %, so the eleven counted StrongARMs draw
-   1.57–1.81 times their prediction, not the 1.90–2.26 times the energy
-   notes and the table below give.  Nothing else in the run moves.
 
 * **Five do not size, and two decide the wrong way.**  The sizer now knows
   which comparators cannot meet the 1 ns delay with its margin and the 10 mV
@@ -494,7 +486,7 @@ have their own notes at the end.
   The bench's own figure is uncertain by about 13 %, since it is the spread
   of 32 mismatch draws.  The sizer aims at 9 mV, the bound less its margin,
   and every counted comparator measures 6.9–9.5 mV, inside the 10 mV bound.
-  In the previous run two buffered StrongARMs missed it, at 10.8 and
+  In the run before #459 two buffered StrongARMs missed it, at 10.8 and
   11.4 mV.
 * **The two-switch reset hides the stacked devices' mismatch.**  The
   buffered StrongARMs with the two-switch reset are predicted at 8.1–8.4 mV
@@ -521,8 +513,8 @@ have their own notes at the end.
 * **Finding: the range needs the decision.**  The predicted range reads only
   the headroom stack.  Following a decision at each input level, as the
   delay now is at ``vcm``, would give the range its delay edge.
-* **The energy is under-predicted by about half, everywhere.**  Every counted
-  comparator draws 1.90–2.26 times the predicted energy.  So uniform a gap
+* **The energy is under-predicted by about 40 %, everywhere.**  Every counted
+  comparator draws 1.57–1.81 times the predicted energy.  So uniform a gap
   points at something the closed form leaves out of every decision rather
   than a wrong capacitance.  The likely candidates are the winning side's
   swing (the model lets it dip by one threshold; both sides fall a long way
@@ -551,7 +543,7 @@ have their own notes at the end.
 * **Behind a resistance the kick's height does not follow the charge.**  With
   1 kΩ in series with each input, the input nodes move by a height that
   follows how fast each clock edge moves the tail node (37–144 mV in the
-  run before this one).  The models predict the charge only.
+  run before #459).  The models predict the charge only.
 * **The noise is read within about 25 % where the reset is complete.**  The
   nine StrongARMs with a buffer or the four-switch reset measure 0.75–1.14
   times their predicted noise.  The closed form now reads the input pair's
@@ -567,7 +559,7 @@ have their own notes at the end.
   unbuffered ones 0.43–1.17 mV.
 * **The benchmark accepts 1 of the 16 StrongARMs**: the buffered PMOS-input
   one with the four-switch reset, at 186 fJ, 9.3 mV of offset and 0.68 mV of
-  noise.  It is the one the previous run accepted.  The delay, the reset,
+  noise.  It is the one the run before #459 accepted.  The delay, the reset,
   the offset and the kickback bounds now reject none of the eleven that
   count.
 
@@ -581,8 +573,8 @@ have their own notes at the end.
     four-switch reset miss the energy alone, at 242 and 252 fJ.
 
 * **Finding: the energy and the noise now decide the benchmark.**  Both are
-  judged, not sized to.  The energy is read at half its value, so the sizer
-  cannot tell that 248–271 fJ designs miss a 200 fJ bound.  A sizer that
+  judged, not sized to.  The energy is read at 60 % of its value, so the
+  sizer cannot tell that 248–271 fJ designs miss a 200 fJ bound.  A sizer that
   held the latch's nodes to the noise bound would widen the four two-switch
   buffered designs' latches.
 * **Double-tail: all six that size decide right, and the delay is read
@@ -590,8 +582,8 @@ have their own notes at the end.
   unbuffered PMOS-input ones, predicted at 0.79 ns, take 1.04 and 1.05 ns
   and miss the 1 ns bound: the 20 % margin does not cover them.
 * **Double-tail: the offset is right for both polarities.**  The six measure
-  8.8–9.5 mV against a predicted 9.0 mV, 0.98–1.06 times.  In the previous
-  run the NMOS-input ones measured 20.7–43.4 mV against a predicted
+  8.8–9.5 mV against a predicted 9.0 mV, 0.98–1.06 times.  In the run
+  before #459 the NMOS-input ones measured 20.7–43.4 mV against a predicted
   8.7–8.9 mV, 2.4–4.9 times: the model let the latch stage's input devices
   steer the outputs for the whole of their rise.
 * **Double-tail: what the offset costs.**  The decision model gives the
@@ -614,7 +606,7 @@ have their own notes at the end.
   1.12–1.25 times the prediction.
 * **Double-tail: the noise is read within a factor of 1.7.**  The six
   measure 0.35–0.60 mV, 0.90–1.64 times the prediction, and all are inside
-  the 1 mV bound.  In the previous run the NMOS-input ones measured
+  the 1 mV bound.  In the run before #459 the NMOS-input ones measured
   1.4–2.4 mV, 4.0–4.9 times the prediction: their latch stage was small
   against a preamp that ran on several times the rules' current.
 * **The benchmark accepts none of the eight double-tails.**  All six that
@@ -1029,27 +1021,14 @@ re-sample with its ``run --type sample_hold --n 972``.
 Key sample-and-hold observations
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-From the run recorded below (commit ``b6b9cca``, 1,134 sample-and-holds, all
+From the run recorded below (commit ``c1cea19``, 1,134 sample-and-holds, all
 simulated: 162 with a one-stage follower and 972 with a two-stage one,
 #547).  These notes are hand-written; re-check them when the snapshot is
-regenerated.  The first group is about the one-stage followers, whose 162
-rows are the same, to the last digit, as before the two-stage template was
-added; the second about the two-stage ones.
-
-.. note::
-
-   This run predates #565.  The acquisition was then followed in a fixed
-   number of time steps over the track phase, 0.67 ns each at this
-   benchmark's 1 µs; the steps now start at 0.1 ns and each is 0.25 % longer
-   than the one before.  On the theory page's ten circuits that moves nine
-   predictions by 3 % or less, and the two-stage mirror load's from 76 to
-   86 ns, against a measured 89 ns
-   (:doc:`theory/sample_hold_sizing`).  The bench now also runs at tight
-   solver tolerances; at this benchmark that moves its readings of those
-   ten circuits by 0.2 ns or less.
+regenerated.  The first group is about the one-stage followers; the second
+about the two-stage ones.
 
 * **The acquisition time is read within 11 %**, and within 7 % between the
-  10th and 90th percentiles, with a median of +1 %.  The prediction follows
+  10th and 90th percentiles, with a median of +2 %.  The prediction follows
   the sized circuit through the step in time, so it sees the followers that
   are slow as well as the fast ones: the folded cascodes and the mirror
   loads settle in 79 to 138 ns, the telescopic cascodes in 252 to 497 ns and
@@ -1064,7 +1043,7 @@ added; the second about the two-stage ones.
 * **The pedestal is measured at 0.4 to 1.5 times its prediction.**  It is the same
   for every follower in the prediction, which takes the switch's charge
   alone: 1.44 mV for an NMOS switch, 12.3 mV for a PMOS switch and 1.06 mV
-  for a transmission gate.  ngspice measures 0.60 to 1.29 mV, 6.8 to 14.9 mV
+  for a transmission gate.  ngspice measures 0.61 to 1.30 mV, 6.9 to 14.8 mV
   and 0.66 to 1.63 mV.  The spread across followers is the follower's own
   input capacitance, which shares the switch's charge with the hold
   capacitor and is not in the model.
@@ -1092,10 +1071,11 @@ The 972 two-stage followers (``sample_hold_two_stage_buffer``):
   telescopic loads in 56 to 147 ns, where a one-stage telescopic follower
   takes 252 to 497 ns: the first stage no longer has to swing its own
   output across the input range.  The acquisition time is read 2 % low at
-  the median, between 3.5 % high and 12 % low from the 10th to the 90th
-  percentile, and off by more than 20 % on 14 circuits (22 % high to 43 %
-  low).  A two-stage follower rings a little before it settles, and how
-  long that takes is harder to read than a single exponential.
+  the median, between 3 % high and 8 % low from the 10th to the 90th
+  percentile, and between 20 % high and 22 % low at worst: one circuit is
+  off by more than 20 %.  A two-stage follower rings a little before it
+  settles, and how long that takes is harder to read than a single
+  exponential.
 * **The resistor loads rest 0.1 to 1.3 V off, and the prediction says so.**
   A resistor load drops a fixed voltage, and the second stage's gate needs
   a voltage of its own; the two differ by 0.1 to 0.2 V
@@ -1108,9 +1088,9 @@ The 972 two-stage followers (``sample_hold_two_stage_buffer``):
   972 are over it, every folded cascode among them (0.67 to 0.94 mW).  The
   power is read within 2.1 % between the 10th and 90th percentiles, and
   within 12 % at worst.
-* **The pedestal is the switch's, as with one stage**: 1.27 to 1.30 mV
-  measured behind an NMOS switch against 1.44 mV predicted, 1.62 mV behind a
-  transmission gate against 1.06 mV, and 14.5 to 14.9 mV behind a PMOS
+* **The pedestal is the switch's, as with one stage**: 1.28 to 1.30 mV
+  measured behind an NMOS switch against 1.44 mV predicted, 1.62 to 1.63 mV
+  behind a transmission gate against 1.06 mV, and 14.8 mV behind a PMOS
   switch against 12.3 mV (the resistor loads aside, whose output moves too
   far for the reading to be the switch's alone).
 * **The benchmark accepts 120 of 972**: 72 with a mirror load and 48 with a

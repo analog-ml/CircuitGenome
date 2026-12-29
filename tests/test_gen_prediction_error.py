@@ -299,17 +299,27 @@ def _meets(row: dict, spec, which: str) -> bool:
 
 
 def test_docs_the_sample_hold_snapshot_reads_its_metrics_as_the_page_says():
-    """All 162 simulated; the acquisition time within 11 %, the tracking
-    error within 1.9 mV, the power within 10 %, and the pedestal measured at
-    0.4 to 1.5 times its prediction."""
+    """All 162 simulated; the acquisition time within 11 % (within 7 % from
+    the 10th to the 90th percentile, median +2 %), the tracking error within
+    1.9 mV, the power within 10 %, and the pedestal measured at 0.4 to 1.5
+    times its prediction."""
     rows, _, metrics = _sample_hold_snapshot()
     assert [r["outcome"] for r in rows] == ["simulated"] * 162
     errors = {k: [pe.error_of(r, k, metrics) for r in rows] for k in metrics}
     assert max(abs(e) for e in errors["acquisition_time_s"]) < 11.0
+    acquisition = sorted(errors["acquisition_time_s"])
+    assert -7.0 < acquisition[len(acquisition) // 10] and acquisition[9 * len(acquisition) // 10] < 7.0
+    assert round(acquisition[len(acquisition) // 2]) == 2
     assert max(abs(e) for e in errors["power_w"]) < 10.0
     assert max(abs(r["meas_tracking_error_v"] - r["pred_tracking_error_v"]) for r in rows) < 1.9e-3
     ratios = [r["meas_pedestal_v"] / r["pred_pedestal_v"] for r in rows]
     assert 0.40 < min(ratios) and max(ratios) < 1.55
+    measured_mv = {switch: sorted(1e3 * r["meas_pedestal_v"] for r in rows
+                                  if f"sampling_switch_{switch}" in r["variants"])
+                   for switch in ("nmos", "pmos", "transmission_gate")}
+    assert {switch: (round(values[0], 2), round(values[-1], 2))
+            for switch, values in measured_mv.items()} == \
+        {"nmos": (0.61, 1.30), "pmos": (6.85, 14.84), "transmission_gate": (0.66, 1.63)}
 
 
 def test_docs_the_sample_hold_benchmark_accepts_40_and_the_prediction_agrees_on_all():
@@ -333,8 +343,12 @@ def test_docs_the_sample_hold_benchmark_accepts_40_and_the_prediction_agrees_on_
 def test_docs_the_sample_hold_snapshot_reads_the_two_stage_followers_as_the_page_says():
     """All 972 simulated (#547).  Without a resistor load the tracking error
     is under 2.4 mV and predicted within 0.25 mV; with one it is at least
-    0.1 V and predicted within 12 mV.  The acquisition time is read within
-    12 % from the 10th to the 90th percentile, the power within 12 %."""
+    0.1 V and predicted within 12 mV.  The acquisition time is read 2 % low
+    at the median, between 3 % high and 8 % low from the 10th to the 90th
+    percentile and between 20 % high and 22 % low at worst, one circuit
+    being off by more than 20 %; the power is read within 12 %.  Behind each
+    switch the pedestal is the one-stage follower's, the resistor loads
+    aside."""
     rows, _, metrics = _sample_hold_snapshot("sample_hold_two_stage_buffer")
     assert [r["outcome"] for r in rows] == ["simulated"] * 972
     resistor = [r for r in rows if "resistor_load" in r["variants"]]
@@ -351,9 +365,17 @@ def test_docs_the_sample_hold_snapshot_reads_the_two_stage_followers_as_the_page
     errors = sorted(pe.error_of(r, "acquisition_time_s", metrics) for r in rows
                     if r["meas_acquisition_time_s"] is not None)
     assert len(errors) == 963
-    assert -3.6 < errors[len(errors) // 10] and errors[9 * len(errors) // 10] < 12.2
-    assert sum(abs(e) > 20 for e in errors) == 14
+    assert round(errors[len(errors) // 2]) == 2
+    assert (round(errors[len(errors) // 10]), round(errors[9 * len(errors) // 10])) == (-3, 8)
+    assert (round(errors[0]), round(errors[-1])) == (-20, 22)
+    assert sum(abs(e) > 20 for e in errors) == 1
     assert max(abs(pe.error_of(r, "power_w", metrics)) for r in rows) < 12.0
+    measured_mv = {switch: sorted(1e3 * r["meas_pedestal_v"] for r in others
+                                  if f"sampling_switch_{switch}" in r["variants"])
+                   for switch in ("nmos", "pmos", "transmission_gate")}
+    assert {switch: (round(values[0], 2), round(values[-1], 2))
+            for switch, values in measured_mv.items()} == \
+        {"nmos": (1.28, 1.30), "pmos": (14.75, 14.85), "transmission_gate": (1.62, 1.63)}
 
 
 def test_docs_the_sample_hold_benchmark_accepts_120_two_stage_followers():
@@ -369,3 +391,79 @@ def test_docs_the_sample_hold_benchmark_accepts_120_two_stage_followers():
     assert sum("second_stage=cascode" in r["variants"] for r in accepted) == 12
     assert sum(r["meas_power_w"] > spec.power_max_w for r in rows) == 657
     assert sum(_meets(r, spec, "meas") != _meets(r, spec, "pred") for r in rows) == 12
+
+
+def _comparator_snapshot():
+    """The comparator snapshot's rows, its spec and its metric table.
+
+    :returns: ``(rows, spec, metrics)``.
+    """
+    profile = pe.PROFILES["comparator"]
+    return (pe.load_rows(profile.data_dir / "results", profile.metrics),
+            profile.load_spec(pe.ROOT / profile.spec), profile.metrics)
+
+
+def _comparator_ratios(rows: list[dict], key: str) -> tuple[float, float]:
+    """The lowest and highest measured-over-predicted ratio of one metric.
+
+    :param rows: the comparators to read.
+    :param key: the metric's key.
+    :returns: ``(lowest, highest)``, each rounded to two decimals.
+    """
+    ratios = [r[f"meas_{key}"] / r[f"pred_{key}"] for r in rows]
+    return round(min(ratios), 2), round(max(ratios), 2)
+
+
+def test_docs_the_comparator_snapshot_counts_17_of_24():
+    """Five comparators do not size and two decide the wrong way; the 17
+    others, 11 StrongARMs and 6 double-tails, are simulated."""
+    rows, _, _ = _comparator_snapshot()
+    outcomes = [r["outcome"] for r in rows]
+    assert len(rows) == 24
+    assert {o: outcomes.count(o) for o in set(outcomes)} == \
+        {"simulated": 17, "sizing_failed": 5, "wrong_decisions": 2}
+    counted = [r for r in rows if r["outcome"] == "simulated"]
+    assert sum("strongarm" in r["template"] for r in counted) == 11
+
+
+def test_docs_the_comparator_snapshot_reads_its_metrics_as_the_page_says():
+    """The counted StrongARMs draw 1.57–1.81 times their predicted energy
+    and the double-tails 1.65–1.87 times; the delay, the offset and the
+    kickback charge are read as the notes say."""
+    rows, _, _ = _comparator_snapshot()
+    counted = [r for r in rows if r["outcome"] == "simulated"]
+    strongarm = [r for r in counted if "strongarm" in r["template"]]
+    double_tail = [r for r in counted if "double_tail" in r["template"]]
+    assert _comparator_ratios(strongarm, "energy_j") == (1.57, 1.81)
+    assert _comparator_ratios(double_tail, "energy_j") == (1.65, 1.87)
+    assert _comparator_ratios(strongarm, "delay_s") == (1.07, 1.27)
+    assert _comparator_ratios(double_tail, "delay_s") == (1.23, 1.35)
+    assert _comparator_ratios(counted, "offset_sigma_v") == (0.85, 1.06)
+    assert _comparator_ratios(strongarm, "kickback_c") == (0.97, 1.24)
+    assert _comparator_ratios(double_tail, "kickback_c") == (1.12, 1.25)
+    energy = sorted(r["meas_energy_j"] / r["pred_energy_j"] for r in strongarm)
+    assert round(1 / energy[len(energy) // 2], 1) == 0.6  # read at 60 % of its value
+
+
+def test_docs_the_comparator_benchmark_accepts_1_of_24():
+    """On the snapshot's measurements one comparator meets every bound, a
+    buffered StrongARM at 186 fJ; all six double-tails miss the energy bound,
+    and the four unbuffered NMOS-input StrongARMs miss it at 248–271 fJ."""
+    from circuitgenome.sizer.comparator import COMPARATOR_METRICS
+
+    rows, spec, _ = _comparator_snapshot()
+    counted = [r for r in rows if r["outcome"] == "simulated"]
+
+    def missed(row):
+        return [m.key for m in COMPARATOR_METRICS
+                if row[f"meas_{m.key}"] is None
+                or (row[f"meas_{m.key}"] < getattr(spec, m.spec_field) if m.is_min
+                    else row[f"meas_{m.key}"] > getattr(spec, m.spec_field))]
+
+    accepted = [r for r in counted if not missed(r)]
+    assert [r["template"] for r in accepted] == ["strongarm_comparator_buffered"]
+    assert round(1e15 * accepted[0]["meas_energy_j"]) == 186
+    assert all("energy_j" in missed(r) for r in counted if "double_tail" in r["template"])
+    unbuffered = [1e15 * r["meas_energy_j"] for r in counted
+                  if r["template"] == "strongarm_comparator"]
+    assert (round(min(unbuffered)), round(max(unbuffered))) == (248, 271)
