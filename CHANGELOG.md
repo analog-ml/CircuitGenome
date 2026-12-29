@@ -55,6 +55,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ### Docs
 
+- 📝 The comparator, sample-and-hold and spec-sweep benchmarks are rerun on current code ([#571](https://github.com/analog-ml/CircuitGenome/pull/571)).
 - 📝 Every function's docstring names its parameters and result, and a test keeps it so ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 📝 Comments and counts that no longer matched the code are corrected ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 📝 The sizing theory page gives the Cc rule the sizer uses and a tested example ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
