@@ -836,7 +836,11 @@ that.
   run from ``vdd!``, which may be higher.  In the spec, ``vdd`` is the input
   supply and the optional ``vaux`` the error amplifier's rail
   (:attr:`~circuitgenome.sizer.ldo.models.LdoSpec.ea_vdd`).  Think of a water
-  tower: the valve's handle must be turned from above the water line.
+  tower: the valve's handle must be turned from above the water line.  A
+  PMOS-pass LDO has no ``vin``: its pass device draws from ``vdd!`` itself,
+  so the whole LDO runs from ``vdd``, and the sizer and the bench both leave
+  ``vaux`` out for it
+  (:meth:`~circuitgenome.sizer.ldo.models.LdoSpec.without_unused_vaux`).
 - **The other input.**  A follower does not invert: a higher gate means a
   higher output.  So ``fb`` drives the error amplifier's inverting input,
   where the PMOS templates use the non-inverting one.

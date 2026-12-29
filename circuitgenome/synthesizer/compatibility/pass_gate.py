@@ -24,7 +24,13 @@ from ..models import ModuleVariant, TopologyTemplate
 
 
 def _gated_by(variant: ModuleVariant, port: str) -> str | None:
-    """The type of the variant's device whose gate is ``port``, or ``None``."""
+    """The type of the variant's device whose gate is ``port``, or ``None``.
+
+    :param variant: the variant to look in.
+    :param port: the name of the port the gate must be on.
+    :returns: the type of the first such device (``"nmos"``/``"pmos"``), or
+        ``None`` when no device has its gate on ``port``.
+    """
     return next((d.type for d in variant.devices if d.terminals.get("g") == port), None)
 
 
@@ -34,14 +40,16 @@ def is_pass_gate_buffer_compatible(topology: TopologyTemplate,
     device down.
 
     :param topology: the wiring template.
-    :param variant_map: the combination's variants by slot name.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
     :returns: ``False`` when an ``output_stage`` slot drives a ``pass_device``
         slot's gate net and the follower's signal device and the pass device
-        are of different types; ``True`` otherwise.
+        are of different types; ``True`` otherwise, and while ``variant_map``
+        does not hold both slots.
     """
     by_category = {s.category: s.name for s in topology.slots}
     pass_slot, buffer_slot = by_category.get("pass_device"), by_category.get("output_stage")
-    if pass_slot is None or buffer_slot is None:
+    if pass_slot not in variant_map or buffer_slot not in variant_map:
         return True
     gate_net = topology.slot_connections(pass_slot).get("gate")
     if topology.slot_connections(buffer_slot).get("out") != gate_net:

@@ -43,7 +43,15 @@ def _edge_slew(t, vo, vdd) -> float | None:
     (three-stage edges read ~8 % high off that jump), and near the target the
     input stage leaves saturation and the loop pulls the output in -- as do
     the overshoot and ringing past it (a two-stage edge ramping at ~6 V/µs
-    read 10 V/µs off its undershoot)."""
+    read 10 V/µs off its undershoot).
+
+    :param t: the time in s of each sample of one pulse half.
+    :param vo: the output in V at each of those samples.
+    :param vdd: the supply voltage in V.
+    :returns: the slew rate in V/s; ``None`` for fewer than four samples, an
+        edge that moves less than 5 % of the supply, or one with no window
+        inside the measurement range.
+    """
     if len(t) < 4:
         return None
     swing = vo[-1] - vo[0]
@@ -78,7 +86,14 @@ def _follows_pulse(v_rise, v_fall, step) -> bool:
 
     The wrong feedback polarity is positive feedback: the output starts at the
     CM (the ``.op`` sits on the unstable equilibrium) and then latches to a rail
-    instead, and that collapse would otherwise be read as a fast edge."""
+    instead, and that collapse would otherwise be read as a fast edge.
+
+    :param v_rise: the output samples in V over the pulse's rising half.
+    :param v_fall: the output samples in V over its falling half.
+    :param step: the pulse's height in V.
+    :returns: ``True`` when the output followed both halves; ``False`` also
+        when either half has no sample.
+    """
     if len(v_rise) == 0 or len(v_fall) == 0:
         return False
     return (v_rise.max() - v_rise[0] >= 0.5 * step
@@ -99,7 +114,12 @@ def _oscillates(v, step) -> bool:
     the half's last sample, so it would read an edge against wherever the
     oscillation happens to be (one such design read +66 %).  An edge still
     creeping one way to its final level travels no more than its net change,
-    so a slow design whose window ends early is not mistaken for one."""
+    so a slow design whose window ends early is not mistaken for one.
+
+    :param v: the output samples in V over one pulse half.
+    :param step: the pulse's height in V.
+    :returns: ``True`` when the half's last fifth still oscillates.
+    """
     tail = v[int(0.8 * len(v)):]
     travel = float(np.abs(np.diff(tail)).sum())
     return travel - abs(float(tail[-1] - tail[0])) > _SR_OSC * step
@@ -108,7 +128,12 @@ def _oscillates(v, step) -> bool:
 def _sr_window(vdd, sr_hint: float | None) -> float:
     """Pulse half-width (s) for a slew rate of about ``sr_hint``: 3× the time
     the 0.3·Vdd step takes at that rate, so a design slewing at ≥ 1/3 of it
-    completes its transition (default 1 µs without a hint)."""
+    completes its transition (default 1 µs without a hint).
+
+    :param vdd: the supply voltage in V.
+    :param sr_hint: the slew rate to expect in V/s, or ``None``.
+    :returns: the half-width in s, at least 60 ns with a hint.
+    """
     return max(3.0 * 0.3 * vdd / sr_hint, 60e-9) if sr_hint else 1e-6
 
 
@@ -144,6 +169,15 @@ def _measure_sr(bench: Bench, polarity=None, sr_hint: float | None = None):
     cascode out of saturation (rising edges read 30-85 % slow).  Centring
     halves that excursion, so the edges measure slewing rather than the
     input common-mode range.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param polarity: the ``(non-inverting, inverting)`` input ports the AC
+        bench detected, tried first; ``None`` tries both assignments.
+    :param sr_hint: the spec's slew-rate target in V/s, which sizes the
+        first pulse; ``None`` uses a 1 µs pulse half.
+    :returns: the slew rate in V/s, or ``None`` when no pulse passed its
+        checks.
     """
     topo, vdd = bench.topo, bench.vdd
     pulse = _measure_sr_fd if topo.fd else _measure_sr_se
@@ -158,7 +192,16 @@ def _measure_sr(bench: Bench, polarity=None, sr_hint: float | None = None):
 def _measure_sr_se(bench: Bench, pols, t_edge):
     """One SE unity-buffer pulse of half-width ``t_edge`` (s), trying the
     polarities ``pols`` in turn → ``(slew rate, polarity)``, or
-    ``(None, None)`` when every polarity is rejected (see :func:`_measure_sr`)."""
+    ``(None, None)`` when every polarity is rejected (see :func:`_measure_sr`).
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param pols: the ``(non-inverting, inverting)`` input-port pairs to try,
+        in order.
+    :param t_edge: the pulse's half-width in s.
+    :returns: ``(slew rate, polarity)``: the slower of the two edges in V/s
+        and the pair it was measured with, or ``(None, None)``.
+    """
     topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     step = 0.3 * vdd
     t0 = 0.02 * t_edge                     # settle margin before the step
@@ -200,6 +243,15 @@ def _measure_sr_fd(bench: Bench, pols, t_edge):
     output moves 0.3·Vdd — the same excursion as the SE unity-buffer step.  One
     pulse of half-width ``t_edge`` (s), trying the polarities ``pols`` in turn;
     :func:`_measure_sr` sizes the window and runs it twice.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param pols: the ``(non-inverting, inverting)`` input-port pairs to try,
+        in order.
+    :param t_edge: the pulse's half-width in s.
+    :returns: ``(slew rate, polarity)``: the slowest of the four edges in
+        V/s and the pair it was measured with, or ``(None, None)`` when
+        every polarity is rejected.
     """
     topo, vdd, vcm = bench.topo, bench.vdd, bench.vcm
     step = 0.3 * vdd

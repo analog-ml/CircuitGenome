@@ -69,7 +69,7 @@ from .error_amp import (
     swing_misses,
 )
 from .load_step import coupled_droop, droop
-from .loop import loop_readings, node_drive, quiescent_levels, to_db
+from .loop import VIN, input_supply, loop_readings, node_drive, quiescent_levels, to_db
 from .reach import dropout, output_error, resistor_load_reach
 from .models import LDO_METRICS, LdoSpec
 from .pass_device import (
@@ -171,6 +171,8 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
         builds it.
     :param tech: the technology; it must have a gm/Id table.
     :param spec: the LDO spec; its ``ibias`` is where the bias current starts.
+        Its ``vaux`` is left out for an LDO with no ``vin`` net
+        (:meth:`~.models.LdoSpec.without_unused_vaux`).
     :param intent: the sizer's design choices; ``None`` for its own rules.
     :param error_amp: the circuit's recognised error amplifier
         (:func:`~circuitgenome.sizer.opamp.embedded.recognize_embedded_opamp`),
@@ -196,6 +198,7 @@ def size_ldo(circuit: SynthesizedCircuit, tech: TechParams, spec: LdoSpec, *,
     if not getattr(tech, "gmid_lut", None):
         raise UnsupportedTechError(
             f"LDO sizing needs a gm/Id table; technology '{tech.name}' has none.")
+    spec = spec.without_unused_vaux(input_supply([d for _, d in circuit.devices]) == VIN)
     intent = intent or LdoIntent()
     error_amp = error_amp or recognize_embedded_opamp(circuit)
     model = GmIdModel(tech, GmIdLut(tech.gmid_lut),

@@ -20,7 +20,7 @@ Two groups of ``load`` variants declare a *mandatory* port whose net
 assignment depends on which of these rules applies:
 
 - ``folded_cascode_load_*_input_single_output`` and
-  ``telescopic_cascode_load_{pmos,nmos}`` declare ``out`` as
+  ``telescopic_cascode_load_*`` declare ``out`` as
   ``role: output`` (mandatory) and ``out1``/``out2`` as ``role: optional``
   (unused -- those branches have no separate cascode-output device). In a
   ``fully_differential`` topology, ``out`` is never wired by
@@ -77,6 +77,14 @@ def is_output_type_compatible(
     ``load`` is the only slot with an ``output_cardinality`` tag; a load with
     no tag (``None``), or a template with no ``load`` slot (a comparator), is
     compatible with every topology.
+
+    :param topology: the wiring template.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
+    :returns: ``False`` when the load is tagged ``"single"`` and the template
+        is not ``single_ended``, or tagged ``"differential"`` and the
+        template is not ``fully_differential``; ``True`` otherwise, and
+        while ``variant_map`` holds no ``load``.
     """
     load = variant_map.get("load")
     if load is None or load.output_cardinality is None:

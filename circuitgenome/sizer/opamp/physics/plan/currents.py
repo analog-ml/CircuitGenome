@@ -63,6 +63,11 @@ def _cascode_load_current_plan(
 
     Simple loads (nothing stacked on the pair drains) return ``{}`` and keep
     the generic rule.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param spec: the spec, read for the bias current ``ibias`` in A.
+    :returns: ref -> drain current in A for every ``load`` device, or ``{}``
+        for a load with no cascode on the pair's drains.
     """
     load = [d for d in slot_transistors.get("load", [])
             if d.type in ("nmos", "pmos")]
@@ -104,6 +109,11 @@ def _cmfb_current_plan(
       (same gate, same type).
 
     Returns ``{}`` when there is no CMFB.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param spec: the spec, read for the bias current ``ibias`` in A.
+    :returns: ref -> drain current in A for every ``cmfb`` device whose
+        current the rules above settle.
     """
     devs = [d for d in slot_transistors.get("cmfb", []) if d.type in ("nmos", "pmos")]
     tails = [d for d in devs if d.terminals.get("g", "").startswith("net_bias")]
@@ -135,7 +145,16 @@ def assign_ids(
     all_transistors: dict[str, tuple[Device, str]],
     spec: SizingSpec,
 ) -> dict[str, float]:
-    """Assign quiescent IDS to each transistor from KCL + spec.ibias."""
+    """Assign quiescent IDS to each transistor from KCL + spec.ibias.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param all_transistors: ref -> ``(device, owning slot)``, each device
+        once.
+    :param spec: the spec, read for the bias current ``ibias`` in A and the
+        second- and third-stage current ratios.
+    :returns: ref -> quiescent drain current in A, for every device of
+        ``all_transistors``.
+    """
     ids_2 = spec.ibias * spec.second_stage_current_ratio
     cascode_load = _cascode_load_current_plan(slot_transistors, spec)
     cmfb = _cmfb_current_plan(slot_transistors, spec)

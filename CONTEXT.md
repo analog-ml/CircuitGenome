@@ -1,7 +1,8 @@
 # CircuitGenome — Ubiquitous Language
 
 Shared vocabulary across synthesis, recognition, and gm/Id sizing of
-operational-amplifier topologies and low-dropout regulators. Terms are grouped
+operational-amplifier topologies and the other circuit types (see *Circuit
+types*). Terms are grouped
 by area; the amplifier **stage** roles especially pin down where positional and
 structural notions are easy to conflate.
 
@@ -24,19 +25,22 @@ voltage regulator.
 **Comparator**:
 A clocked circuit that decides, once per clock period, whether `inp` is above
 `inn`, and drives `outp`/`outn` to opposite rails accordingly. CircuitGenome's
-is the **StrongARM** latch: a clocked tail switch, an input pair, a
-cross-coupled latch and reset switches. A decision that does not follow the
+are the **StrongARM** latch (a clocked tail switch, an input pair, a
+cross-coupled latch and reset switches) and the **double-tail** comparator,
+which splits that stack into a preamp and a latch stage, each on a clocked
+tail of its own. A decision that does not follow the
 input's sign is a **wrong decision**, which fails the design whatever its
 metrics.
 _Avoid_: Latch (the latch is one block of it), sense amplifier.
 
 **VCO** (voltage-controlled oscillator):
 A circuit whose output oscillates at a frequency set by a control voltage
-`vctrl`. CircuitGenome's is the **current-starved ring**: an odd number of
+`vctrl`. CircuitGenome's are the **current-starved ring**, an odd number of
 inverters in a loop, each one's current limited by starving transistors that
-`vctrl` gates. A ring whose output does not swing rail to rail at both ends of
-the control range **does not oscillate**, which fails the design whatever its
-metrics.
+`vctrl` gates, and the **differential ring**, whose stages are differential
+pairs and which may have an even number of them. A ring whose output does not
+swing rail to rail at both ends of the control range **does not oscillate**,
+which fails the design whatever its metrics.
 _Avoid_: Ring (without "VCO": a ring is its structure), oscillator (an LC or
 relaxation oscillator is another type).
 
@@ -133,13 +137,15 @@ _Avoid_: Hold step, charge injection (the cause, not the figure).
 
 **Error amplifier**:
 The LDO's amplifier: compares the fed-back fraction of `vout` with `vref` and
-drives the pass device's gate. In CircuitGenome it is a one-stage op-amp, built
-from the op-amp's own blocks and sized by the op-amp sizer.
+drives the pass device's gate. In CircuitGenome it is a one-stage or a
+two-stage op-amp, built from the op-amp's own blocks and sized by the op-amp
+sizer.
 _Avoid_: Op-amp (in prose about an LDO — it is the LDO's error amplifier).
 
 **Pass device**:
-The LDO's big PMOS between the supply and `vout`: the valve whose gate sets how
-much current flows to the output. The `pass_device` slot.
+The LDO's big transistor between the supply and `vout`: the valve whose gate
+sets how much current flows to the output. A PMOS, or an NMOS source follower
+in the `*_nmos_pass` templates. The `pass_device` slot.
 _Avoid_: Pass transistor (fine in prose, but the slot is `pass_device`), power
 transistor.
 

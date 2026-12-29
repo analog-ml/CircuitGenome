@@ -46,13 +46,17 @@ def is_pump_branch_valid(topology: TopologyTemplate,
     branch's current.
 
     :param topology: the wiring template.
-    :param variant_map: the combination's variants by slot name.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
     :returns: ``False`` when a slot named ``up_*`` or ``down_*`` holds a
         variant whose output is not a single type of transistor, or not the
-        type its branch needs; ``True`` otherwise.
+        type its branch needs; ``True`` otherwise.  A slot ``variant_map``
+        does not hold is not checked.
     """
     for slot in topology.slots:
         needed = BRANCH_DEVICE_TYPE.get(slot.name.split("_")[0])
-        if needed is not None and output_device_types(variant_map[slot.name]) != {needed}:
+        variant = variant_map.get(slot.name)
+        if needed is not None and variant is not None \
+                and output_device_types(variant) != {needed}:
             return False
     return True

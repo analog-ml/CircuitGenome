@@ -100,7 +100,12 @@ _PROGRESS_EVERY = 25
 
 
 def _normalize_reason(detail: str) -> str:
-    """Collapse numerals to ``#`` so identical failure classes aggregate."""
+    """Collapse numerals to ``#`` so identical failure classes aggregate.
+
+    :param detail: a rejected candidate's reason text.
+    :returns: the text with every number replaced by ``#``, cut to 160
+        characters; ``"(no detail)"`` for an empty text.
+    """
     return re.sub(r"[-+]?\d+\.?\d*([eE][-+]?\d+)?", "#", detail)[:160] or "(no detail)"
 
 
@@ -589,7 +594,16 @@ def _candidates(topology: TopologyTemplate, modules: dict,
                 ) -> Iterator[tuple[int, str, dict[str, str], SynthesizedCircuit]]:
     """Yield ``(index, flat netlist text, variant names, circuit)`` per valid
     circuit: the netlist for the circuit types sized from text, the circuit
-    for those sized from it (an LDO)."""
+    for those sized from it (every type but the op-amp).
+
+    :param topology: the topology template to enumerate.
+    :param modules: slot category -> the module variants that can fill it.
+    :param limit: yield at most this many circuits; ``None`` yields all.
+    :param include_infeasible: also yield the variants tagged
+        ``bias_infeasible``.
+    :yields: ``(index from 1, flat netlist text, slot name -> variant name,
+        synthesized circuit)``, in enumeration order.
+    """
     gen = enumerate_circuits(
         topology, modules, config={"include_infeasible": include_infeasible})
     for i, circuit in enumerate(islice(gen, limit), start=1):
@@ -602,6 +616,13 @@ def _outcomes(items: Iterator, worker, workers: int) -> Iterator[_Outcome]:
 
     Chunked submission keeps memory flat on huge enumerations (the netlist
     texts of at most one chunk are alive at a time).
+
+    :param items: the candidates (:func:`_candidates`).
+    :param worker: a picklable function that evaluates one candidate and
+        returns its :class:`_Outcome`.
+    :param workers: the number of worker processes; 1 or less runs in this
+        process.
+    :yields: each candidate's outcome, in the order of ``items``.
     """
     if workers <= 1:
         for item in items:
@@ -711,7 +732,23 @@ def write_sized_netlist(directory: Path, name: str, sized_text: str,
 
 
 def _write_report(report: DesignReport, output_dir: Path) -> None:
+    """Write a design report as ``report.json``.
+
+    Each template numbers its circuits from ``circuit_0001``, so a best point
+    is named ``<template>/<circuit>``: the folder its netlist is written in,
+    and its name there.
+
+    :param report: the run's report.
+    :param output_dir: the run's output folder; it must exist.
+    :returns: nothing.
+    """
     def _solution(s: DesignSolution) -> dict:
+        """One accepted design as a JSON-ready dict.
+
+        :param s: the accepted design.
+        :returns: its fields; an infinite ``worst_margin`` (no spec
+            constrains it) becomes ``None``.
+        """
         d = asdict(s)
         if d["worst_margin"] == float("inf"):  # unconstrained → not valid JSON
             d["worst_margin"] = None
@@ -724,7 +761,7 @@ def _write_report(report: DesignReport, output_dir: Path) -> None:
         "unverified_specs": report.unverified_specs,
         "runtime_s": report.runtime_s,
         "templates": {name: asdict(st) for name, st in report.stats.items()},
-        "best_points": {crit: s.name for crit, s in report.best_points.items()},
+        "best_points": {crit: f"{s.topology}/{s.name}" for crit, s in report.best_points.items()},
         "solutions": [_solution(s) for s in report.solutions],
     }
     (output_dir / "report.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")

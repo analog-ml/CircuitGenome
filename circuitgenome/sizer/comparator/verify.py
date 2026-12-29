@@ -555,7 +555,14 @@ def _noise_sources(body: list[str], ports: list[str], times: np.ndarray,
     :returns: the source lines; each is zero outside ``times``.
     """
     def net(name: str, copy: int) -> str:
-        """A body net as copy ``copy``'s deck sees it."""
+        """A body net as copy ``copy``'s deck sees it.
+
+        :param name: the net's name inside the comparator's body.
+        :param copy: the copy's number, from 0.
+        :returns: the net's name in the deck: an input or an output with the
+            copy's number after it, another port as the rig names it, and an
+            internal net inside the copy's instance, ``xdut<copy>``.
+        """
         if name in ("inp", "inn", "outp", "outn"):
             return f"{name}{copy}"
         return _NETMAP[name] if name in ports else f"xdut{copy}.{name}"

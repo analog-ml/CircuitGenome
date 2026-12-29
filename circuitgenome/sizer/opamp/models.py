@@ -32,6 +32,8 @@ class SizingSpec:
     :param cl: Output load capacitance in F.
     :param second_stage_current_ratio: Second-stage quiescent current as a
         multiple of ``ibias``  (``iDS_2 = ratio × ibias``). Default 2.0.
+    :param third_stage_current_ratio: Third-stage quiescent current as a
+        multiple of ``ibias``  (``iDS_3 = ratio × ibias``). Default 5.0.
     :param gain_min_db: Minimum open-loop DC gain in dB.
     :param gbw_min_hz: Minimum unity-gain bandwidth in Hz.
     :param phase_margin_min_deg: Minimum phase margin in degrees.
@@ -72,12 +74,18 @@ class SizingSpec:
 
     @property
     def vcm(self) -> float:
-        """Input common mode: ``vcm_v`` when set, else the supply midpoint."""
+        """Input common mode: ``vcm_v`` when set, else the supply midpoint.
+
+        :returns: the level in V.
+        """
         return (self.vdd + self.vss) / 2.0 if self.vcm_v is None else self.vcm_v
 
     @property
     def vout_level(self) -> float:
-        """Single-ended output level: ``vout_level_v`` when set, else :attr:`vcm`."""
+        """Single-ended output level: ``vout_level_v`` when set, else :attr:`vcm`.
+
+        :returns: the level in V.
+        """
         return self.vcm if self.vout_level_v is None else self.vout_level_v
 
     def rail_v(self, net: str) -> float:

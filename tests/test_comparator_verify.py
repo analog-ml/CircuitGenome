@@ -627,7 +627,7 @@ def test_docs_comparator_sizing_sky130_example():
                                    SKY130, SKY130_SPEC)
     p = result.metrics
     assert (round(p["delay_s"] * 1e12), round(p["energy_j"] * 1e15, 1),
-            round(p["offset_sigma_v"] * 1e3, 2)) == (218, 25.2, 8.40)
+            round(p["offset_sigma_v"] * 1e3, 2)) == (218, 27.9, 8.40)
     assert (round(measured["delay_s"] * 1e12), round(measured["energy_j"] * 1e15, 1),
             round(measured["offset_sigma_v"] * 1e3, 2)) == (294, 46.1, 8.79)
     assert all(m >= 0 for m in normalized_margins(measured, SKY130_SPEC, COMPARATOR_METRICS).values())

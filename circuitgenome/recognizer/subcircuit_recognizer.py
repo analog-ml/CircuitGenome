@@ -25,7 +25,7 @@ previous level's pass. Multiple parent structures may share the same child
 **Non-exclusive level-0 pass.** Patterns with no children and
 ``exclusive=False`` run in a single pass using the original algorithm — every
 assignment is accepted regardless of exclusive device claims. This preserves
-backward compatibility with the 34 MVP composite patterns.
+backward compatibility with the composite patterns of the first (MVP) library.
 
 See :class:`~circuitgenome.recognizer.models.PatternDef` for field semantics.
 """
@@ -58,6 +58,13 @@ HookFn = Callable[[dict[str, Device], dict[str, str], ParsedNetlist], "HookMatch
 
 
 def _load_file(path: Path, key: str = "patterns") -> list[PatternDef]:
+    """Read the patterns of one YAML pattern file.
+
+    :param path: The YAML file.
+    :param key: The top-level key that holds the file's pattern list.
+    :returns: One :class:`~circuitgenome.recognizer.models.PatternDef` per
+              entry, in file order.
+    """
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
     return [
@@ -219,6 +226,17 @@ def _find_assignments(
     ways_by_device_set: dict[frozenset[str], list[dict[str, Device]]] = {}
 
     def backtrack(i: int, assignment: dict[str, Device], used: set[str]) -> Iterator[dict[str, Device]]:
+        """Bind the template devices from position ``i`` on, every way that
+        keeps ``same_net`` satisfied.
+
+        :param i: Index in ``pattern.devices`` of the next template device
+                  to bind.
+        :param assignment: The ``template_ref -> Device`` bindings made so
+                           far; changed in place and restored on return.
+        :param used: Refs of the netlist devices already bound; changed in
+                     place and restored on return.
+        :yields: A copy of each complete assignment reached.
+        """
         if i == len(pattern.devices):
             yield dict(assignment)
             return
@@ -254,6 +272,12 @@ def _compute_levels(patterns: list[PatternDef]) -> dict[str, int]:
     memo: dict[str, int] = {}
 
     def level(name: str) -> int:
+        """The level of one pattern, worked out once and remembered.
+
+        :param name: The pattern's name.
+        :returns: ``0`` when it has no children, else one more than its
+                  highest child's level.
+        """
         if name in memo:
             return memo[name]
         p = by_name[name]
@@ -381,7 +405,7 @@ def recognize(
        previous level's results).
     3. **Non-exclusive level-0 pass** — run all non-exclusive, children-less
        patterns in a single pass (the original MVP algorithm, backward-
-       compatible with the 34 existing composite patterns).
+       compatible with the composite patterns written for it).
 
     :param netlist: The parsed netlist to search,
                      typically :func:`~circuitgenome.recognizer.netlist_parser.parse`'s
@@ -393,7 +417,9 @@ def recognize(
               :class:`~circuitgenome.recognizer.models.RecognizedStructure` per
               accepted candidate (level-0 primitives, level-1+ composites, and
               MVP composites) and ``unrecognized_devices`` = every netlist
-              device that is not part of *any* accepted candidate's device set.
+              device that no functional candidate (one with a ``category``)
+              holds.  The primitives are left out of that: every device fits
+              one, so counting them would leave the list always empty.
               A candidate whose pattern fits its devices more than one way
               round carries the other ways as its
               :attr:`~circuitgenome.recognizer.models.RecognizedStructure.mirrors`.
@@ -453,15 +479,13 @@ def recognize(
 
     # Non-exclusive level-0 pass: MVP composites (no children, not exclusive)
     # These run the original single-pass algorithm unchanged.
-    claimed_refs = {d.ref for s in all_structures for d in s.devices}
     for pattern in [p for p in by_level.get(0, []) if not p.exclusive]:
         counter = instance_counters.setdefault(pattern.name, count())
         for ways in _find_assignments(pattern, netlist.devices):
             s = _structure_of(pattern, ways, netlist, [], counter)
-            if s is None:
-                continue
-            all_structures.append(s)
-            claimed_refs.update(d.ref for d in s.devices)
+            if s is not None:
+                all_structures.append(s)
 
-    unrecognized = [d for d in netlist.devices if d.ref not in claimed_refs]
+    in_a_block = {d.ref for s in all_structures if s.category is not None for d in s.devices}
+    unrecognized = [d for d in netlist.devices if d.ref not in in_a_block]
     return SubcircuitRecognitionResult(structures=all_structures, unrecognized_devices=unrecognized)

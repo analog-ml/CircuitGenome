@@ -64,6 +64,10 @@ class VcoSpec:
     phase_noise_offset_hz: float = 1.0e6
 
     def __post_init__(self):
+        """Reject an operating point that cannot work: a control range that
+        is empty or outside the rails, a non-positive load or frequency, an
+        empty frequency range, a linearity bound outside 0 to 1, or a
+        non-positive jitter bound or phase-noise offset."""
         if not 0.0 < self.vctrl_min < self.vctrl_max <= self.vdd:
             raise ValueError(f"A VCO needs 0 < vctrl_min < vctrl_max <= vdd; got "
                              f"{self.vctrl_min} V, {self.vctrl_max} V, vdd={self.vdd} V.")
@@ -85,7 +89,10 @@ class VcoSpec:
 
     @property
     def vss(self) -> float:
-        """The ground rail, 0 V: a VCO here runs from one supply."""
+        """The ground rail, 0 V: a VCO here runs from one supply.
+
+        :returns: the ground rail's voltage in V, always 0.
+        """
         return 0.0
 
 

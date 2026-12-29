@@ -39,8 +39,8 @@ sit off their body rail (issue #106).
 
 Usage::
 
-    python3 scripts/extract_tech.py                     # regenerate all built-in nodes
-    python3 scripts/extract_tech.py --node 45           # one node
+    python3 scripts/extract_tech.py                     # refit the square law of the PTM nodes
+    python3 scripts/extract_tech.py --node 45           # one PTM node
     python3 scripts/extract_tech.py --gm-id --node gf180mcu       # gm/Id LUT only
     python3 scripts/extract_tech.py --gate-caps --node gf180mcu   # add Cgs/Cgd to the LUT
     python3 scripts/extract_tech.py --iv --node gf180mcu          # I–V table only
@@ -52,6 +52,7 @@ Requires: ngspice on PATH, numpy.
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -287,39 +288,64 @@ def extract_body_effect(node: str) -> dict:
     return be
 
 
+#: What each fitted number of an nmos/pmos block is, for its comment.
+_DEVICE_COMMENTS = {
+    "mu_cox": "A/V²  (effective µ·Cox)",
+    "vth": "V",
+    "lam": "1/V",
+    "gamma": "√V   body-effect coefficient γ (issue #106)",
+    "phi": "V    surface potential 2φF",
+}
+
+
+def set_device_values(yml: Path, values: dict[str, dict[str, str]]) -> None:
+    """Set numbers in a tech YAML's ``nmos``/``pmos`` blocks and leave every
+    other line as it is.
+
+    A key the block has gets its new value in place, its comment kept.  A key
+    it lacks is added after its ``lam:`` line, or at the top of a block with no
+    ``lam:`` (a PDK node carries no square-law numbers).
+
+    :param yml: the tech YAML; it must have a block for each device.
+    :param values: device -> key -> the value as text; the keys are those of
+        :data:`_DEVICE_COMMENTS`.
+    """
+    lines = yml.read_text(encoding="utf-8").splitlines()
+    for dev, numbers in values.items():
+        start = next(i for i, line in enumerate(lines) if line.startswith(f"{dev}:"))
+        # The block runs to the next line that starts a top-level key.
+        end = next((i for i in range(start + 1, len(lines))
+                    if re.match(r"\w", lines[i])), len(lines))
+        at = {line.split(":")[0].strip(): i
+              for i, line in enumerate(lines[start:end], start) if ":" in line}
+        for key, value in numbers.items():
+            if key in at:
+                lines[at[key]] = re.sub(r":(\s*)\S+", rf":\g<1>{value}", lines[at[key]], count=1)
+        added = [f"  {f'{key}: {value}':<23}# {_DEVICE_COMMENTS[key]}"
+                 for key, value in numbers.items() if key not in at]
+        after = at.get("lam", start) + 1
+        lines[after:after] = added
+    yml.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def inject_body_effect_yaml(node: str, be: dict) -> None:
-    """Add/update ``gamma:``/``phi:`` in each nmos/pmos block of the tech YAML.
+    """Add or update ``gamma:``/``phi:`` in each nmos/pmos block of the tech YAML.
 
     Targets the *real* tech file (``tech_ptm45.yaml`` for PTM nodes,
     ``tech_gf180mcu.yaml`` / ``tech_sky130.yaml`` for the hand-maintained PDK
-    nodes), inserting the two keys just after each block's ``lam:`` line (or
-    replacing them in place on a re-run).  Like ``inject_gmid_lut_yaml`` this
+    nodes); see :func:`set_device_values`.  Like ``inject_gmid_lut_yaml`` this
     is a separate pass, so run it after the base (and ``--gm-id``) extraction.
+
+    :param node: the node, a key of :data:`NODES`.
+    :param be: device -> its ``gamma`` and ``phi`` (:func:`extract_body_effect`).
     """
     stem = NODES[node].get("out", f"ptm{node}")
     yml = _CONFIG / f"tech_{stem}.yaml"
     if not yml.exists():
         print(f"  {yml.name} not found; skipping γ/2φF inject")
         return
-    out: list[str] = []
-    block: str | None = None
-    for line in yml.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        indent = len(line) - len(line.lstrip())
-        if indent == 0 and stripped.endswith(":") and " " not in stripped[:-1]:
-            key = stripped[:-1]
-            block = key if key in ("nmos", "pmos") else None
-        if block in ("nmos", "pmos") and (
-                stripped.startswith("gamma:") or stripped.startswith("phi:")):
-            continue  # drop existing; re-emitted below
-        out.append(line)
-        if block in ("nmos", "pmos") and stripped.startswith("lam:"):
-            pad = " " * indent
-            out.append(f"{pad}gamma: {be[block]['gamma']:.4f}"
-                       f"          # √V   body-effect coefficient γ (issue #106)")
-            out.append(f"{pad}phi: {be[block]['phi']:.4f}"
-                       f"            # V    surface potential 2φF")
-    yml.write_text("\n".join(out) + "\n", encoding="utf-8")
+    set_device_values(yml, {dev: {"gamma": f"{fit['gamma']:.4f}", "phi": f"{fit['phi']:.4f}"}
+                            for dev, fit in be.items()})
 
 
 def extract(node: str) -> dict:
@@ -342,12 +368,33 @@ def extract(node: str) -> dict:
 
 
 def write_yaml(node: str, params: dict) -> Path:
+    """Write a PTM node's square-law fit to its tech YAML.
+
+    A node without a file gets a new one, its W/L/cap grid from :data:`NODES`.
+    A file that exists gets the fitted numbers and the extraction point only:
+    its table names, its other device parameters, its grid and its comments
+    come from other passes or were written by hand, so they stay.
+
+    :param node: the node, a key of :data:`NODES` with a model ``card``.
+    :param params: device -> its ``mu_cox``, ``vth`` and ``lam``
+        (:func:`extract`).
+    :returns: the path of the tech YAML.
+    """
     cfg = NODES[node]
-    n, p = params["nmos"], params["pmos"]
+    fitted = {dev: {"mu_cox": f"{fit['mu_cox']:.6e}", "vth": f"{fit['vth']:.4f}",
+                    "lam": f"{fit['lam']:.4f}"} for dev, fit in params.items()}
+    point = (f"# Extraction point: Vdd={cfg['vdd']} V, W={cfg['w_ext_um']} um, "
+             f"L={cfg['l_ext_um']} um")
     wmin, wmax, wstep = cfg["width"]
     lmin, lmax, lstep = cfg["length"]
     cmin, cmax, cstep = cfg["cap"]
     out = _CONFIG / f"tech_ptm{node}.yaml"
+    if out.exists():
+        set_device_values(out, fitted)
+        out.write_text(re.sub(r"(?m)^# Extraction point:.*$", point,
+                              out.read_text(encoding="utf-8")), encoding="utf-8")
+        return out
+    n, p = fitted["nmos"], fitted["pmos"]
     out.write_text(f"""\
 # {cfg['desc']}
 # Square-law parameters (mu_cox, vth, lam) EXTRACTED with ngspice from the BSIM4
@@ -355,21 +402,21 @@ def write_yaml(node: str, params: dict) -> Path:
 # Source: ASU Predictive Technology Model (PTM), https://ptm.asu.edu
 #   W. Zhao, Y. Cao, "New Generation of Predictive Technology Model for
 #   Sub-45nm Design Exploration," ISQED 2006.  Mirror: https://mec.umn.edu/ptm
-# Extraction point: Vdd={cfg['vdd']} V, W={cfg['w_ext_um']} um, L={cfg['l_ext_um']} um
+{point}
 #   (effective square-law fit; mu_cox/lam are bias/length dependent).
 name: ptm{node}_hp
 description: "{cfg['desc']}"
 spice_model: models/{cfg['card']}   # BSIM4 card for SPICE verification
 
 nmos:
-  mu_cox: {n['mu_cox']:.6e}   # A/V²  (effective µn·Cox)
-  vth: {n['vth']:.4f}            # V
-  lam: {n['lam']:.4f}            # 1/V
+  mu_cox: {n['mu_cox']}   # A/V²  (effective µn·Cox)
+  vth: {n['vth']}            # V
+  lam: {n['lam']}            # 1/V
 
 pmos:
-  mu_cox: {p['mu_cox']:.6e}   # A/V²  (effective µp·Cox)
-  vth: {p['vth']:.4f}           # V
-  lam: {p['lam']:.4f}            # 1/V
+  mu_cox: {p['mu_cox']}   # A/V²  (effective µp·Cox)
+  vth: {p['vth']}           # V
+  lam: {p['lam']}            # 1/V
 
 width:
   min: {wmin}
@@ -906,7 +953,11 @@ def main() -> None:
             print(f"{node}nm gm/Id LUT: {data['l_axis'].size} lengths × "
                   f"{ax.size} gm/Id points [{ax[0]}..{ax[-1]}/V]  ->  {path.name}")
         return
-    for node in nodes:
+    # The square-law fit is for the PTM nodes: a PDK node has no model card and
+    # sizes from its gm/Id table alone.
+    if args.node and "card" not in NODES[args.node]:
+        ap.error(f"{args.node} has no square-law fit; name a pass, e.g. --gm-id")
+    for node in (n for n in nodes if "card" in NODES[n]):
         params = extract(node)
         path = write_yaml(node, params)
         n, p = params["nmos"], params["pmos"]

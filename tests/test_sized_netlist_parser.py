@@ -123,3 +123,53 @@ x1 d g s b sky130_fd_pr__pfet_01v8 W=3u L=0.5u
 def test_unknown_model_raises():
     with pytest.raises(ValueError):
         parse(".subckt s a b c d\nm1 a b c d bogus_model\n.ends")
+
+
+# ── Comments, continuation lines and upper case ─────────────────────────────
+def test_comment_lines_are_skipped():
+    """A ``*`` line is a comment, before the block or between its lines."""
+    parsed = parse("""\
+* a differential pair, written by hand
+.subckt diffpair in1 in2 outp outn tail vdd! gnd!
+* the two input devices
+m1 outp in1 tail gnd! nmos
+   * an indented comment
+m2 outn in2 tail gnd! nmos
+.ends
+""")
+    assert [d.ref for d in parsed.devices] == ["m1", "m2"]
+
+
+def test_a_continuation_line_carries_on_the_line_before():
+    """A ``+`` line adds its tokens to the line before it, past any comment."""
+    parsed = parse("""\
+.subckt diffpair in1 in2 outp outn tail
++ vdd! gnd!
+m1 outp in1 tail gnd! sky130_fd_pr__nfet_01v8
++ W=4u
+* the length comes next
++ L=0.15u
+.ends
+""")
+    assert parsed.external_ports == ["in1", "in2", "outp", "outn", "tail", "vdd!", "gnd!"]
+    assert parsed.devices[0].params == {"W": "4u", "L": "0.15u"}
+
+
+def test_a_continuation_line_with_nothing_before_it_is_refused():
+    with pytest.raises(ValueError, match="continues no line"):
+        parse("+ m1 a b c d nmos\n.subckt s a b c d\n.ends")
+
+
+def test_upper_case_netlists_parse_as_lower_case_ones():
+    """SPICE is case-insensitive: ``.SUBCKT``, ``.ENDS`` and ``NMOS`` are the
+    keywords and the model of the lower-case netlist."""
+    upper = parse("""\
+.SUBCKT DIFFPAIR in1 in2 outp outn tail vdd! gnd!
+M1 outp in1 tail gnd! NMOS W=4u L=0.15u
+M2 outn in2 tail gnd! NMOS W=4u L=0.15u
+.ENDS DIFFPAIR
+""")
+    assert upper.name == "DIFFPAIR"
+    assert [(d.ref, d.type) for d in upper.devices] == [("M1", "nmos"), ("M2", "nmos")]
+    names = {s.name for s in recognize(upper).structures}
+    assert "differential_pair_nmos" in names

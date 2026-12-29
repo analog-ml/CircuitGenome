@@ -56,6 +56,14 @@ def _node_cap_at(model: GmIdModel, dev: Device, s: TransistorSizing,
     does the swap).  The width is clamped to the PDK's widest single device
     unless ``capped`` is ``False`` (a device the geometry builds from
     parallel fingers).
+
+    :param model: the gm/Id device model.
+    :param dev: the device whose gate loads the node.
+    :param s: ``dev``'s sizing as it stands.
+    :param c_node: the node's capacitance in F at that sizing.
+    :param capped: keep the width at or under the widest single device.
+    :returns: a function from ``dev``'s gm in A/V to the node's capacitance
+        in F.
     """
     return node_cap_at(model, dev.type, s, c_node,
                        lambda w_um: model.cgs(dev.type, w_um, s.l_um),
@@ -85,6 +93,19 @@ def refine_rnmc_plan(
     ``hold_gm2`` caps gm2 at its sized value — for when raising it has broken
     the bias (the second stage's input also sets the first-stage output
     level), leaving Cc2 and gm3 as the knobs.
+
+    :param view: the circuit.
+    :param currents: its bias currents; ``gd_load_r`` is read for the stage
+        chain.
+    :param plan: the plan ``sizing`` was sized against, with both
+        compensation caps in pF.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec, read for the load capacitance in F
+        and the phase-margin target in degrees.
+    :param hold_gm2: cap gm2 at its sized value instead of the
+        weak-inversion ceiling.
+    :returns: ``(plan, changed)``: the plan with the new gm requirements in
+        A/V and Cc2 in pF, and whether the caller must re-size.
     """
     if not plan.cc_pf or not plan.cc2_pf:
         return plan, False
@@ -105,7 +126,7 @@ def refine_rnmc_plan(
     gm1, gm2, gm3 = chain.k_fs * stages[0].gm, stages[1].gm, stages[2].gm
     gm2_max = (gm2 if hold_gm2 else
                plan.model.gm_ceiling(ss[0].type, ss[1].ids_a, ss[1].l_um))
-    # gm3 floor: the table's weakest-inversion gm/Id, unless an earlier pass
+    # gm3 floor: the table's strongest-inversion (smallest) gm/Id, unless an earlier pass
     # already asked for less than the device delivers — then geometry has a
     # floor of its own (e.g. the output-swing gm/Id floor) and gm3 is there.
     gm3_min = float(plan.model.lut.gm_id_axis[0]) * ts[1].ids_a

@@ -392,11 +392,14 @@ STATE = LatchState(i_peak=100e-6, c_p=10e-15, c_x=30e-15, gm_pair=700e-6,
 
 
 def test_the_energy_is_what_the_reset_puts_back():
+    """In fJ, with 30 fF on each output and 10 fF on each internal node: one
+    output falls the whole way and the other dips a threshold; both internal
+    nodes fall the whole way, and come back to ``vdd`` or a threshold short."""
     vdd = SPEC.vdd
-    assert energy(STATE, SPEC) == pytest.approx(
-        30e-15 * vdd * (vdd + 0.7) + 10e-15 * vdd * (vdd + 0.5))
-    assert energy(replace(STATE, resets_internal=False), SPEC) == pytest.approx(
-        30e-15 * vdd * (vdd + 0.7) + 10e-15 * vdd * (vdd - 0.5))
+    outputs = 30 * vdd * (vdd + 0.7)
+    assert energy(STATE, SPEC) * 1e15 == pytest.approx(outputs + 2 * 10 * vdd * vdd)
+    assert energy(replace(STATE, resets_internal=False), SPEC) * 1e15 == pytest.approx(
+        outputs + 2 * 10 * vdd * (vdd - 0.5))
 
 
 def test_the_reset_time_is_the_slowest_node():
@@ -467,7 +470,7 @@ def test_docs_comparator_sizing_worked_example():
     assert (round(state.c_p * 1e15, 1), round(state.c_x * 1e15, 1)) == (1.9, 22.0)
     m = result.metrics
     assert (round(m["delay_s"] * 1e9, 2), round(m["energy_j"] * 1e15),
-            round(m["reset_s"] * 1e12)) == (1.6, 314, 986)
+            round(m["reset_s"] * 1e12)) == (1.6, 331, 986)
     # The input common-mode range the stack allows.
     assert (TAIL_VDS_MIN, round(m["input_cm_min_v"], 2), m["input_cm_max_v"]) == \
         (0.1, 0.75, 3.3)
@@ -507,7 +510,7 @@ def test_docs_comparator_sizing_worked_example():
     assert (round(b["m1_input_pair"].w_um, 1), round(b["mn1_latch"].w_um, 2),
             round(b["mp1_latch"].w_um, 2)) == (40.3, 0.85, 2.23)
     assert (round(b[TAIL].ids_a * 1e6, 1), round(bounded.metrics["energy_j"] * 1e15),
-            round(bounded.metrics["offset_sigma_v"] * 1e3, 2)) == (32.1, 538, 3.38)
+            round(bounded.metrics["offset_sigma_v"] * 1e3, 2)) == (32.1, 703, 3.38)
     assert round(bounded.metrics["kickback_c"] * 1e15) == 80
     assert round(bounded.metrics["noise_sigma_v"] * 1e6) == 164
 

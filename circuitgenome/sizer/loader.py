@@ -22,6 +22,12 @@ def _validate_mosfets(
     supplies every operating-point voltage. Square-law techs (no
     ``gmid_lut``) require all three, with ``lam``/``mu_cox`` positive and the
     ``vth`` sign matching the polarity, so a bad fit can't be committed silently.
+
+    :param nmos: The NMOS process parameters read from the YAML.
+    :param pmos: The PMOS process parameters read from the YAML.
+    :param is_square_law: ``True`` for a tech without a gm/Id LUT, which
+        the square-law sizer sizes from these parameters.
+    :raises ValueError: When a parameter is missing or has the wrong sign.
     """
     if not is_square_law:
         # Only sanity-check a vth if one is present (it is optional here).
@@ -54,8 +60,9 @@ def load_tech(path: Path | str | None = None) -> TechParams:
 
     :param path: Path to the technology YAML file, or the short name of a
         built-in config (e.g. ``"ptm45"``, ``"generic"``, resolving to the
-        bundled ``tech_<name>.yaml``). Defaults to the built-in
-        ``tech_generic.yaml`` when ``None``.
+        bundled ``tech_<name>.yaml``). A file with that name is read instead
+        of the built-in config; a folder with that name is not. Defaults to
+        the built-in ``tech_generic.yaml`` when ``None``.
     :returns: Parsed :class:`~.models.TechParams`.
     :raises FileNotFoundError: If the given path does not exist and is not a
         built-in config name.
@@ -63,15 +70,22 @@ def load_tech(path: Path | str | None = None) -> TechParams:
     """
     if path is None:
         path = _BUILTIN_DIR / "tech_generic.yaml"
-    elif not Path(path).exists():
-        # Not a real path → treat as a built-in config name ("ptm45" → tech_ptm45.yaml).
-        builtin = _BUILTIN_DIR / f"tech_{Path(path).name}.yaml"
+    elif not Path(path).is_file():
+        # Not a file → treat as a built-in config name ("ptm45" → tech_ptm45.yaml).
+        # The whole path must be the name: "pdks/sky130" is a wrong path, not sky130.
+        builtin = _BUILTIN_DIR / f"tech_{Path(path)}.yaml"
         if builtin.exists():
             path = builtin
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     def _mosfet(d: dict) -> MosfetParams:
+        """Read one polarity's process parameters.
+
+        :param d: The YAML's ``nmos`` or ``pmos`` block; a key it omits
+            keeps the default of :class:`~.models.MosfetParams`.
+        :returns: The parameters, each number read as a float.
+        """
         return MosfetParams(
             vth=float(d["vth"]) if "vth" in d else None,
             mu_cox=float(d["mu_cox"]) if "mu_cox" in d else None,
@@ -85,6 +99,13 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         )
 
     def _grid(d: dict, min_key: str = "min", max_key: str = "max") -> GridSpec:
+        """Read one size grid.
+
+        :param d: The YAML's ``width`` or ``length`` block, in µm.
+        :param min_key: The key of the grid's smallest value.
+        :param max_key: The key of the grid's largest value.
+        :returns: The grid, with its step read from the ``step`` key.
+        """
         return GridSpec(
             min=float(d[min_key]),
             max=float(d[max_key]),
@@ -94,6 +115,13 @@ def load_tech(path: Path | str | None = None) -> TechParams:
     cap_d = data["cap"]
 
     def _resolve(rel: str | None) -> str | None:
+        """Make a file path from the YAML absolute.
+
+        :param rel: The path as written; a relative one is taken from the
+            folder of the technology file.
+        :returns: The absolute path, or ``None`` when ``rel`` is empty or
+            ``None``.
+        """
         if not rel:
             return None
         p = Path(rel)
@@ -102,7 +130,7 @@ def load_tech(path: Path | str | None = None) -> TechParams:
         return str(p)
 
     # Resolve relative to the config file's directory, as absolute paths:
-    # ngspice runs from its own temporary directory (verify.ngspice._ngspice).
+    # ngspice runs from its own temporary directory (spice.ngspice._ngspice).
     spice_model = _resolve(data.get("spice_model"))
     gmid_lut = _resolve(data.get("gmid_lut"))
     iv_table = _resolve(data.get("iv_table"))

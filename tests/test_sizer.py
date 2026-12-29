@@ -700,6 +700,24 @@ def test_impossible_gain_flagged_not_infeasible(two_stage_fbr):
     assert result.transistors  # a best-effort design is still produced
 
 
+@pytest.mark.parametrize("fbr_fixture", ["two_stage_fbr", "three_stage_rnmc_se_fbr"])
+@pytest.mark.parametrize("phase_margin_deg", [90.0, 100.0])
+def test_unreachable_phase_margin_flagged_not_a_crash(request, fbr_fixture, phase_margin_deg):
+    """A phase-margin target of 90° or more leaves a non-dominant pole no lag,
+    so no gm meets it.  Like an impossible gain it is sized to the most the
+    stage can give and flagged: 90° used to divide by zero, and a target
+    above 90° asked the stage for nothing at all."""
+    parsed, sr_result, fbr_result, topology = request.getfixturevalue(fbr_fixture)
+    spec = SizingSpec(vdd=5.0, vss=0.0, ibias=10e-6, cl=20e-12, gbw_min_hz=1e6,
+                      phase_margin_min_deg=phase_margin_deg)
+    result = size_circuit(parsed, sr_result, fbr_result, topology, _tech(), spec,
+                          time_limit_s=5.0)
+    assert result.transistors
+    assert result.margins["phase_margin_deg"] < 0
+    assert any("second-stage gm requirement exceeds the weak-inversion ceiling" in w
+               for w in result.warnings)
+
+
 # ---------------------------------------------------------------------------
 # End-to-end sizing: two_stage_opamp_fully_differential
 # ---------------------------------------------------------------------------

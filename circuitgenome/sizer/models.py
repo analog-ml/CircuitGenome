@@ -4,9 +4,10 @@ Data models for the Initial Sizing module (Layer 3).
 All structures are plain dataclasses that can be freely inspected or passed
 between pipeline stages.  These are the ones any circuit type shares: the
 technology, one transistor's sizing, a sizing's result, the form of a
-metric definition (:class:`MetricDef`) and the margin rules a measurement is
-judged by (:func:`normalized_margins`, :func:`worst_margin`).  Each circuit
-type's spec and table of metric definitions are in its own package:
+metric definition (:class:`MetricDef`), the margin rules a measurement is
+judged by (:func:`normalized_margins`, :func:`worst_margin`) and how a spec
+file's numbers are read (:func:`read_spec_numbers`).  Each circuit type's spec
+and table of metric definitions are in its own package:
 :mod:`circuitgenome.sizer.opamp.models`, :mod:`circuitgenome.sizer.ldo.models`.
 """
 from __future__ import annotations
@@ -17,9 +18,10 @@ from dataclasses import dataclass, field
 class UnsupportedTechError(ValueError):
     """Raised when a technology cannot be sized by the requested method.
 
-    Currently raised when a PTM/SPICE-model node has no gm/Id LUT: such nodes
-    must use the gm/Id pipeline, and the analytical (square-law) sizer is not a
-    valid fallback for them.
+    Raised when a PTM/SPICE-model node has no gm/Id LUT: such nodes must use
+    the gm/Id pipeline, and the analytical (square-law) sizer is not a valid
+    fallback for them.  The other circuit types' sizers raise it for a
+    technology without a table they need (gm/Id, I–V or PNP).
     """
 
 
@@ -90,8 +92,9 @@ class MosfetParams:
         Unlike ``mu_cox``, this is required by *neither* sizing path: both the
         square-law and gm/Id backends read it only for those capacitances.
     :param cdb: Drain-bulk junction capacitance per µm of gate width in F/µm,
-        at a mid-supply drain voltage. Only the RNMC phase-margin model reads
-        it, for the third stage's output behind an output buffer (issue #266).
+        at a mid-supply drain voltage. The op-amp's open-loop model reads
+        it for a stage's output behind an output buffer (issue #266) and for
+        a cascode node, and the comparator and VCO sizers for their nodes.
         ``None`` when the tech YAML omits it: drain capacitance is then not
         modelled.
     :param mismatch: How well two of these devices match
@@ -123,14 +126,25 @@ class GridSpec:
     step: float
 
     def snap(self, x: float) -> float:
-        """Snap ``x`` to ``step``, clamped to ``[min, max]``."""
+        """Snap ``x`` to ``step``, clamped to ``[min, max]``.
+
+        :param x: The value to snap, in the grid's unit (µm for W/L, pF
+            for cap).
+        :returns: The nearest multiple of ``step``, no lower than ``min``
+            and no higher than ``max``.
+        """
         v = round(x / self.step) * self.step
         return float(min(max(v, self.min), self.max))
 
     def snap_total(self, x: float) -> float:
         """Snap a *total* width ``x`` to ``step``, floored at ``min`` but not
         capped: the netlist splits one past ``max`` into parallel fingers of
-        at most ``max`` each (:attr:`TransistorSizing.fingers`)."""
+        at most ``max`` each (:attr:`TransistorSizing.fingers`).
+
+        :param x: The total width in µm.
+        :returns: The nearest multiple of ``step`` in µm, no lower than
+            ``min``.
+        """
         v = round(x / self.step) * self.step
         return float(max(v, self.min))
 
@@ -421,6 +435,31 @@ class MetricDef:
         :returns: the size of the limit, or 1 when the limit is 0.
         """
         return abs(getattr(spec, self.spec_field)) or 1.0
+
+
+def read_spec_numbers(data: dict, spec_class: type) -> dict:
+    """Turn the numbers a spec file holds as text into numbers.
+
+    YAML 1.1 reads an exponent as a number only when it follows a decimal
+    point and carries a sign, so ``20e-6`` and ``1.0e8`` load as text.
+
+    :param data: the spec file's keys and values; each key is a field of
+        ``spec_class``.
+    :param spec_class: the circuit type's spec dataclass.  A field it
+        declares as ``str`` keeps its text.
+    :returns: a copy of ``data`` with every other text value as a float; a
+        value that is not text is unchanged.
+    :raises ValueError: when a text value of a numeric field is not a number
+        (``20uA``, say).
+    """
+    numbers = dict(data)
+    for key, value in data.items():
+        if isinstance(value, str) and spec_class.__dataclass_fields__[key].type != "str":
+            try:
+                numbers[key] = float(value)
+            except ValueError:
+                raise ValueError(f"{key} must be a number, got {value!r}") from None
+    return numbers
 
 
 def normalized_margins(measured: dict[str, float | None], spec,

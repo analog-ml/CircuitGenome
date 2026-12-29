@@ -4,8 +4,8 @@ The square-law sizer (and gm/Id phase 1) only sized rail-referenced ``load``
 resistors; `resistor_bias`, `resistor_tail`, source-**degeneration** r1/r2, and
 the **compensation** nulling/series resistors kept the 1 kΩ netlist placeholder,
 mis-biasing those variants. This module sizes each per its role and reports the
-two metric effects (degeneration on gm1, resistor-tail output conductance on
-CMRR).
+three metric effects (degeneration on gm1, resistor-tail output conductance on
+CMRR, the CMFB sense resistors loading a fully-differential output).
 
 Sized values flow out through ``SizingResult.resistors`` and
 ``spice.netlist.inject_sizes`` replaces the placeholder, exactly like the load
@@ -254,6 +254,13 @@ def _bias_rail_target_v(rail_net: str, consumers: list[Device],
     Returns the mean over the derivable consumers (a shared rail with
     conflicting demands gets the compromise a single resistor can offer),
     or ``None`` when no consumer yields a level.
+
+    :param rail_net: the bias rail's net name.
+    :param consumers: every MOSFET outside the ``bias_gen`` slot.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec, read for the supply rails and the
+        input common mode.
+    :returns: the level in V, or ``None``.
     """
     targets: list[float] = []
     for dev in consumers:
@@ -288,6 +295,14 @@ def _stack_node_v(node: str, consumer: Device, mosfets: list[Device],
     mode, ``Vcm ∓ (|Vgs| - |Vdsat| - margin)``. Returns ``None`` when the
     stack cannot be traced (no device below, sizing missing, or wrong
     terminating rail).
+
+    :param node: the internal net the consumer's source sits on.
+    :param consumer: the device gated by the bias rail.
+    :param mosfets: the MOSFETs that may be in the stack under it.
+    :param sizing: ref -> the device's sizing.
+    :param spec: the performance spec, read for the supply rails and the
+        input common mode.
+    :returns: the level in V, or ``None``.
     """
     sign = 1.0 if consumer.type == "nmos" else -1.0
     vcm = spec.vcm

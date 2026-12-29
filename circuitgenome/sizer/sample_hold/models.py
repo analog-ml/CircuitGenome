@@ -41,8 +41,9 @@ class SampleHoldSpec:
         the input range.
     :param power_max_w: Maximum power in W.
     :raises ValueError: when the input range is empty or reaches a rail, a
-        time, a current, a capacitance or the tolerance is not positive, or
-        the acquisition bound is longer than ``t_track``.
+        time, a current, a capacitance or the tolerance is not positive,
+        the acquisition bound is longer than ``t_track``, or
+        ``pedestal_max_v`` is not positive.
     """
     vdd: float
     ibias: float
@@ -58,6 +59,11 @@ class SampleHoldSpec:
     power_max_w: float | None = None
 
     def __post_init__(self):
+        """Reject a spec no sample-and-hold can be sized for: an input range
+        that is empty or reaches a rail, a time, current, capacitance or
+        tolerance that is not positive, an acquisition bound longer than
+        the track phase, or a pedestal bound that is not positive (the hold
+        capacitor is sized as one over it)."""
         if not self.vss < self.vin_min < self.vin_max < self.vdd:
             raise ValueError(
                 f"A sample-and-hold needs 0 < vin_min < vin_max < vdd; got "
@@ -71,22 +77,33 @@ class SampleHoldSpec:
             raise ValueError(
                 f"The acquisition bound, {self.acquisition_time_max_s} s, is longer than "
                 f"the track phase, {self.t_track} s.")
+        if self.pedestal_max_v is not None and self.pedestal_max_v <= 0:
+            raise ValueError(f"pedestal_max_v = {self.pedestal_max_v} V must be positive.")
 
     @property
     def vss(self) -> float:
-        """The ground rail, 0 V: a sample-and-hold here runs from one supply."""
+        """The ground rail, 0 V: a sample-and-hold here runs from one supply.
+
+        :returns: the ground rail's voltage in V, always 0.
+        """
         return 0.0
 
     @property
     def vin_mid(self) -> float:
         """The middle of the input range in V, where the follower is sized
-        to rest."""
+        to rest.
+
+        :returns: the mean of ``vin_min`` and ``vin_max``, in V.
+        """
         return 0.5 * (self.vin_min + self.vin_max)
 
     @property
     def levels(self) -> tuple[float, float, float]:
         """The input voltages the range is read at, in V: its bottom, its
-        middle and its top."""
+        middle and its top.
+
+        :returns: ``(vin_min, vin_mid, vin_max)`` in V.
+        """
         return self.vin_min, self.vin_mid, self.vin_max
 
 

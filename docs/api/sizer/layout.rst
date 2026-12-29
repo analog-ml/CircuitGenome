@@ -46,7 +46,7 @@ pipelines share, ``gmid/`` and ``square_law/`` are the two pipelines, and
 
    circuitgenome/sizer/
    ├── __init__.py                  front door: every name the CLI and the designer import
-   ├── models.py                    TechParams, TransistorSizing, SizingResult, MetricDef, margins
+   ├── models.py                    TechParams, TransistorSizing, SizingResult, MetricDef, margins, spec numbers
    ├── loader.py                    load_tech
    ├── config/                      technology files: tech_*.yaml, gm/Id, I–V and PNP tables, model cards
    ├── pdk/                         vendored foundry libraries (gf180, sky130)
@@ -391,7 +391,7 @@ imports anything above it.
         ▼         ▼                        ▼
    models.py   loader.py                                data, technology loading
 
-Thirteen rules follow from it.
+These rules follow from it.
 
 1. **The toolbox knows no circuit type.**  ``models.py``, ``loader.py``,
    ``devices/``, ``network/`` and ``spice/`` import nothing from ``opamp/``.

@@ -36,6 +36,16 @@ def test_sr_level0_all_devices_recognized(sr):
     assert sr.unrecognized_devices == []
 
 
+def test_a_device_no_functional_pattern_covers_is_unrecognized():
+    """Every device fits a one-device primitive, so the primitives do not
+    count: a stray resistor between two floating nets is in no block."""
+    text = _NETLIST_PATH.read_text(encoding="utf-8")
+    assert text.count("\n.end") == 1
+    stray = text.replace("\n.end", "\nrstray float1 float2 1k\n.end")
+    unrecognized = recognize(parse(stray)).unrecognized_devices
+    assert [d.ref for d in unrecognized] == ["rstray"]
+
+
 def test_sr_multi_level_structure_forest(sr):
     names = {s.name for s in sr.structures}
 

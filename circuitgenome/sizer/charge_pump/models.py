@@ -57,6 +57,9 @@ class ChargePumpSpec:
     power_max_w: float | None = None
 
     def __post_init__(self):
+        """Reject a spec no pump can be sized for: an output range that is
+        empty or reaches a rail, or a current or pulse length that is not
+        positive."""
         if not self.vss < self.vout_min < self.vout_max < self.vdd:
             raise ValueError(
                 f"A charge pump needs 0 < vout_min < vout_max < vdd; got "
@@ -68,13 +71,19 @@ class ChargePumpSpec:
 
     @property
     def vss(self) -> float:
-        """The ground rail, 0 V: a charge pump here runs from one supply."""
+        """The ground rail, 0 V: a charge pump here runs from one supply.
+
+        :returns: the ground rail's voltage in V, always 0.
+        """
         return 0.0
 
     @property
     def vout_mid(self) -> float:
         """The middle of the output range in V, where the current error, the
-        pulse charges and the power are read."""
+        pulse charges and the power are read.
+
+        :returns: the mean of ``vout_min`` and ``vout_max``, in V.
+        """
         return 0.5 * (self.vout_min + self.vout_max)
 
 

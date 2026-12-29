@@ -74,8 +74,9 @@ class FilterSpec:
     :param power_max_w: Maximum power in W: supply current times ``vdd``.
     :raises ValueError: when ``f_cutoff_hz``, ``q`` or ``gain`` is not
         positive, ``response`` is neither of the two, the stopband frequency
-        is not on the side the filter holds back, or the passband frequency
-        is given for a low-pass or is not above a high-pass's cutoff.
+        is not on the side the filter holds back, the passband frequency
+        is given for a low-pass or is not above a high-pass's cutoff, or
+        ``gain_error_max_db`` is not positive.
     """
     vdd: float
     f_cutoff_hz: float
@@ -94,6 +95,11 @@ class FilterSpec:
     power_max_w: float | None = None
 
     def __post_init__(self):
+        """Reject a spec that describes no filter: a cutoff, ``q`` or gain
+        that is not positive, an unknown response, a stopband frequency on
+        the passing side of the cutoff, a passband frequency given for a
+        low-pass or not above a high-pass's cutoff, or a gain-error bound
+        that is not positive (the op-amp's gain is sized as one over it)."""
         for name in ("f_cutoff_hz", "q", "gain"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"A filter needs {name} > 0; got {getattr(self, name)}.")
@@ -114,27 +120,43 @@ class FilterSpec:
                 raise ValueError(
                     f"The passband frequency must be above the cutoff; got "
                     f"{self.passband_freq_hz} Hz against {self.f_cutoff_hz} Hz.")
+        if self.gain_error_max_db is not None and self.gain_error_max_db <= 0:
+            raise ValueError(
+                f"gain_error_max_db = {self.gain_error_max_db} dB must be positive.")
 
     @property
     def vss(self) -> float:
-        """The ground rail, 0 V: a filter here runs from one supply."""
+        """The ground rail, 0 V: a filter here runs from one supply.
+
+        :returns: the ground rail's voltage in V, always 0.
+        """
         return 0.0
 
     @property
     def vcm_v(self) -> float:
-        """The input's rest level in V: ``vcm`` when given, else mid-supply."""
+        """The input's rest level in V: ``vcm`` when given, else mid-supply.
+
+        :returns: the rest level in V.
+        """
         return self.vcm if self.vcm is not None else self.vdd / 2.0
 
     @property
     def highpass(self) -> bool:
-        """Whether the spec asks for a high-pass filter."""
+        """Whether the spec asks for a high-pass filter.
+
+        :returns: ``True`` for a high-pass spec, ``False`` for a low-pass
+            one.
+        """
         return self.response == HIGHPASS
 
     @property
     def stopband_hz(self) -> float:
         """Where the stopband attenuation is read, in Hz: ``stopband_freq_hz``
         when given, else :data:`STOPBAND_DECADES` from the cutoff, above it
-        for a low-pass and below it for a high-pass."""
+        for a low-pass and below it for a high-pass.
+
+        :returns: the stopband frequency in Hz.
+        """
         if self.stopband_freq_hz is not None:
             return self.stopband_freq_hz
         decades = -STOPBAND_DECADES if self.highpass else STOPBAND_DECADES
@@ -144,7 +166,10 @@ class FilterSpec:
     def passband_hz(self) -> float:
         """Where a high-pass filter's passband gain is read, in Hz:
         ``passband_freq_hz`` when given, else :data:`PASSBAND_DECADES` above
-        the cutoff."""
+        the cutoff.
+
+        :returns: the passband frequency in Hz.
+        """
         if self.passband_freq_hz is not None:
             return self.passband_freq_hz
         return self.f_cutoff_hz * 10.0 ** PASSBAND_DECADES

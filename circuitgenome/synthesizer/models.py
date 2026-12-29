@@ -119,7 +119,10 @@ class ModuleVariant:
     bias_infeasible: str | None = None
 
     def port_names(self) -> set[str]:
-        """Return the set of all port names on this variant."""
+        """Return the set of all port names on this variant.
+
+        :returns: the name of every port, ``optional`` ones included.
+        """
         return {p.name for p in self.ports}
 
 
@@ -131,15 +134,15 @@ class BiasLegLibrary:
     :func:`~circuitgenome.synthesizer.loader.load_bias_legs`; consumed by
     :func:`~circuitgenome.synthesizer.bias_construction.construct_bias_generation`.
     Device terminals use the template-local net names ``ibias``, ``pref``,
-    ``out``, ``vdd``, ``gnd`` (see the YAML header for the contract).
+    ``out``, ``mid``, ``vdd``, ``gnd`` (see the YAML header for the contract).
 
     :param reference: The master reference devices (always emitted).
     :param pref_branch: Devices deriving the PMOS-side reference gate
                         (emitted only when an instantiated leg references
                         ``pref``).
     :param legs: Maps each rail *kind* (``gate_vdd``, ``gate_gnd``,
-                 ``current_source``, ``current_sink``, ``tunable``) to its
-                 leg's device templates.
+                 ``current_source``, ``current_sink``, ``cascode_gnd``,
+                 ``cascode_vdd``, ``tunable``) to its leg's device templates.
     """
     reference: list[Device]
     pref_branch: list[Device]
@@ -172,13 +175,14 @@ class Connection:
 
 @dataclass
 class TopologyTemplate:
-    """A wiring blueprint for a complete op-amp topology.
+    """A wiring blueprint for a complete topology of any circuit type.
 
     Defines which module slots are required and how their ports connect to
     global nets and to each other.
 
     :param name: Unique identifier (e.g. ``two_stage_opamp_single_ended``).
-    :param config: Metadata dict — ``stages`` (int) and ``output_type`` (str).
+    :param config: Metadata dict, e.g. an op-amp's ``stages`` (int),
+                   ``output_type`` (str) and ``compensation_scheme`` (str).
     :param external_ports: Ordered list of top-level subcircuit port names.
     :param slots: All module slots in this topology.
     :param connections: Complete set of port-to-net wiring rules.
@@ -196,7 +200,12 @@ class TopologyTemplate:
     embeds: TopologyTemplate | None = None
 
     def slot_connections(self, slot_name: str) -> dict[str, str]:
-        """Return ``{port: global_net}`` for *slot_name*."""
+        """Return ``{port: global_net}`` for *slot_name*.
+
+        :param slot_name: the name of one of this template's slots.
+        :returns: the net each wired port of the slot connects to, keyed by
+            port name; empty for a slot with no connections.
+        """
         return {c.port: c.net for c in self.connections if c.slot == slot_name}
 
 

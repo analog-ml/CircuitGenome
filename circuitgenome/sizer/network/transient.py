@@ -124,6 +124,12 @@ class Network:
         self.n_nodes = len(self.nodes)
 
         def terminal(name: str) -> np.ndarray:
+            """Where one terminal of every transistor connects.
+
+            :param name: the terminal: ``"d"``, ``"g"``, ``"s"`` or ``"b"``.
+            :returns: the place in ``index`` of that terminal's net, one per
+                transistor in the order of ``refs``.
+            """
             return np.array([index[dev.terminals[name]] for _, dev, *_ in mosfets])
 
         self._drain, self._gate = terminal("d"), terminal("g")

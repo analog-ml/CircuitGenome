@@ -59,14 +59,16 @@ def is_source_gate_reachable(topology: TopologyTemplate,
     current sources' gate needs.
 
     :param topology: the wiring template.
-    :param variant_map: the combination's variants by slot name.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
     :returns: ``False`` when a ``current_sources`` slot's ``gate`` is on the
         first stage's output, the input pair is not of the type that level
-        suits, and the load does not fold; ``True`` otherwise.
+        suits, and the load does not fold; ``True`` otherwise, and while
+        ``variant_map`` does not hold all three slots.
     """
     sources = next((s.name for s in topology.slots if s.category == "current_sources"), None)
     input_pair, load = variant_map.get("input_pair"), variant_map.get("load")
-    if sources is None or input_pair is None or load is None:
+    if sources not in variant_map or input_pair is None or load is None:
         return True
     output_nets = {net for port, net in topology.slot_connections("load").items()
                    if port in LOAD_OUTPUT_PORTS}

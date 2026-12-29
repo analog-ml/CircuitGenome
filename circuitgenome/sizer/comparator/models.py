@@ -72,6 +72,10 @@ class ComparatorSpec:
     noise_max_v: float | None = None
 
     def __post_init__(self):
+        """Reject an operating point that cannot work: ``vcm`` outside the
+        rails, a non-positive overdrive or load, clock edges or a time bound
+        that do not fit in half a period, a non-positive offset, kickback or
+        noise bound, or a common-mode bound on the wrong side of ``vcm``."""
         if not 0.0 < self.vcm < self.vdd:
             raise ValueError(f"A comparator needs 0 < vcm < vdd; got vcm={self.vcm} V, "
                              f"vdd={self.vdd} V.")
@@ -100,12 +104,18 @@ class ComparatorSpec:
 
     @property
     def vss(self) -> float:
-        """The ground rail, 0 V: a comparator here runs from one supply."""
+        """The ground rail, 0 V: a comparator here runs from one supply.
+
+        :returns: the ground rail's voltage in V, always 0.
+        """
         return 0.0
 
     @property
     def half_period(self) -> float:
-        """Half the clock period in s: the time one decision, or one reset, has."""
+        """Half the clock period in s: the time one decision, or one reset, has.
+
+        :returns: ``0.5 / f_clk`` in s.
+        """
         return 0.5 / self.f_clk
 
 

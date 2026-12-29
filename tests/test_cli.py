@@ -9,6 +9,7 @@ from circuitgenome.synthesizer.synthesizer import enumerate_circuits
 from circuitgenome.synthesizer.netlist import to_flat_spice
 
 from tests.synthesized import (
+    ACTIVE_LOAD_TWO_STAGE,
     CASCODE_TAIL_TWO_STAGE,
     PLAIN_TWO_STAGE,
     RAILS_IN_SPICE_TWO_STAGE,
@@ -89,6 +90,43 @@ def test_recognize_unknown_topology(sample_netlist):
 
 _ROOT = Path(__file__).resolve().parent.parent
 _PTM_SPEC = _ROOT / "examples" / "two_stage_se_specs" / "spec_ptm45.yaml"
+
+
+@pytest.mark.parametrize("command", [
+    ["recognize"],
+    ["size", "--topology", "two_stage_opamp_single_ended", "--spec", str(_PTM_SPEC)],
+])
+def test_a_netlist_the_parser_refuses_is_an_error_not_a_traceback(command, capsys, tmp_path):
+    """The parser's reason is printed as an error, and the command exits 1."""
+    path = tmp_path / "bad.ckt"
+    path.write_text(".subckt bad a b c d\nm1 a b c d bogus_model\n.ends\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main([command[0], str(path), *command[1:]])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("Error: ") and "bogus_model" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("marker, template, variants, topology", [
+    ("Recognized structures (61):", "two_stage_opamp_single_ended", ACTIVE_LOAD_TWO_STAGE, None),
+    ("noninverting_stage_nmos", "three_stage_opamp_nmc_single_ended",
+     {k: PLAIN_TWO_STAGE[k] for k in ("input_pair", "load", "tail_current")}, None),
+    ("Slot assignments", "two_stage_opamp_single_ended", ACTIVE_LOAD_TWO_STAGE,
+     "two_stage_opamp_single_ended"),
+])
+def test_docs_recognize_examples_are_what_the_cli_prints(marker, template, variants, topology,
+                                                         capsys, tmp_path, monkeypatch):
+    """The ``recognize`` samples on the CLI page are the command's output for
+    the circuits they name; the page abridges them with ``...``."""
+    _topology, circuit = make_circuit(template, variants)
+    (tmp_path / "circuit_0001_flat.ckt").write_text(to_flat_spice(circuit), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    main(["recognize", "circuit_0001_flat.ckt"] + (["--topology", topology] if topology else []))
+    printed = {" ".join(line.split()) for line in capsys.readouterr().out.splitlines()}
+    blocks = _TEXT_BLOCK.findall((_ROOT / "docs" / "usage" / "cli.rst").read_text(encoding="utf-8"))
+    (example,) = [block for block in blocks if marker in block]
+    shown = [" ".join(line.split()) for line in example.splitlines()]
+    assert [line for line in shown if line and line != "..." and line not in printed] == []
 
 
 def _netlist_file(tmp_path, variants):

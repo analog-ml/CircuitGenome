@@ -113,6 +113,11 @@ pip install -e .
 Requires Python 3.9+. PyYAML, NumPy and OR-Tools (for the sizer) are installed
 automatically.
 
+Every command that simulates (`design`, `optimize`, and `size` on a PTM node or
+a foundry PDK) also needs [ngspice](https://ngspice.sourceforge.io/) on your
+`PATH`. It is not a Python package: install it with your system's package
+manager, for example `sudo apt-get install ngspice` or `brew install ngspice`.
+
 The knob search (`design --knob-search-budget`) and `circuitgenome optimize`
 need the `optimize` extra:
 
@@ -122,10 +127,21 @@ pip install 'circuitgenome[optimize]'
 
 ## Getting Started
 
-Run the end-to-end designer: enumerate a topology, size each candidate, simulate
-with ngspice, and export the designs that meet your spec.
+Synthesize every two-stage single-ended op-amp of one template. This works
+straight after `pip install circuitgenome`, with no simulator:
 
 ```bash
+circuitgenome synthesize --topology two_stage_opamp_single_ended --output-dir circuits/
+```
+
+Then run the end-to-end designer: enumerate a topology, size each candidate,
+simulate with ngspice, and export the designs that meet your spec. The example
+specs are in this repository's `examples/` folder, which the PyPI package does
+not include, so clone the repository first (or copy the spec file you need):
+
+```bash
+git clone https://github.com/analog-ml/CircuitGenome.git
+cd CircuitGenome
 circuitgenome design --spec examples/two_stage_se_specs/spec_gf180.yaml \
     --topology two_stage_opamp_single_ended \
     --output-dir designs/ --limit 200 --workers 4

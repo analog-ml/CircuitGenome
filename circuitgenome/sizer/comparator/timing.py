@@ -82,10 +82,11 @@ def energy(state: LatchState, spec: ComparatorSpec) -> float:
 
     The losing side's ``X`` falls the whole way, costing ``C·vdd²`` to
     recharge; the winning side's ``Y`` only dips by about a threshold before
-    regeneration pulls it back, costing ``C·vdd·Vth``.  With the internal-node
-    reset ``P``/``Q`` do the same; without it the losing ``P`` is recharged
-    only through the stacked device, a threshold short of ``vdd``.  A buffer
-    swings ``cl`` once per decision.
+    regeneration pulls it back, costing ``C·vdd·Vth``.  ``P`` and ``Q`` both
+    fall to the far rail, whichever side wins: the input devices stay on and
+    drain them through the tail.  With the internal-node reset each is
+    recharged to ``vdd``; without it only through the stacked device, a
+    threshold short of ``vdd``.  A buffer swings ``cl`` once per decision.
 
     :param state: the sized StrongARM.
     :param spec: the comparator spec; its ``vdd`` and ``cl``.
@@ -93,10 +94,8 @@ def energy(state: LatchState, spec: ComparatorSpec) -> float:
     """
     vdd = spec.vdd
     outputs = state.c_x * vdd * (vdd + state.vth_top)
-    if state.resets_internal:
-        internal = state.c_p * vdd * (vdd + state.vth_stack)
-    else:
-        internal = state.c_p * vdd * (vdd - state.vth_stack)
+    recharged_to = vdd if state.resets_internal else vdd - state.vth_stack
+    internal = 2.0 * state.c_p * vdd * recharged_to
     buffer = spec.cl * vdd ** 2 if state.buffer_on_current else 0.0
     return outputs + internal + buffer
 

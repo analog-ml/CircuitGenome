@@ -39,8 +39,15 @@ def compute_alias_net_rename(
     For each port ``p`` with ``p.alias_of = q``, if ``p`` and ``q`` were
     assigned different nets, merge them into one. The merge keeps whichever
     net is an external subcircuit port (so the ``.subckt`` port list stays
-    intact); if neither (or both) are external, ``q``'s net is folded into
-    ``p``'s.
+    intact); if neither is external, ``q``'s net is folded into ``p``'s, and
+    if both are, ``p``'s into ``q``'s.
+
+    :param load_variant: the ``load`` slot's variant.
+    :param load_port_net_map: the global net of each wired ``load`` port, by
+        port name.
+    :param external_ports: the template's top-level port names.
+    :returns: the nets to rename, each mapped to the net that replaces it;
+        empty when no aliased pair sits on two different nets.
     """
     rename: dict[str, str] = {}
     for port in load_variant.ports:
@@ -65,6 +72,11 @@ def apply_net_rename(
 
     Nets not present in *rename* are left unchanged. Applies across all
     slots' devices, not just ``load``'s.
+
+    :param devices: the circuit's ``(global_ref, Device)`` pairs.
+    :param rename: the nets to rename, each mapped to its replacement.
+    :returns: the pairs with the renamed nets, in the same order; *devices*
+        itself when *rename* is empty.
     """
     if not rename:
         return devices

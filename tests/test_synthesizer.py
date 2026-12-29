@@ -1,4 +1,7 @@
+import itertools
+
 import pytest
+from circuitgenome.synthesizer import synthesizer as synthesizer_module
 from circuitgenome.synthesizer.bias_construction import (
     construct_bias_generation,
     rail_flavor_from_diode,
@@ -7,6 +10,7 @@ from circuitgenome.synthesizer.bias_construction import (
 from circuitgenome.synthesizer.compatibility import (
     CANONICAL_CMFB_VARIANT,
     CANONICAL_TAIL_CURRENT_VARIANT,
+    has_cm_control,
     is_cmfb_compatible,
     is_combination_valid,
     is_compensation_compatible,
@@ -21,8 +25,14 @@ from circuitgenome.synthesizer.compatibility import (
     stage_inversions,
     untapped_branch_is_dc_defined,
 )
-from circuitgenome.synthesizer.loader import load_bias_legs, load_modules, load_topologies
-from circuitgenome.synthesizer.synthesizer import enumerate_circuits, synthesize
+from circuitgenome.synthesizer.loader import (
+    CIRCUIT_TYPE_FILES,
+    load_bias_legs,
+    load_circuit_type,
+    load_modules,
+    load_topologies,
+)
+from circuitgenome.synthesizer.synthesizer import build_circuit, enumerate_circuits, synthesize
 from circuitgenome.synthesizer.netlist import to_flat_spice, to_hierarchical_spice
 
 
@@ -1150,7 +1160,7 @@ def test_enumerate_circuits_cmfb_present_iff_differential_load():
 def test_is_tail_current_compatible_tail_consuming_input_pair_allows_all_variants():
     """differential_pair_pmos references its tail port (s/b: tail on the tail
     transistor), so every tail_current variant supplies a real bias current
-    -- all 6 are compatible."""
+    -- all of them are compatible."""
     modules = load_modules()
     by_name = {v.name: v for cat in modules.values() for v in cat}
     input_pair = by_name["differential_pair_pmos"]
@@ -1162,7 +1172,7 @@ def test_is_tail_current_compatible_tail_consuming_input_pair_allows_all_variant
 def test_is_tail_current_compatible_inverter_based_input_only_allows_canonical_variant():
     """inverter_based_input never references its tail port, so
     tail_current.out drives nothing -- only CANONICAL_TAIL_CURRENT_VARIANT is
-    allowed through, to avoid enumerating the other 5 tail_current variants as
+    allowed through, to avoid enumerating the other tail_current variants as
     duplicate no-op circuits."""
     modules = load_modules()
     by_name = {v.name: v for cat in modules.values() for v in cat}
@@ -1187,6 +1197,24 @@ def test_prune_tail_current_keeps_variant_for_tail_consuming_input_pair():
     tail_variant = by_name[CANONICAL_TAIL_CURRENT_VARIANT]
 
     assert prune_tail_current(tail_variant, input_pair) is tail_variant
+
+
+@pytest.mark.parametrize("template, placeholder", [
+    ("two_stage_opamp_single_ended", "tail_current_absent"),
+    ("two_stage_opamp_fully_differential", "cmfb_absent"),
+])
+def test_build_circuit_accepts_its_own_output_with_a_pruned_slot(template, placeholder):
+    """A slot pruned to its empty placeholder -- an inverter-based input's
+    unused tail current, a single-ended load's unused CMFB -- passes the
+    filters again, so the circuit's own variants rebuild it as it was."""
+    topology = next(t for t in load_topologies() if t.name == template)
+    circuit = next(
+        c for c in enumerate_circuits(topology, load_modules(),
+                                      {"include_unsupported": True, "include_infeasible": True})
+        if any(v.name == placeholder for v in c.variant_map.values()))
+    rebuilt = build_circuit(topology, circuit.variant_map)
+    assert rebuilt is not None
+    assert (rebuilt.name, rebuilt.devices) == (circuit.name, circuit.devices)
 
 
 def test_prune_tail_current_empties_variant_for_inverter_based_input():
@@ -1312,7 +1340,7 @@ def test_enumerate_circuits_count():
     design-space exploration. Enumeration covers the 4 tail-consuming input
     pairs x 14 loads x 6 (of 8) tails = 336 input_pair/load/tail_current
     combinations, of which 84 are
-    polarity-valid (see test_polarity_filter_*). Of those, 60 also have an
+    polarity-valid (see test_*_polarity_mismatches). Of those, 60 also have an
     output_cardinality compatible with single_ended (the 24 combos using a
     differential-output cascode load or a current_source_load_* are
     excluded -- the latter carry the "differential" tag for the CMFB-loop
@@ -1412,10 +1440,10 @@ def test_stacked_cascode_tail_builds_valid_bias_without_rail8():
 
 
 def test_enumerate_circuits_fully_differential_count():
-    """2-stage fully-differential: of the 72 polarity-valid tail-consuming
+    """2-stage fully-differential: of the 84 polarity-valid tail-consuming
     input_pair/load/tail_current combinations (inverter_based_input is
     parked as unsupported, issue #113 -- see test_enumerate_circuits_count),
-    48 have an output_cardinality compatible with fully_differential (the 24
+    48 have an output_cardinality compatible with fully_differential (the 36
     "single"-cardinality combos are excluded). Of those 48, 24 use a
     "differential"-cardinality load (the 2 differential-output cascode loads
     and the 2 current_source_load_*, all real bias_cmfb consumers; issue
@@ -1537,13 +1565,13 @@ def test_enumerate_three_stage_single_ended_count():
     live in output_stage (issue #125), so neither is a gain-slot candidate.
 
     The compensation parity filter (issues #114/#139) then splits the schemes:
-    - RNMC each compensation wraps a *single* stage, so a non-inverting stage
-      (2 inversions, positive-even) is rejected in either slot; only the
-      CS x CS pairings survive: 54 x 1 second x 2 third x 3 comp1 x 3 comp2
-      = 972. (The non-inverting variants are enumerated then filtered out,
-      leaving the count unchanged from before issue #139.)
+    - RNMC comp2 wraps the second stage alone and comp1 wraps the
+      second+third cascade (issue #236): comp2 forces the second stage
+      inverting (the 1 level-reachable CS stage), and comp1 then forces the
+      third stage non-inverting (either of the 2 non-inverting variants), so
+      54 x 1 second x 2 third x 3 comp1 x 3 comp2 = 972.
     - NMC comp1 wraps the second+third cascade and comp2 wraps the third
-      alone: comp2 forces the third stage inverting (CS, 1 of the 2 CS
+      alone: comp2 forces the third stage inverting (CS, either of the 2 CS
       variants), and comp1 then forces the second stage non-inverting (the
       1 level-reachable non-inverting stage), so 54 x 1 second x 2 third
       x 3 comp1 x 3 comp2 = 972. Before issue #139 no non-inverting gain
@@ -1565,12 +1593,13 @@ def test_enumerate_three_stage_single_ended_count():
 
 
 def test_enumerate_three_stage_fully_differential_nonempty():
-    """FD RNMC enumerates 7 776 circuits (48 effective load/cmfb combos x
+    """FD RNMC enumerates 15 552 circuits (48 effective load/cmfb combos x
     ss x ts shared by both paths -- is_half_symmetric, issue #208 -- x
-    comp1 x comp2 per path: 48 x 1 x 2 x 9^2; see
+    comp1 x comp2 per path: 48 x 2 x 2 x 9^2; see
     test_enumerate_circuits_fully_differential_count for the 48-combo
-    split); just check the iterator yields a valid first circuit without
-    materializing the full set. FD NMC is now non-empty too: the
+    split, and test_enumerate_three_stage_fully_differential_count for the
+    full set); here just check the iterator's first circuit. FD NMC is now
+    non-empty too: the
     noninverting_stage_* variants (issue #139) supply the non-inverting
     second stage that comp1 needs (comp1 wraps second+third, comp2 wraps the
     inverting CS third), so the parity filter (issue #114) admits the chain."""
@@ -1626,13 +1655,11 @@ def test_enumerate_two_stage_opamp_buffered_count():
     """The buffered 2-stage topologies insert a follower output_stage slot
     after the amplification stage (issue #125's un-parked followers, now in
     the output_stage category). Each buffered circuit's amplification stage
-    is the same as its unbuffered sibling's, and the follower is
-    same-polarity with the input pair (PMOS pair -> common_drain_pmos, NMOS pair ->
-    common_drain_nmos, 1 reachable follower per polarity), so the count is
-    exactly the unbuffered count x 2 (both follower polarities across the two
-    pair polarities cancel to a single reachable follower per combo, so the
-    doubling is the two enumerable output-stage variants summed over the two
-    pair polarities that each keep one): SE 324 -> 648, FD 864 -> 1,728 (FD
+    is the same as its unbuffered sibling's, and the follower senses that
+    stage's output, not the first stage's, so no filter ties it to the input
+    pair: each combination takes either follower (common_drain_pmos or
+    common_drain_nmos), so the count is exactly the unbuffered count x 2:
+    SE 324 -> 648, FD 864 -> 1,728 (FD
     output_stage_p/_n must use the same follower, is_half_symmetric, issue
     #208)."""
     modules = load_modules()
@@ -1652,8 +1679,9 @@ def test_enumerate_three_stage_buffered_single_ended_count():
     comp1 wraps the second+third cascade and comp2 the inverting CS third, so
     the second stage must be non-inverting -- supplied by the
     noninverting_stage_* variants (issue #139); the follower output_stage then
-    doubles the unbuffered 1,944 to 3,888. RNMC each compensation wraps a single
-    CS stage, so both amp slots survive and the follower likewise doubles the
+    doubles the unbuffered 1,944 to 3,888. RNMC's comp2 wraps the inverting CS
+    second stage alone and comp1 the second+third cascade, so the third stage
+    must be non-inverting, and the follower likewise doubles the
     unbuffered 1,944 to 3,888."""
     modules = load_modules()
     topologies = load_topologies()
@@ -1667,13 +1695,13 @@ def test_enumerate_three_stage_buffered_single_ended_count():
         assert len(circuits) == count, name
 
 
-@pytest.mark.slow
 def test_enumerate_three_stage_buffered_fully_differential_nonempty():
-    """Buffered FD RNMC yields a valid first circuit (the full set is huge, so
-    only next() is checked); buffered FD NMC is now also non-empty -- the
+    """Buffered FD RNMC yields a valid first circuit (the full set is counted
+    by test_enumerate_three_stage_fully_differential_count); buffered FD NMC
+    is now also non-empty -- the
     non-inverting second stage (noninverting_stage_*, issue #139) satisfies the
     comp1_p/comp1_n parity requirement (comp wraps second+third), so the chain
-    is admitted. Mirror of the buffered NMC SE == 2160 assertion above."""
+    is admitted. Mirror of the buffered NMC SE == 3888 assertion above."""
     modules = load_modules()
     topologies = load_topologies()
     topo = next(t for t in topologies
@@ -1683,6 +1711,118 @@ def test_enumerate_three_stage_buffered_fully_differential_nonempty():
     topo = next(t for t in topologies
                 if t.name == "three_stage_opamp_nmc_buffered_fully_differential")
     assert next(enumerate_circuits(topo, modules), None) is not None
+
+
+# ---------------------------------------------------------------------------
+# Early pruning: the slots are filled one at a time and the filters asked
+# after each one, so a rejected choice takes its whole subtree with it.
+# ---------------------------------------------------------------------------
+
+_FD_THREE_STAGE_COUNTS = {
+    "three_stage_opamp_nmc_fully_differential": 15_552,
+    "three_stage_opamp_rnmc_fully_differential": 15_552,
+    "three_stage_opamp_nmc_buffered_fully_differential": 31_104,
+    "three_stage_opamp_rnmc_buffered_fully_differential": 31_104,
+}
+_INCLUDE_ALL = {"include_unsupported": True, "include_infeasible": True}
+
+
+def _candidate_pools(topology, modules, config):
+    """The slots :func:`enumerate_circuits` fills and each one's candidates.
+
+    :param topology: The template.
+    :param modules: Module variant pool, keyed by category name.
+    :param config: The enumeration config, or ``None``.
+    :returns: ``(slots, pools)``: the slots without ``bias_generation`` and,
+        in the same order, each slot's variants under ``config``.
+    """
+    config = config or {}
+    slots = [s for s in topology.slots if s.category != "bias_generation"]
+    pools = [[v for v in modules.get(s.category, [])
+              if (config.get("include_unsupported") or v.unsupported is None)
+              and (config.get("include_infeasible") or v.bias_infeasible is None)]
+             for s in slots]
+    return slots, pools
+
+
+def _plain_product(topology, modules, config):
+    """The enumeration without early pruning: every combination of the full
+    product, filtered once it is complete.
+
+    :param topology: The template.
+    :param modules: Module variant pool, keyed by category name.
+    :param config: The enumeration config, or ``None``.
+    :returns: The circuits, in product order.
+    """
+    slots, pools = _candidate_pools(topology, modules, config)
+    circuits = []
+    for combination in itertools.product(*pools):
+        variant_map = {slot.name: variant for slot, variant in zip(slots, combination)}
+        if not (config or {}).get("include_infeasible") and not has_cm_control(variant_map):
+            continue
+        circuit = build_circuit(topology, variant_map)
+        if circuit is not None:
+            circuits.append(circuit)
+    return circuits
+
+
+def _small_templates(largest_product):
+    """Every built-in template whose full product is small enough to walk.
+
+    :param largest_product: The most combinations a template may have with
+        every opt-in variant included.
+    :returns: ``pytest.param(circuit_type, template name)`` for each.
+    """
+    params = []
+    for circuit_type in CIRCUIT_TYPE_FILES:
+        modules, topologies = load_circuit_type(circuit_type)
+        for topology in topologies:
+            _slots, pools = _candidate_pools(topology, modules, _INCLUDE_ALL)
+            product = 1
+            for pool in pools:
+                product *= len(pool)
+            if product <= largest_product:
+                params.append(pytest.param(circuit_type, topology.name,
+                                           id=f"{circuit_type}:{topology.name}"))
+    return params
+
+
+@pytest.mark.parametrize("circuit_type, name", _small_templates(largest_product=20_000))
+@pytest.mark.parametrize("config", [None, _INCLUDE_ALL], ids=["default", "include_all"])
+def test_early_pruning_enumerates_what_the_plain_product_does(circuit_type, name, config):
+    """Dropping a rejected choice with everything built on it loses no circuit
+    and adds none: the circuits and their order are those of the full product
+    filtered at the end.  This holds only while every filter accepts a partial
+    combination (a slot the map does not hold imposes no constraint)."""
+    modules, topologies = load_circuit_type(circuit_type)
+    topology = next(t for t in topologies if t.name == name)
+    assert list(enumerate_circuits(topology, modules, config)) == \
+        _plain_product(topology, modules, config)
+
+
+@pytest.mark.parametrize("name", _FD_THREE_STAGE_COUNTS)
+def test_fd_three_stage_reaches_its_first_circuit_without_walking_the_product(name, monkeypatch):
+    """A fully-differential three-stage template has 131 million combinations
+    (524 million buffered), and the first 12.8 million of the plain template
+    are all invalid: the first loads are single-output ones.  Asking the
+    filters after each slot rejects such a load once, so the first circuit
+    comes after a few hundred filter calls."""
+    calls = []
+    passes_filters = synthesizer_module._passes_filters
+    monkeypatch.setattr(synthesizer_module, "_passes_filters",
+                        lambda *args: calls.append(1) or passes_filters(*args))
+    topology = next(t for t in load_topologies() if t.name == name)
+    assert next(enumerate_circuits(topology, load_modules())).topology == name
+    assert len(calls) < 1_000
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, count", _FD_THREE_STAGE_COUNTS.items())
+def test_enumerate_three_stage_fully_differential_count(name, count):
+    """The fully-differential three-stage templates build exactly the counts
+    ``docs/topology_counts.rst`` gives for them."""
+    topology = next(t for t in load_topologies() if t.name == name)
+    assert sum(1 for _ in enumerate_circuits(topology, load_modules())) == count
 
 
 def test_synthesize_three_stage_single_ended_filters():
@@ -1813,7 +1953,7 @@ def _variant_map_for(modules, topo, overrides):
 def test_required_rail_kinds_simple_load_one_stage():
     """A simple load (no bias inputs) with a resistor tail (no bias rail) in
     a topology with no second_stage/third_stage slot consumes none of the
-    seven bias rails -- there is nothing to construct."""
+    bias rails -- there is nothing to construct."""
     modules = load_modules()
     topo = next(t for t in load_topologies() if t.name == "one_stage_opamp")
     variant_map = _variant_map_for(
@@ -1916,9 +2056,9 @@ def test_required_rail_kinds_output_stage_rail_6(stage_name, expected):
     rail 6, and the kind follows the supply its bias gate's source sits on."""
     modules = load_modules()
     topo = next(t for t in load_topologies() if t.name == "two_stage_opamp_buffered_single_ended")
-    # A same-polarity follower needs a same-polarity CS amp stage (issue #109
-    # level rule): PMOS pair -> common_source_nmos + common_drain_pmos, NMOS pair ->
-    # common_source_pmos + common_drain_nmos.
+    # Each follower gets the opposite-type CS amp stage: common_source_nmos +
+    # common_drain_pmos, common_source_pmos + common_drain_nmos. No filter
+    # requires that pairing (either follower builds with either stage).
     amp_stage = "common_source_nmos" if stage_name == "common_drain_pmos" else "common_source_pmos"
     variant_map = _variant_map_for(
         modules,
@@ -2041,7 +2181,7 @@ def test_required_rail_kinds_ignores_pruned_placeholders():
 def test_required_rail_kinds_all_seven_rails():
     """A differential-output folded-cascode load (rails 1-4), second_stage
     and third_stage (rails 5, 6), and a current-mirror tail (rail 7)
-    together consume all seven rails, each with its own kind."""
+    together consume rails 1-7, each with its own kind."""
     modules = load_modules()
     topo = next(t for t in load_topologies() if t.name == "three_stage_opamp_nmc_single_ended")
     variant_map = _variant_map_for(
@@ -2736,8 +2876,8 @@ def test_synthesize_differential_output_folded_cascode_has_nondegenerate_cascode
     wired to dedicated net_loadout1/net_loadout2 nets, distinct from in1/in2
     (net_diff1/net_diff2) -- so the cascode devices whose drain is out1/out2
     have a different source net (no longer Vds=0). cmfb's sense inputs land
-    on the same net_loadout1/net_loadout2 nets, confirming cmfb senses the
-    load's actual cascode output rather than the folding node."""
+    on the external outputs outp/outn (issue #165), not on the load's
+    cascode outputs or the folding nodes."""
     modules = load_modules()
     topologies = load_topologies()
     topo = next(t for t in topologies if t.name == "two_stage_opamp_fully_differential")

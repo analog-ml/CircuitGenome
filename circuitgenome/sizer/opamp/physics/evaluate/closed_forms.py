@@ -82,6 +82,7 @@ def unity_gain_bw(gm1_a_v: float, cc_f: float, *, gain: float = 1.0) -> float:
     :param cc_f: Compensation cap in F (``CL`` for a single-stage OTA).
     :param gain: Gain of the output buffer, e.g. ~0.88 for an NMOS source
         follower on GF180; ``1.0`` without a buffer.
+    :returns: The gain-bandwidth product in Hz.
     """
     return gain * gm1_a_v / (2.0 * math.pi * cc_f)
 
@@ -102,6 +103,7 @@ def phase_margin_single_stage_deg(gbw_hz: float, mirror_pole_hz: float) -> float
     :param gbw_hz: Unity-gain bandwidth in Hz (``gm1/(2π·CL)``).
     :param mirror_pole_hz: Current-mirror node pole in Hz,
         ``1/(2π·R_mirror·C_mirror)``.
+    :returns: The phase margin in degrees.
     """
     # The output (main) pole has used up 90° of the 180° by the GBW.
     remaining_phase_deg = 180.0 - 90.0
@@ -132,6 +134,7 @@ def phase_margin_two_stage_deg(
     :param gm2: Second-stage transconductance in A/V.
     :param cc_f: Compensation cap in F.
     :param cl_f: Load capacitance in F.
+    :returns: The phase margin in degrees.
     """
     return 90.0 - math.degrees(math.atan(gm1 * cl_f / (gm2 * cc_f)))
 
@@ -162,6 +165,7 @@ def phase_margin_three_stage_deg(
     :param cc1_f: Outer compensation cap in F.
     :param cc2_f: Inner compensation cap in F.
     :param cl_f: Load capacitance in F.
+    :returns: The phase margin in degrees.
     """
     wt = gm1 / cc1_f
     lag2 = math.degrees(math.atan(wt * cc2_f / gm2))
@@ -180,6 +184,7 @@ def slew_rate_vps(current_a: float, cap_f: float) -> float:
 
     :param current_a: Current available to the node in A.
     :param cap_f: Capacitance it charges in F.
+    :returns: The slew rate in V/s.
     """
     return current_a / cap_f
 
@@ -193,6 +198,7 @@ def quiescent_power(vdd: float, vss: float, supply_currents_a: list[float]) -> f
     :param vss: Negative supply in V.
     :param supply_currents_a: Currents drawn from the positive supply in A
         (sign ignored).
+    :returns: The quiescent power in W.
     """
     return (vdd - vss) * sum(abs(i) for i in supply_currents_a)
 

@@ -19,9 +19,9 @@ built-in YAML configs, applies your filters, and returns a list of
    from circuitgenome import synthesize
    from circuitgenome.synthesizer import to_flat_spice, to_hierarchical_spice
 
-   # Every valid 2-stage single-ended op-amp
+   # Every valid 2-stage single-ended op-amp, with and without an output buffer
    circuits = synthesize({"stages": 2, "output_type": "single_ended"})
-   print(f"{len(circuits)} circuits")  # 540
+   print(f"{len(circuits)} circuits")  # 972
 
    # Serialize the first circuit
    print(to_flat_spice(circuits[0], name="my_ota"))
@@ -64,7 +64,7 @@ Supported filter keys for ``synthesize(config)``:
    # StrongARM and double-tail comparators (see the synthesizer page's "Comparator circuits")
    comparators = synthesize(circuit_type="comparator")
 
-   # Current-starved ring VCOs (see the synthesizer page's "VCO circuits")
+   # Ring VCOs, current-starved and differential (see the synthesizer page's "VCO circuits")
    vcos = synthesize(circuit_type="vco")
 
    # Sallen-Key and multiple-feedback filters (see "Active filter circuits")
@@ -182,7 +182,7 @@ flat SPICE netlist — the structural inverse of ``synthesize`` + ``to_flat_spic
 It supports every topology template the synthesizer produces, via a 3-layer
 pipeline:
 
-**Topology mode** — requires a known topology, recovers the exact ``variant_map``:
+**Topology mode** — requires a known topology, recovers the ``variant_map``:
 
 .. code-block:: python
 
@@ -202,8 +202,17 @@ pipeline:
    fbr_result = assign_slots(sr_result, topology)
 
    for slot_name, variant in circuit.variant_map.items():
+       if variant.category == "bias_generation":
+           continue                       # constructed, not a named variant: see below
        recovered = fbr_result.slot_assignments[slot_name].pattern_name
        assert recovered == variant.name
+
+The bias generator is the one slot whose name can differ.  The synthesizer
+constructs it per circuit and always calls it ``constructed_bias``.  When all
+its legs hang off the NMOS reference, as here, it has the same devices and
+wiring as the older ``diode_connected_mosfet_bias`` generator, and the
+recognizer reports it under that name; the devices it assigns to the slot are
+the same.
 
 **Topology-free mode** — no topology needed; groups structures by functional block:
 
@@ -211,6 +220,7 @@ pipeline:
 
    from circuitgenome.recognizer import parse, recognize, group_by_category
 
+   netlist_text = to_flat_spice(circuit)          # or any flat op-amp netlist
    parsed = parse(netlist_text)
    sr_result = recognize(parsed)
    fbr_result = group_by_category(sr_result, parsed)
@@ -301,7 +311,7 @@ W/L values for every transistor.
        vss=0.0,
        ibias=10e-6,          # 10 µA tail current
        cl=20e-12,            # 20 pF load
-       second_stage_current_ratio=2.5,
+       second_stage_current_ratio=10.0,
        gain_min_db=80,
        gbw_min_hz=2.5e6,     # 2.5 MHz
        phase_margin_min_deg=60,
@@ -333,8 +343,8 @@ example.
 gm/Id sizing with a foundry PDK (GF180MCU)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A technology that carries a gm/Id LUT — the PTM nodes and the **GF180MCU** foundry
-PDK — sizes through the gm/Id pipeline instead of the square-law CP-SAT solver: the
+A technology that carries a gm/Id LUT — the PTM nodes and the foundry PDKs,
+**GF180MCU** here — sizes through the gm/Id pipeline instead of the square-law CP-SAT solver: the
 same :func:`~circuitgenome.sizer.opamp.sizer.size_circuit` call, just a different
 :func:`~circuitgenome.sizer.loader.load_tech` name.  Performance is then
 **measured in ngspice** (BSIM4) across process corners rather than estimated
@@ -377,9 +387,10 @@ analytically.
 
 The gm/Id LUT (``models/gf180mcu_gmid.npz``) is characterized at the ``typical``
 corner and drives sizing; the corner loop above re-measures the *sized* design.
-A :func:`~circuitgenome.sizer.opamp.verify.simulate_metrics` value is ``None``
-when ngspice cannot extract that metric (gain/GBW/PM/slew/power are measured;
-CMRR/PSRR/output-swing are not).
+:func:`~circuitgenome.sizer.opamp.verify.simulate_metrics` measures gain, GBW,
+phase margin, slew rate, power, CMRR, PSRR and output swing.  A value is
+``None`` when ngspice cannot extract that metric.  A fully-differential
+design's CMRR and PSRR are ``None`` on a technology without mismatch models.
 
 See the :doc:`Sizer (SZ) module page <../modules/sizer>` for the sizer's
 constraint-derivation order and CP-SAT linearisation details.
@@ -411,7 +422,8 @@ error amplifier goes to the op-amp sizer
 
 ``result.metrics`` holds the predicted ``dropout_v``, ``loop_gain_db``,
 ``phase_margin_deg``, ``line_reg_v_per_v``, ``load_reg_v_per_a``, ``psrr_db``,
-``iq_a`` and ``droop_v`` (:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing
+``iq_a``, ``droop_v`` and ``vout_error_v``
+(:data:`~circuitgenome.sizer.ldo.models.LDO_METRICS`).  A sizing
 whose error amplifier cannot swing the pass gate far enough comes back
 ``bias_feasible = False``, with the reason in ``result.warnings``.  With a
 ``phase_margin_min_deg``, the sizer raises the error amplifier's bias current
@@ -483,7 +495,11 @@ under one at ``vctrl_min`` (:doc:`../theory/vco_sizing`).
                   f_high_min_hz=300e6, f_low_max_hz=50e6, power_max_w=1e-3)
    tech = load_tech("gf180mcu")
    for circuit in synthesize(circuit_type="vco"):
-       result = size_vco(circuit, tech, spec)
+       try:
+           result = size_vco(circuit, tech, spec)
+       except ValueError as reason:                       # no sizing reaches the spec
+           print(circuit.name, "not sized:", reason)
+           continue
        print(circuit.name, result.metrics["f_low_hz"], result.metrics["f_high_hz"])
        if result.bias_feasible and ngspice_available():   # measured, keyed the same way
            measured = simulate_vco(to_flat_spice(circuit), result, tech, spec)
@@ -495,8 +511,10 @@ under one at ``vctrl_min`` (:doc:`../theory/vco_sizing`).
 ``phase_noise_dbc_hz``
 (:data:`~circuitgenome.sizer.vco.models.VCO_METRICS`).  A ring
 whose ``vctrl_min`` does not turn its starving devices on comes back
-``bias_feasible = False``; a ``f_low_max_hz`` no starving length reaches
-raises ``ValueError``.  :func:`~circuitgenome.sizer.vco.verify.simulate_vco`
+``bias_feasible = False``.  A spec no starving length reaches raises
+``ValueError``: a ``f_low_max_hz`` it cannot get under, or a control range
+over which the ring does not swing rail to rail at any length.  That happens
+here to the 3-stage ring that is starved on the NMOS side only.  :func:`~circuitgenome.sizer.vco.verify.simulate_vco`
 returns the measured metrics under the same keys, and ``not_oscillating``: the
 control voltages at which the ring did not oscillate rail to rail
 (:doc:`../theory/vco_sizing`).  It measures the tuning gain, the linearity
@@ -736,7 +754,8 @@ the best point's sizing and measurement, whether it meets the spec (``met``),
 why the run stopped, and ``trace``, every point the run tried as an
 :class:`~circuitgenome.sizer.opamp.optimize.OptimizePoint`.  The files in
 ``best/`` are ``<name>_sized.ckt`` (with its PDK-native sibling on a foundry
-technology) and ``<name>_trace.json``, named after the netlist's ``.subckt``.
+technology) and ``<name>_trace.json``, named after the netlist file:
+``circuit_0026_flat`` here.
 The best point is written even when nothing meets the spec.  The objectives
 are the keys of :data:`~circuitgenome.sizer.opamp.models.BEST_CRITERIA`.
 ``workers`` only speeds a run up: up to the 8 to 12 points of a generation

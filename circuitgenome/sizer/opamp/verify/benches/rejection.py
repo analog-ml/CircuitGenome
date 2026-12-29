@@ -22,7 +22,18 @@ from ..rig import Bench, _deck, _fb_netmap, _loop_fb
 def _lf_mag(bench: Bench, fb, netmap, outexpr,
             sup_ac: bool = False):
     """Low-frequency (1 mHz, matching the gain bench's first AC point)
-    magnitude of ``outexpr`` for a 1 V AC stimulus."""
+    magnitude of ``outexpr`` for a 1 V AC stimulus.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param fb: the testbench's own lines: its feedback network and its
+        sources, one of which carries the 1 V AC unless ``sup_ac`` does.
+    :param netmap: DUT port -> the testbench net it connects to.
+    :param outexpr: the ngspice expression of the output, e.g. ``v(out)``.
+    :param sup_ac: ride the 1 V AC stimulus on the supply.
+    :returns: the output's magnitude in V, which for a 1 V stimulus is the
+        gain in V/V; ``None`` when the run fails.
+    """
     control = (f"ac lin 1 {AC_START_HZ:g} {AC_START_HZ:g}\nlet vod={outexpr}\n"
                "wrdata __OUT__ real(vod) imag(vod)")
     deck = _deck(bench, fb, netmap, control,
@@ -41,6 +52,15 @@ def _measure_cmrr(bench: Bench, polarity, adm_db):
     ``cm`` node itself, i.e. on the input **common mode** (the inverting input
     receives it through ``Cfb``, the non-inverting one through the 0 V
     ``Vid``).  Fully-differential designs use :func:`_measure_fd_rejection`.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param polarity: the ``(non-inverting, inverting)`` input ports the AC
+        bench detected, or ``None``.
+    :param adm_db: the differential gain in dB the AC bench measured, or
+        ``None``.
+    :returns: the CMRR in dB; ``None`` without a polarity or a differential
+        gain, or when the common-mode gain could not be measured.
     """
     topo, vcm = bench.topo, bench.vcm
     if adm_db is None or polarity is None:
@@ -61,6 +81,15 @@ def _measure_psrr(bench: Bench, polarity, adm_db):
     Same DC feedback loop as the gain bench with a quiet input; the 1 V AC
     rides on VDD and the supply-to-output gain is read at low frequency.
     Fully-differential designs use :func:`_measure_fd_rejection`.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in.
+    :param polarity: the ``(non-inverting, inverting)`` input ports the AC
+        bench detected, or ``None``.
+    :param adm_db: the differential gain in dB the AC bench measured, or
+        ``None``.
+    :returns: the PSRR+ in dB; ``None`` without a polarity or a differential
+        gain, or when the supply gain could not be measured.
     """
     topo, vcm = bench.topo, bench.vcm
     if adm_db is None or polarity is None:
@@ -117,6 +146,11 @@ def _fd_servo_fb(vcm, sign: int) -> str:
     feedback direction (the FD polarity hint cannot tell it).  ``Vdi`` (input
     difference) carries the AC; ``Vci`` (input common mode) is quiet until
     :data:`_FD_REJECTION_CONTROL` moves the AC onto it.
+
+    :param vcm: the level in V of the input common mode and of ``vcm_ref``.
+    :param sign: the servo's feedback direction, ``1`` or ``-1``.
+    :returns: the rig's lines: the ``vcm_ref``, ``Vci`` and ``Vdi`` sources,
+        the servo's low-pass and the two behavioural input sources.
     """
     lim = _SERVO_CLAMP_V
     corr = f"max(min({sign}*v(lp)/2,{lim}),-{lim})"
@@ -129,7 +163,17 @@ def _fd_servo_fb(vcm, sign: int) -> str:
 def _fd_draw(bench: Bench, netmap, sign) -> dict[str, float] | None:
     """One mismatch draw in the servo rig: ``vchk``/``vocm``/``adm``/``acm``/``avdd``.
 
-    ``None`` when ngspice does not print all five (e.g. no ``.op``)."""
+    ``None`` when ngspice does not print all five (e.g. no ``.op``).
+
+    :param bench: the bench, with this draw's DUT block as its ``body_dut``.
+    :param netmap: DUT port -> the testbench net it connects to.
+    :param sign: the servo's feedback direction, ``1`` or ``-1``.
+    :returns: the five readings by name: ``vchk``, the DC differential
+        output in V; ``vocm``, the DC output common mode in V; ``adm``,
+        ``acm`` and ``avdd``, the 1 mHz differential output in V for a 1 V
+        differential, common-mode and supply stimulus.  ``None`` when one is
+        missing.
+    """
     vcm = bench.vcm
     deck = _deck(bench, _fd_servo_fb(vcm, sign), netmap, _FD_REJECTION_CONTROL)
     txt = run_capture(deck)
@@ -150,6 +194,12 @@ def _draw_settled(r: dict[str, float] | None, vdd: float) -> bool:
     sit inside the ``0.1–0.9·Vdd`` window the FD bias check uses: both outputs
     collapsed to one rail, the all-off state some mismatch draws settle in,
     null the difference too but have almost no gain.
+
+    :param r: the draw's readings (:func:`_fd_draw`), or ``None`` when it
+        gave none.
+    :param vdd: the supply voltage in V.
+    :returns: ``True`` when the differential output is within 5 % of the
+        supply of zero and the output common mode is inside the window.
     """
     return (r is not None and abs(r["vchk"]) < 0.05 * vdd
             and 0.1 * vdd < r["vocm"] < 0.9 * vdd)
@@ -170,6 +220,15 @@ def _measure_fd_rejection(bench: Bench, mc_bodies, polarity):
     draw that does not settle at a live operating point (:func:`_draw_settled`)
     with either servo direction is skipped and counted, and a metric with no
     usable draw is ``None``.
+
+    :param bench: the device under test and the conditions the spec puts it
+        in; each draw's block replaces its ``body_dut``.
+    :param mc_bodies: the DUT blocks, one per mismatch draw.
+    :param polarity: the ``(non-inverting, inverting)`` input ports the AC
+        bench detected, or ``None``.
+    :returns: ``(cmrr_db, psrr_db, skipped)``: the lowest CMRR and PSRR+ in
+        dB over the draws, each ``None`` without a usable draw, and the
+        number of draws left out; ``(None, None, 0)`` without a polarity.
     """
     topo, vdd = bench.topo, bench.vdd
     if polarity is None:

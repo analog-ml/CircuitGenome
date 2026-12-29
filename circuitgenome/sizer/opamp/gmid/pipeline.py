@@ -163,12 +163,28 @@ def _size_planned(
 
     ``cmrr_gm1`` replaces the CMRR target's tail-only gm1 floor
     (:func:`~.plan.plan_devices`).
+
+    :param view: the circuit, by slot, with its cascode refs.
+    :param currents: its bias currents and load resistors.
+    :param spec: the performance targets and bias.
+    :param tech: the technology, with its gm/Id table.
+    :param intent: the gm/Id and length each kind of block is designed at.
+    :param cmrr_gm1: the CMRR target's gm1 floor in A/V, or ``None``.
+    :returns: the sized circuit, with ``solver_status="GMID"``.
     """
     # Phase 3 — Plan: gm requirements + compensation caps + per-device intent.
     plan = plan_devices(view, currents, spec, tech, intent, cmrr_gm1=cmrr_gm1)
 
     # Phase 4 — Size: LUT geometry, DC bias check/repair, resistor network.
     def _size(plan):
+        """Size the circuit against a plan: the table geometry, then the DC
+        operating-point and stage-interface checks with their repairs.
+
+        :param plan: the plan to size against.
+        :returns: ``(sizing, warnings, feasible)``: ref -> the device's
+            sizing, the checks' warnings with those of a failed check first,
+            and whether every check passed.
+        """
         sizing, geom_warnings, geom_feasible = assign_geometry_gmid(
             plan.model, view.all_transistors, view.slot_transistors,
             currents.ids_map, plan.tintents, plan.gm_req_map, tech,
@@ -234,7 +250,13 @@ def _size_planned(
 def _with_fingers(sizing: dict[str, TransistorSizing],
                   w_max: float) -> dict[str, TransistorSizing]:
     """Split every device wider than the PDK's widest single device into the
-    fewest parallel fingers that each fit; its total ``w_um`` is unchanged."""
+    fewest parallel fingers that each fit; its total ``w_um`` is unchanged.
+
+    :param sizing: ref -> the device's sizing.
+    :param w_max: the PDK's widest single device, in µm.
+    :returns: a new map, with ``fingers`` set on every device wider than
+        ``w_max``.
+    """
     return {ref: (replace(s, fingers=math.ceil(s.w_um / w_max - 1e-9))
                   if s.w_um > w_max else s)
             for ref, s in sizing.items()}

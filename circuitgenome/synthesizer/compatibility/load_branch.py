@@ -65,6 +65,10 @@ def untapped_branch_is_dc_defined(load: ModuleVariant) -> bool:
     """Return ``True`` if *load* defines the DC voltage of its untapped
     branch node (port ``in1``), or forces no current into it at all -- see
     the module docstring for the electrical rationale.
+
+    :param load: the ``load`` slot's variant.
+    :returns: ``False`` when a MOSFET drain sits on ``in1`` and no resistor,
+        MOSFET source or diode-connected MOSFET does; ``True`` otherwise.
     """
     drain_on_node = False
     for dev in load.devices:
@@ -90,7 +94,15 @@ def is_load_branch_compatible(
     node untapped (``output_type: single_ended``) and the load doesn't
     define its DC voltage (see the module docstring for the electrical
     rationale).
+
+    :param topology: the wiring template.
+    :param variant_map: the combination's variants by slot name; it may be
+        partial (see :mod:`circuitgenome.synthesizer.compatibility`).
+    :returns: ``False`` when the template is single-ended and the load leaves
+        its ``in1`` node without a DC level; ``True`` otherwise, and while
+        ``variant_map`` holds no ``load``.
     """
-    if topology.config.get("output_type") != "single_ended":
+    load = variant_map.get("load")
+    if load is None or topology.config.get("output_type") != "single_ended":
         return True
-    return untapped_branch_is_dc_defined(variant_map["load"])
+    return untapped_branch_is_dc_defined(load)

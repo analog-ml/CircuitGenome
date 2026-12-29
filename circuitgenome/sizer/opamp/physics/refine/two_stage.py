@@ -43,6 +43,14 @@ def two_stage_replan(chain: StageChain, spec: SizingSpec,
     ``c1_at(gm2)`` is the first-stage output's capacitance once the second
     stage is re-sized for ``gm2``; each gm is searched up to its ``*_max``.
 
+    :param chain: the sized circuit's stage chain, with its Miller cap in
+        pF.
+    :param spec: the spec, read for the GBW target in Hz, the phase-margin
+        target in degrees and the load capacitance in F.
+    :param c1_at: a function from the second stage's gm in A/V to the
+        first-stage output's capacitance in F.
+    :param gm1_max: the most gm1 to search up to, in A/V.
+    :param gm2_max: the most gm2 to search up to, in A/V.
     :returns: Each entry the raised gm, or ``None`` when it needs no raise,
         no value up to its maximum meets the spec, or the chain is not a
         two-stage one.
@@ -53,13 +61,29 @@ def two_stage_replan(chain: StageChain, spec: SizingSpec,
     cc_f = chain.cc_pf * 1e-12
 
     def loop(gm1: float, gm2: float) -> tuple[float, float]:
+        """GBW and phase margin of the chain in the open-loop model, with
+        its two stages at other transconductances.
+
+        :param gm1: the input pair's gm in A/V.
+        :param gm2: the second stage's gm in A/V.
+        :returns: ``(GBW in Hz, phase margin in degrees)``; ``0.0`` and
+            ``-inf`` when the gain never reaches 0 dB.
+        """
         trial = replace(chain, stages=(replace(s[0], gm=gm1, node_cap_f=c1_at(gm2)),
                                        replace(s[1], gm=gm2)))
         gbw, pm = open_loop_gbw_pm(trial, chain.k_fs * gm1, cc_f, None, spec.cl)
         return (gbw or 0.0), (-math.inf if pm is None else pm)
 
     def least(lo: float, hi: float, ok: Callable[[float], bool]) -> float | None:
-        """Smallest value in ``[lo, hi]`` for which ``ok`` holds (monotone)."""
+        """Smallest value in ``[lo, hi]`` for which ``ok`` holds (monotone).
+
+        :param lo: the lower end of the range, positive.
+        :param hi: the upper end of the range.
+        :param ok: the test; once it holds it must hold for every larger
+            value.
+        :returns: the value, found by bisecting on a log scale, or ``None``
+            when ``ok`` fails at ``hi``.
+        """
         if not ok(hi):
             return None
         for _ in range(40):

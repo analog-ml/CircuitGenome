@@ -1,3 +1,4 @@
+import itertools
 import random
 
 import pytest
@@ -11,13 +12,13 @@ from circuitgenome.recognizer import subcircuit_recognizer
 from circuitgenome.recognizer.models import PatternDef, PatternDevice
 from circuitgenome.recognizer.subcircuit_recognizer import (
     _check_same_net, _find_assignments, load_patterns, recognize)
-from circuitgenome.recognizer.functional_block_recognizer import assign_slots
+from circuitgenome.recognizer.functional_block_recognizer import assign_slots, group_by_category
 
 from tests.synthesized import make_circuit
 
 # For inverter_based_input, enumerate_circuits accepts only the canonical tail
 # variant and prunes it to tail_current_absent (0 devices); see
-# tail_current_compatibility.py.
+# circuitgenome/synthesizer/compatibility/tail_current.py.
 _CANONICAL_TAIL = "current_mirror_tail_pmos"
 
 # inverter_based_input is parked as unsupported for synthesis (issue #113:
@@ -92,12 +93,14 @@ def _assert_line_order_does_not_matter(circuit, topology):
         assert _filled_slots(_reordered(netlist_text, order), topology) == expected, (
             f"{label} device lines change the slots of {circuit.name}")
 
-# 9 combos covering every reachable one_stage_opamp variant: all 5
-# input_pair, all 8 single-ended-reachable load variants
+# Combos covering every reachable one_stage_opamp variant: all 5
+# input_pair, every single-ended-reachable load variant
 # (current_source_load_* are pruned from single-ended topologies by
-# load_branch_compatibility.py, issue #112), and all 6 real tail_current
-# variants.  The bias generator is constructed per combination from the
-# consumer demands (synthesizer/bias_construction.py);
+# circuitgenome/synthesizer/compatibility/load_branch.py, issue #112), and
+# every tail_current variant enumerated by default (the stacked-diode
+# cascode tails are bias_infeasible).  The bias generator is constructed
+# per combination from the consumer demands
+# (synthesizer/bias_construction.py);
 # _expected_pattern_name resolves which recognizer pattern each constructed
 # shape lands on.
 _ONE_STAGE_COMBOS = [
@@ -221,26 +224,29 @@ def test_round_trip_stacked_cascode_tail(one_stage_fixtures, input_pair, load, t
 # second_stage slot; the follower-free rows keep the plain
 # two_stage_opamp_single_ended topology.
 #
-# Combos cover all 3 compensation variants, all 4 real amplification/output
-# stages, and all 5 input_pair variants across representative base
-# combinations (current_source_load_* are pruned from single-ended topologies
-# by load_branch_compatibility.py, issue #112).
-# The stage-interface filter (second_stage_compatibility.py) restricts each
-# tagged pair to the level-reachable stages: pmos pairs take
-# common_source_nmos (amp) / common_drain_pmos (follower), nmos pairs take
-# common_source_pmos / common_drain_nmos, inverter_based_input takes any.
+# Combos cover all 3 compensation variants, the common-source amplification
+# stages (plain and cascoded) and both followers, and all 5 input_pair
+# variants across representative base combinations (current_source_load_*
+# are pruned from single-ended topologies by
+# circuitgenome/synthesizer/compatibility/load_branch.py, issue #112).
+# The stage-interface filter
+# (circuitgenome/synthesizer/compatibility/stage_interface.py) restricts each
+# tagged pair to the level-reachable amplification stages: pmos pairs take
+# common_source_nmos, nmos pairs take common_source_pmos (each plain or
+# cascoded), inverter_based_input takes any. It does not constrain the
+# follower: either one goes with either pair.
 # differential_ota_second_stage cannot appear here even via
 # include_unsupported: in a 2-stage topology every compensation variant
 # wraps it directly, and the compensation parity filter rejects a
 # non-inverting stage with gain (issue #114) -- its round-trip coverage
-# lives in the 3-stage RNMC combos.
+# lives in the buffered 3-stage NMC combos.
 # The constructed bias generator picks its stage-rail leg from the
 # amplification/output stage (common_source_nmos/common_drain_pmos: gate_vdd;
 # common_source_pmos/common_drain_nmos: gate_gnd) and its rail-7 leg from
 # the tail's reference diode; see _ONE_STAGE_COMBOS comment.
 _TWO_STAGE_COMBOS = [
     # fmt: off
-    # input_pair                           load                                            tail_current                bias_gen  compensation                        amp_stage             follower
+    # input_pair                           load                                            tail_current                compensation                        amp_stage             follower
     ("differential_pair_pmos",             "telescopic_cascode_load_pmos",                 "current_mirror_tail_pmos", "miller_cap",                       "common_source_nmos",       None),
     ("differential_pair_pmos",             "resistor_load_gnd",                            "resistor_tail_vdd",        "miller_cap",                       "common_source_nmos",       "common_drain_pmos"),
     ("differential_pair_pmos",             "active_load_nmos",                             "current_mirror_tail_pmos", "miller_cap",                       "common_source_nmos",       "common_drain_pmos"),
@@ -326,12 +332,12 @@ def test_round_trip_two_stage_opamp(
 
 # ─── two_stage_opamp_fully_differential round-trip ──────────────────────────
 #
-# 13 combos cover both cmfb variants, all 3 compensation variants on each of
+# The combos cover every cmfb variant, all 3 compensation variants on each of
 # comp_p and comp_n independently (including asymmetric comps that
-# exercise FBR's same-category disambiguation), the two enumerable
-# amplification stages and the two followers (the stage-interface filter
-# restricts pmos pairs to common_source_nmos (amp) / common_drain_pmos (follower) and
-# nmos pairs to common_source_pmos / common_drain_nmos on both output paths;
+# exercise FBR's same-category disambiguation), the common-source
+# amplification stages (plain and cascoded) and the two followers (the
+# stage-interface filter restricts pmos pairs to common_source_nmos and
+# nmos pairs to common_source_pmos on both output paths;
 # differential_ota_second_stage is excluded like in _TWO_STAGE_COMBOS --
 # comp_p/comp_n wrap the stage directly, so the compensation parity filter
 # rejects it, issue #114), and all 4
@@ -341,7 +347,7 @@ def test_round_trip_two_stage_opamp(
 # folded_cascode_load_*_input_differential_output and the CMFB-driven
 # current_source_load_* (issue #112) -- produce a real (non-absent) cmfb
 # instance; all other loads get cmfb_absent and cannot test the cmfb
-# patterns. The last 2 combos are the current_source_load_* round-trips
+# patterns. The current_source_load_* combos round-trip those loads here
 # (their only reachable templates are fully-differential ones).  A real cmfb makes rail 4 gate_gnd (its NMOS tail
 # gate), so every FD-with-real-cmfb constructed generator mixes flavors and
 # resolves to the constructed_bias pattern -- the consumer sets the retired
@@ -352,13 +358,13 @@ def test_round_trip_two_stage_opamp(
 # The follower rows (follower set) target two_stage_opamp_buffered_fully_differential
 # with the follower in both output_stage_p/n slots and a level-matched CS amp
 # in both second_stage_p/n slots; the follower-free rows keep the plain
-# topology. The stage-interface filter forces both output paths onto the same
-# amp (and the same follower) per pair polarity, so amp_stage/follower are
+# topology. is_half_symmetric (issue #208) forces both output paths onto the
+# same amp and the same follower, so amp_stage/follower are
 # single per row. Compensation asymmetry (comp_p != comp_n) is preserved to
 # keep exercising FBR's same-category disambiguation.
 _TWO_STAGE_FULLY_DIFF_COMBOS = [
     # fmt: off
-    # input_pair                             load                                                  tail_current                         bias_gen                        cmfb                     comp_p                              comp_n                              amp_stage             follower
+    # input_pair                             load                                                  tail_current                         cmfb                     comp_p                              comp_n                              amp_stage             follower
     ("differential_pair_pmos",              "folded_cascode_load_pmos_input_differential_output",  "current_mirror_tail_pmos",          "resistive_sense_cmfb_pmos_mirror",  "miller_cap",                       "miller_cap",                       "common_source_nmos",       None),
     ("differential_pair_pmos",              "folded_cascode_load_pmos_input_differential_output",  "resistor_tail_vdd",                 "dda_cmfb_pmos_mirror",              "miller_cap_with_nulling_resistor",  "miller_cap_with_nulling_resistor",  "common_source_nmos",       "common_drain_pmos"),
     ("differential_pair_pmos",              "folded_cascode_load_pmos_input_differential_output",  "cascode_current_mirror_tail_pmos",  "resistive_sense_cmfb_pmos_mirror",  "indirect_compensation",            "indirect_compensation",            "common_source_nmos",       None),
@@ -453,14 +459,15 @@ def test_round_trip_two_stage_fully_diff(
 
 # ── Three-stage topologies ───────────────────────────────────────────────────
 #
-# The plain 3-stage NMC topologies now enumerate ZERO: their comp1 wraps the
-# second+third CS+CS cascade (non-inverting with gain, issue #114), and the
-# followers that used to satisfy that outer loop moved to the output_stage
-# category (issue #125) -- they can no longer be a gain stage. So plain NMC
-# round-trips are unbuildable; NMC coverage now runs on the *buffered* NMC
-# topologies, where the parked differential_ota_second_stage (opted in) can
-# take the second_stage slot with a CS third stage (ota + CS = 3 inversions,
-# the sign-correct nesting comp1 requires) and a follower fills output_stage.
+# The 3-stage NMC topologies need a non-inverting second stage: their comp1
+# wraps the second+third cascade, and a CS+CS cascade is non-inverting with
+# gain (issue #114). The followers that used to satisfy that outer loop moved
+# to the output_stage category (issue #125) -- they can no longer be a gain
+# stage -- so the plain NMC rows take a noninverting_stage_* second stage
+# (issue #139). The parked differential_ota_second_stage (opted in) is
+# covered on the *buffered* NMC topologies, where it takes the second_stage
+# slot with a CS third stage (ota + CS = 3 inversions, the sign-correct
+# nesting comp1 requires) and a follower fills output_stage.
 #
 # Each combo carries a target topology name plus ss/ts (the two amplification
 # gain slots) and an optional follower (the output_stage slot, buffered
@@ -484,10 +491,11 @@ _RNMC_FD_BUF = "three_stage_opamp_rnmc_buffered_fully_differential"
 _THREE_STAGE_SE_COMBOS = [
     # (topology, input_pair, load, tail_current, ss, ts, follower, comp1, comp2)
     # Polarity rule: pmos input pair -> pmos_input-polarity loads
-    # (active_load_nmos, folded_cascode_load_pmos_*, telescopic_cascode_load_pmos),
-    # ss/ts common_source_nmos, follower common_drain_pmos; nmos input pair ->
-    # nmos_input-polarity loads, ss/ts common_source_pmos, follower
-    # common_drain_nmos. current_source_load_* are pruned from single-ended
+    # (active_load_nmos, folded_cascode_load_pmos_*, telescopic_cascode_load_pmos)
+    # and an ss whose input device is an NMOS; nmos input pair ->
+    # nmos_input-polarity loads and an ss whose input device is a PMOS; ts
+    # and the follower take either type.
+    # current_source_load_* are pruned from single-ended
     # topologies (issue #112). Covers all 3 comp variants, the CS/ota gain
     # stages and both followers, both polarities, degenerated pairs, several
     # load types.
@@ -540,10 +548,10 @@ _THREE_STAGE_SE_COMBOS = [
 
 _THREE_STAGE_FD_COMBOS = [
     # (topology, input_pair, load, tail_current, cmfb, ss, ts, follower, c1, c2)
-    # Per-path ss/ts/follower are single per row (the stage-interface filter
-    # forces both output paths onto the same variants for a given pair
-    # polarity); compensation is symmetric here (c1/c2 on both paths).
-    # Covers both cmfb variants, all 3 comp variants, CS/ota gain stages and
+    # Per-path ss/ts/follower are single per row (is_half_symmetric forces
+    # both output paths onto the same variants); compensation is symmetric
+    # here (c1/c2 on both paths).
+    # Covers every cmfb variant, all 3 comp variants, CS/ota gain stages and
     # both followers, both polarities, degenerated pairs. Topology selection
     # mirrors the SE combos.
     # The cascoded common-source stage (issue #544), in the inverting slot:
@@ -786,3 +794,90 @@ def test_large_cmfb_pattern_search_stays_small(monkeypatch):
     assert [sorted(d.ref for d in ways[0].values()) for ways in matches] == [
         [f"m{i}_cmfb" for i in range(1, 10)]]
     assert calls < 100_000, f"{calls} same_net checks: the search is no longer pruning early"
+
+
+# --- topology-free mode -------------------------------------------------------
+
+def _best_guesses(circuit):
+    """What topology-free grouping reads of a synthesized circuit.
+
+    :param circuit: The circuit.
+    :returns: Block name -> category -> the names of its kept candidates;
+              the gain stages first, in signal order.
+    """
+    parsed = parse(to_flat_spice(circuit))
+    groups = group_by_category(recognize(parsed), parsed).groups
+    return {cb: {cat: [s.name for s in structs] for cat, structs in cats.items()}
+            for cb, cats in groups.items()}
+
+
+def _built_from(circuit, stages):
+    """The blocks a circuit was built from, as topology-free grouping names them.
+
+    :param circuit: The circuit.
+    :param stages: Its template's number of gain stages.
+    :returns: Block name -> category -> its variants' names (sorted for a
+              stage with two halves), for the gain stages and any output stage.
+    """
+    vm = circuit.variant_map
+    tail = vm["tail_current"].name
+    first = {"input_pair": vm["input_pair"].name, "load": vm["load"].name,
+             **({} if tail.endswith("_absent") else {"tail_current": tail})}
+    blocks = {"gain_stage_1": {cat: [name] for cat, name in first.items()}}
+    for number, prefix in ((2, "second_stage"), (3, "third_stage")):
+        if number <= stages:
+            blocks[f"gain_stage_{number}"] = {"amplification_stage": sorted(
+                v.name for slot, v in vm.items() if slot.startswith(prefix))}
+    buffers = sorted(v.name for slot, v in vm.items() if slot.startswith("output_stage"))
+    if buffers:
+        blocks["output_stage_block"] = {"output_stage": buffers}
+    return blocks
+
+
+def _sample_circuits(topology, count, seed):
+    """A few circuits of a template, from seeded random variant choices.
+
+    A template's first circuits differ only in their last slots, so each try
+    offers the enumerator three random variants per category and keeps the
+    first circuit it builds from them.
+
+    :param topology: The template.
+    :param count: How many circuits to return.
+    :param seed: The random seed.
+    :returns: Up to ``count`` circuits, the opt-in variants included.
+    """
+    modules, rng, circuits = load_modules(), random.Random(seed), []
+    categories = {slot.category for slot in topology.slots if modules.get(slot.category)}
+    for _ in range(400):
+        pools = {cat: rng.sample(modules[cat], min(3, len(modules[cat]))) for cat in sorted(categories)}
+        try:
+            circuit = next(enumerate_circuits(topology, pools, _INCLUDE_UNSUPPORTED), None)
+        except ValueError:      # a bias-infeasible pick, which the enumerator drops
+            continue
+        if circuit is not None and circuit.name not in {c.name for c in circuits}:
+            circuits.append(circuit)
+            if len(circuits) == count:
+                break
+    return circuits
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("topology", load_topologies(), ids=lambda t: t.name)
+def test_topology_free_grouping_reads_the_blocks_a_circuit_was_built_from(topology):
+    """Without a template, the groups hold the circuit's gain stages in signal
+    order and no others, and each one's best guess is the variant it was built
+    from: the input pair, the load, the tail current (none behind a tail-less
+    input pair), every later stage, and any output buffer.  Three circuits a
+    template, the opt-in variants included."""
+    stages = topology.config["stages"]
+    circuits = _sample_circuits(topology, 3, seed=stages)
+    assert len(circuits) == 3
+    for circuit in circuits:
+        guesses = _best_guesses(circuit)
+        assert list(guesses)[:stages] == [f"gain_stage_{n}" for n in range(1, stages + 1)]
+        assert not any(cb.startswith("gain_stage_") for cb in list(guesses)[stages:])
+        best = {cb: {cat: sorted(names if cb != "gain_stage_1" else names[:1])
+                     for cat, names in cats.items()}
+                for cb, cats in guesses.items()
+                if cb.startswith("gain_stage_") or cb == "output_stage_block"}
+        assert best == _built_from(circuit, stages), circuit.name

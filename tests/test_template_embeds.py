@@ -3,7 +3,7 @@ import pytest
 import yaml
 
 from circuitgenome.sizer.opamp.embedded import equivalent_opamp
-from circuitgenome.synthesizer import synthesize
+from circuitgenome.synthesizer import enumerate_circuits, synthesize
 from circuitgenome.synthesizer.loader import (
     CIRCUIT_TYPE_FILES,
     load_builtin_template,
@@ -102,6 +102,26 @@ def test_the_equivalent_op_amp_of_an_ldo_is_the_op_amp_it_embeds():
     topology, opamp = equivalent_opamp(ldo)
     assert topology.name == "one_stage_opamp"
     assert opamp in synthesize({"topology": "one_stage_opamp"})
+
+
+def test_an_ldo_with_an_inverter_based_input_has_an_equivalent_op_amp():
+    """An opt-in input pair with no tail leaves the tail current pruned to its
+    placeholder, which the op-amp template's filters accept again."""
+    ldo = next(c for c in enumerate_circuits(*_ldo_template_and_modules(),
+                                             {"include_unsupported": True})
+               if c.variant_map["input_pair"].name == "inverter_based_input")
+    topology, opamp = equivalent_opamp(ldo)
+    assert topology.name == "one_stage_opamp"
+    assert opamp.variant_map["tail_current"].name == "tail_current_absent"
+
+
+def _ldo_template_and_modules():
+    """The plain one-stage LDO template and the LDO modules.
+
+    :returns: ``(template, modules)``, as ``enumerate_circuits`` takes them.
+    """
+    modules, topologies = load_circuit_type("ldo")
+    return next(t for t in topologies if t.name == "ldo_one_stage_ea"), modules
 
 
 def test_a_circuit_whose_template_embeds_nothing_has_no_equivalent_op_amp():

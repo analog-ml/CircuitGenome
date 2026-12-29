@@ -58,6 +58,7 @@ class CircuitView:
         (:func:`~.compensation.rules_for`).  A one-stage circuit gets the
         two-stage Miller rules, which nothing reads without a Miller cap.
 
+        :returns: the scheme's rules.
         :raises ValueError: for a three-stage circuit whose scheme is
             missing or unknown."""
         three_stage = gain_stage_count(self.slot_transistors) == 3
@@ -66,13 +67,19 @@ class CircuitView:
     @property
     def mosfets(self) -> list[Device]:
         """Every MOSFET of the circuit, each once, in ``all_transistors``
-        order."""
+        order.
+
+        :returns: the devices, as a new list.
+        """
         return [device for device, _slot in self.all_transistors.values()]
 
     @property
     def resistors(self) -> list[Device]:
         """Every resistor of the circuit, each once: one the FBR placed in
-        two slots is listed where it first appears."""
+        two slots is listed where it first appears.
+
+        :returns: the devices, as a new list.
+        """
         return list({r.ref: r for devices in self.slot_resistors.values()
                      for r in devices}.values())
 
@@ -95,6 +102,13 @@ def _adopt_orphan_mosfets(
 
     Returns the ``(ref, slot)`` pairs adopted, so the caller can surface them:
     an adoption is a *recognition* gap being patched, not a normal step.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot; each
+        adopted device is appended to its slot's list in place.
+    :param fbr_result: the functional-block recognition result, read for the
+        structures and devices it left unassigned.
+    :param topology: the template, read for its slot names.
+    :returns: ``(ref, slot)`` for every device adopted.
     """
     adopted: list[tuple[str, str]] = []
     assigned = {d.ref for devs in slot_transistors.values() for d in devs}
@@ -140,6 +154,10 @@ def _check_topology_match(
     leftovers shoehorned into ``second_stage_p`` when a single-ended netlist is
     sized against a fully-differential topology) signals a ``--topology``
     mismatch — which would otherwise silently drop the gain/PM/PSRR metrics.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :param topology_name: the template's name, quoted in the warning.
+    :returns: one warning per gain-stage slot without a signal transistor.
     """
     warnings: list[str] = []
     for slot in sorted(STAGE_SLOTS):
@@ -164,6 +182,9 @@ def _deduplicate_devices(
     Slots are visited in the order of the ``priority`` list below: the
     first-stage slots, then the later stages, and ``bias_gen`` last.  A slot
     the list does not name comes after all of them.
+
+    :param slot_transistors: FBR slot name -> MOSFETs in that slot.
+    :returns: ref -> ``(device, owning slot)``, each device once.
     """
     priority = ["input_pair", "load", "tail_current", *SECOND_STAGE_ORDER,
                 *THIRD_STAGE_ORDER, *OUTPUT_STAGE_ORDER, "bias_gen"]
@@ -187,6 +208,11 @@ def adoption_warnings(adopted: list[tuple[str, str]]) -> list[str]:
     afterwards, but the gap is real and only synthesized netlists (whose refs
     carry a ``_{slot}`` suffix) can be rescued this way — so it is reported
     rather than applied silently.
+
+    :param adopted: ``(ref, slot)`` for every MOSFET adopted, as
+        ``CircuitView.adopted`` lists them.
+    :returns: one warning naming them all by slot, or ``[]`` when none was
+        adopted.
     """
     if not adopted:
         return []
