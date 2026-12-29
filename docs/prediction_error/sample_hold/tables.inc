@@ -14,8 +14,8 @@ Sample-and-hold run
   most 15 mV and at most 600 µW, sized by ``size_sample_hold``
 * **Sample:** every sample-and-hold the synthesizer builds, 972
   at most per template (all 1,134)
-* **Run:** commit ``b6b9cca``, ngspice-44.2,
-  2026-12-17
+* **Run:** commit ``c1cea19``, ngspice-45.2,
+  2026-12-28
 
 Which sample-and-hold pairs count
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -74,17 +74,17 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
    * - :ref:`Acquisition time <pe-sh-acquisition_time_s>`
      - %
      - 1125
-     - +1.7
-     - -3.5
-     - +11.4
-     - +42.6
+     - +1.6
+     - -2.9
+     - +7.9
+     - +22.1
    * - :ref:`Pedestal <pe-sh-pedestal_v>`
      - %
      - 1134
-     - +21.0
-     - -10.6
-     - +66.3
-     - +660.9
+     - +20.9
+     - -9.9
+     - +66.5
+     - +661.3
    * - :ref:`Tracking error <pe-sh-tracking_error_v>`
      - %
      - 1134
@@ -121,22 +121,22 @@ Sample-and-hold Acquisition time (%)
      - Worst
    * - ``sample_hold_one_stage_buffer``
      - 162
-     - +1.0
-     - -3.2
-     - +6.5
-     - +10.9
+     - +1.7
+     - -2.6
+     - +6.6
+     - +11.0
    * - ``sample_hold_two_stage_buffer``
      - 963
-     - +2.0
-     - -3.5
-     - +12.1
-     - +42.6
+     - +1.6
+     - -3.0
+     - +8.0
+     - +22.1
    * - **All templates**
      - **1125**
-     - **+1.7**
-     - **-3.5**
-     - **+11.4**
-     - **+42.6**
+     - **+1.6**
+     - **-2.9**
+     - **+7.9**
+     - **+22.1**
 
 .. _pe-sh-pedestal_v:
 
@@ -159,22 +159,22 @@ Sample-and-hold Pedestal (%)
      - Worst
    * - ``sample_hold_one_stage_buffer``
      - 162
-     - +19.3
-     - -25.5
-     - +52.5
-     - -58.0
+     - +19.8
+     - -25.0
+     - +52.6
+     - -57.9
    * - ``sample_hold_two_stage_buffer``
      - 972
-     - +21.1
-     - -10.5
-     - +80.9
-     - +660.9
+     - +20.9
+     - -9.9
+     - +81.2
+     - +661.3
    * - **All templates**
      - **1134**
-     - **+21.0**
-     - **-10.6**
-     - **+66.3**
-     - **+660.9**
+     - **+20.9**
+     - **-9.9**
+     - **+66.5**
+     - **+661.3**
 
 .. _pe-sh-tracking_error_v:
 
