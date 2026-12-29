@@ -15,8 +15,8 @@ Run
 * **Sample:** 100 circuits per template, drawn at
   random (seed 0) from each template's full enumeration;
   a smaller template is taken whole
-* **Run:** commit ``4b0236f``, ngspice-44.2,
-  2026-12-16
+* **Run:** commit ``74feba7``, ngspice-45.2,
+  2026-12-19
 
 Which pairs count
 -----------------
@@ -93,9 +93,9 @@ every circuit-level exclusion:
      - 100
      - 0
      - 57
-     - 1
      - 0
-     - 42
+     - 0
+     - 43
      - 0
      - 0
    * - ``three_stage_opamp_nmc_buffered_single_ended``
@@ -165,9 +165,9 @@ every circuit-level exclusion:
      - **1254**
      - **0**
      - **340**
-     - **5**
+     - **4**
      - **0**
-     - **909**
+     - **910**
      - **0**
      - **0**
 
@@ -190,21 +190,21 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - Worst
    * - :ref:`Open-loop gain <pe-gain_db>`
      - dB
-     - 909
+     - 910
      - -0.5
      - -4.1
      - +1.9
      - -12.6
    * - :ref:`GBW <pe-gbw_hz>`
      - %
-     - 909
+     - 910
      - -5.3
      - -10.2
      - -1.1
      - +25.2
    * - :ref:`Phase margin <pe-phase_margin_deg>`
      - °
-     - 897
+     - 898
      - -0.4
      - -2.6
      - +1.2
@@ -218,39 +218,39 @@ p10–p90 is the spread; *worst* is the single largest error, signed.
      - +57.3
    * - :ref:`Quiescent power <pe-power_w>`
      - %
-     - 909
+     - 910
      - +1.8
      - +0.6
      - +3.5
      - +5.3
    * - :ref:`Output swing max <pe-output_swing_max_v>`
      - V
-     - 854
-     - +0.143
-     - +0.063
-     - +0.235
+     - 855
+     - +0.148
+     - +0.078
+     - +0.201
      - -0.447
    * - :ref:`Output swing min <pe-output_swing_min_v>`
      - V
-     - 854
-     - -0.152
-     - -0.221
-     - -0.062
-     - +0.434
+     - 855
+     - -0.157
+     - -0.193
+     - -0.080
+     - +0.505
    * - :ref:`CMRR <pe-cmrr_db>`
      - dB
-     - 909
-     - +2.0
+     - 910
+     - +2.1
      - -21.4
      - +51.9
      - +120.2
    * - :ref:`PSRR+ <pe-psrr_db>`
      - dB
-     - 909
-     - +4.3
-     - -5.0
-     - +43.3
-     - +80.0
+     - 910
+     - +0.2
+     - -33.8
+     - +34.1
+     - -88.2
 
 .. _pe-gain_db:
 
@@ -302,10 +302,10 @@ Open-loop gain (dB)
      - +1.2
      - +3.8
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
-     - -2.1
+     - 43
+     - -2.4
      - -5.8
-     - +0.8
+     - +0.7
      - -7.4
    * - ``three_stage_opamp_nmc_buffered_single_ended``
      - 85
@@ -350,7 +350,7 @@ Open-loop gain (dB)
      - +3.9
      - -8.6
    * - **All templates**
-     - **909**
+     - **910**
      - **-0.5**
      - **-4.1**
      - **+1.9**
@@ -406,7 +406,7 @@ GBW (%)
      - -2.1
      - +24.4
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
+     - 43
      - -4.1
      - -6.6
      - -1.7
@@ -454,7 +454,7 @@ GBW (%)
      - +13.3
      - +25.2
    * - **All templates**
-     - **909**
+     - **910**
      - **-5.3**
      - **-10.2**
      - **-1.1**
@@ -510,10 +510,10 @@ Phase margin (°)
      - +0.0
      - -5.1
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
+     - 43
      - +0.6
-     - -0.2
-     - +1.5
+     - -0.1
+     - +1.7
      - +2.0
    * - ``three_stage_opamp_nmc_buffered_single_ended``
      - 85
@@ -558,7 +558,7 @@ Phase margin (°)
      - +0.2
      - -6.0
    * - **All templates**
-     - **897**
+     - **898**
      - **-0.4**
      - **-2.6**
      - **+1.2**
@@ -718,8 +718,8 @@ Quiescent power (%)
      - +3.5
      - +4.2
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
-     - +2.4
+     - 43
+     - +2.3
      - +0.9
      - +3.3
      - +4.8
@@ -766,7 +766,7 @@ Quiescent power (%)
      - +3.0
      - +3.8
    * - **All templates**
-     - **909**
+     - **910**
      - **+1.8**
      - **+0.6**
      - **+3.5**
@@ -822,8 +822,8 @@ Output swing max (V)
      - +0.164
      - +0.164
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
-     - +0.141
+     - 43
+     - +0.140
      - +0.088
      - +0.171
      - +0.208
@@ -835,16 +835,16 @@ Output swing max (V)
      - -0.447
    * - ``three_stage_opamp_nmc_fully_differential``
      - 50
-     - +0.200
-     - +0.187
-     - +0.253
-     - +0.261
+     - +0.124
+     - +0.067
+     - +0.180
+     - +0.180
    * - ``three_stage_opamp_nmc_single_ended``
      - 98
-     - +0.242
-     - +0.053
-     - +0.274
-     - -0.327
+     - +0.154
+     - -0.055
+     - +0.168
+     - -0.447
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 38
      - +0.144
@@ -859,21 +859,21 @@ Output swing max (V)
      - +0.216
    * - ``three_stage_opamp_rnmc_fully_differential``
      - 51
-     - +0.103
-     - +0.039
-     - +0.114
      - +0.146
+     - +0.083
+     - +0.230
+     - +0.232
    * - ``three_stage_opamp_rnmc_single_ended``
      - 100
-     - +0.105
-     - +0.061
-     - +0.151
      - +0.154
+     - +0.085
+     - +0.225
+     - +0.228
    * - **All templates**
-     - **854**
-     - **+0.143**
-     - **+0.063**
-     - **+0.235**
+     - **855**
+     - **+0.148**
+     - **+0.078**
+     - **+0.201**
      - **-0.447**
 
 .. _pe-output_swing_min_v:
@@ -926,9 +926,9 @@ Output swing min (V)
      - -0.040
      - -0.170
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
-     - -0.142
-     - -0.196
+     - 43
+     - -0.141
+     - -0.194
      - -0.088
      - -0.204
    * - ``three_stage_opamp_nmc_buffered_single_ended``
@@ -939,16 +939,16 @@ Output swing min (V)
      - -0.170
    * - ``three_stage_opamp_nmc_fully_differential``
      - 50
-     - -0.198
-     - -0.257
-     - -0.190
-     - -0.263
+     - -0.126
+     - -0.175
+     - -0.095
+     - -0.179
    * - ``three_stage_opamp_nmc_single_ended``
      - 98
-     - -0.235
-     - -0.268
-     - -0.177
-     - +0.434
+     - -0.164
+     - -0.170
+     - -0.108
+     - +0.505
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 38
      - -0.155
@@ -963,22 +963,22 @@ Output swing min (V)
      - -0.204
    * - ``three_stage_opamp_rnmc_fully_differential``
      - 51
-     - -0.091
-     - -0.152
-     - -0.026
-     - -0.163
+     - -0.211
+     - -0.226
+     - -0.117
+     - -0.228
    * - ``three_stage_opamp_rnmc_single_ended``
      - 100
-     - -0.118
      - -0.170
-     - -0.030
-     - -0.170
+     - -0.218
+     - -0.082
+     - -0.224
    * - **All templates**
-     - **854**
-     - **-0.152**
-     - **-0.221**
-     - **-0.062**
-     - **+0.434**
+     - **855**
+     - **-0.157**
+     - **-0.193**
+     - **-0.080**
+     - **+0.505**
 
 .. _pe-cmrr_db:
 
@@ -1030,8 +1030,8 @@ CMRR (dB)
      - +63.6
      - +111.8
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
-     - +34.5
+     - 43
+     - +35.0
      - -12.8
      - +48.9
      - +52.0
@@ -1078,8 +1078,8 @@ CMRR (dB)
      - +68.9
      - +82.0
    * - **All templates**
-     - **909**
-     - **+2.0**
+     - **910**
+     - **+2.1**
      - **-21.4**
      - **+51.9**
      - **+120.2**
@@ -1111,31 +1111,31 @@ PSRR+ (dB)
      - -18.9
    * - ``two_stage_opamp_buffered_fully_differential``
      - 54
-     - +20.0
-     - -7.6
-     - +29.3
-     - +30.2
+     - -23.0
+     - -50.1
+     - +26.9
+     - -81.5
    * - ``two_stage_opamp_buffered_single_ended``
      - 100
-     - +2.1
-     - -3.5
-     - +62.5
+     - +0.0
+     - -23.0
+     - +45.3
      - +64.4
    * - ``two_stage_opamp_fully_differential``
      - 41
-     - +19.1
-     - +4.9
-     - +27.3
-     - +30.7
+     - -21.6
+     - -52.2
+     - +26.5
+     - -81.5
    * - ``two_stage_opamp_single_ended``
      - 100
-     - +1.8
-     - -2.5
-     - +62.0
-     - +64.0
+     - -0.2
+     - -14.2
+     - +56.0
+     - +62.5
    * - ``three_stage_opamp_nmc_buffered_fully_differential``
-     - 42
-     - +23.8
+     - 43
+     - +24.5
      - +0.1
      - +26.1
      - +34.8
@@ -1159,31 +1159,31 @@ PSRR+ (dB)
      - +50.3
    * - ``three_stage_opamp_rnmc_buffered_fully_differential``
      - 38
-     - +8.5
-     - -25.7
-     - +23.6
-     - -31.0
+     - -27.4
+     - -74.6
+     - +23.3
+     - -88.2
    * - ``three_stage_opamp_rnmc_buffered_single_ended``
      - 96
-     - +0.4
-     - -4.9
-     - +45.3
-     - +80.0
+     - -0.1
+     - -24.4
+     - +23.2
+     - +53.7
    * - ``three_stage_opamp_rnmc_fully_differential``
      - 51
-     - +12.1
      - -25.6
-     - +23.9
-     - -30.1
+     - -78.4
+     - +23.3
+     - -87.2
    * - ``three_stage_opamp_rnmc_single_ended``
      - 100
-     - +0.2
-     - -5.6
-     - +42.6
+     - -0.9
+     - -15.3
+     - +10.3
      - +54.8
    * - **All templates**
-     - **909**
-     - **+4.3**
-     - **-5.0**
-     - **+43.3**
-     - **+80.0**
+     - **910**
+     - **+0.2**
+     - **-33.8**
+     - **+34.1**
+     - **-88.2**

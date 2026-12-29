@@ -90,11 +90,11 @@ Lines are added when a type's benchmark step shows what matters.
       measured to peak by 4–24 dB.
 - [ ] One-stage op-amps at a high cutoff: at the 1 MHz benchmark none of the
       54 one-stage multiple-feedback filters and 5 of the 54 one-stage
-      Sallen-Key filters fit the 2 mW bound.  A filter spec for them, or a
-      power-aware choice of op-amp, is open.
+      Sallen-Key filters meet the response inside the 2 mW bound.  A filter
+      spec for them, or a power-aware choice of op-amp, is open.
 - [ ] The output follower at the benchmark (#545): it adds current and does
       not bring the cutoff closer, so 122 of the 648 buffered
-      multiple-feedback filters are accepted against 142 of the 324
+      multiple-feedback filters are accepted against 139 of the 324
       unbuffered ones, and only 26 of the 324 with an NMOS follower.  A benchmark with
       a resistive load on the output, and a look at how the follower's
       current is chosen, are open.

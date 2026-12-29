@@ -145,6 +145,44 @@ def test_readme_tables_match_the_committed_results():
     assert block == f"\n\n{tg.render_tables(pool, results)}\n"
 
 
+def test_docs_the_readme_reads_the_second_draws_results_as_they_are():
+    """The README's hand-written notes and the knob-search theory page quote
+    the committed results: a BO verdict at a median score of 0.46 (0.80 at 10
+    samples, 0.50 with the power misses left out), 1,920 of 2,000 samples
+    simulated with 66 stopped by the sizer's bias check and 14 by the SPICE
+    one, 292 behind the analytic gain gate, and a slew rate the bench could
+    not read on 10 to 31 settings of three circuits."""
+    results = json.loads(tg.RESULTS.read_text(encoding="utf-8"))
+    summary = results["summary"]
+    assert summary["verdict"] == "BO"
+    assert round(summary["median_score"]["gp"]["20"], 2) == 0.46
+    assert round(summary["median_score"]["gp"]["10"], 2) == 0.80
+    assert round(summary["median_score"]["gp_without_power"]["20"], 2) == 0.50
+    ratio = {metric: cells["20"]["median_ratio"] for metric, cells in summary["per_metric"].items()}
+    assert max(ratio, key=ratio.get) == "phase_margin_deg"
+    assert sorted(ratio, key=ratio.get)[:2] == ["output_swing_max_v", "power_w"]
+
+    outcomes = [circuit["outcomes"] for circuit in results["circuits"].values()]
+
+    def total(key):
+        return sum(o[key] for o in outcomes)
+
+    assert (total("samples"), total("simulated")) == (2000, 1920)
+    assert (total("bias_infeasible_sizer"), total("bias_infeasible_spice")) == (66, 14)
+    assert (total("gain_gated"), total("geometry_unchanged")) == (292, 0)
+    assert results["circuits"]["c05"]["outcomes"]["bias_infeasible_sizer"] == 33
+    mostly_gated = sum(results["circuits"][c]["outcomes"]["gain_gated"]
+                       for c in ("c01", "c02", "c03", "c09", "c12"))
+    assert mostly_gated == 242
+
+    unread = {}
+    for circuit_id in results["circuits"]:
+        _, rows = tg.load_samples(tg.SAMPLES_DIR / f"{circuit_id}.json")
+        unread[circuit_id] = sum(r["status"] == "simulated" and r["meas_slew_rate_vps"] is None
+                                 for r in rows[1:])
+    assert {c: n for c, n in unread.items() if n >= 10} == {"c10": 31, "c13": 10, "c16": 17}
+
+
 def test_evaluate_reads_the_sizing_result_without_error(monkeypatch):
     """``evaluate`` records any exception as an ``error`` row, so a renamed
     ``SizingResult`` field would silently empty the whole dataset."""

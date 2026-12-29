@@ -309,13 +309,13 @@ The benchmark
 ``examples/filter_specs/spec_gf180.yaml`` asks for a 1 MHz Butterworth
 low-pass on GF180MCU within 2 mW.  The cutoff is high on purpose: the op-amp
 has to be fast beside it, which costs bias current, so the op-amp and the
-filter's shape decide which circuits pass.  A design run accepts 1,104 of
+filter's shape decide which circuits pass.  A design run accepts 1,103 of
 the 2,052 low-pass filters; :doc:`../prediction_error` says which, and how
 far each prediction lands from its measurement.
 
 ``examples/filter_specs/spec_gf180_highpass.yaml`` is the high-pass
 benchmark: a 300 kHz Butterworth high-pass within 2 mW, its passband gain
-read at 3 MHz.  A design run accepts 1,001 of the 2,052 high-pass filters.
+read at 3 MHz.  A design run accepts 1,002 of the 2,052 high-pass filters.
 At 100 kHz about four in five would pass; 300 kHz is where the op-amp and
 the shape decide.
 
