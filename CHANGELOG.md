@@ -11,6 +11,19 @@ open the PR for the full root-cause / design detail. Emoji legend:
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-30
+
+A release of fixes, with no new feature. Reviews of the code found bugs in the
+sizers, the ngspice benches, the recognizer and the command line, and 34 are
+fixed here: targets the sizer ignored, predictions that left a device out,
+benches that read the wrong value, and specs that crashed the sizer instead of
+being refused. Several fixes are for Windows: every text file is read and
+written as UTF-8, and `optimize` and the PDK export no longer fail on Windows
+paths. The benchmark pages are re-run on the fixed code, and the docs are
+brought back in line with it. Two output names change: `optimize` names its
+files after the netlist file (`circuit_0026_flat_sized.ckt`), and `report.json`
+names each best point as `<template>/<circuit>`.
+
 ### Changed
 
 - ⚡ Fully-differential three-stage op-amps enumerate in seconds, not tens of minutes ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
@@ -22,7 +35,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - 🐛 Bandgap, filter and sample-and-hold specs refuse a zero bound the sizer divides by ([#570](https://github.com/analog-ml/CircuitGenome/pull/570)).
 - 🐛 A mirror-loaded circuit meets the generic example specs, slew rate included ([#569](https://github.com/analog-ml/CircuitGenome/pull/569)).
 - 🐛 Spec files take numbers like `20e-6`, and an error names a value that is not one ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
-- 🐛 `optimize` names its files after the netlist file, so Windows can write them ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
+- 🐛 **Breaking:** `optimize` names its sized netlist and trace after the netlist file ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
 - 🐛 A PDK netlist can be written to another Windows drive than the package's ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
 - 🐛 `load_tech("sky130")` works next to a folder named `sky130` ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
 - 🐛 `extract_tech.py` updates only the values it measured, and no longer crashes ([#568](https://github.com/analog-ml/CircuitGenome/pull/568)).
@@ -31,7 +44,7 @@ open the PR for the full root-cause / design detail. Emoji legend:
 - 🐛 The netlist parser reads `*` comments, `+` continuations and upper-case keywords ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
 - 🐛 `recognize` and `size` print the parser's reason as an error, not a traceback ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
 - 🐛 `build_circuit` accepts the variants of a circuit it built with a pruned slot ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
-- 🐛 `report.json` names each best point by its template and circuit ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
+- 🐛 **Breaking:** `report.json` names each best point by its template and circuit ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
 - 🐛 The visualizer explains a combination the compensation filter rejects ([#567](https://github.com/analog-ml/CircuitGenome/pull/567)).
 - 🐛 An LDO with no `vin` net leaves `vaux` out, in the sizer and in the bench alike ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
 - 🐛 A StrongARM's predicted energy counts both of its input pair's drains ([#565](https://github.com/analog-ml/CircuitGenome/pull/565)).
@@ -540,7 +553,8 @@ the `recognize` CLI.
 - 📝 SR Milestone 2 design doc — primitive patterns & multi-level composition ([#43](https://github.com/analog-ml/CircuitGenome/pull/43)).
 - 📝 Remove MVP references and update recognizer coverage ([#50](https://github.com/analog-ml/CircuitGenome/pull/50)).
 
-[Unreleased]: https://github.com/analog-ml/CircuitGenome/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/analog-ml/CircuitGenome/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.6.0
 [0.5.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.5.0
 [0.4.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.4.0
 [0.3.0]: https://github.com/analog-ml/CircuitGenome/releases/tag/v0.3.0
