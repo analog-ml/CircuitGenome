@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "circuitgenome"
-version = "0.5.0"
+version = "0.6.0"
 description = "A Python toolkit for analog circuit topology synthesis, sizing, and recognition: op-amps, LDOs, comparators, VCOs, filters, bandgaps, charge pumps, and sample-and-holds."
 readme = "README.md"
 license = {file = "LICENSE"}
